@@ -1,0 +1,43 @@
+VYRON v6.22 — Aviso de sala de voz (até com o VYRON fechado), sons no painel e prazo dos arquivos
+
+AVISO "ALGUÉM ENTROU NUMA SALA DE VOZ"
+- O dono liga em Configurações do servidor › Avisos e arquivos (todas as salas ou só as marcadas). Vem desligado.
+- Cada pessoa escolhe no menu do servidor (app: botão direito no servidor; web: ⌄): quando a sala abrir (a primeira
+  pessoa entrou numa sala vazia — o padrão), toda vez que alguém entrar, só amigos, ou desligado.
+- Sem spam: a mesma sala avisa "abriu" no máximo uma vez a cada 10 minutos, e a mesma pessoa entrando de novo também.
+  Quem só reconectou (internet piscou) não gera aviso. Ninguém recebe aviso de si mesmo, da sala em que já está, de sala
+  que não pode ver, da sala Ausente, nem com "Não perturbe".
+- App para Windows: aviso do Windows (mesmo na bandeja); clicar entra na sala. Com a janela na frente, aviso discreto.
+- Web aberta: faixa com "Entrar" (ou aviso do navegador com a aba em segundo plano).
+- Celular e navegador fechado (NOVO — notificações push): Configurações › Notificações › "Ligar neste aparelho".
+  Android/Windows/Mac: direto. iPhone: com o VYRON na Tela de Início (iOS 16.4 ou mais novo). "Mandar um teste".
+  Tocar no aviso abre o VYRON e entra na sala. Só serviços de push conhecidos (Google, Apple, Mozilla, Microsoft).
+  As chaves do push (VAPID) nascem sozinhas em Data/vapid.json e ficam só no servidor.
+
+SONS NO PAINEL (/admin › 🔔 Sons — Suporte técnico)
+- Um som para cada evento: chamada recebida, chamando, você entrou na sala, você saiu, alguém entrou na sua sala,
+  alguém saiu, notificação, mensagem direta e aviso de sala. "▶ Ouvir" para testar; "— Sem som —" desliga.
+- Biblioteca: 14 sons prontos do VYRON (gerados pelo próprio servidor) + os que a equipe enviar (MP3 ou WAV, até 1 MB;
+  dá para renomear e apagar — quem usava volta para o padrão).
+- Vale na hora para todo mundo (o app e a web baixam de novo quando o painel muda).
+- Web: chamada tocando/chamando, entrar/sair da sala (você e os outros), notificação e DM agora têm som.
+  Configurações › Notificações › "Sons" desliga (menos o toque de chamada).
+
+PRAZO DOS ARQUIVOS
+- Dono do servidor (Avisos e arquivos): apagar fotos, vídeos, áudios e arquivos com mais de 1/3/7/15/30/60/90/180/365
+  dias (o texto das mensagens fica). Vale também para os que já estão lá.
+- Quem envia escolhe na hora (app: janela de envio; web: antes de enviar): como nas configurações, não apagar, em 1 hora,
+  1 dia, 1 semana, depois que a primeira pessoa baixar, ou depois que todos do canal baixarem (na DM: depois que a outra
+  pessoa baixar). Quem enviou não conta como "baixou".
+- Depois que a condição fecha, ainda há 10 minutos para terminar o download; então o arquivo some. No "primeira pessoa",
+  os outros já não conseguem baixar. Arquivo assim não tem prévia (imagem/vídeo aparecem como arquivo) e mostra
+  "baixado por N". Ninguém baixou em 30 dias → some.
+
+TÉCNICO
+- Servidor: tabelas VoiceAlertPrefs, PushSubs, FileDownloads; colunas novas em Servers e Attachments (criadas sozinhas).
+- Push feito só com a criptografia do .NET (sem biblioteca de fora). A compilação do GitHub tem um passo "push" que cifra
+  um aviso com o código do servidor e confere com a biblioteca de referência (http_ece) e a assinatura VAPID.
+- App para Windows: sons por MCI (MP3/WAV), guardados em %LocalAppData%\VYRON\sounds.
+
+VERSÕES
+- App para Windows 6.22.0 • servidor 6.22.0 • web 6.22.0-web.

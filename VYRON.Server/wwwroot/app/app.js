@@ -476,7 +476,7 @@
   function alertBanner(ev) {
     let box = $("#vyAlerts"); if (!box) { box = document.createElement("div"); box.id = "vyAlerts"; document.body.appendChild(box); }
     const el = document.createElement("div"); el.className = "vy-alert";
-    el.innerHTML = '<span class="ic">🔊</span><div class="tx"><b>' + esc(ev.title || "") + "</b><small>" + esc(ev.body || "") + '</small></div><button class="btn sm primary">Entrar</button><button class="icon-btn" title="Fechar">✕</button>';
+    el.innerHTML = '<div class="tx"><b>' + esc(ev.title || "") + "</b><small>" + esc(ev.body || "") + '</small></div><button class="btn sm primary">Entrar</button><button class="icon-btn" title="Fechar">✕</button>';
     $(".btn", el).onclick = () => { el.remove(); joinFromAlert(ev.serverId, ev.channelId); };
     $(".icon-btn", el).onclick = () => el.remove();
     box.appendChild(el); setTimeout(() => el.remove(), 12000);
