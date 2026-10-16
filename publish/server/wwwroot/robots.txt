@@ -1,0 +1,11 @@
+# VYRON — o que os buscadores podem indexar
+User-agent: *
+Allow: /app/
+Allow: /termos/
+Allow: /ajuda/
+Disallow: /admin/
+Disallow: /api/
+Disallow: /hubs/
+Disallow: /media/
+Disallow: /updates/
+Disallow: /vendor/

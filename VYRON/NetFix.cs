@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -54,7 +55,7 @@ internal static class NetFix
         o.WebSocketFactory = async (ctx, ct) => await OpenWebSocket(ctx.Uri, ctx.Options.Headers, ctx.Options.AccessTokenProvider, ct);
     }
 
-    static async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext ctx, CancellationToken ct)
+    static async ValueTask< Stream> ConnectAsync(SocketsHttpConnectionContext ctx, CancellationToken ct)
     {
         var addrs = await Resolve(ctx.DnsEndPoint.Host, ct);
         var socket = await Connect(addrs, ctx.DnsEndPoint.Port, ct);

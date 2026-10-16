@@ -1,0 +1,49 @@
+{
+  "premiumEnabled": false,
+  "monthlyEnabled": true,
+  "annualEnabled": true,
+  "monthlyPrice": 6.99,
+  "annualPrice": 69.99,
+  "serverTencentEnabled": false,
+  "serverTencentRequiresPremium": false,
+  "free": {
+    "camera": true,
+    "screen": true,
+    "maxQuality": "720p30",
+    "watchHQ": false,
+    "maxUploadMB": 0,
+    "themes": false,
+    "hideIp": false,
+    "serverStorageMB": 2048
+  },
+  "premium": {
+    "camera": true,
+    "screen": true,
+    "maxQuality": "1080p60",
+    "watchHQ": true,
+    "maxUploadMB": 0,
+    "themes": true,
+    "hideIp": true,
+    "serverStorageMB": 20480
+  },
+  "serverTencent": {
+    "camera": true,
+    "screen": true,
+    "maxQuality": "1080p30",
+    "watchHQ": true,
+    "maxUploadMB": 0,
+    "themes": false,
+    "hideIp": false,
+    "serverStorageMB": 0
+  },
+  "freeCanUseVyronTencent": false,
+  "tencentMonthlyCapMinutes": 0,
+  "tencentCapBlocksVideo": true,
+  "priceAudio": 0.99,
+  "priceSD": 3.99,
+  "priceHD": 8.99,
+  "priceFHD": 15.99,
+  "priceCurrency": "USD",
+  "trtcStrict": false,
+  "fps60": true
+}
