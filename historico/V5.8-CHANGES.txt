@@ -1,0 +1,73 @@
+VYRON v5.8.1 - Ajustes da sala de video, camera e versao web
+============================================================
+SALA DE VIDEO (app)
+   - Duplo clique em cima do video agora funciona de verdade: a imagem do Tencent fica numa janela propria que
+     "engolia" os cliques, entao o duplo clique so funcionava fora do video. Agora o VYRON percebe o duplo clique
+     sobre o video: a tela ocupa toda a area central, sem os participantes embaixo. Duplo clique de novo ou Esc volta.
+   - Miniatura flutuante: assistindo a tela de alguem e indo para um canal de texto, a transmissao vira uma janelinha
+     no canto (arrastavel pela barra de cima). Duplo clique nela (ou o botao de tela) volta para a sala ja com a tela
+     grande. O X fecha a miniatura (voce continua assistindo na sala). Some sozinha se a pessoa parar de transmitir.
+   - Botao "Parar transmissao" no bloco da SUA tela: para de transmitir sem sair da sala.
+   - Sem camera instalada no computador, o botao de camera fica bloqueado (nas duas salas: so audio e video),
+     com o aviso "Nenhuma camera encontrada neste computador".
+
+CONFIGURACOES
+   - Minha conta nao mostra mais o endereco do site.
+
+VERSAO WEB
+   - Corrigido: com muitas mensagens elas ficavam uma em cima da outra.
+   - Imagens e GIFs se adaptam ao espaco mantendo a proporcao (ate 520 x 400, menores no celular e no topico),
+     com efeito de carregamento, sem pular a rolagem quando terminam de carregar; clique abre em tela cheia.
+   - Fotos de perfil salvas com o endereco completo do servidor tambem aparecem.
+
+VYRON v5.8 - Versao web, painel de administracao e e-mail nas contas
+=====================================================================
+
+VERSAO WEB (https://SEU-DOMINIO/app/)
+   - O mesmo VYRON pelo navegador (computador ou celular), sem instalar nada. Usa a mesma conta, os mesmos
+     servidores e o mesmo tempo real do app para Windows (mensagem enviada num aparece no outro na hora).
+   - Entrar e criar conta (com e-mail), servidores, canais por categoria, mensagens com markdown, mencoes,
+     respostas, editar (seta para cima), excluir, reacoes, emojis do servidor, mensagens de bots, topicos (abrir e
+     responder), envio de arquivos (botao +, arrastar ou colar), imagens e videos, "digitando...", nao lidas e mencoes,
+     lista de membros online/offline, quem esta em cada sala de voz, mensagens diretas, amigos (online, todos,
+     pendentes, adicionar), perfil (nome, bio, status, foto), criar servidor, entrar com convite, convidar pessoas,
+     criar canal, sair do servidor, notificacoes do navegador e reconexao automatica.
+   - Salas de voz, camera e tela continuam no app para Windows (na web aparece quem esta na sala).
+   - Seguranca: so carrega scripts do proprio servidor (CSP), tudo que vem de usuario e escapado, anexos
+     baixados com o token (nada publico), sessao "manter conectado" opcional.
+   - O endereco principal (https://SEU-DOMINIO/) leva para a versao web.
+
+PAINEL DE ADMINISTRACAO (https://SEU-DOMINIO/admin/)
+   - Separado da versao web; so abre para administradores do site: a conta n. 1 (ou as de
+     Diagnostics:AdminUserIds no appsettings) e quem um administrador marcar no painel.
+   - Visao geral: online agora, pessoas na voz, usuarios (novos, ativos 24 h / 7 dias, sem e-mail), servidores,
+     canais, mensagens, espaco dos arquivos, tamanho do banco, erros das ultimas 24 h, memoria, tempo no ar,
+     LiveKit, grafico de mensagens e cadastros dos ultimos 14 dias.
+   - Usuarios: busca por nome, e-mail ou numero; filtros (administradores, desativadas, sem e-mail);
+     desativar/reativar conta (sai de todos os dispositivos na hora), tornar/tirar administrador, encerrar sessoes,
+     gerar senha temporaria (para quem esqueceu a senha) e corrigir o e-mail.
+   - Servidores: lista com dono, membros, canais, mensagens e ultima atividade; excluir servidor (pede o nome).
+   - Erros: os relatorios de erro dos apps, paginas e servidor, com detalhes, filtros e limpeza.
+
+E-MAIL NAS CONTAS
+   - Criar conta (app e web) agora pede e-mail (um e-mail por conta). Para desligar: Security:RequireEmail = false.
+   - Da para entrar com o nome de usuario OU com o e-mail.
+   - Quem ja tem conta: Configuracoes > Minha conta > Adicionar e-mail (pede a senha). O app tambem pergunta
+     uma vez por semana enquanto a conta nao tiver e-mail, e a versao web mostra um aviso no topo.
+   - Apps antigos (v5.7 ou antes) continuam entrando normalmente; para CRIAR conta precisam atualizar.
+
+APP PARA WINDOWS
+   - Botao de emojis do campo de mensagem: abre o mesmo seletor das reacoes (emojis coloridos, fundo proprio,
+     128 emojis + os do servidor). Antes abria um menu preto em que os emojis so apareciam com o mouse em cima.
+   - Assistindo uma transmissao: duplo clique na tela faz ela ocupar todo o espaco do palco, sem as miniaturas
+     dos participantes embaixo. Duplo clique de novo (ou Esc) volta. Botao direito > "Ocupar todo o espaco".
+
+SERVIDOR
+   - Banco atualizado sozinho ao iniciar (colunas Email e SiteAdmin em Users).
+   - Novas rotas: GET /api/auth/me, POST /api/auth/email e /api/admin/* (so administradores).
+   - Excluir servidor (dono ou painel) usa a mesma rotina e tambem apaga o registro de auditoria dele.
+
+ATUALIZAR
+   .\publish-release.ps1 -Version 5.8.0 -NoObfuscate
+   .\deploy-server.ps1 -Server root@177.153.68.22 -WithReleases -Domain vps71979.publiccloud.com.br
+   Depois: https://vps71979.publiccloud.com.br/app/  e  https://vps71979.publiccloud.com.br/admin/

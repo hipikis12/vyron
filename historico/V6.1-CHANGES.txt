@@ -1,0 +1,39 @@
+VYRON v6.1 — Permissões protegidas no Tencent e visual Premium
+=============================================================
+
+PERMISSÕES PROTEGIDAS NO TENCENT (controle avançado de permissões do TRTC)
+- Antes: numa sala do Tencent, se alguém sem plano ligasse câmera/tela, o servidor mandava o app desligar —
+  um app modificado podia ignorar a ordem.
+- Agora: cada entrada numa sala do Tencent leva um passe assinado no servidor (PrivateMapKey) dizendo em que
+  sala a pessoa entra e o que ela pode enviar: voz sempre; câmera e tela só se o plano libera (e, no Tencent do
+  VYRON, só para quem pode usá-lo). Com o recurso ligado no console do TRTC, o PRÓPRIO TENCENT recusa o resto.
+- Vale também nas chamadas de DM (lá tudo continua liberado, como antes — o passe só fica preso àquela sala).
+- Virou Premium no meio da chamada: o app pega um passe novo e entrega ao TRTC sem sair da sala
+  (updatePrivateMapKey).
+- Painel /admin → 💎 Planos → "Permissões protegidas no Tencent" (Tencent do VYRON).
+  Servidor com Tencent próprio: o dono marca na web (Configurações do servidor → Tencent próprio).
+- ORDEM PARA LIGAR: 1) todos no app 6.1+; 2) marcar no painel e salvar; 3) ligar no console do Tencent
+  (Gerenciamento de aplicativos → seu app → Recursos avançados → Controle avançado de permissões).
+  PARA DESLIGAR: primeiro no console, depois desmarcar no painel. (Ligado no console sem o passe = ninguém entra.)
+- Com isso marcado, apps anteriores à 6.1 recebem "atualize o VYRON" ao entrar numa sala do Tencent.
+- Ao marcar/desmarcar, quem está numa sala do Tencent entra de novo sozinho.
+
+VISUAL PREMIUM (app e web)
+- Muda o VYRON por completo: 9 cores (fundo do chat, colunas, barra de servidores, caixa de mensagem,
+  títulos, texto, texto secundário, destaque, links) + fonte. As outras cores (hover, seleção, divisórias,
+  botões) são calculadas a partir delas — a mesma conta no app e na web.
+- 9 temas prontos: VYRON, Meia-noite, Neon, Floresta, Oceano, Café, OLED, Claro e Sakura (claros inclusos).
+- Prévia ao vivo. O servidor recusa temas ilegíveis (contraste mínimo entre texto e fundo).
+- Fica salvo na conta (Users.ThemeJson) e vale em todo lugar; trocar em um lugar avisa os outros na hora.
+  App: Configurações › Aparência › "Personalizar o visual" (reinicia para aplicar). Web: Configurações › 💎 Visual.
+- Sem Premium: dá para experimentar, mas salvar pede o plano. Se o Premium acabar, volta ao padrão e o visual
+  fica guardado.
+- Painel → 💎 Planos → matriz: nova linha "Visual personalizado" (padrão: só Premium).
+- Páginas do app (chat, sala, chamada) também seguem as cores do texto e a fonte do visual.
+
+SERVIDOR
+- Novas colunas (criadas sozinhas): Users.ThemeJson, Servers.TencentStrict.
+- Rotas: GET/PUT/DELETE /api/me/theme; GET /api/voice/channels/{id}/trtc-key.
+- Hub: evento "ThemeChanged".
+
+VERSÕES: app 6.1.0, servidor 6.1.0, web 6.1.0-web.

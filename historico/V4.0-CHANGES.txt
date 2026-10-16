@@ -1,0 +1,35 @@
+VYRON v4.0 - tudo com o nome VYRON, "manter conectado" e tela de carregamento
+==============================================================================
+
+1) Tudo renomeado para VYRON
+   - Pastas e projetos: VYRON\ (app, VYRON.exe), VYRON.Server\ (servidor), VYRON.sln.
+   - Namespaces Vyron e Vyron.Server.
+   - Instalador: pacote "VYRON", sai como Releases\VYRON-win-Setup.exe e copia para VYRON-Setup.exe.
+   - Pastas do app no Windows: %LocalAppData%\VYRON (as configuracoes antigas sao copiadas sozinhas).
+   - Servidor: /opt/vyron, servico "vyron", usuario "vyron", /etc/vyron.env, banco Data/vyron.db.
+     O server-setup.sh migra sozinho a instalacao antiga (/opt/trtcchat):
+     copia banco, arquivos enviados, appsettings.Production.json e /etc/trtcchat.env,
+     desliga o servico antigo e mantem /opt/trtcchat como copia de seguranca.
+   - Como o "emissor" dos tokens mudou, todo mundo entra de novo uma vez.
+   - IMPORTANTE: o VYRON e um programa novo para o Windows. Desinstale o "TRTCChat"/"VYRON 3.x"
+     antigo (Configuracoes > Aplicativos) e instale o VYRON-Setup.exe.
+
+2) Manter conectado neste computador
+   - Caixa marcada por padrao no login. A senha nunca e salva: so o token, criptografado pelo
+     Windows (DPAPI) em %LocalAppData%\VYRON\session.dat - so a mesma conta do Windows abre.
+   - Ao abrir o app ele entra direto e renova a sessao por mais 30 dias (POST /api/auth/refresh).
+   - Deixa de valer em: "Sair", "Sair de todos os dispositivos", troca de senha em outro lugar,
+     conta desativada ou 30 dias sem abrir o app. Ai volta para a tela de login com o aviso.
+   - Trocar o tema reinicia o app e, com a conta lembrada, entra direto.
+
+3) Tela de carregamento
+   - Logo VYRON, slogan, o que esta carregando ("Conectando ao servidor...", "Carregando servidores
+     e canais...", "Carregando mensagens...", "Carregando amigos...") e uma barra animada.
+   - A janela principal carrega escondida e so aparece (maximizada) quando tudo estiver pronto
+     (no maximo 30 s). Avisos de erro durante o carregamento aparecem no centro da tela.
+
+COMO GERAR E INSTALAR
+   1. Confira o endereco em VYRON\ServerConfig.cs
+   2. .\publish-release.ps1 -Version 4.0.0 -NoObfuscate
+   3. .\deploy-server.ps1 -Server root@177.153.68.22 -WithReleases -Domain vps71979.publiccloud.com.br
+   4. Desinstale o app antigo e rode VYRON-Setup.exe (fica na pasta do projeto)

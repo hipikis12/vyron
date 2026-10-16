@@ -1,0 +1,502 @@
+using System.IO;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using trtc;
+
+namespace Vyron;
+
+/// <summary>
+/// v5.0 — Sala de voz "só áudio" no servidor de mídia próprio da VYRON (LiveKit), dentro do WebView2 (Web/room.html).
+/// Sem custo por minuto. Microfone com anti-eco, anti-ruído, ganho automático, supressão de ruído com IA (RNNoise),
+/// corte de sons de fundo e pressionar para falar; Opus com DTX e RED.
+/// Quando alguém quer câmera ou tela, a janela principal pede ao servidor e a sala inteira passa para o Tencent.
+/// v5.10: com "tudo no servidor próprio" no painel de administração (_info.Video), câmera e tela rodam aqui mesmo:
+/// a página publica a câmera/tela no LiveKit, cada um clica em "Assistir" para ver uma tela, e o som da tela
+/// sai só dos programas da janela/monitor escolhido (capturado pelo app e mandado em blocos para a página).
+/// </summary>
+internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
+{
+    const string PageHost = "room.vyron.example";
+    readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
+    readonly Label _fallback = new() { Dock = DockStyle.Fill, Visible = false, TextAlign = ContentAlignment.MiddleCenter, ForeColor = ModernTheme.Muted, BackColor = Color.Black };
+    readonly VoiceConnectInfo _info;
+    readonly string _myName;
+    readonly string? _myAvatar;
+    readonly Queue<string> _pending = new();
+    readonly System.Windows.Forms.Timer _pttTimer = new() { Interval = 20 };
+    readonly Dictionary<int, string> _identities = new();   // userId → identidade na sala
+    readonly Dictionary<int, int> _volumes = new();
+    readonly HashSet<int> _mutedForMe = new();
+    readonly HashSet<int> _peerDeaf = new();
+    bool _ready, _closed, _pttOpen, _serverMute, _serverDeaf;
+    DateTime _pttUp = DateTime.MinValue;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetAsyncKeyState")] static extern short GetAsyncKeyState(int vKey);
+
+    public int ChannelId => _info.ChannelId;
+    public bool InitialMicMuted { get; init; }
+    public bool InitialDeafened { get; init; }
+    /// <summary>Nome/avatar de quem está na sala (a janela principal conhece os membros do servidor).</summary>
+    public Func<string, (string Name, int Seed, string? Avatar)>? ResolveUser { get; set; }
+
+    public event Action? DisconnectRequested;
+    public event Action<bool>? MicStateChanged;
+    public event Action<string>? RemoteJoined;
+    public event Action<bool, bool>? MediaStateChanged;   // v5.10: câmera/tela no servidor próprio
+    /// <summary>v5.10: começou/parou de assistir a tela de alguém (identidade, assistindo).</summary>
+    public event Action<string, bool>? WatchingChanged;
+    /// <summary>v5.11: pergunta ao servidor se ainda dá para ligar câmera/tela no servidor próprio (VPS no limite → não).</summary>
+    public Func<string?, Task<(bool Ok, string Reason, bool CanTencent, bool Upgrade)>>? VideoCheck { get; set; }
+    /// <summary>v6.0: a pessoa quer ver os planos.</summary>
+    public event Action? PremiumRequested;
+    /// <summary>v6.0: o servidor recusou câmera/tela (fora do plano): a página desliga.</summary>
+    public void StopMedia() => Post(new { type = "stopMedia" });
+    ScreenAudioCapture? _screenAudio;
+    public event Action<IReadOnlyCollection<string>>? SpeakingChanged;
+    /// <summary>Clique direito no bloco de alguém (userId, posição na tela).</summary>
+    public event Action<int, Point>? TileMenuRequested;
+    /// <summary>Você clicou em câmera ("camera") ou tela ("screen").</summary>
+    public event Action<string>? VideoRequested;
+    /// <summary>Não deu para entrar na sala (mensagem para mostrar).</summary>
+    public event Action<string>? ConnectFailed;
+    /// <summary>v5.6: estava conectado e a conexão com o servidor de mídia caiu de vez (a janela principal entra de novo).</summary>
+    public event Action<string>? Dropped;
+    /// <summary>v6.18: motivo do Dropped quando a mesma conta entrou na sala em outro aparelho.</summary>
+    public const string ElsewhereReason = "elsewhere";
+    /// <summary>v5.6: servidores STUN/TURN do VYRON (JSON { iceServers }) — quem tem UDP bloqueado passa pelo TURN.</summary>
+    public Func<Task<string>>? IceProvider { get; set; }
+
+    // ── v6.6: miniatura (você foi para um canal de texto assistindo uma tela) ──
+    readonly HashSet<string> _watching = new();
+    readonly System.Windows.Forms.Timer _dragTimer = new() { Interval = 15 };
+    Point _dragCursor, _dragOrigin;
+    /// <summary>Está assistindo a tela de alguém agora.</summary>
+    public bool IsWatchingScreen => _watching.Count > 0;
+    /// <summary>A tela está numa janela flutuante do próprio navegador (por cima de tudo) — a miniatura do app não precisa aparecer.</summary>
+    public bool NativePipActive { get; private set; }
+    /// <summary>Miniatura: duplo clique ou botão "voltar para a sala".</summary>
+    public event Action? PipReturnRequested;
+    /// <summary>Miniatura: X (continua assistindo na sala).</summary>
+    public event Action? PipCloseRequested;
+    /// <summary>A miniatura foi arrastada (posição nova já aplicada) ou a janela flutuante abriu/fechou.</summary>
+    public event Action? PipChanged;
+    /// <summary>Liga/desliga o modo miniatura da página (só a tela, com a barrinha).</summary>
+    public void SetPip(bool on) => Post(new { type = "pip", on });
+
+    /// <summary>Arrastar a miniatura pela barrinha da página: segue o mouse enquanto o botão estiver apertado.</summary>
+    void StartPipDrag()
+    {
+        if (Parent == null || Dock != DockStyle.None) return;
+        _dragCursor = Cursor.Position; _dragOrigin = Location;
+        _dragTimer.Start();
+    }
+
+    void PipDragTick()
+    {
+        if (Parent == null || (GetAsyncKeyState(SystemInformation.MouseButtonsSwapped ? 0x02 : 0x01) & 0x8000) == 0)
+        {
+            _dragTimer.Stop(); PipChanged?.Invoke(); return;
+        }
+        var c = Cursor.Position;
+        var host = Parent.ClientSize;
+        int x = Math.Clamp(_dragOrigin.X + c.X - _dragCursor.X, 0, Math.Max(0, host.Width - Width));
+        int y = Math.Clamp(_dragOrigin.Y + c.Y - _dragCursor.Y, 0, Math.Max(0, host.Height - Height));
+        if (x != Left || y != Top) Location = new Point(x, y);
+    }
+
+    public LiveRoomForm(VoiceConnectInfo info, string myName, string? myAvatar)
+    {
+        _info = info; _myName = myName; _myAvatar = myAvatar;
+        Text = $"{info.ChannelName} • VYRON"; BackColor = Color.Black;
+        _fallback.Font = ModernTheme.F(11f);
+        Controls.Add(_web); Controls.Add(_fallback);
+        _pttTimer.Tick += (_, _) => PushToTalkTick();
+        _dragTimer.Tick += (_, _) => PipDragTick();   // v6.6
+        AppSettings.Changed += OnSettingsChanged;
+        HandleCreated += async (_, _) => await InitAsync();
+        FormClosing += (_, _) => Shutdown();
+    }
+
+    // ── WebView2 ───────────────────────────────────────────────
+    static string RoomDir()
+    {
+        var dir = MessageView.WebDir();
+        using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("room.html")
+            ?? throw new InvalidOperationException("Recurso room.html não encontrado no executável.");
+        using var r = new StreamReader(s, Encoding.UTF8);
+        var html = MessageView.Themed(r.ReadToEnd());
+        var path = Path.Combine(dir, "room.html");
+        try { if (!File.Exists(path) || File.ReadAllText(path, Encoding.UTF8) != html) File.WriteAllText(path, html, Encoding.UTF8); }
+        catch (IOException) { }
+        return dir;
+    }
+
+    async Task InitAsync()
+    {
+        try
+        {
+            if (!await WebVendor.EnsureAsync(_info.Vendor)) throw new InvalidOperationException("Não foi possível baixar a biblioteca de voz do servidor VYRON.");
+            if (_closed) return;
+            var env = await MessageView.SharedEnvironment();
+            await _web.EnsureCoreWebView2Async(env);
+            if (_closed) return;
+            var core = _web.CoreWebView2;
+            core.Settings.AreDefaultContextMenusEnabled = false;
+            core.Settings.AreDevToolsEnabled = System.Diagnostics.Debugger.IsAttached;
+            core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+            core.Settings.IsStatusBarEnabled = false;
+            core.Settings.IsZoomControlEnabled = false;
+            core.Settings.AreHostObjectsAllowed = false;
+            core.SetVirtualHostNameToFolderMapping(PageHost, RoomDir(), CoreWebView2HostResourceAccessKind.Deny);
+            core.PermissionRequested += (_, e) =>
+            {
+                bool ours = e.Uri.StartsWith($"https://{PageHost}/", StringComparison.OrdinalIgnoreCase);
+                bool allowed = e.PermissionKind is CoreWebView2PermissionKind.Microphone or CoreWebView2PermissionKind.Autoplay
+                               || (_info.Video && e.PermissionKind == CoreWebView2PermissionKind.Camera);   // v5.10
+                e.State = ours && allowed ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
+                e.Handled = true;
+            };
+            core.NewWindowRequested += (_, e) => e.Handled = true;
+            core.NavigationStarting += (_, e) =>
+            {
+                if (e.Uri.StartsWith($"https://{PageHost}/", StringComparison.OrdinalIgnoreCase) || (_closed && e.Uri == "about:blank")) return;
+                e.Cancel = true;
+            };
+            core.WebMessageReceived += OnWebMessage;
+            core.Navigate($"https://{PageHost}/room.html");
+        }
+        catch (Exception ex)
+        {
+            if (_closed || IsDisposed) return;
+            ErrorReporter.Capture("erro", "livekit:abrir", ex);   // v5.6
+            _web.Visible = false;
+            _fallback.Text = "Não foi possível entrar na sala de voz.\n\n" + ex.Message;
+            _fallback.Visible = true;
+            ConnectFailed?.Invoke(ex.Message);
+        }
+    }
+
+    void Post(object message)
+    {
+        if (_closed || IsDisposed) return;
+        var json = JsonSerializer.Serialize(message);
+        try
+        {
+            if (_ready && _web.CoreWebView2 != null) _web.CoreWebView2.PostWebMessageAsJson(json);
+            else _pending.Enqueue(json);
+        }
+        catch { }
+    }
+
+    // ── mensagens da página ────────────────────────────────────
+    async void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        try
+        {
+            var d = JsonNode.Parse(e.WebMessageAsJson);
+            switch ((string?)d?["type"])
+            {
+                case "ready": await SendInit((bool?)d!["livekit"] == true); break;
+                case "participants": OnParticipants(d!["list"] as JsonArray); break;
+                case "screenPicking":   // v6.3: a janela de escolher a tela aparece por cima do app, já na frente
+                    { var f = TopLevel ? this : Parent?.FindForm(); if (f != null) { if (f.WindowState == FormWindowState.Minimized) f.WindowState = FormWindowState.Normal; f.Activate(); } _web.Focus(); }
+                    break;
+                case "speaking":
+                    var ids = (d!["ids"] as JsonArray)?.Select(x => (string?)x ?? "").Where(x => x.Length > 0).ToList() ?? new();
+                    SpeakingChanged?.Invoke(ids);
+                    break;
+                case "needAvatar": await SendAvatar((string?)d!["identity"] ?? "", (string?)d["avatarUrl"]); break;
+                case "tileMenu":
+                    if (MainForm.ParseUserId((string?)d!["identity"] ?? "") is int uid)
+                        TileMenuRequested?.Invoke(uid, new Point((int?)d["x"] ?? Cursor.Position.X, (int?)d["y"] ?? Cursor.Position.Y));
+                    break;
+                case "mic": MicStateChanged?.Invoke((bool?)d!["muted"] == true || (bool?)d["deaf"] == true); break;
+                case "wantVideo": VideoRequested?.Invoke((string?)d!["kind"] == "screen" ? "screen" : "camera"); break;
+                case "hangup": DisconnectRequested?.Invoke(); break;
+                case "openPremium": PremiumRequested?.Invoke(); break;   // v6.0
+                // v5.10: câmera e tela no servidor próprio
+                case "media":
+                    MediaStateChanged?.Invoke((bool?)d!["video"] == true, (bool?)d["screen"] == true);
+                    if ((bool?)d["screen"] == true) ScreenAudioSources.HideShareBarSoon();   // v5.11.1: sem a barrinha "Parar compartilhamento / Ocultar"
+                    break;
+                case "watch":
+                {
+                    var who = (string?)d!["identity"] ?? ""; bool on = (bool?)d["on"] == true;
+                    if (on) _watching.Add(who); else _watching.Remove(who);   // v6.6: para a miniatura
+                    WatchingChanged?.Invoke(who, on);
+                    break;
+                }
+                // v6.6: miniatura e janela flutuante
+                case "pipReturn": PipReturnRequested?.Invoke(); break;
+                case "pipClose": PipCloseRequested?.Invoke(); break;
+                case "pipDrag": StartPipDrag(); break;
+                case "nativePip": NativePipActive = (bool?)d!["on"] == true; PipChanged?.Invoke(); break;
+                case "screenQuality":   // v5.11: qualidade escolhida antes/durante a transmissão fica salva
+                {
+                    var q = ScreenQuality.Get((string?)d!["id"]);
+                    if (AppSettings.Current.ScreenQuality != q.Id) { var st = AppSettings.Current.Clone(); st.ScreenQuality = q.Id; AppSettings.Save(st); }
+                    break;
+                }
+                case "shareAudio":
+                {
+                    bool on = (bool?)d!["on"] == true;
+                    if (AppSettings.Current.ShareScreenAudio != on) { var st = AppSettings.Current.Clone(); st.ShareScreenAudio = on; AppSettings.Save(st); }
+                    break;
+                }
+                case "videoCheck":
+                {
+                    int id = (int?)d!["id"] ?? 0;
+                    (bool ok, string reason, bool canTencent, bool upgrade) r = (true, "", true, false);
+                    if (VideoCheck != null) { try { r = await VideoCheck((string?)d["kind"]); } catch { r = (true, "", true, false); } }   // sem resposta: deixa tentar
+                    Post(new { type = "videoOk", id, ok = r.ok, reason = r.reason, canTencent = r.canTencent, upgrade = r.upgrade });
+                    break;
+                }
+                case "screenAudio": if ((bool?)d!["on"] == true) StartScreenAudio(d); else StopScreenAudio(); break;
+                case "failed":
+                    if (_closed) break;
+                    ErrorReporter.Report("livekit", "Não conectou ao servidor de mídia: " + ((string?)d!["message"] ?? "erro desconhecido"), (string?)d["name"], kind: "Conexão");
+                    ConnectFailed?.Invoke((string?)d["message"] ?? "erro desconhecido");
+                    break;
+                case "disconnected":
+                    // o servidor de mídia derrubou de vez (a moderação "desconectar" chega também pelo SignalR)
+                    if (_closed) break;
+                    // v5.6: queda de rede → a janela principal reconecta (antes: você saía da sala).
+                    // Tirado pelo servidor: se foi um moderador, o aviso chega pelo tempo real e fecha a sala antes de reconectar.
+                    bool kicked = (bool?)d!["kicked"] == true;
+                    // v6.18: motivo 2 (DUPLICATE_IDENTITY) = a mesma conta entrou nesta sala em outro aparelho (app, web, outro PC).
+                    // Não é queda: sai sem voltar sozinho (antes os dois aparelhos ficavam se derrubando e a sala ia para o Tencent).
+                    bool elsewhere = !kicked && (string?)d["reason"] == "2";
+                    if (kicked) ErrorReporter.Crumb("livekit", "removido da sala pelo servidor");
+                    else if (elsewhere) ErrorReporter.Crumb("livekit", "a mesma conta entrou nesta sala em outro aparelho");
+                    else ErrorReporter.Report("livekit", "Conexão com o servidor de mídia caiu (motivo " + ((string?)d["reason"] ?? "?") + ")", kind: "Queda");
+                    if (Dropped != null) Dropped.Invoke(kicked ? "removido pelo servidor" : elsewhere ? ElsewhereReason : (string?)d["reason"] ?? "");
+                    else if (!kicked) DisconnectRequested?.Invoke();
+                    break;
+                case "log": ErrorReporter.Crumb("livekit", (string?)d!["text"] ?? ""); break;   // v5.6
+                case "jsError": ErrorReporter.FromPage("room.html", d!); break;               // v5.6
+            }
+        }
+        catch { }
+    }
+
+    bool _initStarted;
+    async Task SendInit(bool hasLiveKit)
+    {
+        if (_ready || _initStarted) return;   // v5.6: um "ready" repetido não abre duas conexões
+        _initStarted = true;
+        if (!hasLiveKit)
+        {
+            if (!_closed) ConnectFailed?.Invoke("A biblioteca de voz não carregou.");
+            return;
+        }
+        var avatar = await P2PCallForm.AvatarData(_myAvatar);
+        // v5.6: TURN do servidor (no máximo 4 s esperando; sem ele a sala tenta do jeito de antes)
+        JsonNode? ice = null;
+        if (IceProvider != null)
+        {
+            try
+            {
+                var t = IceProvider();
+                _ = t.ContinueWith(x => _ = x.Exception, TaskContinuationOptions.OnlyOnFaulted);   // demorou e falhou depois: não vira "erro não tratado"
+                if (await Task.WhenAny(t, Task.Delay(4000)) == t) ice = JsonNode.Parse(await t)?["iceServers"];
+            }
+            catch (Exception ex) { ErrorReporter.Crumb("livekit", "sem TURN: " + ex.Message); }
+        }
+        if (_closed || IsDisposed) return;
+        _ready = true;
+        var init = new JsonObject
+        {
+            ["type"] = "init",
+            ["me"] = JsonSerializer.SerializeToNode(new { id = ClientSession.UserId, name = _myName, identity = _info.Identity, avatar }),
+            ["url"] = _info.Url,
+            ["token"] = _info.Token,
+            ["settings"] = JsonSerializer.SerializeToNode(PageSettings()),
+            ["muted"] = InitialMicMuted || InitialDeafened,
+            ["deaf"] = InitialDeafened,
+            ["serverMute"] = _serverMute,
+            ["serverDeaf"] = _serverDeaf,
+            ["ice"] = ice?.DeepClone(),
+            ["hasCamera"] = CameraProbe.HasCamera(),   // v5.8.1: sem câmera instalada o botão fica bloqueado
+            ["video"] = _info.Video,                                                         // v5.10
+            ["quality"] = JsonSerializer.SerializeToNode(ScreenQuality.Get(AppSettings.Current.ScreenQuality).ToPage()),
+            ["shareAudio"] = AppSettings.Current.ShareScreenAudio && ScreenAudioCapture.IsSupported,
+            ["audioCapable"] = ScreenAudioCapture.IsSupported,                                // v5.11
+            ["ent"] = _info.Ent == null ? null : JsonSerializer.SerializeToNode(new { camera = _info.Ent.Camera, screen = _info.Ent.Screen, maxQuality = _info.Ent.MaxQuality, watchHQ = _info.Ent.WatchHQ, plansOn = _info.Ent.PlansOn }),   // v6.0
+            ["qualities"] = JsonSerializer.SerializeToNode(ScreenQuality.All.Select(q => new { id = q.Id, label = q.Label, hint = q.Hint, w = q.Width, h = q.Height, fps = q.Fps, kbps = q.Kbps }).ToArray()),
+        };
+        try { _web.CoreWebView2.PostWebMessageAsJson(init.ToJsonString()); } catch { }
+        while (_pending.Count > 0) { try { _web.CoreWebView2.PostWebMessageAsJson(_pending.Dequeue()); } catch { } }
+        ApplyPtt();
+    }
+
+    void OnParticipants(JsonArray? list)
+    {
+        var seen = new HashSet<int>();
+        foreach (var p in list ?? new JsonArray())
+        {
+            var identity = (string?)p?["identity"] ?? "";
+            if (MainForm.ParseUserId(identity) is not int uid) continue;
+            seen.Add(uid);
+            if (!_identities.ContainsKey(uid))
+            {
+                _identities[uid] = identity;
+                // v5.5: volume / silenciar salvos de outras vezes
+                if (!_volumes.ContainsKey(uid) && UserAudioPrefs.Volume(uid) is int saved) _volumes[uid] = Math.Clamp(saved, 0, MaxVolume);
+                if (UserAudioPrefs.Muted(uid)) _mutedForMe.Add(uid);
+                RemoteJoined?.Invoke(identity);
+                // o que você escolheu para essa pessoa vale também depois de reconectar
+                if (_volumes.TryGetValue(uid, out var v)) Post(new { type = "volume", identity, v });
+                if (_mutedForMe.Contains(uid)) Post(new { type = "mutedForMe", identity, on = true });
+                if (_peerDeaf.Contains(uid)) Post(new { type = "peerDeaf", identity, on = true });
+            }
+        }
+        foreach (var gone in _identities.Keys.Where(k => !seen.Contains(k)).ToList()) _identities.Remove(gone);
+    }
+
+    /// <summary>v5.10: som da tela transmitida — só os programas da janela/monitor escolhido no seletor.</summary>
+    void StartScreenAudio(JsonNode? d)
+    {
+        if (_closed || _screenAudio != null) return;
+        if (!ScreenAudioCapture.IsSupported) { Post(new { type = "screenAudioFailed", message = "Transmitir o som do PC precisa do Windows 10 versão 2004 ou mais novo." }); return; }
+        var cap = new ScreenAudioCapture();
+        cap.PcmReady += (data, len, rate) => { if (!_closed && _ready) WebPcm.Send(_web.CoreWebView2, data, len, rate, Post); };   // v6.12: memória compartilhada
+        cap.Failed += msg => { if (!ReferenceEquals(_screenAudio, cap)) return; StopScreenAudio(); Post(new { type = "screenAudioFailed", message = "Não foi possível capturar o som do PC: " + msg }); };
+        _screenAudio = cap;
+        string surface = (string?)d?["surface"] ?? "", label = (string?)d?["label"] ?? "";
+        int w = (int?)d?["width"] ?? 0, h = (int?)d?["height"] ?? 0;
+        if (surface == "window" || label.StartsWith("window:", StringComparison.Ordinal))
+        {
+            var hwnd = ScreenAudioSources.WindowForDisplayMedia(label);
+            if (hwnd != IntPtr.Zero) cap.StartWindow(hwnd); else cap.StartEverythingButSelf();
+        }
+        else
+        {
+            var mon = ScreenAudioSources.MonitorForDisplayMedia(label, w, h);
+            if (mon != IntPtr.Zero) cap.StartMonitor(() => ScreenAudioSources.ForMonitorHandle(mon)); else cap.StartEverythingButSelf();
+        }
+        ErrorReporter.Crumb("livekit", "som da tela: " + cap.Description);
+    }
+
+    void StopScreenAudio()
+    {
+        var cap = _screenAudio; _screenAudio = null;
+        cap?.Dispose();
+    }
+
+    async Task SendAvatar(string identity, string? avatarUrl)
+    {
+        if (identity.Length == 0) return;
+        string? url = avatarUrl;
+        if (ResolveUser != null) { try { url = ResolveUser(identity).Avatar ?? url; } catch { } }
+        var data = await P2PCallForm.AvatarData(url);
+        if (data != null) Post(new { type = "avatar", identity, data });
+    }
+
+    // ── configurações de voz ───────────────────────────────────
+    static object PageSettings()
+    {
+        var s = AppSettings.Current;
+        return new
+        {
+            micName = P2PCallForm.DeviceName(TXMediaDeviceType.TXMediaDeviceTypeMic, s.MicDevice),
+            speakerName = P2PCallForm.DeviceName(TXMediaDeviceType.TXMediaDeviceTypeSpeaker, s.SpeakerDevice),
+            ns = s.NoiseSuppression, aec = s.EchoCancellation, agc = s.AutoGain,
+            ai = s.AiNoiseSuppression && WebVendor.HasAi,
+            inVol = s.InputVolume, outVol = s.OutputVolume, ptt = s.PushToTalk,
+            gate = s.NoiseGate, gateAuto = s.NoiseGateAuto, gateDb = s.NoiseGateDb
+        };
+    }
+
+    void OnSettingsChanged()
+    {
+        if (IsDisposed) return;
+        void apply() { Post(new { type = "settings", settings = PageSettings() }); ApplyPtt(); }
+        if (InvokeRequired) BeginInvoke(apply); else apply();
+    }
+
+    void ApplyPtt()
+    {
+        _pttOpen = false; _pttUp = DateTime.MinValue;
+        if (AppSettings.Current.PushToTalk) _pttTimer.Start(); else _pttTimer.Stop();
+        Post(new { type = "ptt", open = false });
+    }
+
+    void PushToTalkTick()
+    {
+        var s = AppSettings.Current;
+        if (!s.PushToTalk) return;
+        bool down = (GetAsyncKeyState(s.PushToTalkKey) & 0x8000) != 0;
+        if (down)
+        {
+            _pttUp = DateTime.MinValue;
+            if (!_pttOpen) { _pttOpen = true; Post(new { type = "ptt", open = true }); }
+        }
+        else if (_pttOpen)
+        {
+            if (_pttUp == DateTime.MinValue) _pttUp = DateTime.UtcNow;
+            else if ((DateTime.UtcNow - _pttUp).TotalMilliseconds >= s.PushToTalkReleaseMs) { _pttOpen = false; _pttUp = DateTime.MinValue; Post(new { type = "ptt", open = false }); }
+        }
+    }
+
+    // ── ICallSurface ───────────────────────────────────────────
+    public void SetMicMuted(bool muted) => Post(new { type = "mute", muted });
+    public void SetDeafened(bool deafened) => Post(new { type = "deafen", deaf = deafened });
+    public void Disconnect() { Shutdown(); if (!IsDisposed) Close(); }
+
+    // ── IServerRoom ────────────────────────────────────────────
+    public bool HasUser(int userId) => _identities.ContainsKey(userId);
+    public bool IsMutedForMe(int userId) => _mutedForMe.Contains(userId);
+    public void SetMutedForMe(int userId, bool mute)
+    {
+        if (mute) _mutedForMe.Add(userId); else _mutedForMe.Remove(userId);
+        UserAudioPrefs.SetMuted(userId, mute);   // v5.5
+        if (_identities.TryGetValue(userId, out var identity)) Post(new { type = "mutedForMe", identity, on = mute });
+    }
+    /// <summary>v5.0.1: no servidor próprio o volume passa por um amplificador (até 200%).</summary>
+    public int MaxVolume => 200;
+    public int VolumeFor(int userId) => _volumes.TryGetValue(userId, out var v) ? v : 100;
+    public void SetVolumeFor(int userId, int volume)
+    {
+        _volumes[userId] = Math.Clamp(volume, 0, MaxVolume);
+        UserAudioPrefs.SetVolume(userId, _volumes[userId]);   // v5.5
+        if (_identities.TryGetValue(userId, out var identity)) Post(new { type = "volume", identity, v = _volumes[userId] });
+    }
+    public void SetServerModeration(bool mute, bool deaf, string by)
+    {
+        bool changed = mute != _serverMute || deaf != _serverDeaf;
+        _serverMute = mute; _serverDeaf = deaf;
+        var who = string.IsNullOrWhiteSpace(by) ? "um moderador" : by;
+        // sem "por quem" = o servidor só repetiu o estado ao (re)entrar na sala: não precisa avisar de novo
+        string? note = !changed || string.IsNullOrWhiteSpace(by) ? null : deaf ? $"Você foi ensurdecido no servidor por {who}" : mute ? $"Você foi silenciado no servidor por {who}" : "Um moderador liberou sua voz";
+        Post(new { type = "serverMod", mute, deaf, note });
+    }
+    public void SetUserDeafened(int userId, bool deafened)
+    {
+        if (deafened) _peerDeaf.Add(userId); else _peerDeaf.Remove(userId);
+        if (_identities.TryGetValue(userId, out var identity)) Post(new { type = "peerDeaf", identity, on = deafened });
+    }
+    /// <summary>No servidor próprio cada sala é isolada pelo passe de entrada: ninguém de outra sala chega aqui.</summary>
+    public void RecheckForeign() { }
+
+    void Shutdown()
+    {
+        if (_closed) return;
+        _closed = true;
+        AppSettings.Changed -= OnSettingsChanged;
+        _pttTimer.Stop();
+        _dragTimer.Stop();   // v6.6
+        StopScreenAudio();   // v5.10
+        try { _web.CoreWebView2?.PostWebMessageAsJson("{\"type\":\"leave\"}"); } catch { }
+        try { _web.CoreWebView2?.Navigate("about:blank"); } catch { }   // solta o microfone na hora
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { Shutdown(); _pttTimer.Dispose(); _web.Dispose(); }
+        base.Dispose(disposing);
+    }
+}

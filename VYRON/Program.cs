@@ -1,0 +1,27 @@
+using Velopack;
+
+namespace Vyron;
+
+internal static class Program
+{
+    [STAThread]
+    static void Main()
+    {
+        // v3.4: precisa ser a primeira coisa do app — o instalador/atualizador (Velopack) chama o .exe
+        // com argumentos especiais na instalação, atualização e desinstalação.
+        VelopackApp.Build().Run();
+
+        // v5.6: captura de erros (antes de criar qualquer janela) — erros viram relatório em vez de fechar o app
+        ErrorReporter.Install();
+
+        ServerConfig.Choose();   // v6.13: só o domínio (o antigo saiu); já descobre o IP (DNS do Windows ou o seguro)
+        ApplicationConfiguration.Initialize();
+        ModernTheme.ApplyTheme(AppSettings.Current.Theme);   // v3.9: tema VYRON escolhido (antes de abrir qualquer janela)
+        ThemeSync.ApplyAtStartup();                          // v6.1: visual Premium da conta (cores e fonte), por cima do tema
+        // v4.0: entra direto se a conta foi lembrada neste computador e abre a janela só depois de carregar tudo
+        Application.Run(new StartupContext());
+        try { TrtcEngine.Shutdown(); }   // v3.8: a instância do TRTC vive enquanto o app estiver aberto
+        catch (Exception ex) { ErrorReporter.Capture("erro", "fechar TRTC", ex); }
+        ErrorReporter.Shutdown();   // v5.6: grava/manda os relatórios que faltam
+    }
+}

@@ -1,0 +1,41 @@
+VYRON v6.5 — Várias VPS de voz, com prioridade para o Premium
+=============================================================
+
+VOZ EM VÁRIAS VPS (guia: INFRA-3VPS.md, seção 9)
+- O servidor aceita quantas VPS de voz (LiveKit) você quiser. Cada sala fica inteira numa VPS (todo mundo se ouve);
+  sala nova vai para a VPS mais folgada (pessoas, CPU e rede, pelo agente de uso de cada VPS).
+- Uma VPS caiu: as salas dela passam sozinhas para outra e quem está nelas reconecta em 1–2 s (app e web).
+  Funciona também com o app 6.4 (ele já entendia o aviso "VoiceRefresh").
+- Depois de reiniciar, o servidor descobre em que VPS cada sala com gente já estava (ninguém cai numa sala partida).
+  A guarda das salas tira quem ficou numa VPS que não é mais a da sala (antes pede para o app reconectar sozinho).
+- Câmera/tela no servidor próprio: se a VPS de voz da sala passar do limite, a sala vai para o Tencent (como já era
+  com a VPS única), agora medindo a VPS certa.
+- Moderação (silenciar, ensurdecer, desconectar) vai direto para a VPS da sala.
+
+PRIORIDADE DO PREMIUM
+- Reserva do Premium (painel › Configurações, padrão 20%): os últimos 20% de cada VPS de voz (pessoas, CPU e rede)
+  só recebem Premium. O Grátis entra enquanto sobra; sem lugar, recebe "servidores de voz cheios, tente em instantes"
+  (no app, com o botão "Conhecer o Premium").
+- Premium abrindo sala nova sem lugar em nenhuma VPS: a sala abre no Tencent do VYRON (se o plano dele permitir) e volta
+  sozinha para o servidor próprio quando abrir lugar.
+- Ninguém é tirado de uma sala para dar lugar a outro; quem já está numa sala sempre consegue voltar para ela.
+- VPS "só Premium" (opcional): salas de Premium vão primeiro para ela; o TURN dela (chamadas de DM) só vai para o Premium.
+- Com os planos desligados, todos contam como Premium (sem diferença).
+- Janela de planos (app e web), Ajuda e Termos explicam a prioridade.
+
+PAINEL
+- Uso das VPS › Servidores de voz: cada VPS com situação ("recebendo todos", "só Premium agora", "cheio", "fora do ar"),
+  pessoas, salas e ocupação. Ajustes na hora, sem reiniciar: "Não receber salas novas" (para tirar/trocar uma VPS sem
+  cortar ninguém), "Só Premium" e máximo de pessoas.
+- Configurações › Prioridade do Premium: a reserva (0–90%).
+
+CLUSTER.SH
+- media-add --ip IP [--name midia2] [--domain media2.SEU-DOMINIO] [--max 300] [--premium]: cria a VPS de voz extra
+  (chaves da rede privada 10.66.0.4, .5...). Na VPS nova: cluster.sh media 4. Depois: cluster.sh app.
+- media-remove NOME e media-list.
+- O app passa a escrever LiveKit__Name/MaxPeople/PremiumOnly e LiveKit__Nodes__N__* em /etc/vyron.env, e
+  Rtc__PremiumTurnUrls__N para o TURN das VPS "só Premium".
+- A rede privada (WireGuard) e o firewall incluem as VPS de voz extras. O "init" de novo não perde as extras.
+
+VERSÕES
+- App 6.5.0 • servidor 6.5.0 • web 6.5.0-web.

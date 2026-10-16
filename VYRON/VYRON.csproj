@@ -1,0 +1,107 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- v4.0: tudo com o nome VYRON (VYRON.exe) -->
+    <AssemblyName>VYRON</AssemblyName>
+    <RootNamespace>Vyron</RootNamespace>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <LangVersion>12.0</LangVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <!-- v3.4: versão usada pelo instalador/atualizador (o script publish-release.ps1 troca na hora de publicar) -->
+    <Version>6.21.0</Version>
+    <!-- v3.9: marca VYRON (nome no Gerenciador de Tarefas, propriedades do .exe e atalhos) -->
+    <Product>VYRON</Product>
+    <AssemblyTitle>VYRON</AssemblyTitle>
+    <Company>VYRON</Company>
+    <!-- v3.8: ícone do .exe (atalho da Área de Trabalho/Menu Iniciar e barra de tarefas) -->
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <!-- v3.6: Release sem .pdb (menos informação para quem tenta ler o código) -->
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <!-- v3.6: ofuscação ligada pelo publish-release.ps1 (-p:Obfuscate=true); desligada no Visual Studio -->
+    <Obfuscate Condition="'$(Obfuscate)' == ''">false</Obfuscate>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="TRTCSDK\Plugins\x86_64\*.dll">
+      <Link>%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+  <ItemGroup>
+    <!-- v2.9: página da lista de mensagens (MessageView) -->
+    <EmbeddedResource Include="Web\chat.html" LogicalName="chat.html" />
+    <EmbeddedResource Include="Web\voicemsg.js" LogicalName="voicemsg.js" />   <!-- v6.21: igual a VYRON.Server/wwwroot/shared/voicemsg.js -->
+    <!-- v4.1: chamada de DM em P2P (WebRTC) -->
+    <EmbeddedResource Include="Web\call.html" LogicalName="call.html" />
+    <EmbeddedResource Include="Web\room.html" LogicalName="room.html" />
+    <EmbeddedResource Include="Web\screenaudio.html" LogicalName="screenaudio.html" />
+    <!-- v3.8: o mesmo ícone para as janelas e a bandeja -->
+    <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="DotNetZip" Version="1.16.0" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="8.0.10" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+    <!-- v3.4: instalador (Setup.exe) e atualização automática -->
+    <PackageReference Include="Velopack" Version="0.0.*" />
+    <!-- v4.0: "manter conectado" — token salvo criptografado com o DPAPI do Windows -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+  </ItemGroup>
+  <!--
+    v3.6 — Ofuscação com Obfuscar (ferramenta "obfuscar.console", instalada pelo publish-release.ps1).
+    Roda logo depois de compilar e ANTES do ReadyToRun/cópia da publicação, então o app publicado
+    já sai ofuscado e pré-compilado. Não renomeia propriedades (JSON da API/SignalR depende delas),
+    pula os tipos marcados com [Obfuscation(Exclude = true)] e o código do SDK do TRTC.
+  -->
+  <Target Name="TrtcObfuscate" AfterTargets="CoreCompile" Condition="'$(Obfuscate)' == 'true' And '$(Configuration)' == 'Release'">
+    <PropertyGroup>
+      <_ObfIn>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)</_ObfIn>
+      <_ObfIn>$(_ObfIn.TrimEnd('\'))</_ObfIn>
+      <_ObfDir>$(_ObfIn)\obfuscar</_ObfDir>
+      <_ObfAsm>@(IntermediateAssembly->'%(FullPath)')</_ObfAsm>
+      <_ObfMarker>$(_ObfDir)\ofuscado.marker</_ObfMarker>
+      <_ObfNeeded>true</_ObfNeeded>
+      <_ObfNeeded Condition="Exists('$(_ObfMarker)') And $([System.IO.File]::GetLastWriteTimeUtc('$(_ObfMarker)').Ticks) &gt;= $([System.IO.File]::GetLastWriteTimeUtc('$(_ObfAsm)').Ticks)">false</_ObfNeeded>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_ObfNeeded)' == 'true'">
+      <_ObfRefDir Include="@(ReferencePath->'%(RootDir)%(Directory)')" />
+    </ItemGroup>
+    <RemoveDuplicates Inputs="@(_ObfRefDir)" Condition="'$(_ObfNeeded)' == 'true'">
+      <Output TaskParameter="Filtered" ItemName="_ObfRefDirs" />
+    </RemoveDuplicates>
+    <PropertyGroup Condition="'$(_ObfNeeded)' == 'true'">
+      <_ObfConfig>&lt;Obfuscator&gt;;
+  &lt;Var name="InPath" value="$(_ObfIn)" /&gt;;
+  &lt;Var name="OutPath" value="$(_ObfDir)" /&gt;;
+  &lt;Var name="KeepPublicApi" value="false" /&gt;;
+  &lt;Var name="HidePrivateApi" value="true" /&gt;;
+  &lt;Var name="RenameProperties" value="false" /&gt;;
+  &lt;Var name="RenameEvents" value="true" /&gt;;
+  &lt;Var name="RenameFields" value="true" /&gt;;
+  &lt;Var name="UseUnicodeNames" value="true" /&gt;;
+  &lt;Var name="HideStrings" value="true" /&gt;;
+  &lt;Var name="OptimizeMethods" value="true" /&gt;;
+  &lt;Var name="SuppressIldasm" value="true" /&gt;;
+  @(_ObfRefDirs->'&lt;AssemblySearchPath path="%(Identity)" /&gt;');
+  &lt;Module file="$(_ObfAsm)"&gt;;
+    &lt;SkipNamespace name="trtc" /&gt;;
+    &lt;SkipNamespace name="liteav" /&gt;;
+    &lt;SkipNamespace name="tencentyun" /&gt;;
+  &lt;/Module&gt;;
+&lt;/Obfuscator&gt;</_ObfConfig>
+    </PropertyGroup>
+    <MakeDir Directories="$(_ObfDir)" Condition="'$(_ObfNeeded)' == 'true'" />
+    <WriteLinesToFile File="$(_ObfDir)\obfuscar.xml" Lines="$(_ObfConfig)" Overwrite="true" Condition="'$(_ObfNeeded)' == 'true'" />
+    <Exec Command="obfuscar.console &quot;$(_ObfDir)\obfuscar.xml&quot;" Condition="'$(_ObfNeeded)' == 'true'" />
+    <Copy SourceFiles="$(_ObfDir)\$(TargetFileName)" DestinationFiles="$(_ObfAsm)" Condition="'$(_ObfNeeded)' == 'true'" />
+    <Touch Files="$(_ObfMarker)" AlwaysCreate="true" Condition="'$(_ObfNeeded)' == 'true'" />
+    <Message Importance="high" Text="VYRON: código ofuscado (Obfuscar)." Condition="'$(_ObfNeeded)' == 'true'" />
+  </Target>
+</Project>

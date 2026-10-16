@@ -1,0 +1,125 @@
+using Velopack;
+
+namespace Vyron;
+
+/// <summary>
+/// v3.4 — Atualização automática (Velopack). O app procura versões novas em {ServerConfig.Url}/updates
+/// (pasta Releases do servidor) e baixa em segundo plano.
+/// v5.1 — Baixou: aparece o ícone verde de atualização na barra de cima (ao lado de minimizar). Clicar reinicia e instala.
+/// Se você não clicar, ela é instalada na próxima vez que o app abrir.
+/// Rodando pelo Visual Studio (sem instalar pelo Setup.exe) não faz nada.
+/// </summary>
+internal static class AppUpdater
+{
+    static bool _busy;
+    static UpdateManager? _mgr;
+    static UpdateInfo? _ready;
+
+    /// <summary>Versão já baixada e pronta para instalar (null = nenhuma).</summary>
+    public static string? ReadyVersion => _ready?.TargetFullRelease?.Version?.ToString();
+    /// <summary>Chamado (na thread da janela) quando uma atualização fica pronta.</summary>
+    public static event Action? ReadyChanged;
+
+    public static string CurrentVersion
+    {
+        get
+        {
+            try { var m = new UpdateManager(ServerConfig.UpdatesUrl); if (m.IsInstalled && m.CurrentVersion != null) return m.CurrentVersion.ToString(); } catch { }
+            return Application.ProductVersion.Split('+')[0];
+        }
+    }
+
+    public static async Task CheckAsync(Form owner, bool userAsked = false)
+    {
+        // v5.9.1: se a verificação automática já está rodando e a pessoa pediu, espera ela terminar e procura de novo
+        if (_busy && userAsked) { while (_busy) await Task.Delay(200); if (owner.IsDisposed) return; }
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var mgr = new UpdateManager(ServerConfig.UpdatesUrl);
+            if (!mgr.IsInstalled)
+            {
+                if (userAsked) ModernDialog.ShowInfo(owner, "Atualizações", "Esta cópia não foi instalada pelo Setup.exe, então não se atualiza sozinha.");
+                return;
+            }
+            // v5.4: sempre a última versão publicada — se saiu outra depois da que já foi baixada, troca por ela
+            var info = await mgr.CheckForUpdatesAsync();
+            if (info == null)
+            {
+                if (_ready != null) { if (userAsked) owner.BeginInvoke(new Action(() => Apply(owner))); return; }
+                if (userAsked) ModernDialog.ShowInfo(owner, "Atualizações", $"Você já está na versão mais nova ({CurrentVersion}).");
+                return;
+            }
+            if (_ready != null && info.TargetFullRelease.Version <= _ready.TargetFullRelease.Version)
+            {
+                if (userAsked) owner.BeginInvoke(new Action(() => Apply(owner)));
+                return;
+            }
+            await mgr.DownloadUpdatesAsync(info);
+            _mgr = mgr; _ready = info;
+            if (owner.IsDisposed) return;
+            owner.BeginInvoke(new Action(() =>
+            {
+                ReadyChanged?.Invoke();
+                if (userAsked) Apply(owner);
+            }));
+        }
+        catch (Exception ex)
+        {
+            if (userAsked) ModernDialog.ShowError(owner, "Atualizações", "Não foi possível verificar atualizações: " + ex.Message);
+        }
+        finally { _busy = false; }
+    }
+
+    /// <summary>
+    /// v5.4 — Ao abrir o app (na tela de carregamento): se há versão nova, baixa e reinicia já nela,
+    /// como o Discord. Sem internet ou demorando, segue normal (o aviso aparece depois na barra de cima).
+    /// Retorna true se o app vai reiniciar.
+    /// </summary>
+    public static async Task<bool> UpdateOnStartupAsync(Action<string> status)
+    {
+        try
+        {
+            var mgr = new UpdateManager(ServerConfig.UpdatesUrl);
+            if (!mgr.IsInstalled) return false;
+            status("Procurando atualizações...");
+            var check = mgr.CheckForUpdatesAsync();
+            if (await Task.WhenAny(check, Task.Delay(5000)) != check) return false;   // servidor lento: não segura a abertura
+            var info = await check;
+            if (info == null) return false;
+            var version = info.TargetFullRelease.Version.ToString();
+            status($"Baixando a versão {version}...");
+            var download = mgr.DownloadUpdatesAsync(info, p => status($"Baixando a versão {version}... {p}%"));
+            if (await Task.WhenAny(download, Task.Delay(TimeSpan.FromMinutes(3))) != download) return false;
+            await download;
+            status($"Instalando a versão {version}...");
+            mgr.ApplyUpdatesAndRestart(info);
+            return true;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// Clique no ícone de atualização: antes confere se saiu uma versão ainda mais nova (baixa ela),
+    /// depois confirma e reinicia instalando.
+    /// </summary>
+    public static async void ApplyLatest(Form owner, bool inCall = false)
+    {
+        if (_busy) return;
+        try { await CheckAsync(owner); } catch { }
+        if (owner.IsDisposed) return;
+        Apply(owner, inCall);
+    }
+
+    /// <summary>Confirma e reinicia instalando a versão baixada.</summary>
+    public static void Apply(Form owner, bool inCall = false)
+    {
+        if (_mgr == null || _ready == null) return;
+        var text = $"A versão {ReadyVersion} do VYRON já foi baixada. Reiniciar agora para instalar? Leva poucos segundos." +
+                   (inCall ? "\n\nDepois de reiniciar, você volta sozinho para a sala de voz em que está (chamada de DM não volta)." : "") +
+                   "\n\nSe preferir, ela é instalada na próxima vez que você abrir o app.";
+        if (ModernDialog.Confirm(owner, "Atualização pronta", text, "Reiniciar agora"))
+            _mgr.ApplyUpdatesAndRestart(_ready);
+    }
+}

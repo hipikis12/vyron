@@ -1,0 +1,62 @@
+using System.IO;
+
+namespace Vyron;
+
+/// <summary>
+/// v5.0 — Bibliotecas das páginas de voz (LiveKit e a supressão de ruído com IA RNNoise).
+/// Ficam no servidor VYRON (baixadas pelo server-setup.sh) e o app copia para a pasta local das páginas
+/// (…\AppData\Local\VYRON\web\vendor) só quando a versão muda. A página nunca carrega nada da internet direto.
+/// </summary>
+internal static class WebVendor
+{
+    static readonly SemaphoreSlim Gate = new(1, 1);
+    static readonly string[] Required = { "livekit-client.umd.js" };
+    static readonly string[] Optional = { "rnnoise-worklet.js", "rnnoise.wasm", "rnnoise_simd.wasm" };
+
+    public static string Dir => Path.Combine(MessageView.WebDir(), "vendor");
+
+    /// <summary>Supressão de ruído com IA disponível neste computador?</summary>
+    public static bool HasAi => File.Exists(Path.Combine(Dir, "rnnoise-worklet.js")) && File.Exists(Path.Combine(Dir, "rnnoise.wasm"));
+    public static bool HasLiveKit => File.Exists(Path.Combine(Dir, "livekit-client.umd.js"));
+
+    /// <summary>Garante as bibliotecas na versão do servidor. version null = pergunta ao servidor.</summary>
+    public static async Task<bool> EnsureAsync(string? version = null, bool needLiveKit = true)
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            var api = new ApiClient();
+            if (string.IsNullOrWhiteSpace(version))
+            {
+                try { version = System.Text.Encoding.UTF8.GetString(await api.VendorFile("VERSION")).Trim(); }
+                catch { return needLiveKit ? HasLiveKit : HasAi; }   // servidor antigo ou fora do ar: usa o que já tem
+            }
+            Directory.CreateDirectory(Dir);
+            var stamp = Path.Combine(Dir, "VERSION");
+            bool current = File.Exists(stamp) && File.ReadAllText(stamp).Trim() == version && HasLiveKit;
+            if (!current)
+            {
+                bool all = true;
+                foreach (var f in Required.Concat(Optional))
+                {
+                    try { await Save(api, f); }
+                    catch { all = false; }   // o que já existe continua valendo; tenta de novo na próxima vez
+                }
+                if (all) File.WriteAllText(stamp, version);
+            }
+            return needLiveKit ? HasLiveKit : HasAi;
+        }
+        catch { return needLiveKit ? HasLiveKit : HasAi; }
+        finally { Gate.Release(); }
+    }
+
+    static async Task Save(ApiClient api, string file)
+    {
+        var bytes = await api.VendorFile(file);
+        if (bytes.Length == 0) throw new IOException("arquivo vazio");
+        var path = Path.Combine(Dir, file);
+        var tmp = path + ".tmp";
+        await File.WriteAllBytesAsync(tmp, bytes);
+        File.Move(tmp, path, overwrite: true);
+    }
+}

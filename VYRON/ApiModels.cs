@@ -1,0 +1,136 @@
+namespace Vyron;
+// v3.6: estes tipos viram/vêm de JSON (API e SignalR) — o ofuscador não pode renomear nada neles.
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record AuthResponse(string Token,int UserId,string Username);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record ServerItem(int Id,string Name,string Role,string IconUrl="",int? AfkChannelId=null,int AfkTimeoutMinutes=10);   // v5.2: sala Ausente
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record ChannelItem(int Id,int ServerId,string Name,string Type,bool IsPrivate=false,int? CategoryId=null,int Position=0);
+// v2.8: o servidor envia o autor junto com a mensagem.
+// v3.2: respostas, edição, reações e não lidas
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record ReactionItem(string Emoji,int Count,List<int> UserIds);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record ReplyItem(long Id,int UserId,string AuthorName,string Content);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record UnreadItem(int ServerId,int ChannelId,int Mentions);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record ChatMessage(long Id,int ChannelId,int UserId,string Type,string Content,DateTime CreatedAt,string Username="",string DisplayName="",string AvatarUrl="",
+    long? ReplyToId=null,ReplyItem? Reply=null,DateTime? EditedAt=null,List<ReactionItem>? Reactions=null,DateTime? PinnedAt=null,DateTime? ExpiresAt=null,
+    long? ThreadId=null,int ThreadCount=0,DateTime? ThreadLastAt=null,bool Bot=false)   // v5.7: tópicos e bots
+{
+    public string AuthorName => !string.IsNullOrWhiteSpace(DisplayName) ? DisplayName : !string.IsNullOrWhiteSpace(Username) ? Username : $"Usuário {UserId}";
+}
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record VoiceSession(uint SdkAppId,uint RoomId,string UserId,string UserSig,int ChannelId,string ChannelName,string? PrivateMapKey=null);   // v6.1: PrivateMapKey = o que o Tencent deixa enviar (controle avançado de permissões)
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+/// <summary>v5.0: como entrar na sala agora — "livekit" (só áudio, servidor próprio) ou "trtc" (modo vídeo, Tencent).</summary>
+public record VoiceConnectInfo(string Mode,int ChannelId,string ChannelName,string Identity,string? Url,string? Token,string? Vendor,VoiceSession? Trtc,bool Video=false,PlanInfo? Ent=null,bool OwnTencent=false)   // v5.10: Video = câmera e tela no servidor próprio; v6.0: Ent = o que o plano libera, OwnTencent = servidor com Tencent próprio
+{
+    public bool IsLiveKit => string.Equals(Mode,"livekit",StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(Url) && !string.IsNullOrEmpty(Token);
+}
+
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record AttachmentItem(long Id,long MessageId,string OriginalName,string StoredName,string ContentType,long Size,int DurationMs=0,string Waveform="",bool Once=false,bool Gone=false,List<int>? HeardBy=null);   // v6.21: áudio
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record UploadResult(ChatMessage Message,AttachmentItem Attachment);
+/// <summary>v6.21: alguém ouviu um áudio temporário (Scope "c" canal / "d" DM; RoomId = canal ou conversa).</summary>
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record VoiceHeardEvent(string Scope,long RoomId,long MessageId,long AttachmentId,int UserId,bool Gone);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record RichMessage(long Id,int ChannelId,int UserId,string Type,string Content,DateTime CreatedAt,AttachmentItem? Attachment,string Username="",string DisplayName="",string AvatarUrl="",
+    long? ReplyToId=null,ReplyItem? Reply=null,DateTime? EditedAt=null,List<ReactionItem>? Reactions=null,DateTime? PinnedAt=null,DateTime? ExpiresAt=null,
+    long? ThreadId=null,int ThreadCount=0,DateTime? ThreadLastAt=null,bool Bot=false);   // v5.7
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record MemberItem(int UserId,string Username,string Role,string DisplayName="",string AvatarUrl="",string Status="Offline",List<int>? RoleIds=null,long Permissions=0)
+{
+    public string Name => string.IsNullOrWhiteSpace(DisplayName) ? Username : DisplayName;
+}
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record InviteItem(string Code,DateTime? ExpiresAt,int MaxUses,int Uses,int? ChannelId=null);
+// v2.9: convites para canal/sala
+// v3.0: quem está em cada sala de voz
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record VoiceMemberItem(int ServerId,int ChannelId,int UserId,string Name,string AvatarUrl,bool Muted,bool Deafened,bool Video,bool Streaming,bool ServerMuted=false,bool ServerDeafened=false);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record JoinInviteResult(int ServerId,int? ChannelId,string? ChannelType);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record InvitePreviewItem(string Code,int ServerId,string ServerName,int? ChannelId,string? ChannelName,string? ChannelType,int MemberCount,int OnlineCount,string Inviter,DateTime? ExpiresAt,bool AlreadyMember);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record UserProfileItem(int Id,string Username,string DisplayName,string Bio,string AvatarUrl,string Status);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record SocialUserItem(int Id,string Username,string DisplayName,string Status,string AvatarUrl="");
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record FriendRequestItem(long Id,int UserId,string Username,DateTime CreatedAt,string DisplayName="",bool Incoming=true);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record DmItem(long Id,int OtherUserId,string Username,string LastMessage,DateTime? LastAt,int Unread,string DisplayName="",string AvatarUrl="",string Status="Offline")
+{
+    public string Name => string.IsNullOrWhiteSpace(DisplayName) ? Username : DisplayName;
+}
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record DirectMessageItem(long Id,long ConversationId,int SenderUserId,string Type,string Content,DateTime CreatedAt,
+    long? ReplyToId=null,ReplyItem? Reply=null,DateTime? EditedAt=null,List<ReactionItem>? Reactions=null,AttachmentItem? Attachment=null,DateTime? PinnedAt=null,DateTime? ExpiresAt=null);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record DirectConversationItem(long Id,int User1Id,int User2Id,DateTime CreatedAt);
+// v3.3: busca, notificações
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record SearchResult<T>(int Total,List<T> Messages);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record DirectNotificationItem(long ConversationId,long MessageId,int SenderUserId,string SenderName="",string Preview="");
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record MentionNotificationItem(int ServerId,string ServerName,int ChannelId,string ChannelName,long MessageId,int AuthorId,string AuthorName,string Preview,long? ThreadId=null);   // v5.7: menção dentro de um tópico
+// v3.4: categorias, cargos personalizados e permissões
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record CategoryItem(int Id,int ServerId,string Name,int Position);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record RoleItem(int Id,int ServerId,string Name,string Color,int Position,bool Hoist,long Permissions,int Members=0);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record LayoutEntry(int Id,int? CategoryId,int Position);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record MediaUploadResult(string? AvatarUrl=null,string? IconUrl=null);
+// v5.7: tópicos, emojis do servidor, webhooks e bots
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record ThreadPage(RichMessage Root,List<RichMessage> Messages,bool HasMore);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record ThreadMessageEvent(ChatMessage Message,AttachmentItem? Attachment);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record EmojiItem(int Id,string Name,string Url);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record WebhookItem(int Id,int ChannelId,string Name,DateTime CreatedAt,DateTime? LastUsedAt,string OutgoingUrl,string CommandPrefix,string OutgoingSecret);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record WebhookCreated(WebhookItem Hook,string? Url);
+// v5.8: conta (e-mail e administrador do site)
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record AccountInfo(int UserId,string Username,string Email,bool IsAdmin,DateTime CreatedAt);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record EmailResult(string Email);
+
+/// <summary>Mesmos valores do servidor (Services/ServerPermissionService.cs).</summary>
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+[Flags]
+public enum Perm : long
+{
+    None = 0, ManageChannels = 1, ManageMessages = 2, KickMembers = 4, BanMembers = 8, ModerateVoice = 16, ManageRoles = 32, ManageServer = 64, All = 127
+}
+// v3.5
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record AuditItem(long Id,string Action,string Detail,DateTime CreatedAt,int ActorUserId,string Actor,int? TargetUserId,string? Target);
+// v3.8: cartão de perfil (clique no nome) — Relationship: Self | Friend | Outgoing | Incoming | Blocked | None
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record MutualServerItem(int Id,string Name,string IconUrl="");
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record UserCardItem(int Id,string Username,string DisplayName,string Bio,string AvatarUrl,string Status,DateTime MemberSince,string Relationship,long? RequestId=null,List<MutualServerItem>? MutualServers=null)
+{
+    public string Name => string.IsNullOrWhiteSpace(DisplayName) ? Username : DisplayName;
+}
+
+/// <summary>v6.0: o que o plano da pessoa libera (vem do servidor; ele confere de novo).</summary>
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record PlanInfo(string Plan="premium",bool Camera=true,bool Screen=true,string MaxQuality="1080p30",bool WatchHQ=true,int MaxUploadMB=0,bool CanUseVyronTencent=true,bool Premium=true,DateTime? PremiumUntil=null,bool PlansOn=false,bool Themes=true,bool HideIp=true);   // v6.1: Themes = visual personalizado
+// v6.18: fale com o VYRON (conversa particular com a equipe)
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record FeedbackMsg(long Id,bool FromStaff,string Kind,string KindLabel,string Text,DateTime CreatedAt,string? StaffName=null);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record FeedbackThreadInfo(bool Enabled,string? Name,string? Intro,string? Status,List<FeedbackMsg> Messages);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record FeedbackEvent(int Unread,bool FromStaff);

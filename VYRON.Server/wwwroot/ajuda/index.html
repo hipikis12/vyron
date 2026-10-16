@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0a0b0e">
+<title>Central de ajuda — VYRON</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="/shared/vyron-logo.svg">
+<link rel="apple-touch-icon" href="/shared/apple-touch-icon.png">
+<link rel="stylesheet" href="/shared/vyron.css?v=6210">
+<link rel="stylesheet" href="/shared/docs.css?v=6210">
+</head>
+<body>
+<header class="doc-top"><div class="in">
+  <a class="brand" href="/app/"><div class="logo">V</div><b>VYRON</b></a>
+  <nav><a href="/baixar/">Baixar</a><a href="/ajuda/" class="on">Central de ajuda</a><a href="#bots">Bots</a><a href="/termos/">Termos de uso</a><a href="/app/" class="cta">Abrir o VYRON</a></nav>
+</div></header>
+
+<div class="doc-wrap">
+<aside class="toc">
+  <h4>Guia</h4>
+  <a href="#comecar">Começando</a>
+  <a href="#servidores">Servidores e canais</a>
+  <a href="#cargos" class="sub">Cargos e permissões</a>
+  <a href="#mensagens">Mensagens</a>
+  <a href="#formatacao" class="sub">Formatação</a>
+  <a href="#topicos" class="sub">Tópicos</a>
+  <a href="#busca" class="sub">Busca e fixadas</a>
+  <a href="#emojis">Emojis do servidor</a>
+  <a href="#arquivos">Arquivos e imagens</a>
+  <a href="#voz">Voz, vídeo e tela</a>
+  <a href="#planos">💎 Planos e Premium</a>
+  <a href="#tencent">☁️ Tencent próprio (passo a passo)</a>
+  <a href="#amigos">Amigos e mensagens diretas</a>
+  <a href="#conta">Conta e privacidade</a>
+  <a href="#moderacao">🛡️ Moderação e segurança</a>
+  <a href="#apoio" class="sub">💛 Precisa de apoio?</a>
+  <a href="#novidades">📣 Novidades do VYRON</a>
+  <a href="#fale" class="sub">💬 Fale com o VYRON</a>
+  <a href="#atalhos">Atalhos</a>
+  <h4 style="margin-top:16px">Bots e integrações</h4>
+  <a href="#bots">Visão geral</a>
+  <a href="#webhook-criar" class="sub">1. Criar a integração</a>
+  <a href="#webhook-enviar" class="sub">2. Mandar avisos</a>
+  <a href="#webhook-github" class="sub">3. GitHub</a>
+  <a href="#bot-comandos" class="sub">4. Bot de comandos</a>
+  <a href="#bot-python" class="sub">Exemplo em Python</a>
+  <a href="#bot-node" class="sub">Exemplo em Node.js</a>
+  <a href="#bot-hospedar" class="sub">Onde hospedar</a>
+  <a href="#bot-limites" class="sub">Limites e segurança</a>
+  <a href="#bot-problemas" class="sub">Problemas comuns</a>
+</aside>
+
+<article>
+<h1>Central de ajuda</h1>
+<p class="meta">Tudo o que dá para fazer no VYRON — no app para Windows e na versão web.</p>
+<div class="cards3">
+  <a href="#comecar"><b>🚀 Começando</b><span>Conta, app ou navegador, primeiro servidor.</span></a>
+  <a href="#mensagens"><b>💬 Mensagens</b><span>Formatação, respostas, tópicos, reações e busca.</span></a>
+  <a href="#voz"><b>🎙️ Voz e tela</b><span>Salas, câmera, transmissão em 1080p (60 fps no Premium) e miniatura.</span></a>
+  <a href="#bots"><b>🤖 Bots e webhooks</b><span>Avisos automáticos e comandos no seu canal.</span></a>
+</div>
+
+<h2 id="comecar">Começando</h2>
+<ol class="steps">
+  <li><b>Crie a sua conta</b> no app ou em <a href="/app/">/app</a>: e-mail, nome de usuário (3 a 32 letras sem acento, números, ponto ou _) e senha com pelo menos 8 caracteres. É preciso aceitar os <a href="/termos/">Termos de uso</a>.</li>
+  <li><b>Escolha onde usar:</b> baixe o <b>app para Windows</b> em <a href="/baixar/">/baixar</a> (só pelo endereço oficial — a página mostra a versão e o código SHA-256 para conferir o arquivo) — ele tem tudo (voz, câmera, transmissão de tela). A <b>versão web</b> funciona no navegador do computador ou do celular, com chat completo e salas de voz com câmera e transmissão de tela (também nas salas no modo vídeo, do Tencent).</li>
+  <li><b>Crie um servidor</b> no botão <kbd>+</kbd> da barra da esquerda, ou entre num servidor com um código de convite.</li>
+  <li><b>Convide pessoas:</b> no menu do servidor, "Convidar pessoas" gera um código (vale 24 horas por padrão).</li>
+</ol>
+<div class="note ok">A mesma conta funciona no app e na web ao mesmo tempo: uma mensagem enviada num aparece no outro na hora. Só a <b>sala de voz</b> é de um aparelho por vez: entrando numa sala pelo celular, o PC sai dela sozinho (com um aviso).</div>
+
+<h2 id="servidores">Servidores e canais</h2>
+<ul>
+  <li><b>Canais de texto</b> (<code>#</code>) guardam as conversas; <b>canais de voz</b> (🔊) são salas para falar, ligar a câmera e transmitir a tela.</li>
+  <li><b>Categorias</b> agrupam canais. Quem pode gerenciar canais cria, renomeia, reordena e exclui canais e categorias.</li>
+  <li><b>Canais privados</b> 🔒 só aparecem para quem foi liberado (e para moderadores).</li>
+  <li><b>Sala Ausente:</b> quem fica silenciado por muito tempo numa sala de voz vai para ela sozinho (configurável em Configurações do servidor). Ela aparece sempre por último, com uma lua 🌙.</li>
+  <li><b>Arrastar entre salas:</b> arraste o seu nome na lista para outra sala de voz para trocar de sala. Quem tem a permissão <i>Moderar voz</i> (donos e administradores) arrasta também os outros, só quem tem cargo abaixo do seu. No celular: segure o nome e arraste.</li>
+  <li><b>Espaço de arquivos:</b> cada servidor tem um espaço para imagens e arquivos, que depende do plano do dono (veja em Configurações do servidor → Visão geral). As imagens aparecem em versão leve na conversa e a original abre ao clicar.</li>
+  <li><b>Registro de auditoria:</b> mostra quem fez cada ação de moderação no servidor.</li>
+</ul>
+<h3 id="cargos">Cargos e permissões</h3>
+<p>Todo membro tem um cargo base (Dono, Admin, Moderador ou Membro) e pode ganhar cargos personalizados, com cor e permissões:</p>
+<table>
+  <tr><th>Permissão</th><th>O que libera</th></tr>
+  <tr><td>Gerenciar servidor</td><td>Nome, ícone, sala Ausente e emojis do servidor.</td></tr>
+  <tr><td>Gerenciar cargos</td><td>Criar e editar cargos abaixo do seu e dar/tirar esses cargos.</td></tr>
+  <tr><td>Gerenciar canais</td><td>Criar, renomear, excluir e reordenar canais e categorias; integrações (bots e webhooks).</td></tr>
+  <tr><td>Gerenciar mensagens</td><td>Apagar mensagens de outras pessoas e fixar mensagens.</td></tr>
+  <tr><td>Expulsar / Banir membros</td><td>Tirar pessoas do servidor (banidas não voltam por convite).</td></tr>
+  <tr><td>Moderar voz</td><td>Silenciar, ensurdecer, mover e desconectar pessoas nas salas de voz.</td></tr>
+</table>
+
+<h2 id="mensagens">Mensagens</h2>
+<ul>
+  <li><b>Responder:</b> passe o mouse na mensagem e clique em ↩️ — quem você respondeu recebe aviso.</li>
+  <li><b>Editar:</b> ✏️ na sua mensagem, ou aperte <kbd>↑</kbd> com o campo vazio para editar a última. Apagar todo o texto e salvar exclui a mensagem.</li>
+  <li><b>Reagir:</b> 😊 na mensagem; clique numa reação para somar ou tirar a sua.</li>
+  <li><b>Mencionar:</b> escreva <code>@usuario</code> — a pessoa recebe notificação e a mensagem fica destacada para ela.</li>
+  <li><b>Mensagens temporárias:</b> em Configurações › Mensagens escolha se as suas mensagens novas somem depois de 1 hora, 1 dia ou 1 semana (separado para canais e para mensagens diretas).</li>
+  <li><b>Convites no chat:</b> um link <code>trtc://convite/código</code> vira um cartão com o botão "Entrar".</li>
+</ul>
+<h3 id="formatacao">Formatação</h3>
+<table>
+  <tr><th>Você escreve</th><th>Aparece</th></tr>
+  <tr><td><code>**negrito**</code></td><td><b>negrito</b></td></tr>
+  <tr><td><code>*itálico*</code> ou <code>_itálico_</code></td><td><i>itálico</i></td></tr>
+  <tr><td><code>__sublinhado__</code></td><td><u>sublinhado</u></td></tr>
+  <tr><td><code>~~riscado~~</code></td><td><s>riscado</s></td></tr>
+  <tr><td><code>||spoiler||</code></td><td>texto escondido até clicar</td></tr>
+  <tr><td><code>`código`</code></td><td><code>código</code></td></tr>
+  <tr><td><code>```python</code> … <code>```</code></td><td>bloco de código com cores (no app)</td></tr>
+  <tr><td><code>&gt; citação</code></td><td>citação com barra lateral</td></tr>
+  <tr><td><code># Título</code> (até ###)</td><td>título (no app)</td></tr>
+  <tr><td><code>:nome_do_emoji:</code></td><td>emoji do servidor</td></tr>
+</table>
+<h3 id="topicos">Tópicos (threads)</h3>
+<p>Para conversar sobre uma mensagem sem lotar o canal, clique em 💬 nela (ou botão direito › "Criar tópico"). O tópico abre numa gaveta
+à direita; embaixo da mensagem aparece "N respostas". Quem abriu o tópico é avisado a cada resposta. Excluir a mensagem que abriu o tópico apaga as respostas.</p>
+<h3 id="busca">Busca e mensagens fixadas</h3>
+<p>Use a busca do servidor com filtros:</p>
+<table>
+  <tr><th>Filtro</th><th>Exemplo</th></tr>
+  <tr><td><code>from:</code> quem enviou</td><td><code>from:ana reunião</code></td></tr>
+  <tr><td><code>in:</code> canal</td><td><code>in:geral prova</code></td></tr>
+  <tr><td><code>has:</code> tipo</td><td><code>has:image</code>, <code>has:video</code>, <code>has:file</code>, <code>has:link</code>, <code>has:pin</code></td></tr>
+  <tr><td>"frase exata"</td><td><code>"ata da reunião"</code></td></tr>
+</table>
+<p>Quem pode gerenciar mensagens fixa as mais importantes (até 50 por canal) — o ícone 📌 mostra todas.</p>
+
+<h2 id="emojis">Emojis do servidor</h2>
+<p>Em Configurações do servidor › Emojis (precisa de "Gerenciar servidor"): até 50 emojis por servidor, com nome de 2 a 32 letras minúsculas,
+números ou _ (ex.: <code>festa_boa</code>), em PNG, JPG, GIF animado ou WEBP de até 512 KB por padrão — o administrador pode mudar (ideal 128×128). Use escrevendo
+<code>:festa_boa:</code> ou pelo botão 😊 do campo de mensagem; também valem nas reações. Mensagem só com emojis fica grande.</p>
+
+<h2 id="arquivos">Arquivos e imagens</h2>
+<ul>
+  <li>Envie pelo <kbd>+</kbd> do campo de mensagem, arrastando para o chat ou colando com <kbd>Ctrl</kbd>+<kbd>V</kbd>. Limite padrão: 500 MB por arquivo (o administrador do site pode mudar).</li>
+  <li>Imagens, GIFs e vídeos aparecem no chat; clique na imagem para ver em tamanho grande. Arquivos de código mostram uma prévia (no app).</li>
+  <li>Os anexos só abrem para quem tem acesso ao canal ou à conversa — não existe link público.</li>
+  <li><b>Arquivos grandes</b> (acima de 32 MB) vão em pedaços de 8 MB: se a internet piscar no meio, o VYRON manda de novo só o pedaço que faltou, sem recomeçar do zero. Abrir de novo a mesma foto ou vídeo não baixa tudo outra vez.</li>
+  <li>Por segurança alguns tipos de arquivo executável são bloqueados.</li>
+</ul>
+
+<h2 id="voz">Voz, vídeo e transmissão de tela</h2>
+<ul>
+  <li><b>Entrar numa sala:</b> clique no canal 🔊. Salas só de áudio usam o servidor de voz do VYRON (com supressão de ruído); quando alguém liga a câmera ou a tela, a sala passa sozinha para o modo vídeo. Se o administrador escolher <b>tudo no servidor próprio</b>, câmera e tela também rodam no servidor do VYRON (a sala não muda de modo) — clique em <b>Assistir</b> na tela de alguém para ver, e dois cliques para a tela grande.</li>
+  <li><b>Chamada de voz e vídeo por DM na web e no celular:</b> abra a conversa e toque em 📞 (voz) ou 🎥 (vídeo). Funciona com quem está no app para Windows também. No celular o vídeo ocupa a tela toda, a sua câmera fica num canto (arraste para mudar de lugar; ⇄ troca de lugar), 🔄 troca entre a câmera da frente e a traseira, um toque mostra ou esconde os botões, dois toques alternam entre preencher a tela e ver o vídeo inteiro, e ⌄ minimiza para continuar usando o VYRON durante a chamada. A tela não apaga enquanto a chamada estiver aberta.</li>
+  <li><b>Salas de voz no celular:</b> quando alguém liga a câmera ou transmite a tela, o vídeo ocupa a tela toda e os outros ficam numa faixa embaixo (toque para trocar quem fica grande; ⊞ volta para a grade; ⛶ tela cheia no Android).</li>
+  <li><b>Celular, Mac e Linux:</b> instale a versão web como app — ícone próprio, tela cheia e atualização automática. Android: Chrome → <b>Instalar app</b>. iPhone/iPad: Safari → Compartilhar → <b>Adicionar à Tela de Início</b>. Mac/Linux: Chrome ou Edge → ícone de instalar na barra de endereço. Passo a passo em <a href="/baixar/">Baixar</a>.</li>
+  <li><b>No celular:</b> toque em ☰ (no alto, à esquerda) ou arraste o dedo da borda esquerda da tela para a direita para abrir a lista de canais; arraste para a esquerda ou toque fora para fechar. No iPhone, nada fica mais escondido embaixo do relógio ou da barra de baixo.</li>
+  <li><b>Mensagem de áudio:</b> toque em 🎙 no campo de mensagem e fale; ➤ (ou Enter) envia e 🗑 (ou Esc) cancela. Antes de enviar, ligue <b>⏱ Temporário</b> para cada pessoa ouvir só uma vez: depois some (na DM, o áudio é apagado do servidor assim que a outra pessoa ouve, e você vê "ouvido ✓"). Até 15 minutos por áudio.</li>
+  <li><b>"Chegando:" na tela que você assiste:</b> mostra a resolução, os quadros e os Mbps que chegam de verdade. Se aparecer um motivo em laranja (sua internet, a de quem transmite, ou o plano), passe o mouse para ver o que fazer. Sem o 💎 Premium, as telas chegam numa qualidade menor (720p a 15 fps, ou a resolução inteira a 15 fps nas telas de texto).</li>
+  <li><b>Tela travando ou áudio picotando?</b> No app para Windows, abra Configurações › Diagnóstico › <b>Testar conexão</b>. Ele mostra qual DNS responde mais rápido na sua internet (o VYRON já usa o mais rápido sozinho) e a <b>qualidade da rota até o servidor de voz</b>: ida e volta, variação e perda. Perda e variação altas são o que trava a tela e picota o áudio — o remédio é cabo no lugar do Wi-Fi (ou ficar perto do roteador, no 5 GHz) e pausar downloads em outros aparelhos; trocar o DNS não muda isso.</li>
+  <li><b>Som da tela separado da voz:</b> o som do que você transmite vai sempre separado do seu microfone, e só quem está assistindo a sua tela ouve. Se o servidor de som das telas estiver fora do ar por um momento, a tela continua sem som e o som volta sozinho quando ele voltar — ele nunca vai misturado na sua voz.</li>
+  <li><b>Na versão web</b> você entra em todas as salas: nas do servidor próprio e, desde a 6.16, também nas salas no <b>modo vídeo (Tencent)</b> — com microfone, volume de cada pessoa, câmera (🔄 troca frente/traseira no celular), <b>Assistir</b> a tela de quem transmite (com o som dela) e transmitir a sua tela pelo computador, na qualidade que o seu plano libera. Quando a sala troca de modo, a web reconecta sozinha em 1–2 s, como o app. Se o navegador pedir, clique uma vez na página para liberar o som.</li>
+  <li><b>Transmitir a tela:</b> escolha a tela ou janela e a qualidade (até 1080p a 30 fps; no Premium, 720p e 1080p a 60 fps); dá para enviar o som do computador junto. O botão "Parar transmissão" no bloco da sua tela para sem sair da sala.</li>
+  <li><b>Texto e código ou Jogo e vídeo:</b> na janela "Transmitir a tela", escolha o tipo. <i>Texto</i> deixa as letras sempre nítidas (se a internet apertar, perde quadros); <i>Jogo</i> deixa o movimento fluido e usa a placa de vídeo quando ela consegue, deixando o processador livre para o jogo. Os dois seguram a resolução escolhida; se a internet ou o PC apertarem, o que cai são os quadros por segundo.</li>
+  <li><b>"Saindo: 1920×1080 • 60 fps":</b> aparece no bloco da sua tela e mostra o que está indo de verdade para quem assiste (e se algo está segurando: a internet ou o PC).</li>
+  <li><b>PC no limite:</b> se o computador não der conta de 60 fps, a transmissão desce para 30 fps sozinha e avisa (só naquela transmissão).</li>
+  <li>Com a sala em miniatura, você no chat ou o VYRON minimizado, as câmeras dos outros param de chegar para economizar o PC e a internet — voltam na hora quando você volta para a sala. A tela que você assiste nunca para.</li>
+  <li><b>"Tela pausada":</b> aparece para quem assiste quando a janela transmitida foi minimizada ou parou de desenhar (programa travado) — a imagem volta sozinha. Para nunca pausar, transmita a <b>tela inteira</b> em vez de uma janela. Se a transmissão parar de vez (janela fechada), aparece <b>Transmitir de novo</b>.</li>
+  <li>Assistir uma tela com outra janela por cima do VYRON (ou com a aba do navegador em segundo plano) não pausa mais a imagem.</li>
+  <li><b>Assistir:</b> clique em "Assistir transmissão". O som da tela começa mudo — use o controle sobre a tela.</li>
+  <li><b>Tela grande:</b> duplo clique no vídeo ocupa todo o espaço; duplo clique de novo (ou <kbd>Esc</kbd>) volta.</li>
+  <li><b>Miniatura:</b> assistindo e indo para um canal de texto, DM ou amigos, a tela vira uma janelinha no canto que dá para arrastar pela barrinha (no app e na web, em qualquer tipo de sala). Duplo clique ou ⤢ volta para a sala; ✕ fecha a miniatura (você continua assistindo — ela volta da próxima vez que sair da sala).</li>
+  <li><b>Janela flutuante:</b> o botão <b>⧉ Janela flutuante</b> sobre a tela (ou ⧉ na miniatura) abre a transmissão numa janelinha que fica por cima de tudo, até de outros programas — dá para assistir enquanto joga ou trabalha. Feche pelo X dela.</li>
+  <li><b>Voltar para a sala:</b> saiu da sala para ver mensagens em outro servidor, numa DM ou nos amigos? Clique no ícone do servidor da sala na barra da esquerda (ou em "Voz conectada") e você volta direto para ela.</li>
+  <li><b>Volume por pessoa</b> (até 200%), <b>pressionar para falar</b>, cancelamento de eco e de ruído ficam em Configurações › Voz e vídeo.</li>
+  <li>Moderadores podem silenciar, mover e desconectar pessoas pelo botão direito na sala.</li>
+</ul>
+
+<h2 id="planos">💎 Planos e Premium</h2>
+<ul>
+  <li><b>Grátis:</b> salas de voz quando há lugar nos servidores (nos horários mais cheios, o Premium tem prioridade e pode aparecer "servidores cheios, tente em instantes"); câmera e transmissão de tela no servidor do VYRON quando houver capacidade, com qualidade limitada.</li>
+  <li><b>Premium</b> (mensal ou anual): prioridade nas salas de voz (entra mesmo quando os servidores estão cheios); transmite e assiste em alta qualidade, também quando a sala vai para o Tencent. Compre pelo ícone <b>💎</b> na barra de servidores — o pagamento é pelo Mercado Pago (PIX, cartão ou boleto) e o Premium liga sozinho quando o pagamento é aprovado. Se demorar, abra o 💎 e clique em <b>Já paguei</b>.</li>
+  <li><b>Servidor com Tencent próprio:</b> donos de servidor podem usar a própria conta do Tencent Cloud (TRTC). Na <b>versão web</b>, abra Configurações do servidor → <b>Tencent próprio</b>, cole o <b>SDKAppID</b> e a <b>SDKSecretKey</b> e ligue. As salas do servidor passam a rodar 100% no Tencent, pagas por você, e funcionam em todos os apps. Veja o <a href="#tencent">passo a passo para obter as chaves</a>.</li>
+  <li><b>Visual personalizado (Premium):</b> mude o VYRON por completo — fundo, colunas, texto, destaque, links e a fonte — com temas prontos (escuros e claros) e prévia ao vivo. No app: Configurações › Aparência › <b>Personalizar o visual</b> (o app reinicia para aplicar). Na web: Configurações › <b>💎 Visual</b> (troca na hora). Fica salvo na sua conta e vale nos dois; se o Premium acabar, volta ao padrão e o seu visual fica guardado para quando voltar.</li>
+  <li><b>Permissões protegidas:</b> nas salas do Tencent com essa proteção ligada, o próprio Tencent só deixa enviar câmera e tela a quem o plano libera. Se aparecer o aviso para atualizar o app, atualize para a versão 6.1 ou mais nova.</li>
+  <li>O que cada plano libera aparece na janela do 💎. O administrador do site pode mudar esses limites.</li>
+</ul>
+
+<h2 id="tencent">☁️ Como obter a API da Tencent (TRTC) — passo a passo</h2>
+<p>O Tencent RTC (TRTC) é o serviço de áudio e vídeo da Tencent Cloud que o VYRON usa nas salas com câmera e tela. Com uma conta sua, as salas do <b>seu servidor</b> rodam no seu Tencent (você paga o que usar direto à Tencent) e ficam livres dos limites do plano grátis do VYRON.</p>
+<div class="note">Você vai precisar de: um e-mail, um cartão de crédito internacional (a Tencent pede para verificar a conta e cobrar o uso) e uns 10 minutos.</div>
+
+<h3 id="tencent-conta">1. Criar a conta</h3>
+<ol>
+  <li>Abra <a href="https://trtc.io/register" target="_blank" rel="noopener">trtc.io/register</a> e crie a conta (dá para entrar com e-mail ou com uma conta Google).</li>
+  <li>Confirme o e-mail. Se a Tencent pedir, complete a <b>verificação da conta</b> (dados pessoais ou da empresa) e cadastre um meio de pagamento — sem isso o serviço pode ficar desativado.</li>
+</ol>
+
+<h3 id="tencent-app">2. Criar o aplicativo de áudio e vídeo</h3>
+<ol>
+  <li>Entre no console: <a href="https://console.trtc.io" target="_blank" rel="noopener">console.trtc.io</a>.</li>
+  <li>Clique em <b>Create Application</b> (Criar aplicativo).</li>
+  <li>Dê um nome (ex.: <i>VYRON - Meu servidor</i>), escolha o produto de <b>RTC Engine</b> (áudio e vídeo em tempo real) e a <b>região</b> mais perto do seu público, e clique em <b>Create</b>.</li>
+</ol>
+
+<h3 id="tencent-chaves">3. Copiar o SDKAppID e a SDKSecretKey</h3>
+<ol>
+  <li>No console, abra <b>Applications</b> → clique em <b>Manage</b> no seu aplicativo → <b>Basic Information</b>.</li>
+  <li>Copie o <b>SDKAppID</b> (um número, ex.: <code>20012345</code>) e a <b>SDKSecretKey</b> (um texto longo — clique para mostrar/copiar).</li>
+  <li><b>Nunca</b> mande a SDKSecretKey para ninguém nem cole em chats: quem tem a chave pode usar o seu Tencent (e a conta é sua).</li>
+</ol>
+
+<h3 id="tencent-vyron">4. Colocar no VYRON</h3>
+<ol>
+  <li>Na <b>versão web</b> do VYRON, abra o seu servidor → <b>Configurações do servidor</b> → <b>Tencent próprio</b> (só o dono do servidor vê).</li>
+  <li>Cole o <b>SDKAppID</b> e a <b>SDKSecretKey</b>, marque <b>Usar o meu Tencent nas salas deste servidor</b> e salve. A chave fica guardada <b>cifrada</b> no servidor do VYRON e nunca é mostrada de novo nem enviada para os apps.</li>
+  <li>Pronto: as salas de voz do seu servidor passam a rodar no seu Tencent, no app para Windows e na versão web. Quem estiver numa sala entra de novo sozinho.</li>
+</ol>
+
+<h3 id="tencent-protecao">5. (Opcional) Proteção extra: controle avançado de permissões</h3>
+<p>Com ela, o próprio Tencent só deixa ligar câmera e tela quem o VYRON liberou — nem um app modificado consegue passar por cima.</p>
+<ol>
+  <li>No VYRON, em <b>Tencent próprio</b>, marque <b>Permissões protegidas</b> e salve <b>primeiro</b>.</li>
+  <li>Depois, no console da Tencent: <b>Applications</b> → <b>Manage</b> → <b>Advanced Features</b> → ligue <b>Enable Advanced Permission Control</b> e confirme.</li>
+  <li>Atenção: com isso ligado, só apps VYRON 6.1 ou mais novos entram nas salas (os antigos recebem o aviso para atualizar). Se ligar no console sem marcar no VYRON, ninguém entra nas salas — é só desligar de novo.</li>
+</ol>
+
+<h3 id="tencent-custos">6. Custos e cuidados</h3>
+<ul>
+  <li>A Tencent cobra por <b>minuto de uso</b> (áudio é bem mais barato que vídeo; vídeo em HD custa mais). Veja os preços e o pacote gratuito atual no site da Tencent RTC e acompanhe o consumo no console (<b>Usage Statistics</b> / <b>Billing</b>).</li>
+  <li>Se o serviço aparecer como <b>Disabled</b> no console, normalmente é saldo zerado ou conta com pagamento pendente.</li>
+  <li>Para gastar menos: deixe a qualidade padrão da transmissão em 720p e peça para quem não precisa desligar a câmera.</li>
+  <li>Quer parar de usar? Desmarque <b>Usar o meu Tencent</b> em Tencent próprio — as salas voltam para o VYRON na hora. Depois você pode apagar a chave.</li>
+</ul>
+
+<h3 id="tencent-admin">Para a administração do VYRON (servidor do site)</h3>
+<ul>
+  <li>O Tencent do <b>próprio VYRON</b> (usado por quem não tem Tencent próprio) vai no arquivo <code>/etc/vyron.env</code> do servidor: <code>TRTC__SdkAppId=...</code> e <code>TRTC__SecretKey=...</code> (mesmos passos 1 a 3). Depois: <code>systemctl restart vyron</code>.</li>
+  <li>Minutos oficiais no painel /admin (opcional): no console da Tencent Cloud, <b>CAM</b> → crie um <b>subusuário</b> só com leitura do TRTC → gere uma <b>chave de API</b> e coloque em <code>TencentApi__SecretId</code> e <code>TencentApi__SecretKey</code>.</li>
+  <li>Essas chaves ficam só no servidor — nunca dentro do app.</li>
+</ul>
+
+<h2 id="amigos">Amigos e mensagens diretas</h2>
+<ul>
+  <li>Em "Amigos" › "Adicionar amigo" procure pelo nome de usuário e envie o pedido.</li>
+  <li>Mensagens diretas aceitam arquivos, reações, respostas e fixar. No app também há chamada de voz/vídeo.</li>
+  <li>Para bloquear alguém, abra o perfil da pessoa. Quem você bloqueia não te manda mensagens diretas.</li>
+</ul>
+
+<h2 id="conta">Conta e privacidade</h2>
+<ul>
+  <li><b>E-mail:</b> Configurações › Minha conta › Adicionar/Trocar e-mail (pede a senha). Dá para entrar com o usuário ou com o e-mail.</li>
+  <li><b>Senha:</b> troque em Minha conta. Trocar a senha desconecta os outros dispositivos.</li>
+  <li><b>Sessões:</b> em Minha conta › Sessões (web) ou Minha conta › Sessões ativas (app) você vê onde a conta está conectada e encerra cada uma.</li>
+  <li><b>Sair de todos os dispositivos</b> encerra todas as sessões abertas.</li>
+  <li><b>Seus dados (LGPD):</b> em Minha conta, <b>Baixar os meus dados</b> gera um arquivo com tudo o que guardamos sobre você; <b>Excluir a conta</b> apaga os dados pessoais (pede a senha e não tem volta).</li>
+  <li><b>Esqueceu a senha?</b> Na tela de entrar, clique em <b>Esqueci a senha</b> e digite o e-mail da conta: chega um link para criar uma senha nova (vale 30 minutos e uma vez só; confira o spam). Ao trocar, todos os aparelhos são desconectados. Sem e-mail na conta? Peça para a administração gerar uma senha temporária.</li>
+  <li>Leia como cuidamos dos seus dados nos <a href="/termos/#privacidade">Termos de uso</a>.</li>
+</ul>
+
+<h2 id="moderacao">🛡️ Moderação e segurança</h2>
+<ul>
+  <li><b>Denunciar:</b> botão direito na mensagem → <b>⚑ Denunciar mensagem</b>, ou no perfil da pessoa → <b>⚑ Denunciar</b>. Escolha o motivo e, se quiser, conte o que aconteceu. Quem foi denunciado não sabe quem denunciou. A denúncia guarda uma cópia da mensagem, mesmo que apaguem depois.</li>
+  <li><b>Para onde vai:</b> a moderação do servidor recebe a maioria. Motivos graves (ameaça, menores, dados pessoais, risco à vida), mensagens diretas e perfis vão direto para a equipe do VYRON.</li>
+  <li><b>Filtro de palavras:</b> o VYRON tem uma lista que vale em todo lugar e cada servidor pode ter a sua (Configurações do servidor → 🛡️ Filtro de palavras, na versão web). Disfarces como <i>p0rr4</i> ou <i>p.o.r.r.a</i> também são pegos.</li>
+  <li><b>Pontos e punições:</b> infrações confirmadas valem pontos que vencem em 30 dias. Juntando pontos, a pessoa pode ser <b>silenciada</b> no servidor (só lê; não escreve, não reage e não entra na voz), expulsa, ou ter a conta <b>suspensa</b> no VYRON (só leitura). Quem melhora volta a ficar limpo.</li>
+  <li><b>Para moderadores:</b> fila de denúncias, punições e a ficha de cada membro ficam em Configurações do servidor (versão web). No app, botão direito no membro → <b>⏱ Silenciar</b>. Com a moderação por IA ligada, cada denúncia mostra uma sugestão da IA — quem decide é sempre você.</li>
+  <li><b>Ocultar meu IP nas chamadas de DM:</b> com quem não é seu amigo, o seu IP já fica oculto sempre, de graça. Para ocultar em <b>todas</b> as chamadas, ligue em Configurações › Voz e vídeo › Privacidade (recurso do plano 💎; o servidor também confere).</li>
+</ul>
+
+<h3 id="apoio">💛 Precisa de apoio?</h3>
+<div class="note">Se você está passando por um momento difícil, fale com alguém. O <b>CVV</b> atende de graça, 24 horas, pelo telefone <b>188</b> ou pelo chat em
+<a href="https://cvv.org.br" target="_blank" rel="noopener">cvv.org.br</a>. Se alguém corre perigo agora, ligue <b>192</b> (SAMU) ou <b>190</b>. O CAPS e o posto de saúde da sua cidade atendem pelo SUS.</div>
+<ul>
+  <li>Falar que você não está bem <b>nunca</b> é punido no VYRON. Se a sua mensagem indicar isso, ela sai normalmente e só você recebe um recado com esses contatos. Se for brincadeira, é só ignorar.</li>
+  <li>Preocupado com alguém? Botão direito na mensagem (ou o perfil da pessoa) → <b>💛 Estou preocupado</b>. A pessoa recebe um recado de apoio sem saber quem pediu. Uma mensagem sua, com carinho, também ajuda muito.</li>
+  <li>Incentivar alguém a se machucar é proibido e é punido.</li>
+</ul>
+
+<h2 id="novidades">📣 Novidades do VYRON, avisos e manutenção</h2>
+<ul>
+  <li>O ícone <b>📣</b> na barra de servidores (logo abaixo das mensagens diretas) é a caixa do VYRON: novidades, promoções e comunicados da equipe. O número vermelho mostra quantas você ainda não leu. Ninguém responde por ali.</li>
+  <li>Avisos importantes aparecem numa faixa colorida no topo. Dá para fechar no ✕.</li>
+  <li><b>Manutenção:</b> quando o VYRON estiver em manutenção, a web e o app mostram uma tela de aviso com a previsão de volta e entram sozinhos quando terminar. Suas mensagens e servidores ficam guardados.</li>
+</ul>
+<h3 id="fale">💬 Fale com o VYRON (perguntas, reclamações e opiniões)</h3>
+<ul>
+  <li>No topo da lista de canais de <b>todos os servidores</b> fica o canal <b>💬 fale-com-o-vyron</b>. Escolha <b>Pergunta</b>, <b>Reclamação</b> ou <b>Opinião</b>, escreva e envie (na web, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> também envia).</li>
+  <li>É uma conversa <b>particular com a equipe do VYRON</b>: os outros membros do servidor não veem o que você escreve. É o mesmo canal em todos os servidores.</li>
+  <li>Quando a equipe responde, o canal ganha uma bolinha vermelha e a resposta aparece ali mesmo (no app e na web).</li>
+  <li>Use também para contestar uma punição ou pedir ajuda com a conta. Denúncias de mensagens continuam pelo menu da mensagem (⚑ Denunciar).</li>
+</ul>
+
+<h2 id="atalhos">Atalhos</h2>
+<table>
+  <tr><th>Tecla</th><th>O que faz</th></tr>
+  <tr><td><kbd>Enter</kbd></td><td>Envia a mensagem</td></tr>
+  <tr><td><kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>Nova linha</td></tr>
+  <tr><td><kbd>↑</kbd> (campo vazio)</td><td>Edita a sua última mensagem</td></tr>
+  <tr><td><kbd>Esc</kbd></td><td>Cancela resposta/edição, fecha gavetas e a tela grande</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>V</kbd></td><td>Cola imagens e arquivos</td></tr>
+  <tr><td>Arrastar com <kbd>Shift</kbd></td><td>Envia o arquivo direto, sem comentário (no app)</td></tr>
+</table>
+
+<h2 id="bots">Bots e webhooks</h2>
+<p>As integrações deixam outros sistemas conversarem com um canal do VYRON. São dois jeitos, que podem ser usados juntos:</p>
+<table>
+  <tr><th></th><th>Webhook (entrada)</th><th>Bot de comandos (saída)</th></tr>
+  <tr><td>Para quê</td><td>Avisos automáticos: deploy terminou, servidor caiu, novo pedido, commit no GitHub…</td><td>Responder comandos como <code>!clima Recife</code> ou <code>!ping</code>.</td></tr>
+  <tr><td>Como funciona</td><td>O seu sistema faz um POST na URL secreta e a mensagem aparece no canal.</td><td>O VYRON faz um POST no endereço do seu bot e mostra a resposta no canal.</td></tr>
+  <tr><td>Precisa de servidor?</td><td>Não — basta um script, o GitHub ou qualquer sistema que faça HTTP.</td><td>Sim — o bot precisa estar num endereço <b>https</b> público.</td></tr>
+</table>
+
+<h3 id="webhook-criar">1. Criar a integração</h3>
+<ol class="steps">
+  <li>Você precisa da permissão <b>Gerenciar canais</b> no servidor.</li>
+  <li>No app: botão direito no canal de texto › <b>Integrações (webhooks e bots)</b>. Na web: botão direito (ou toque longo) no canal › <b>Integrações</b>.</li>
+  <li>Clique em <b>Novo webhook</b>, dê um nome (é o nome que aparece nas mensagens, ex.: "GitHub" ou "Monitor").</li>
+  <li>Copie a <b>URL do webhook</b>. Ela é secreta e só aparece agora — se perder ou vazar, use <b>Gerar nova URL</b> (a antiga para de funcionar).</li>
+</ol>
+<p>A URL tem este formato: <code>https://SEU-DOMINIO/api/webhooks/12/9f2c…</code> (48 caracteres no final). Cada canal pode ter até 10 integrações.</p>
+
+<h3 id="webhook-enviar">2. Mandar avisos para o canal</h3>
+<p><b>curl</b> (Linux, scripts de deploy, cron):</p>
+<pre><code>URL="https://SEU-DOMINIO/api/webhooks/12/SEU_SEGREDO"
+
+# texto puro
+curl -d "Backup da VPS terminou ✅" "$URL"
+
+# JSON, com nome personalizado
+curl -H "Content-Type: application/json" \
+     -d '{"content":"**Deploy** da versão 2.3 concluído","username":"Deploy"}' "$URL"</code></pre>
+<p><b>PowerShell</b> (Windows, Agendador de Tarefas):</p>
+<pre><code>$url = "https://SEU-DOMINIO/api/webhooks/12/SEU_SEGREDO"
+Invoke-RestMethod -Method Post -Uri $url -ContentType "application/json; charset=utf-8" `
+  -Body (@{ content = "O servidor reiniciou às $(Get-Date -Format HH:mm)"; username = "Monitor" } | ConvertTo-Json)</code></pre>
+<p><b>Python</b>:</p>
+<pre><code>import requests
+requests.post("https://SEU-DOMINIO/api/webhooks/12/SEU_SEGREDO",
+              json={"content": "Novo pedido nº 1042 💰", "username": "Loja"}, timeout=10)</code></pre>
+<p><b>Formatos aceitos</b> (o VYRON reconhece sozinho):</p>
+<table>
+  <tr><th>Formato</th><th>Exemplo</th></tr>
+  <tr><td>VYRON / Discord</td><td><code>{"content":"texto","username":"Nome","embeds":[{"title":"T","description":"D","url":"https://…","fields":[{"name":"A","value":"B"}]}]}</code></td></tr>
+  <tr><td>Slack</td><td><code>{"text":"texto"}</code></td></tr>
+  <tr><td>Genérico</td><td><code>{"message":"texto"}</code> ou <code>{"title":"Título","body":"Texto"}</code></td></tr>
+  <tr><td>Texto puro</td><td>qualquer corpo que não seja JSON</td></tr>
+</table>
+<ul>
+  <li>A formatação funciona (<code>**negrito**</code>, links, <code>:emoji:</code>), e <code>@usuario</code> notifica a pessoa.</li>
+  <li><code>?wait=true</code> no fim da URL devolve a mensagem criada em JSON; sem ele a resposta é <code>204</code>.</li>
+  <li>Use o botão <b>Testar</b> na tela de integrações para conferir se está tudo certo.</li>
+</ul>
+
+<h3 id="webhook-github">3. Avisos do GitHub</h3>
+<ol class="steps">
+  <li>No repositório: <b>Settings › Webhooks › Add webhook</b>.</li>
+  <li><b>Payload URL:</b> a URL do webhook. <b>Content type:</b> <code>application/json</code>.</li>
+  <li>Escolha os eventos (ou "Send me everything"). O VYRON mostra mensagens curtas para push, pull request, issues, comentários, releases, workflows (Actions) e estrelas.</li>
+</ol>
+
+<h3 id="bot-comandos">4. Bot de comandos</h3>
+<p>Em <b>Editar</b> na integração, preencha o <b>Endereço do bot</b> (precisa começar com <code>https://</code>) e o <b>prefixo</b> (padrão <code>!</code>).
+Quando alguém escreve no canal uma mensagem que começa com o prefixo, o VYRON envia para o seu bot:</p>
+<pre><code>POST https://meubot.exemplo.com/vyron
+Content-Type: application/json
+X-Vyron-Event: command
+X-Vyron-Signature: sha256=3f1c…   ← HMAC-SHA256 do corpo, com a chave de assinatura
+
+{
+  "type": "command",
+  "webhookId": 12, "serverId": 3, "channelId": 7, "channelName": "geral",
+  "messageId": 4521,
+  "author": { "id": 5, "username": "ana", "displayName": "Ana" },
+  "content": "!clima Recife",
+  "command": "clima",
+  "args": "Recife",
+  "sentAt": "2026-10-11T14:32:00Z"
+}</code></pre>
+<p>O bot pode responder <b>na hora</b> (em até 8 segundos) devolvendo:</p>
+<pre><code>{ "content": "Recife: 29 °C, sol ☀️", "username": "Clima" }</code></pre>
+<p>…ou responder <b>depois</b>, mandando um POST para a URL do webhook (passo 2) — útil para tarefas demoradas.</p>
+<div class="note">Sempre confira a assinatura <code>X-Vyron-Signature</code>: é ela que garante que o pedido veio do seu VYRON. A <b>chave de assinatura</b> aparece em <b>Editar</b> na integração (dá para gerar outra lá também).</div>
+
+<h3 id="bot-python">Exemplo completo em Python (Flask)</h3>
+<pre><code># pip install flask
+import hmac, hashlib, os, random
+from flask import Flask, request, jsonify, abort
+
+app = Flask(__name__)
+SECRET = os.environ["VYRON_SECRET"].encode()   # chave de assinatura da integração
+
+def assinatura_ok(corpo: bytes) -> bool:
+    esperado = "sha256=" + hmac.new(SECRET, corpo, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(esperado, request.headers.get("X-Vyron-Signature", ""))
+
+@app.post("/vyron")
+def vyron():
+    if not assinatura_ok(request.get_data()):
+        abort(401)
+    d = request.get_json()
+    cmd, args, quem = d["command"], d["args"], d["author"]["displayName"]
+    if cmd == "ping":
+        return jsonify(content=f"pong, {quem}! 🏓")
+    if cmd == "dado":
+        return jsonify(content=f"🎲 {random.randint(1, 6)}", username="Dado")
+    if cmd == "escolha" and args:
+        opcoes = [o.strip() for o in args.split(",") if o.strip()]
+        return jsonify(content=f"Eu escolho: **{random.choice(opcoes)}**")
+    return jsonify(content="Comandos: `!ping`, `!dado`, `!escolha a, b, c`")
+
+if __name__ == "__main__":
+    app.run(port=8080)</code></pre>
+
+<h3 id="bot-node">Exemplo completo em Node.js (Express)</h3>
+<pre><code>// npm install express
+const express = require("express");
+const crypto = require("crypto");
+const app = express();
+const SECRET = process.env.VYRON_SECRET;          // chave de assinatura da integração
+
+app.post("/vyron", express.raw({ type: "application/json" }), (req, res) => {
+  const esperado = "sha256=" + crypto.createHmac("sha256", SECRET).update(req.body).digest("hex");
+  const recebido = req.get("X-Vyron-Signature") || "";
+  if (esperado.length !== recebido.length || !crypto.timingSafeEqual(Buffer.from(esperado), Buffer.from(recebido)))
+    return res.sendStatus(401);
+  const d = JSON.parse(req.body.toString("utf8"));
+  if (d.command === "ping") return res.json({ content: `pong, ${d.author.displayName}!` });
+  if (d.command === "hora") return res.json({ content: `🕒 ${new Date().toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo" })}` });
+  res.json({ content: "Comandos: `!ping`, `!hora`" });
+});
+
+app.listen(8080, () => console.log("Bot do VYRON na porta 8080"));</code></pre>
+
+<h3 id="bot-hospedar">Onde hospedar o bot</h3>
+<ul>
+  <li><b>Na sua própria VPS:</b> rode o bot (porta 8080, por exemplo) e publique com HTTPS usando Caddy ou Nginx num subdomínio (ex.: <code>bot.seudominio.com</code>).
+      O VYRON não envia comandos para endereços internos (<code>127.0.0.1</code>, <code>10.x</code>, <code>192.168.x</code>…), então o bot precisa ter um endereço público.</li>
+  <li><b>Serviços de hospedagem</b> de aplicações (que já dão HTTPS) também funcionam: basta copiar o endereço público para o campo "Endereço do bot".</li>
+  <li>Responda rápido (menos de 8 s). Para tarefas longas, devolva <code>{}</code> e mande o resultado depois pela URL do webhook.</li>
+</ul>
+
+<h3 id="bot-limites">Limites e segurança</h3>
+<table>
+  <tr><th>Item</th><th>Limite</th></tr>
+  <tr><td>Avisos pela URL do webhook</td><td>30 por minuto por integração</td></tr>
+  <tr><td>Tamanho do corpo enviado</td><td>64 KB</td></tr>
+  <tr><td>Texto da mensagem</td><td>4000 caracteres</td></tr>
+  <tr><td>Tempo de resposta do bot</td><td>8 segundos (resposta lida até 16 KB)</td></tr>
+  <tr><td>Integrações por canal</td><td>10</td></tr>
+</table>
+<ul>
+  <li>Mensagens de bots e webhooks <b>não</b> disparam outros bots (evita loop infinito).</li>
+  <li>O VYRON só usa <b>https</b>, não segue redirecionamentos e nunca chama endereços internos.</li>
+  <li>Criar, editar, gerar nova URL e excluir integrações ficam no registro de auditoria do servidor.</li>
+</ul>
+
+<h3 id="bot-problemas">Problemas comuns</h3>
+<table>
+  <tr><th>O que aconteceu</th><th>Como resolver</th></tr>
+  <tr><td>A URL do webhook responde 404</td><td>A URL está errada ou foi trocada por "Gerar nova URL". Copie a nova.</td></tr>
+  <tr><td>Resposta 429</td><td>Passou de 30 avisos por minuto. Junte avisos ou espere um pouco.</td></tr>
+  <tr><td>Resposta 400 "Mensagem vazia"</td><td>Mande <code>{"content":"texto"}</code> ou texto puro.</td></tr>
+  <tr><td>O bot não recebe os comandos</td><td>Confira se o endereço começa com <code>https://</code>, é público e se a mensagem começa exatamente com o prefixo.</td></tr>
+  <tr><td>O bot recebe mas a resposta não aparece</td><td>Responda em menos de 8 s com JSON <code>{"content":"..."}</code> e código HTTP 200.</td></tr>
+  <tr><td>Assinatura sempre inválida</td><td>Calcule o HMAC sobre o <b>corpo bruto</b> (antes de converter o JSON) com a chave de assinatura atual.</td></tr>
+</table>
+</article>
+</div>
+<footer class="doc-foot"><span>© VYRON</span><a href="/termos/">Termos de uso</a><a href="/app/">Versão web</a></footer>
+</body>
+</html>

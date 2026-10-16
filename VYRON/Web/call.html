@@ -1,0 +1,827 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src blob: mediastream:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; connect-src 'self'">
+<title>VYRON - chamada</title>
+<!--
+  v4.1 — Chamada de DM em P2P (WebRTC). O app (P2PCallForm) passa os sinais pelo SignalR do servidor;
+  áudio e vídeo vão direto entre os dois computadores (ou pelo TURN da VPS quando a conexão direta não fecha).
+  Cancelamento de eco, supressão de ruído e controle automático de ganho são os do próprio WebRTC (Chromium).
+  As cores abaixo são trocadas pelas do tema VYRON quando o app grava a página.
+-->
+<style>
+:root{
+  --bg:#313338;--panel:#2b2d31;--rail:#1e1f22;--hover:#35373c;--text:#dbdee1;--head:#f2f3f5;--muted:#949ba4;
+  --accent:#5865f2;--accent2:#4752c4;--red:#f23f43;--green:#23a55a;--sec:#4e5058;
+  --icons:"Segoe Fluent Icons","Segoe MDL2 Assets";
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden;user-select:none;
+  font-family:"Segoe UI","Noto Sans",Arial,sans-serif;font-size:15px}
+#app{position:absolute;inset:0;display:flex;flex-direction:column;background:radial-gradient(ellipse at 50% -20%,rgba(88,101,242,.18),transparent 60%),#0b0c0f}
+#status{height:34px;display:flex;align-items:center;justify-content:center;gap:8px;color:var(--muted);font-size:13px}
+#status .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+#status.ok .dot{background:var(--green)} #status.warn .dot{background:#f0b232} #status.err .dot{background:var(--red)}
+#badge{padding:2px 8px;border-radius:10px;background:var(--panel);color:var(--text);font-size:11px;font-weight:600;display:none}
+#stage{flex:1;display:flex;gap:12px;padding:8px 16px;align-items:center;justify-content:center;min-height:0}
+#stage.focus{flex-direction:column}
+.tile{position:relative;flex:1;max-width:640px;aspect-ratio:16/9;background:var(--panel);border-radius:10px;overflow:hidden;
+  display:flex;align-items:center;justify-content:center;outline:3px solid transparent;outline-offset:-3px;transition:outline-color .12s}
+.tile.speaking{outline-color:var(--accent)}
+.tile video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;display:none}
+.tile.screen video{object-fit:contain;display:block}   /* v4.1.1: a tela compartilhada ficava escondida (preta) */
+#meVideo{transform:scaleX(-1)}   /* sua câmera aparece espelhada para você, como no Discord */
+.tile.has-video video{display:block}
+.tile.has-video .av{display:none}
+.av{width:30%;max-width:120px;aspect-ratio:1;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:34px;font-weight:600;color:#fff;background:var(--accent);overflow:hidden;box-shadow:0 0 0 0 transparent;transition:box-shadow .12s}
+.av img{width:100%;height:100%;object-fit:cover}
+.tile.speaking .av{box-shadow:0 0 0 4px var(--accent)}
+.tile.waiting .av{opacity:.45}
+.name{position:absolute;left:10px;bottom:10px;display:flex;align-items:center;gap:6px;padding:3px 8px;border-radius:6px;
+  background:rgba(0,0,0,.6);color:#fff;font-size:13px;font-weight:600;max-width:80%}
+.name .ic{font-family:var(--icons);font-size:12px;color:var(--red);display:none}
+.tile.muted .name .mic,.tile.deaf .name .deaf{display:inline}
+.live{position:absolute;right:10px;top:10px;background:var(--red);color:#fff;font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;display:none}
+.tile.screen .live{display:block}
+#screenTile{display:none;max-width:none;width:100%;flex:3}
+#stage.focus #screenTile{display:flex;aspect-ratio:auto;min-height:0;height:100%}
+#stage.focus .row{display:flex;gap:12px;flex:1;width:100%;justify-content:center;min-height:0}
+.row{display:contents}
+#stage.focus .row .tile{max-width:260px}
+#bar{height:84px;display:flex;align-items:center;justify-content:center;gap:14px}
+.btn{width:52px;height:52px;border-radius:50%;border:none;background:var(--sec);color:#fefefe;cursor:pointer;
+  font-family:var(--icons);font-size:20px;display:flex;align-items:center;justify-content:center;position:relative}
+.btn:hover{filter:brightness(1.15)}
+.btn.on{background:#fff;color:#111}
+.btn.off::after{content:"";position:absolute;width:30px;height:3px;background:var(--red);transform:rotate(-45deg);border-radius:2px}
+.btn.hang{background:var(--red);width:64px;color:#fff}
+.btn[disabled]{opacity:.45;cursor:default}
+/* v5.6: qualidade da transmissão */
+.qbtn{width:22px;height:52px;margin-left:-12px;border:none;border-radius:0 26px 26px 0;background:var(--sec);color:#fff;cursor:pointer;font-family:var(--icons);font-size:10px}
+.qbtn:hover{filter:brightness(1.15)}
+#qmenu{position:fixed;display:none;background:#111214;border-radius:8px;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.5);z-index:20;min-width:300px}
+#qmenu .ttl{color:var(--muted);font-size:11px;font-weight:700;padding:4px 10px 6px;text-transform:uppercase}
+#qmenu .qi{display:flex;flex-direction:column;padding:7px 10px;border-radius:5px;cursor:pointer;color:var(--text);font-size:13px}
+#qmenu .qi small{color:var(--muted);font-size:11px}
+#qmenu .qi:hover{background:var(--accent);color:#fff} #qmenu .qi:hover small{color:#eee}
+#qmenu .qi.sel{outline:1px solid var(--accent)}
+.tip{position:fixed;padding:5px 9px;background:#111214;color:var(--text);border-radius:5px;font-size:12px;pointer-events:none;display:none;
+  font-family:"Segoe UI",Arial,sans-serif;white-space:nowrap}
+/* v4.2: som da transmissão — quem assiste silencia/ajusta; quem transmite liga/desliga */
+.sa{position:absolute;right:10px;bottom:10px;display:none;align-items:center;gap:8px;padding:5px 8px;border-radius:8px;background:rgba(0,0,0,.65);color:#fff}
+#screenTile:hover .sa.has,.sa.has.pinned{display:flex}
+.sa button{border:none;background:transparent;color:#fff;font-family:var(--icons);font-size:16px;cursor:pointer;width:26px;height:26px;border-radius:5px}
+.sa button:hover{background:rgba(255,255,255,.15)}
+.sa button.off{color:var(--red)}
+.sa input[type=range]{width:110px;accent-color:var(--accent)}
+.sa .lbl{font-size:12px;font-weight:600;white-space:nowrap}
+#toast{position:fixed;left:50%;top:44px;transform:translateX(-50%);background:var(--panel);color:var(--text);padding:8px 14px;border-radius:8px;
+  font-size:13px;display:none;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="status"><span class="dot"></span><span id="statusText">Preparando a chamada...</span><span id="badge"></span></div>
+  <div id="stage">
+    <div class="tile screen" id="screenTile"><video id="screenVideo" autoplay playsinline muted></video><span class="live">AO VIVO</span>
+      <div class="name"><span id="screenName"></span></div>
+      <div class="sa" id="saView"><button id="saMute" title="Silenciar som da transmissão">&#xE767;</button><input type="range" id="saVol" min="0" max="100" value="100" title="Volume da transmissão"></div>
+      <div class="sa" id="saSend"><button id="saToggle" title="Som do PC na transmissão">&#xE767;</button><span class="lbl" id="saLbl">Som do PC: ligado</span></div></div>
+    <div class="row">
+      <div class="tile" id="meTile"><div class="av" id="meAv"></div><video id="meVideo" autoplay playsinline muted></video>
+        <div class="name"><span class="ic mic">&#xEC54;</span><span class="ic deaf">&#xE74F;</span><span id="meName"></span></div></div>
+      <div class="tile waiting" id="peerTile"><div class="av" id="peerAv"></div><video id="peerVideo" autoplay playsinline muted></video>
+        <div class="name"><span class="ic mic">&#xEC54;</span><span class="ic deaf">&#xE74F;</span><span id="peerName"></span></div></div>
+    </div>
+  </div>
+  <div id="bar">
+    <button class="btn" id="bCam" data-tip="Ligar câmera">&#xE714;</button>
+    <button class="btn" id="bScreen" data-tip="Compartilhar tela">&#xE7F4;</button>
+    <button class="qbtn" id="bQuality" title="Qualidade da transmissão">&#xE70E;</button>
+    <button class="btn" id="bMic" data-tip="Silenciar">&#xE720;</button>
+    <button class="btn hang" id="bHang" data-tip="Desligar">&#xE778;</button>
+  </div>
+</div>
+<audio id="peerAudio" autoplay></audio>
+<audio id="screenAudio" autoplay></audio>
+<div class="tip" id="tip"></div>
+<div id="toast"></div>
+<div id="qmenu"></div>
+<script>
+// v5.6: erros desta página vão para os relatórios de erro do app (no máximo 20 por abertura)
+(function () {
+  let n = 0;
+  const send = o => { if (++n > 20) return; try { chrome.webview.postMessage(Object.assign({ type: "jsError" }, o)); } catch (e) {} };
+  window.addEventListener("error", e => send({ kind: "error", message: String(e.message || e.error || "erro"), file: String(e.filename || "").split("/").pop(),
+    line: e.lineno | 0, col: e.colno | 0, stack: e.error && e.error.stack ? String(e.error.stack).slice(0, 4000) : "" }));
+  window.addEventListener("unhandledrejection", e => { const r = e.reason;
+    send({ kind: "promise", message: String((r && r.message) || r || "promessa rejeitada"), stack: r && r.stack ? String(r.stack).slice(0, 4000) : "" }); });
+})();
+</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const post = o => { try { chrome.webview.postMessage(o); } catch (e) {} };
+
+// ── estado ──────────────────────────────────────────────────
+let me = null, peer = null, iceServers = [], offerer = false, relayOnly = false;   // v5.2: relayOnly = seu IP fica oculto
+let pc = null, sid = "", makingOffer = false, pendingIce = [], peerPresent = false, everConnected = false;
+let tA = null, tC = null, tS = null, tSA = null;        // transceivers: áudio, câmera, tela, som da tela (sempre nessa ordem)
+let screenInfo = null;   // v5.10: fonte escolhida (janela/monitor)
+let shareAudio = true, sysAudioOn = false, pcmNode = null, screenAudioTrack = null, remoteScreenAudio = false, screenVol = 100, screenMuted = false;
+let rawMic = null, sendTrack = null, audioCtx = null, gainNode = null, micSource = null;
+let aiNode = null, aiReady = false;   // v5.0: supressão de ruído com IA (RNNoise)
+let camTrack = null, screenTrack = null, remoteScreen = null;
+let settings = { micName: "", speakerName: "", ns: true, aec: true, agc: true, ai: false, inVol: 100, outVol: 100, ptt: false,
+                 gate: true, gateAuto: true, gateDb: -50, screenAudio: true };
+let gateNode = null, gateWorklet = null;   // v5.0.1: corte de sons de fundo na thread de áudio
+let muted = false, deaf = false, pttOpen = false;
+let peerState = { muted: false, deaf: false, cam: false, screen: false, screenAudio: false };
+let speakTimer = null;
+
+function newSid() { return Math.random().toString(36).slice(2) + Date.now().toString(36); }
+function signal(kind, data) { post({ type: "signal", kind, payload: JSON.stringify(Object.assign({ sid }, data || {})) }); }
+
+function setStatus(text, cls, badge) {
+  $("statusText").textContent = text;
+  $("status").className = cls || "";
+  const b = $("badge");
+  if (badge) { b.textContent = badge; b.style.display = "inline-block"; } else b.style.display = "none";
+}
+let toastTimer = 0;
+function toast(t) { const el = $("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toastTimer); toastTimer = setTimeout(() => el.style.display = "none", 3500); }
+
+// ── v5.6: qualidade da transmissão de tela (até 1080p a 30 fps) ──
+let quality = { id: "720p30", w: 1280, h: 720, fps: 30, kbps: 2500 };
+let qualities = [];
+function screenConstraints() {
+  return { width: { ideal: quality.w, max: quality.w }, height: { ideal: quality.h, max: quality.h }, frameRate: { ideal: quality.fps, max: quality.fps } };
+}
+/** v6.3: janela de escolha da tela mais simples (só telas e janelas; nada de abas, nada de trocar no meio) e o app vem para a frente. */
+function displayOptions() {
+  try { post({ type: "screenPicking" }); } catch (e) {}
+  return { video: Object.assign(screenConstraints(), { displaySurface: "monitor", cursor: "always" }), audio: false,
+    selfBrowserSurface: "exclude", surfaceSwitching: "exclude", systemAudio: "exclude", monitorTypeSurfaces: "include", preferCurrentTab: false };
+}
+async function applyQuality(q) {
+  if (q) quality = q;
+  if (screenTrack) { try { await screenTrack.applyConstraints(screenConstraints()); } catch (e) {} }
+  tuneSenders();
+}
+function showQualityMenu() {
+  const m = $("qmenu");
+  if (m.style.display === "block") { m.style.display = "none"; return; }
+  m.innerHTML = '<div class="ttl">Qualidade da transmissão</div>';
+  for (const q of qualities) {
+    const d = document.createElement("div");
+    d.className = "qi" + (q.id === quality.id ? " sel" : "");
+    d.innerHTML = "<span></span><small></small>";
+    d.querySelector("span").textContent = q.label; d.querySelector("small").textContent = q.hint;
+    d.onclick = () => { m.style.display = "none"; post({ type: "screenQuality", id: q.id }); };
+    m.appendChild(d);
+  }
+  m.style.display = "block";
+  const r = $("bQuality").getBoundingClientRect();
+  m.style.left = Math.max(6, Math.min(innerWidth - m.offsetWidth - 6, r.left + r.width / 2 - m.offsetWidth / 2)) + "px";
+  m.style.top = Math.max(6, r.top - m.offsetHeight - 10) + "px";
+}
+document.addEventListener("mousedown", e => { const m = $("qmenu"); if (m.style.display === "block" && !m.contains(e.target) && e.target !== $("bQuality")) m.style.display = "none"; });
+
+function initials(n) { return (n || "?").trim().split(/\s+/).slice(0, 2).map(p => p[0]).join("").toUpperCase(); }
+function paintAvatar(el, who) {
+  el.innerHTML = "";
+  el.style.background = who.color || "var(--accent)";
+  if (who.avatar) { const img = document.createElement("img"); img.src = who.avatar; el.appendChild(img); }
+  else el.textContent = initials(who.name);
+}
+
+// ── microfone (com anti-eco, anti-ruído e ganho automático do WebRTC) ──
+async function findDevice(kind, name) {
+  if (!name) return undefined;
+  try {
+    const list = await navigator.mediaDevices.enumerateDevices();
+    const n = name.toLowerCase();
+    const d = list.find(x => x.kind === kind && x.label && (x.label.toLowerCase() === n || x.label.toLowerCase().includes(n) || n.includes(x.label.toLowerCase())));
+    return d ? d.deviceId : undefined;
+  } catch (e) { return undefined; }
+}
+
+async function openMic() {
+  const deviceId = await findDevice("audioinput", settings.micName);
+  const audio = { echoCancellation: settings.aec, noiseSuppression: settings.ns, autoGainControl: settings.agc, channelCount: 1, sampleRate: 48000 };
+  if (deviceId) audio.deviceId = { exact: deviceId };
+  try { return await navigator.mediaDevices.getUserMedia({ audio, video: false }); }
+  catch (e) {
+    if (deviceId) { delete audio.deviceId; try { return await navigator.mediaDevices.getUserMedia({ audio, video: false }); } catch (e2) {} }
+    toast("Microfone indisponível: os outros não vão te ouvir.");
+    return null;
+  }
+}
+
+/** v5.0: supressão de ruído com IA (RNNoise em WebAssembly, roda no seu computador; arquivos vêm do servidor VYRON). */
+async function loadAi() {
+  if (aiReady || !audioCtx) return aiReady;
+  try {
+    await audioCtx.audioWorklet.addModule("vendor/rnnoise-worklet.js");
+    let wasm;
+    try { wasm = await (await fetch("vendor/rnnoise_simd.wasm")).arrayBuffer(); await WebAssembly.compile(wasm); }
+    catch (e) { wasm = await (await fetch("vendor/rnnoise.wasm")).arrayBuffer(); }
+    aiNode = new AudioWorkletNode(audioCtx, "@sapphi-red/web-noise-suppressor/rnnoise", { processorOptions: { maxChannels: 1, wasmBinary: wasm } });
+    aiReady = true;
+  } catch (e) { aiReady = false; aiNode = null; }
+  return aiReady;
+}
+
+/** Liga o microfone ao envio passando por um ganho (volume de entrada) e pelo medidor de fala. */
+async function setupMic() {
+  const stream = await openMic();
+  if (rawMic) rawMic.getTracks().forEach(t => t.stop());
+  rawMic = stream;
+  if (!audioCtx) audioCtx = new AudioContext({ sampleRate: 48000 });
+  try { await audioCtx.resume(); } catch (e) {}
+  if (micSource) { try { micSource.disconnect(); } catch (e) {} }
+  if (aiNode) { try { aiNode.disconnect(); } catch (e) {} }
+  if (!gainNode) {
+    gainNode = audioCtx.createGain();
+    if (await loadGate(audioCtx)) { gateWorklet = new AudioWorkletNode(audioCtx, "vyron-gate", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] }); gateNode = gateWorklet; }
+    else gateNode = audioCtx.createGain();     // sem o corte (nunca corta a voz por engano)
+    gateNode.connect(gainNode);
+    const dest = audioCtx.createMediaStreamDestination();
+    gainNode.connect(dest);
+    sendTrack = dest.stream.getAudioTracks()[0];
+    localMeter = makeMeter(dest.stream);
+  }
+  gainNode.gain.value = Math.max(0, settings.inVol) / 100;
+  if (rawMic) {
+    micSource = audioCtx.createMediaStreamSource(rawMic);
+    let head = micSource;
+    if (settings.ai && await loadAi()) { micSource.connect(aiNode); head = aiNode; }
+    head.connect(gateNode);
+  }
+  if (gateWorklet) gateWorklet.port.postMessage(gateSettings());
+  applyMute();
+  if (tA) { try { await tA.sender.replaceTrack(sendTrack); } catch (e) {} }
+}
+
+/**
+ * v5.0.1 — Corte de sons de fundo dentro do processamento de áudio (thread de áudio).
+ * Antes era um relógio de 20 ms na página: com a sala fora da tela o navegador desacelerava o relógio para 1 vez
+ * por segundo e a voz "cortava e voltava". Aqui a decisão é feita a cada 2,7 ms, sempre.
+ * Automático: limite = ruído do ambiente + 10 dB (entre -65 e -40 dB); o ruído só é reaprendido com o microfone fechado.
+ * Segura aberto 450 ms depois da última sílaba; abre em ~2 ms e fecha suave em ~60 ms.
+ */
+const GATE_WORKLET = `
+class VyronGate extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.on = true; this.auto = true; this.manualDb = -50;
+    this.floor = -60; this.open = true; this.hold = 0; this.g = 1;
+    this.port.onmessage = e => { const d = e.data || {}; if ("on" in d) this.on = !!d.on; if ("auto" in d) this.auto = !!d.auto; if ("db" in d) this.manualDb = +d.db; };
+  }
+  process(inputs, outputs) {
+    const inp = inputs[0] && inputs[0][0], out = outputs[0] && outputs[0][0];
+    if (!out) return true;
+    if (!inp) { out.fill(0); return true; }
+    const n = inp.length;
+    let s = 0; for (let i = 0; i < n; i++) s += inp[i] * inp[i];
+    const db = 10 * Math.log10(s / n + 1e-12);
+    if (!this.on) { this.open = true; }
+    else {
+      if (db < this.floor) this.floor += (db - this.floor) * 0.02;            // ruído caiu: acompanha rápido
+      else if (!this.open) this.floor = Math.min(this.floor + 0.0027, -30);   // fechado: sobe devagar (~1 dB/s)
+      const limit = this.auto ? Math.max(-65, Math.min(-40, this.floor + 10)) : this.manualDb;
+      if (db > limit) { this.open = true; this.hold = Math.round(0.45 * sampleRate / n); }
+      else if (this.hold > 0) this.hold--;
+      else this.open = false;
+    }
+    const target = this.open ? 1 : 0;
+    const k = target > this.g ? 1 - Math.exp(-1 / (0.002 * sampleRate)) : 1 - Math.exp(-1 / (0.06 * sampleRate));
+    let g = this.g;
+    for (let i = 0; i < n; i++) { g += (target - g) * k; out[i] = inp[i] * g; }
+    this.g = g;
+    return true;
+  }
+}
+registerProcessor("vyron-gate", VyronGate);
+`;
+let gateReady = null;
+function loadGate(ctx) {
+  if (!gateReady) gateReady = ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([GATE_WORKLET], { type: "text/javascript" })))
+    .then(() => true, () => false);
+  return gateReady;
+}
+function gateSettings() { return { on: !!settings.gate, auto: settings.gateAuto !== false, db: settings.gateDb ?? -50 }; }
+
+function applyMute() {
+  const transmit = !muted && !deaf && (!settings.ptt || pttOpen);
+  if (sendTrack) sendTrack.enabled = transmit;
+  $("bMic").classList.toggle("off", muted || deaf);
+  $("bMic").innerHTML = muted || deaf ? "&#xEC54;" : "&#xE720;";
+  $("bMic").dataset.tip = muted || deaf ? "Reativar microfone" : "Silenciar";
+  $("meTile").classList.toggle("muted", muted || deaf);
+  $("meTile").classList.toggle("deaf", deaf);
+  $("peerAudio").muted = deaf;
+  $("screenAudio").muted = deaf || screenMuted;
+}
+
+function sendState() { signal("state", { muted: muted || deaf, deaf, cam: !!camTrack, screen: !!screenTrack, screenAudio: !!screenTrack && sysAudioOn }); }
+
+// ── medidor de fala (anel na cor do tema) ──
+let localMeter = null, remoteMeter = null;
+function makeMeter(stream) {
+  try {
+    const src = audioCtx.createMediaStreamSource(stream);
+    const an = audioCtx.createAnalyser(); an.fftSize = 512; src.connect(an);
+    const buf = new Float32Array(an.fftSize);
+    return () => { an.getFloatTimeDomainData(buf); let s = 0; for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i]; return Math.sqrt(s / buf.length); };
+  } catch (e) { return null; }
+}
+let lastMe = 0, lastPeer = 0;
+function startSpeaking() {
+  if (speakTimer) return;
+  speakTimer = setInterval(() => {
+    const now = performance.now();
+    const transmit = sendTrack && sendTrack.enabled;
+    if (transmit && localMeter && localMeter() > 0.02) lastMe = now;
+    if (remoteMeter && !peerState.muted && remoteMeter() > 0.02) lastPeer = now;
+    $("meTile").classList.toggle("speaking", now - lastMe < 350);
+    $("peerTile").classList.toggle("speaking", now - lastPeer < 350);
+  }, 100);
+}
+
+// ── conexão ──────────────────────────────────────────────────
+function closePc() {
+  if (!pc) return;
+  pc.onicecandidate = pc.ontrack = pc.onconnectionstatechange = null;
+  try { pc.close(); } catch (e) {}
+  pc = null; tA = tC = tS = tSA = null; pendingIce = [];
+}
+
+function newPc() {
+  closePc();
+  pc = new RTCPeerConnection({ iceServers, bundlePolicy: "max-bundle", iceTransportPolicy: relayOnly ? "relay" : "all" });
+  if (offerer) {
+    sid = newSid();
+    tA = pc.addTransceiver(sendTrack || "audio", { direction: "sendrecv" });
+    tC = pc.addTransceiver(camTrack || "video", { direction: "sendrecv" });
+    tS = pc.addTransceiver(screenTrack || "video", { direction: "sendrecv" });
+    tSA = pc.addTransceiver(screenAudioTrack || "audio", { direction: "sendrecv" });
+  }
+  pc.onicecandidate = e => { if (e.candidate) signal("ice", { candidate: e.candidate.toJSON() }); };
+  pc.ontrack = e => onRemoteTrack(e);
+  pc.onconnectionstatechange = () => onConnState();
+}
+
+/**
+ * Opus por seção de áudio: a 1ª (voz) em 64 kbps mono com correção de perda (FEC);
+ * a 2ª (som da tela) em 128 kbps estéreo, para música e jogo soarem bem.
+ */
+function tuneSdp(sdp) {
+  const parts = sdp.split(/(?=\r\nm=)/);
+  let audioIndex = 0;
+  return parts.map(sec => {
+    if (!/^(\r\n)?m=audio/.test(sec)) return sec;
+    const m = sec.match(/a=rtpmap:(\d+) opus\/48000\/2/i);
+    const idx = audioIndex++;
+    if (!m) return sec;
+    const pt = m[1];
+    const want = idx === 0 ? ["maxaveragebitrate=64000", "useinbandfec=1", "usedtx=0", "stereo=0"]
+                           : ["maxaveragebitrate=128000", "useinbandfec=1", "usedtx=0", "stereo=1", "sprop-stereo=1"];
+    return sec.replace(new RegExp("a=fmtp:" + pt + " ([^\\r\\n]*)"), (all, params) => {
+      const p = params.split(";").filter(x => !/^(maxaveragebitrate|useinbandfec|usedtx|stereo|sprop-stereo)=/.test(x.trim()));
+      return "a=fmtp:" + pt + " " + p.concat(want).join(";");
+    });
+  }).join("");
+}
+
+async function makeOffer(iceRestart) {
+  if (!pc || makingOffer) return;
+  try {
+    makingOffer = true;
+    const offer = await pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
+    offer.sdp = tuneSdp(offer.sdp);
+    await pc.setLocalDescription(offer);
+    signal("offer", { sdp: pc.localDescription.sdp });
+  } catch (e) { toast("Falha ao iniciar a conexão: " + e.message); }
+  finally { makingOffer = false; }
+}
+
+async function onOffer(d) {
+  if (offerer) return;                                   // só um lado faz ofertas (evita colisão)
+  if (!pc || (d.sid !== sid && pc.remoteDescription)) newPc();
+  sid = d.sid;
+  try {
+    await pc.setRemoteDescription({ type: "offer", sdp: d.sdp });
+    const trs = pc.getTransceivers();
+    tA = trs[0]; tC = trs[1]; tS = trs[2]; tSA = trs[3] || null;
+    if (tA) { tA.direction = "sendrecv"; await tA.sender.replaceTrack(sendTrack); }
+    if (tC) { tC.direction = "sendrecv"; await tC.sender.replaceTrack(camTrack); }
+    if (tS) { tS.direction = "sendrecv"; await tS.sender.replaceTrack(screenTrack); }
+    if (tSA) { tSA.direction = "sendrecv"; await tSA.sender.replaceTrack(screenAudioTrack); }
+    const answer = await pc.createAnswer();
+    answer.sdp = tuneSdp(answer.sdp);
+    await pc.setLocalDescription(answer);
+    signal("answer", { sdp: pc.localDescription.sdp });
+    flushIce();
+    tuneSenders();
+  } catch (e) { toast("Falha na conexão: " + e.message); }
+}
+
+async function onAnswer(d) {
+  if (!offerer || !pc || d.sid !== sid || pc.signalingState !== "have-local-offer") return;
+  try { await pc.setRemoteDescription({ type: "answer", sdp: d.sdp }); flushIce(); tuneSenders(); }
+  catch (e) { toast("Falha na conexão: " + e.message); }
+}
+
+async function onIce(d) {
+  if (!pc || d.sid !== sid || !d.candidate) return;
+  if (!pc.remoteDescription) { pendingIce.push(d.candidate); return; }
+  try { await pc.addIceCandidate(d.candidate); } catch (e) {}
+}
+async function flushIce() { const list = pendingIce; pendingIce = []; for (const c of list) { try { await pc.addIceCandidate(c); } catch (e) {} } }
+
+/** Limites de envio: câmera ~1,2 Mbps; tela conforme a qualidade escolhida (v5.6: até ~4,5 Mbps em 1080p30), priorizando nitidez. */
+async function tuneSenders() {
+  for (const [tr, max] of [[tC, 1200000], [tS, Math.max(300, quality.kbps || 2500) * 1000]]) {
+    if (!tr) continue;
+    try {
+      const p = tr.sender.getParameters();
+      if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+      p.encodings[0].maxBitrate = max;
+      if (tr === tS) p.degradationPreference = "maintain-resolution";
+      await tr.sender.setParameters(p);
+    } catch (e) {}
+  }
+}
+
+function onRemoteTrack(e) {
+  const trs = pc.getTransceivers();
+  const i = trs.indexOf(e.transceiver);
+  const stream = new MediaStream([e.track]);
+  if (i === 0) {
+    const a = $("peerAudio"); a.srcObject = stream; a.muted = deaf;
+    a.volume = Math.min(1, Math.max(0, settings.outVol / 100));
+    setSpeaker();
+    a.play().catch(() => {});
+    remoteMeter = makeMeter(stream);
+  } else if (i === 1) { $("peerVideo").srcObject = stream; }
+  else if (i === 2) { remoteScreen = stream; }
+  else if (i === 3) {
+    const a = $("screenAudio"); a.srcObject = stream;
+    a.muted = deaf || screenMuted; a.volume = Math.min(1, screenVol / 100);
+    if (a.setSinkId) findDevice("audiooutput", settings.speakerName).then(id => a.setSinkId(id || "").catch(() => {}));
+    a.play().catch(() => {});
+  }
+  renderPeer();
+}
+
+async function setSpeaker() {
+  const id = await findDevice("audiooutput", settings.speakerName);
+  const a = $("peerAudio");
+  if (a.setSinkId) { try { await a.setSinkId(id || ""); } catch (e) {} }
+}
+
+async function onConnState() {
+  if (!pc) return;
+  const st = pc.connectionState;
+  if (st === "connected") {
+    let relay = false;
+    try {
+      const stats = await pc.getStats();
+      stats.forEach(r => {
+        if (r.type === "candidate-pair" && (r.nominated || r.selected) && r.state === "succeeded") {
+          const local = stats.get(r.localCandidateId), remote = stats.get(r.remoteCandidateId);
+          if ((local && local.candidateType === "relay") || (remote && remote.candidateType === "relay")) relay = true;
+        }
+      });
+    } catch (e) {}
+    $("peerTile").classList.remove("waiting");
+    setStatus("Conectado com " + peer.name, "ok", relayOnly ? "IP oculto" : relay ? "via servidor" : "P2P direto");
+    post({ type: "connected", relay });
+    if (!everConnected) { everConnected = true; post({ type: "remoteJoined" }); }
+    sendState();
+  } else if (st === "disconnected") {
+    setStatus("Conexão instável, reconectando...", "warn");
+  } else if (st === "failed") {
+    setStatus("A conexão caiu, tentando de novo...", "err");
+    if (offerer) { try { pc.restartIce(); } catch (e) {} makeOffer(true); }
+  }
+}
+
+// ── sinais vindos do outro lado (pelo servidor) ──
+async function onSignal(kind, payload) {
+  let d = {}; try { d = JSON.parse(payload || "{}"); } catch (e) {}
+  switch (kind) {
+    case "hello":            // o outro abriu a chamada agora (ou reabriu)
+      peerPresent = true;
+      newPc();
+      signal("hello-ack", {});
+      setStatus("Conectando com " + peer.name + "...", "warn");
+      if (offerer) makeOffer(false);
+      break;
+    case "hello-ack":
+      peerPresent = true;
+      setStatus("Conectando com " + peer.name + "...", "warn");
+      if (offerer && pc && pc.signalingState === "stable" && !pc.remoteDescription && !makingOffer) makeOffer(false);
+      break;
+    case "offer": await onOffer(d); break;
+    case "answer": await onAnswer(d); break;
+    case "ice": await onIce(d); break;
+    case "state": {
+      const startedScreen = !!d.screen && !peerState.screen;
+      peerState = { muted: !!d.muted, deaf: !!d.deaf, cam: !!d.cam, screen: !!d.screen, screenAudio: !!d.screenAudio };
+      // v5.2: a transmissão começa sem som; você liga no alto-falante sobre a tela
+      if (startedScreen) { screenMuted = true; $("screenAudio").muted = true; renderSa(); toast("Som da transmissão desligado: clique no alto-falante sobre a tela para ouvir."); }
+      renderPeer();
+      break;
+    }
+    case "bye":
+      peerPresent = false;
+      peerState = { muted: false, deaf: false, cam: false, screen: false, screenAudio: false };
+      $("screenAudio").srcObject = null;
+      closePc(); newPc();
+      $("peerTile").classList.add("waiting"); $("peerTile").classList.remove("speaking");
+      $("peerVideo").srcObject = null; remoteScreen = null;
+      renderPeer();
+      setStatus(peer.name + " saiu da chamada", "");
+      break;
+  }
+}
+
+function renderPeer() {
+  const t = $("peerTile");
+  t.classList.toggle("muted", peerState.muted);
+  t.classList.toggle("deaf", peerState.deaf);
+  t.classList.toggle("has-video", peerState.cam && !!$("peerVideo").srcObject);
+  renderScreen();
+}
+
+/** Tela compartilhada em destaque: a do outro (se estiver transmitindo) ou a sua. */
+function renderScreen() {
+  const v = $("screenVideo");
+  let who = null;
+  if (peerState.screen && remoteScreen) { if (v.srcObject !== remoteScreen) v.srcObject = remoteScreen; who = peer.name; }
+  else if (screenTrack) {
+    const cur = v.srcObject && v.srcObject.getVideoTracks()[0];
+    if (cur !== screenTrack) v.srcObject = new MediaStream([screenTrack]);
+    who = "Você";
+  }
+  $("saView").classList.toggle("has", who !== null && who !== "Você" && peerState.screenAudio);
+  $("saSend").classList.toggle("has", who === "Você");
+  if (!who) { $("stage").classList.remove("focus"); v.srcObject = null; return; }
+  $("screenName").textContent = who === "Você" ? "Você está transmitindo" : who + " está transmitindo";
+  $("stage").classList.add("focus");
+}
+
+// ── câmera e tela ──
+async function toggleCam() {
+  if (camTrack) {
+    camTrack.stop(); camTrack = null;
+    if (tC) { try { await tC.sender.replaceTrack(null); } catch (e) {} }
+    $("meVideo").srcObject = null; $("meTile").classList.remove("has-video");
+  } else {
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
+      camTrack = s.getVideoTracks()[0];
+      if (tC) await tC.sender.replaceTrack(camTrack);
+      $("meVideo").srcObject = new MediaStream([camTrack]); $("meTile").classList.add("has-video");
+    } catch (e) { toast("Não foi possível ligar a câmera: " + e.message); return; }
+  }
+  $("bCam").classList.toggle("on", !!camTrack);
+  $("bCam").dataset.tip = camTrack ? "Desligar câmera" : "Ligar câmera";
+  sendState(); post({ type: "media", video: !!camTrack, screen: !!screenTrack });
+}
+
+async function toggleScreen() {
+  if (screenTrack) { stopScreen(); return; }
+  try {
+    const s = await navigator.mediaDevices.getDisplayMedia(displayOptions());
+    screenTrack = s.getVideoTracks()[0];
+    try { screenTrack.contentHint = "detail"; } catch (e) {}
+    // v5.10: o app usa isso para pegar só o som da janela/monitor escolhido
+    try { const st = screenTrack.getSettings() || {}; screenInfo = { surface: st.displaySurface || "", label: screenTrack.label || "", width: st.width || 0, height: st.height || 0 }; } catch (e) { screenInfo = {}; }
+    screenTrack.onended = () => stopScreen();
+    if (tS) await tS.sender.replaceTrack(screenTrack);
+    tuneSenders();
+    if (shareAudio) await startSysAudio();
+  } catch (e) { if (e && e.name !== "NotAllowedError") toast("Não foi possível compartilhar a tela: " + e.message); return; }
+  $("bScreen").classList.add("on"); $("bScreen").dataset.tip = "Parar transmissão";
+  renderPeer(); sendState(); post({ type: "media", video: !!camTrack, screen: true });
+}
+
+async function stopScreen() {
+  if (!screenTrack) return;
+  screenTrack.onended = null; screenTrack.stop(); screenTrack = null;
+  stopSysAudio();
+  if (tS) { try { await tS.sender.replaceTrack(null); } catch (e) {} }
+  $("bScreen").classList.remove("on"); $("bScreen").dataset.tip = "Compartilhar tela";
+  renderPeer(); sendState(); post({ type: "media", video: !!camTrack, screen: false });
+}
+
+// ── v4.2: som do PC na transmissão ──
+// O app captura o som do computador SEM o próprio VYRON (a voz da chamada não volta para o outro lado)
+// e manda o áudio para cá em blocos; um AudioWorklet toca isso numa trilha que vai junto com a tela.
+const PCM_WORKLET = `
+class PcmPlayer extends AudioWorkletProcessor {
+  constructor() { super(); this.q = []; this.cur = null; this.pos = 0; this.rate = sampleRate; this.frames = 0; this.primed = false;
+    this.port.onmessage = e => {
+      const d = e.data;
+      if (d.reset) { this.q = []; this.cur = null; this.frames = 0; this.primed = false; return; }
+      this.rate = d.rate; this.q.push(d.pcm); this.frames += d.pcm.length / 2;
+      while (this.frames > sampleRate * 0.4 && this.q.length > 1) { const x = this.q.shift(); this.frames -= x.length / 2; }   // atraso máx ~0,4 s
+    };
+  }
+  process(inputs, outputs) {
+    const out = outputs[0], L = out[0], R = out[1] || out[0];
+    if (!this.primed && this.frames < sampleRate * 0.06) { L.fill(0); R.fill(0); return true; }   // junta ~60 ms antes de tocar
+    this.primed = true;
+    const step = this.rate / sampleRate;
+    for (let i = 0; i < L.length; i++) {
+      if (!this.cur || this.pos >= this.cur.length / 2) {
+        this.cur = this.q.shift() || null; this.pos = 0;
+        if (!this.cur) { this.primed = false; L[i] = 0; R[i] = 0; continue; }
+        this.frames -= this.cur.length / 2;
+      }
+      const k = Math.floor(this.pos) * 2;
+      L[i] = this.cur[k] / 32768; R[i] = this.cur[k + 1] / 32768;
+      this.pos += step;
+    }
+    return true;
+  }
+}
+registerProcessor("pcm-player", PcmPlayer);`;
+
+async function ensurePcmNode() {
+  if (pcmNode) return pcmNode;
+  if (!audioCtx) audioCtx = new AudioContext({ sampleRate: 48000 });
+  const dest = audioCtx.createMediaStreamDestination();
+  dest.channelCount = 2;
+  try {
+    const url = URL.createObjectURL(new Blob([PCM_WORKLET], { type: "application/javascript" }));
+    await audioCtx.audioWorklet.addModule(url);
+    pcmNode = new AudioWorkletNode(audioCtx, "pcm-player", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+  } catch (e) {
+    pcmNode = scriptPcmNode();   // plano B: o mesmo tocador sem AudioWorklet
+  }
+  pcmNode.connect(dest);
+  screenAudioTrack = dest.stream.getAudioTracks()[0];
+  return pcmNode;
+}
+
+/** Plano B (sem AudioWorklet): ScriptProcessor com a mesma fila; imita a "port" do worklet. */
+function scriptPcmNode() {
+  const node = audioCtx.createScriptProcessor(2048, 0, 2);
+  const st = { q: [], cur: null, pos: 0, rate: audioCtx.sampleRate, frames: 0, primed: false };
+  node.port = { postMessage: d => {
+    if (d.reset) { st.q = []; st.cur = null; st.frames = 0; st.primed = false; return; }
+    st.rate = d.rate; st.q.push(d.pcm); st.frames += d.pcm.length / 2;
+    while (st.frames > audioCtx.sampleRate * 0.4 && st.q.length > 1) { const x = st.q.shift(); st.frames -= x.length / 2; }
+  } };
+  node.onaudioprocess = ev => {
+    const L = ev.outputBuffer.getChannelData(0), R = ev.outputBuffer.getChannelData(1);
+    if (!st.primed && st.frames < audioCtx.sampleRate * 0.06) { L.fill(0); R.fill(0); return; }
+    st.primed = true;
+    const step = st.rate / audioCtx.sampleRate;
+    for (let i = 0; i < L.length; i++) {
+      if (!st.cur || st.pos >= st.cur.length / 2) {
+        st.cur = st.q.shift() || null; st.pos = 0;
+        if (!st.cur) { st.primed = false; L[i] = 0; R[i] = 0; continue; }
+        st.frames -= st.cur.length / 2;
+      }
+      const k = Math.floor(st.pos) * 2;
+      L[i] = st.cur[k] / 32768; R[i] = st.cur[k + 1] / 32768;
+      st.pos += step;
+    }
+  };
+  return node;
+}
+
+async function startSysAudio() {
+  try {
+    await ensurePcmNode();
+    pcmNode.port.postMessage({ reset: true });
+    if (tSA) await tSA.sender.replaceTrack(screenAudioTrack);
+    sysAudioOn = true;
+    post(Object.assign({ type: "screenAudio", on: true }, screenInfo || {}));
+  } catch (e) { sysAudioOn = false; toast("Não foi possível transmitir o som do PC: " + e.message); }
+  renderSa();
+}
+
+async function stopSysAudio() {
+  if (!sysAudioOn) { renderSa(); return; }
+  sysAudioOn = false;
+  post({ type: "screenAudio", on: false });
+  if (tSA) { try { await tSA.sender.replaceTrack(null); } catch (e) {} }
+  if (pcmNode) pcmNode.port.postMessage({ reset: true });
+  renderSa();
+}
+
+function onPcm(m) {
+  if (!sysAudioOn || !pcmNode) return;
+  const bin = atob(m.d), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+  pcmNode.port.postMessage({ rate: m.rate || 48000, pcm }, [pcm.buffer]);
+}
+/** v6.12: o som chega do app por memória compartilhada (sem base64 nem JSON) — bem menos processador. */
+chrome.webview.addEventListener("sharedbufferreceived", e => {
+  let buf = null;
+  try {
+    buf = e.getBuffer();
+    const meta = e.additionalData || {};
+    if (meta.type !== "pcm") return;
+    if (!sysAudioOn || !pcmNode) return;
+    const pcm = new Int16Array(buf.slice(0, buf.byteLength & ~1));   // cópia: a memória volta para o app logo abaixo
+    pcmNode.port.postMessage({ rate: meta.rate || 48000, pcm }, [pcm.buffer]);
+  } catch (err) {}
+  finally { if (buf) { try { chrome.webview.releaseBuffer(buf); } catch (err) {} } }
+});
+
+function renderSa() {
+  $("saToggle").classList.toggle("off", !sysAudioOn);
+  $("saToggle").innerHTML = sysAudioOn ? "&#xE767;" : "&#xE74F;";
+  $("saLbl").textContent = sysAudioOn ? "Som do PC: ligado" : "Som do PC: desligado";
+  $("saMute").classList.toggle("off", screenMuted);
+  $("saMute").innerHTML = screenMuted ? "&#xE74F;" : "&#xE767;";
+  $("saMute").title = screenMuted ? "Reativar som da transmissão" : "Silenciar som da transmissão";
+}
+
+$("saToggle").onclick = async () => {
+  shareAudio = !sysAudioOn;
+  if (sysAudioOn) await stopSysAudio(); else if (screenTrack) await startSysAudio();
+  sendState();
+};
+$("saMute").onclick = () => { screenMuted = !screenMuted; $("screenAudio").muted = deaf || screenMuted; renderSa(); };
+$("saVol").oninput = e => { screenVol = +e.target.value; $("screenAudio").volume = Math.min(1, screenVol / 100); if (screenVol > 0 && screenMuted) { screenMuted = false; $("screenAudio").muted = deaf; } renderSa(); };
+
+// ── botões ──
+$("bMic").onclick = () => { if (deaf) { deaf = false; muted = false; } else muted = !muted; applyMute(); sendState(); post({ type: "mic", muted, deaf }); };
+$("bCam").onclick = () => toggleCam();
+$("bScreen").onclick = () => toggleScreen();
+$("bQuality").onclick = () => showQualityMenu();
+$("bHang").onclick = () => post({ type: "hangup" });
+document.querySelectorAll(".btn").forEach(b => {
+  b.addEventListener("mouseenter", () => { const t = $("tip"); t.textContent = b.dataset.tip; t.style.display = "block";
+    const r = b.getBoundingClientRect(); t.style.left = (r.left + r.width / 2 - t.offsetWidth / 2) + "px"; t.style.top = (r.top - t.offsetHeight - 8) + "px"; });
+  b.addEventListener("mouseleave", () => $("tip").style.display = "none");
+});
+
+function leave() {
+  try { signal("bye", {}); } catch (e) {}
+  try { if (sysAudioOn) post({ type: "screenAudio", on: false }); } catch (e) {}
+  closePc();
+  [camTrack, screenTrack].forEach(t => t && t.stop());
+  if (rawMic) rawMic.getTracks().forEach(t => t.stop());
+}
+
+// ── mensagens do app ──
+chrome.webview.addEventListener("message", async ev => {
+  const m = ev.data;
+  switch (m.type) {
+    case "init":
+      me = m.me; peer = m.peer; offerer = me.id < peer.id;
+      iceServers = m.ice || [];
+      // v5.2: ocultar o IP = só conecta pelo servidor (TURN); sem TURN no servidor não dá, avisa e segue direto
+      relayOnly = !!m.relayOnly && iceServers.some(s => [].concat(s.urls || []).some(u => /^turns?:/i.test(u)));
+      if (m.relayOnly && !relayOnly) setTimeout(() => toast("Não foi possível ocultar seu IP: o servidor não tem TURN configurado."), 1500);
+      settings = Object.assign(settings, m.settings || {});
+      shareAudio = settings.screenAudio !== false;
+      if (settings.quality) quality = settings.quality;
+      qualities = m.qualities || [];
+      muted = !!m.muted; deaf = !!m.deaf;
+      $("meName").textContent = me.name; $("peerName").textContent = peer.name;
+      paintAvatar($("meAv"), me); paintAvatar($("peerAv"), peer);
+      setStatus("Chamando " + peer.name + "...", "");
+      await setupMic();
+      newPc();
+      startSpeaking();
+      signal("hello", {});
+      break;
+    case "signal": await onSignal(m.kind, m.payload); break;
+    case "pcm": onPcm(m); break;
+    case "screenAudioFailed": sysAudioOn = false; renderSa(); sendState(); toast(m.message || "Não foi possível capturar o som do PC."); break;
+    case "mute": muted = !!m.muted; applyMute(); sendState(); break;
+    case "deafen": deaf = !!m.deaf; if (deaf) muted = true; applyMute(); sendState(); break;
+    case "ptt": pttOpen = !!m.open; applyMute(); break;
+    case "settings": {
+      const old = settings; settings = Object.assign({}, settings, m.settings || {});
+      shareAudio = settings.screenAudio !== false;
+      if (settings.quality && settings.quality.id !== quality.id) { await applyQuality(settings.quality); if (screenTrack) toast("Transmitindo em " + (qualities.find(q => q.id === quality.id) || { label: quality.id }).label); }
+      if (old.micName !== settings.micName || old.ns !== settings.ns || old.aec !== settings.aec || old.agc !== settings.agc || old.ai !== settings.ai) await setupMic();
+      if (gainNode) gainNode.gain.value = Math.max(0, settings.inVol) / 100;
+      if (gateWorklet) gateWorklet.port.postMessage(gateSettings());
+      $("peerAudio").volume = Math.min(1, Math.max(0, settings.outVol / 100));
+      if (old.speakerName !== settings.speakerName) { setSpeaker(); const sa = $("screenAudio"); if (sa.setSinkId) findDevice("audiooutput", settings.speakerName).then(id => sa.setSinkId(id || "").catch(() => {})); }
+      applyMute();
+      break;
+    }
+    case "leave": leave(); break;
+  }
+});
+window.addEventListener("beforeunload", leave);
+post({ type: "ready" });
+</script>
+</body>
+</html>

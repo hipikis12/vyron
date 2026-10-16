@@ -1,0 +1,189 @@
+using Microsoft.EntityFrameworkCore;
+namespace Vyron.Server.Data;
+public static class SchemaUpgrade
+{
+ public static async Task ApplyAsync(AppDbContext db)
+ {
+  // Upgrade aditivo para bancos v2.3.x criados com EnsureCreated. Não apaga dados existentes.
+  var sql=new[]{
+   "CREATE TABLE IF NOT EXISTS ServerBans (Id INTEGER NOT NULL CONSTRAINT PK_ServerBans PRIMARY KEY AUTOINCREMENT, ServerId INTEGER NOT NULL, UserId INTEGER NOT NULL, BannedByUserId INTEGER NOT NULL, Reason TEXT NOT NULL DEFAULT '', CreatedAt TEXT NOT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_ServerBans_ServerId_UserId ON ServerBans (ServerId, UserId)",
+   "CREATE TABLE IF NOT EXISTS ServerInvites (Id INTEGER NOT NULL CONSTRAINT PK_ServerInvites PRIMARY KEY AUTOINCREMENT, ServerId INTEGER NOT NULL, Code TEXT NOT NULL, CreatedByUserId INTEGER NOT NULL, CreatedAt TEXT NOT NULL, ExpiresAt TEXT NULL, MaxUses INTEGER NOT NULL DEFAULT 0, Uses INTEGER NOT NULL DEFAULT 0, Revoked INTEGER NOT NULL DEFAULT 0)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_ServerInvites_Code ON ServerInvites (Code)",
+   "CREATE TABLE IF NOT EXISTS ChannelAccesses (Id INTEGER NOT NULL CONSTRAINT PK_ChannelAccesses PRIMARY KEY AUTOINCREMENT, ChannelId INTEGER NOT NULL, UserId INTEGER NOT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_ChannelAccesses_ChannelId_UserId ON ChannelAccesses (ChannelId, UserId)",
+   "CREATE TABLE IF NOT EXISTS UserProfiles (Id INTEGER NOT NULL CONSTRAINT PK_UserProfiles PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, DisplayName TEXT NOT NULL DEFAULT '', Bio TEXT NOT NULL DEFAULT '', AvatarUrl TEXT NOT NULL DEFAULT '', Status TEXT NOT NULL DEFAULT 'Online', UpdatedAt TEXT NOT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_UserProfiles_UserId ON UserProfiles (UserId)",
+   "CREATE TABLE IF NOT EXISTS Friendships (Id INTEGER NOT NULL CONSTRAINT PK_Friendships PRIMARY KEY AUTOINCREMENT, RequesterUserId INTEGER NOT NULL, AddresseeUserId INTEGER NOT NULL, Status TEXT NOT NULL DEFAULT 'Pending', CreatedAt TEXT NOT NULL, UpdatedAt TEXT NOT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_Friendships_RequesterUserId_AddresseeUserId ON Friendships (RequesterUserId, AddresseeUserId)",
+   "CREATE TABLE IF NOT EXISTS UserBlocks (Id INTEGER NOT NULL CONSTRAINT PK_UserBlocks PRIMARY KEY AUTOINCREMENT, BlockerUserId INTEGER NOT NULL, BlockedUserId INTEGER NOT NULL, CreatedAt TEXT NOT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_UserBlocks_BlockerUserId_BlockedUserId ON UserBlocks (BlockerUserId, BlockedUserId)",
+   "CREATE TABLE IF NOT EXISTS DirectConversations (Id INTEGER NOT NULL CONSTRAINT PK_DirectConversations PRIMARY KEY AUTOINCREMENT, User1Id INTEGER NOT NULL, User2Id INTEGER NOT NULL, CreatedAt TEXT NOT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_DirectConversations_User1Id_User2Id ON DirectConversations (User1Id, User2Id)",
+   "CREATE TABLE IF NOT EXISTS DirectMessages (Id INTEGER NOT NULL CONSTRAINT PK_DirectMessages PRIMARY KEY AUTOINCREMENT, ConversationId INTEGER NOT NULL, SenderUserId INTEGER NOT NULL, Type TEXT NOT NULL DEFAULT 'Text', Content TEXT NOT NULL DEFAULT '', CreatedAt TEXT NOT NULL)",
+   "CREATE INDEX IF NOT EXISTS IX_DirectMessages_ConversationId_Id ON DirectMessages (ConversationId, Id)",
+   "CREATE TABLE IF NOT EXISTS DirectReadStates (Id INTEGER NOT NULL CONSTRAINT PK_DirectReadStates PRIMARY KEY AUTOINCREMENT, ConversationId INTEGER NOT NULL, UserId INTEGER NOT NULL, LastReadMessageId INTEGER NOT NULL DEFAULT 0, UpdatedAt TEXT NOT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_DirectReadStates_ConversationId_UserId ON DirectReadStates (ConversationId, UserId)"
+  };
+  foreach(var x in sql)await db.Database.ExecuteSqlRawAsync(x);
+  try{await db.Database.ExecuteSqlRawAsync("ALTER TABLE Channels ADD COLUMN IsPrivate INTEGER NOT NULL DEFAULT 0");}catch{ /* coluna já existe */ }
+  // v2.9: convites para um canal ou sala de voz específicos
+  try{await db.Database.ExecuteSqlRawAsync("ALTER TABLE ServerInvites ADD COLUMN ChannelId INTEGER NULL");}catch{ /* coluna já existe */ }
+  // v3.2: respostas, edição, reações e não lidas por canal
+  foreach(var alter in new[]{
+   "ALTER TABLE Messages ADD COLUMN ReplyToId INTEGER NULL","ALTER TABLE Messages ADD COLUMN EditedAt TEXT NULL",
+   "ALTER TABLE DirectMessages ADD COLUMN ReplyToId INTEGER NULL","ALTER TABLE DirectMessages ADD COLUMN EditedAt TEXT NULL"})
+  { try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ } }
+  foreach(var create in new[]{
+   "CREATE TABLE IF NOT EXISTS MessageReactions (Id INTEGER NOT NULL CONSTRAINT PK_MessageReactions PRIMARY KEY AUTOINCREMENT, Scope TEXT NOT NULL DEFAULT 'c', MessageId INTEGER NOT NULL, UserId INTEGER NOT NULL, Emoji TEXT NOT NULL DEFAULT '', CreatedAt TEXT NOT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_MessageReactions_Scope_MessageId_UserId_Emoji ON MessageReactions (Scope, MessageId, UserId, Emoji)",
+   "CREATE TABLE IF NOT EXISTS ChannelReadStates (Id INTEGER NOT NULL CONSTRAINT PK_ChannelReadStates PRIMARY KEY AUTOINCREMENT, ChannelId INTEGER NOT NULL, UserId INTEGER NOT NULL, LastReadMessageId INTEGER NOT NULL DEFAULT 0, UpdatedAt TEXT NOT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_ChannelReadStates_ChannelId_UserId ON ChannelReadStates (ChannelId, UserId)"})
+   await db.Database.ExecuteSqlRawAsync(create);
+  // v3.3: anexos em DMs (Scope) e mensagens fixadas
+  foreach(var alter in new[]{
+   "ALTER TABLE Attachments ADD COLUMN Scope TEXT NOT NULL DEFAULT 'c'",
+   "ALTER TABLE Messages ADD COLUMN PinnedAt TEXT NULL","ALTER TABLE Messages ADD COLUMN PinnedByUserId INTEGER NULL",
+   "ALTER TABLE DirectMessages ADD COLUMN PinnedAt TEXT NULL"})
+  { try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ } }
+  await db.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS IX_Attachments_Scope_MessageId ON Attachments (Scope, MessageId)");
+  await db.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS IX_Messages_ChannelId_Id ON Messages (ChannelId, Id)");
+
+  // v3.4: ícone do servidor, categorias/ordem dos canais e cargos personalizados
+  try{await db.Database.ExecuteSqlRawAsync("ALTER TABLE Servers ADD COLUMN IconUrl TEXT NOT NULL DEFAULT ''");}catch{ }
+  try{await db.Database.ExecuteSqlRawAsync("ALTER TABLE Channels ADD COLUMN Position INTEGER NOT NULL DEFAULT 0");}catch{ }
+  bool firstCategoryUpgrade=false;
+  try{await db.Database.ExecuteSqlRawAsync("ALTER TABLE Channels ADD COLUMN CategoryId INTEGER NULL");firstCategoryUpgrade=true;}catch{ /* já existe */ }
+  foreach(var create in new[]{
+   "CREATE TABLE IF NOT EXISTS ChannelCategories (Id INTEGER NOT NULL CONSTRAINT PK_ChannelCategories PRIMARY KEY AUTOINCREMENT, ServerId INTEGER NOT NULL, Name TEXT NOT NULL DEFAULT '', Position INTEGER NOT NULL DEFAULT 0)",
+   "CREATE INDEX IF NOT EXISTS IX_ChannelCategories_ServerId ON ChannelCategories (ServerId)",
+   "CREATE TABLE IF NOT EXISTS ServerRoles (Id INTEGER NOT NULL CONSTRAINT PK_ServerRoles PRIMARY KEY AUTOINCREMENT, ServerId INTEGER NOT NULL, Name TEXT NOT NULL DEFAULT '', Color TEXT NOT NULL DEFAULT '', Position INTEGER NOT NULL DEFAULT 0, Hoist INTEGER NOT NULL DEFAULT 0, Permissions INTEGER NOT NULL DEFAULT 0, CreatedAt TEXT NOT NULL)",
+   "CREATE INDEX IF NOT EXISTS IX_ServerRoles_ServerId ON ServerRoles (ServerId)",
+   "CREATE TABLE IF NOT EXISTS MemberRoles (Id INTEGER NOT NULL CONSTRAINT PK_MemberRoles PRIMARY KEY AUTOINCREMENT, ServerId INTEGER NOT NULL, UserId INTEGER NOT NULL, RoleId INTEGER NOT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_MemberRoles_ServerId_UserId_RoleId ON MemberRoles (ServerId, UserId, RoleId)"})
+   await db.Database.ExecuteSqlRawAsync(create);
+  // na primeira atualização, cada servidor ganha as categorias "Canais de texto" e "Canais de voz" (o visual de antes)
+  if(firstCategoryUpgrade)
+  {
+   foreach(var sid in await db.Servers.Select(s=>s.Id).ToListAsync())
+   {
+    if(await db.ChannelCategories.AnyAsync(c=>c.ServerId==sid))continue;
+    var text=new Models.ChannelCategory{ServerId=sid,Name="Canais de texto",Position=0};
+    var voice=new Models.ChannelCategory{ServerId=sid,Name="Canais de voz",Position=1};
+    db.ChannelCategories.AddRange(text,voice);await db.SaveChangesAsync();
+    int t=0,v=0;
+    foreach(var c in await db.Channels.Where(c=>c.ServerId==sid).OrderBy(c=>c.Id).ToListAsync())
+    {
+     bool isVoice=string.Equals(c.Type,"Voice",StringComparison.OrdinalIgnoreCase);
+     c.CategoryId=isVoice?voice.Id:text.Id;c.Position=isVoice?v++:t++;
+    }
+    await db.SaveChangesAsync();
+   }
+  }
+  // v3.5: segurança das contas e registro de auditoria
+  foreach(var alter in new[]{
+   "ALTER TABLE Users ADD COLUMN TokenVersion INTEGER NOT NULL DEFAULT 0","ALTER TABLE Users ADD COLUMN FailedLogins INTEGER NOT NULL DEFAULT 0",
+   "ALTER TABLE Users ADD COLUMN LockoutUntil TEXT NULL","ALTER TABLE Users ADD COLUMN PasswordChangedAt TEXT NULL",
+   "ALTER TABLE Users ADD COLUMN LastLoginAt TEXT NULL","ALTER TABLE Users ADD COLUMN Disabled INTEGER NOT NULL DEFAULT 0"})
+  { try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ } }
+  await db.Database.ExecuteSqlRawAsync("CREATE TABLE IF NOT EXISTS AuditEntries (Id INTEGER NOT NULL CONSTRAINT PK_AuditEntries PRIMARY KEY AUTOINCREMENT, ServerId INTEGER NOT NULL, ActorUserId INTEGER NOT NULL, Action TEXT NOT NULL DEFAULT '', TargetUserId INTEGER NULL, Detail TEXT NOT NULL DEFAULT '', CreatedAt TEXT NOT NULL)");
+  await db.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS IX_AuditEntries_ServerId_Id ON AuditEntries (ServerId, Id)");
+  // v5.2: sala "Ausente" (AFK). Na primeira vez, cria a sala nos servidores que já existem.
+  bool afkNew=false;
+  try{await db.Database.ExecuteSqlRawAsync("ALTER TABLE Servers ADD COLUMN AfkChannelId INTEGER NULL");afkNew=true;}catch{ /* coluna já existe */ }
+  try{await db.Database.ExecuteSqlRawAsync("ALTER TABLE Servers ADD COLUMN AfkTimeoutMinutes INTEGER NOT NULL DEFAULT 10");}catch{ /* coluna já existe */ }
+  if(afkNew)
+  {
+   foreach(var srv in await db.Servers.ToListAsync())
+   {
+    var voiceCat=await db.Channels.Where(c=>c.ServerId==srv.Id&&c.Type=="Voice"&&c.CategoryId!=null).Select(c=>c.CategoryId).FirstOrDefaultAsync();
+    var pos=(await db.Channels.Where(c=>c.ServerId==srv.Id&&c.CategoryId==voiceCat).MaxAsync(c=>(int?)c.Position)??-1)+1;
+    var afk=new Models.Channel{ServerId=srv.Id,Name="Ausente",Type="Voice",CategoryId=voiceCat,Position=pos};
+    db.Channels.Add(afk);await db.SaveChangesAsync();
+    srv.AfkChannelId=afk.Id;
+   }
+   await db.SaveChangesAsync();
+  }
+  // v5.5: mensagens temporárias
+  foreach(var alter in new[]{"ALTER TABLE Messages ADD COLUMN ExpiresAt TEXT NULL","ALTER TABLE DirectMessages ADD COLUMN ExpiresAt TEXT NULL"})
+  { try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ } }
+  await db.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS IX_Messages_ExpiresAt ON Messages (ExpiresAt) WHERE ExpiresAt IS NOT NULL");
+  await db.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS IX_DirectMessages_ExpiresAt ON DirectMessages (ExpiresAt) WHERE ExpiresAt IS NOT NULL");
+  // v5.6: relatórios de erro (app, páginas e servidor)
+  await db.Database.ExecuteSqlRawAsync("CREATE TABLE IF NOT EXISTS ErrorReports (Id INTEGER NOT NULL CONSTRAINT PK_ErrorReports PRIMARY KEY AUTOINCREMENT, CreatedAt TEXT NOT NULL, LastAt TEXT NOT NULL, Count INTEGER NOT NULL DEFAULT 1, Source TEXT NOT NULL DEFAULT 'app', Kind TEXT NOT NULL DEFAULT '', Area TEXT NOT NULL DEFAULT '', Message TEXT NOT NULL DEFAULT '', Stack TEXT NOT NULL DEFAULT '', Context TEXT NOT NULL DEFAULT '', Crumbs TEXT NOT NULL DEFAULT '', AppVersion TEXT NOT NULL DEFAULT '', Os TEXT NOT NULL DEFAULT '', UserId INTEGER NULL, Session TEXT NOT NULL DEFAULT '', Fingerprint TEXT NOT NULL DEFAULT '', Users INTEGER NOT NULL DEFAULT 1)");
+  await db.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS IX_ErrorReports_Fingerprint_LastAt ON ErrorReports (Fingerprint, LastAt)");
+  await db.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS IX_ErrorReports_LastAt ON ErrorReports (LastAt)");
+  // v5.7: tópicos, emojis personalizados, webhooks e bots
+  foreach(var alter in new[]{"ALTER TABLE Messages ADD COLUMN ThreadId INTEGER NULL","ALTER TABLE Messages ADD COLUMN WebhookId INTEGER NULL","ALTER TABLE Messages ADD COLUMN BotName TEXT NULL"})
+  { try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ } }
+  foreach(var create in new[]{
+   "CREATE INDEX IF NOT EXISTS IX_Messages_ThreadId ON Messages (ThreadId) WHERE ThreadId IS NOT NULL",
+   "CREATE TABLE IF NOT EXISTS ServerEmojis (Id INTEGER NOT NULL CONSTRAINT PK_ServerEmojis PRIMARY KEY AUTOINCREMENT, ServerId INTEGER NOT NULL, Name TEXT NOT NULL DEFAULT '', Url TEXT NOT NULL DEFAULT '', CreatedByUserId INTEGER NOT NULL DEFAULT 0, CreatedAt TEXT NOT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_ServerEmojis_ServerId_Name ON ServerEmojis (ServerId, Name)",
+   "CREATE TABLE IF NOT EXISTS Webhooks (Id INTEGER NOT NULL CONSTRAINT PK_Webhooks PRIMARY KEY AUTOINCREMENT, ServerId INTEGER NOT NULL, ChannelId INTEGER NOT NULL, Name TEXT NOT NULL DEFAULT '', TokenHash TEXT NOT NULL DEFAULT '', CreatedByUserId INTEGER NOT NULL DEFAULT 0, CreatedAt TEXT NOT NULL, LastUsedAt TEXT NULL, OutgoingUrl TEXT NOT NULL DEFAULT '', CommandPrefix TEXT NOT NULL DEFAULT '!', OutgoingSecret TEXT NOT NULL DEFAULT '')",
+   "CREATE INDEX IF NOT EXISTS IX_Webhooks_ChannelId ON Webhooks (ChannelId)"})
+   await db.Database.ExecuteSqlRawAsync(create);
+  // nomes de usuário sem diferenciar maiúsculas (evita "Ana" e "ana" como pessoas diferentes daqui pra frente)
+  await db.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS IX_Users_Username_Lower ON Users (lower(Username))");
+  // v5.8: e-mail e administrador do site
+  foreach(var alter in new[]{"ALTER TABLE Users ADD COLUMN Email TEXT NULL","ALTER TABLE Users ADD COLUMN SiteAdmin INTEGER NOT NULL DEFAULT 0",
+   "ALTER TABLE Users ADD COLUMN TermsAcceptedAt TEXT NULL","ALTER TABLE Users ADD COLUMN TermsVersion TEXT NULL",
+   "ALTER TABLE Users ADD COLUMN StaffRoles TEXT NOT NULL DEFAULT ''","ALTER TABLE Users ADD COLUMN HideIp INTEGER NOT NULL DEFAULT 0"})   // v6.3: funções da equipe e ocultar IP   // v5.9: aceite dos termos
+   try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ }
+  await db.Database.ExecuteSqlRawAsync("CREATE UNIQUE INDEX IF NOT EXISTS IX_Users_Email ON Users (Email) WHERE Email IS NOT NULL");
+  // v6.0: planos (Premium, servidor com Tencent próprio), pagamentos e minutos do Tencent
+  foreach(var alter in new[]{"ALTER TABLE Users ADD COLUMN PremiumUntil TEXT NULL","ALTER TABLE Users ADD COLUMN PremiumPlan TEXT NULL",
+   "ALTER TABLE Servers ADD COLUMN TencentEnabled INTEGER NOT NULL DEFAULT 0","ALTER TABLE Servers ADD COLUMN TencentAppId INTEGER NULL",
+   "ALTER TABLE Servers ADD COLUMN TencentKeyEnc TEXT NULL","ALTER TABLE Servers ADD COLUMN TencentUpdatedAt TEXT NULL",
+   "ALTER TABLE Servers ADD COLUMN TencentStrict INTEGER NOT NULL DEFAULT 0","ALTER TABLE Users ADD COLUMN ThemeJson TEXT NULL",   // v6.1: permissões no TRTC e visual Premium
+   "ALTER TABLE Users ADD COLUMN BirthDate TEXT NULL","ALTER TABLE Users ADD COLUMN TotpSecretEnc TEXT NULL","ALTER TABLE Users ADD COLUMN TotpEnabled INTEGER NOT NULL DEFAULT 0",
+   "ALTER TABLE Users ADD COLUMN FailedAdminUnlocks INTEGER NOT NULL DEFAULT 0","ALTER TABLE Users ADD COLUMN AdminLockoutUntil TEXT NULL"})   // v6.2: segurança e LGPD
+   try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ }
+  foreach(var create in new[]{
+   "CREATE TABLE IF NOT EXISTS Payments (Id INTEGER NOT NULL CONSTRAINT PK_Payments PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, Plan TEXT NOT NULL DEFAULT 'monthly', Amount TEXT NOT NULL DEFAULT '0', Days INTEGER NOT NULL DEFAULT 0, Status TEXT NOT NULL DEFAULT 'pending', ExternalRef TEXT NOT NULL DEFAULT '', PreferenceId TEXT NULL, ProviderPaymentId TEXT NULL, Method TEXT NULL, CreatedAt TEXT NOT NULL, ApprovedAt TEXT NULL, UpdatedAt TEXT NULL, GrantedByAdmin INTEGER NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_Payments_ExternalRef ON Payments (ExternalRef)",
+   "CREATE INDEX IF NOT EXISTS IX_Payments_UserId ON Payments (UserId)",
+   "CREATE TABLE IF NOT EXISTS TrtcUsageDays (Id INTEGER NOT NULL CONSTRAINT PK_TrtcUsageDays PRIMARY KEY AUTOINCREMENT, Day TEXT NOT NULL DEFAULT '', Scope TEXT NOT NULL DEFAULT 'vyron', AudioMinutes REAL NOT NULL DEFAULT 0, VideoMinutes REAL NOT NULL DEFAULT 0)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_TrtcUsageDays_Day_Scope ON TrtcUsageDays (Day, Scope)",
+   // v6.2: sessões de login e registro do painel admin
+   "CREATE TABLE IF NOT EXISTS UserSessions (Id TEXT NOT NULL CONSTRAINT PK_UserSessions PRIMARY KEY, UserId INTEGER NOT NULL, CreatedAt TEXT NOT NULL, LastSeenAt TEXT NOT NULL, ExpiresAt TEXT NOT NULL, RevokedAt TEXT NULL, Client TEXT NOT NULL DEFAULT '', Device TEXT NOT NULL DEFAULT '', IpPrefix TEXT NOT NULL DEFAULT '', AdminUntil TEXT NULL)",
+   "CREATE INDEX IF NOT EXISTS IX_UserSessions_UserId ON UserSessions (UserId)",
+   "CREATE TABLE IF NOT EXISTS AdminAudit (Id INTEGER NOT NULL CONSTRAINT PK_AdminAudit PRIMARY KEY AUTOINCREMENT, At TEXT NOT NULL, AdminUserId INTEGER NOT NULL, Action TEXT NOT NULL DEFAULT '', Detail TEXT NOT NULL DEFAULT '', IpPrefix TEXT NOT NULL DEFAULT '')",
+   "CREATE INDEX IF NOT EXISTS IX_AdminAudit_At ON AdminAudit (At)",
+   "CREATE TABLE IF NOT EXISTS AccessLog (Id INTEGER NOT NULL CONSTRAINT PK_AccessLog PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, At TEXT NOT NULL, Ip TEXT NOT NULL DEFAULT '', Port INTEGER NOT NULL DEFAULT 0, Event TEXT NOT NULL DEFAULT 'login')",
+   "CREATE INDEX IF NOT EXISTS IX_AccessLog_At ON AccessLog (At)",
+   // v6.3: moderação — denúncias e filtro de palavras (global e por servidor)
+   "CREATE TABLE IF NOT EXISTS Reports (Id INTEGER NOT NULL CONSTRAINT PK_Reports PRIMARY KEY AUTOINCREMENT, CreatedAt TEXT NOT NULL, ReporterUserId INTEGER NOT NULL, TargetUserId INTEGER NOT NULL, Scope TEXT NOT NULL DEFAULT 'message', ServerId INTEGER NULL, ChannelId INTEGER NULL, MessageId INTEGER NULL, ConversationId INTEGER NULL, Reason TEXT NOT NULL DEFAULT 'outro', Note TEXT NOT NULL DEFAULT '', Evidence TEXT NOT NULL DEFAULT '', Level TEXT NOT NULL DEFAULT 'server', Status TEXT NOT NULL DEFAULT 'open', HandledByUserId INTEGER NULL, HandledAt TEXT NULL, Action TEXT NOT NULL DEFAULT '', Resolution TEXT NOT NULL DEFAULT '')",
+   "CREATE INDEX IF NOT EXISTS IX_Reports_Level_Status ON Reports (Level, Status)",
+   "CREATE INDEX IF NOT EXISTS IX_Reports_ServerId_Status ON Reports (ServerId, Status)",
+   "CREATE TABLE IF NOT EXISTS FilterRules (Id INTEGER NOT NULL CONSTRAINT PK_FilterRules PRIMARY KEY AUTOINCREMENT, ServerId INTEGER NULL, Term TEXT NOT NULL DEFAULT '', Match TEXT NOT NULL DEFAULT 'word', Action TEXT NOT NULL DEFAULT 'hide', Category TEXT NOT NULL DEFAULT 'ofensa', CreatedByUserId INTEGER NOT NULL DEFAULT 0, CreatedAt TEXT NOT NULL)",
+   "CREATE INDEX IF NOT EXISTS IX_FilterRules_ServerId ON FilterRules (ServerId)",
+   // v6.3 passo 3: pontos e punições com prazo
+   "CREATE TABLE IF NOT EXISTS Infractions (Id INTEGER NOT NULL CONSTRAINT PK_Infractions PRIMARY KEY AUTOINCREMENT, CreatedAt TEXT NOT NULL, UserId INTEGER NOT NULL, ServerId INTEGER NULL, Points INTEGER NOT NULL DEFAULT 0, Category TEXT NOT NULL DEFAULT 'outro', Source TEXT NOT NULL DEFAULT 'filtro', ReportId INTEGER NULL, ByUserId INTEGER NOT NULL DEFAULT 0, ExpiresAt TEXT NOT NULL, Note TEXT NOT NULL DEFAULT '')",
+   "CREATE INDEX IF NOT EXISTS IX_Infractions_UserId_ServerId ON Infractions (UserId, ServerId)",
+   "CREATE TABLE IF NOT EXISTS Sanctions (Id INTEGER NOT NULL CONSTRAINT PK_Sanctions PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, ServerId INTEGER NULL, Kind TEXT NOT NULL DEFAULT 'timeout', Until TEXT NOT NULL, Reason TEXT NOT NULL DEFAULT '', ByUserId INTEGER NOT NULL DEFAULT 0, Automatic INTEGER NOT NULL DEFAULT 0, CreatedAt TEXT NOT NULL, LiftedAt TEXT NULL, LiftedByUserId INTEGER NULL)",
+   "CREATE INDEX IF NOT EXISTS IX_Sanctions_UserId_Until ON Sanctions (UserId, Until)",
+   // v6.3: mensagens do VYRON (caixa na barra de servidores)
+   "CREATE TABLE IF NOT EXISTS Broadcasts (Id INTEGER NOT NULL CONSTRAINT PK_Broadcasts PRIMARY KEY AUTOINCREMENT, CreatedAt TEXT NOT NULL, ByUserId INTEGER NOT NULL DEFAULT 0, Target TEXT NOT NULL DEFAULT 'all', ServerId INTEGER NULL, ChannelId INTEGER NULL, UserId INTEGER NULL, Kind TEXT NOT NULL DEFAULT 'text', Title TEXT NOT NULL DEFAULT '', Body TEXT NOT NULL DEFAULT '', ImageUrl TEXT NULL, ButtonText TEXT NULL, ButtonUrl TEXT NULL, ExpiresAt TEXT NULL, Deleted INTEGER NOT NULL DEFAULT 0)",
+   "CREATE INDEX IF NOT EXISTS IX_Broadcasts_CreatedAt ON Broadcasts (CreatedAt)",
+   "CREATE TABLE IF NOT EXISTS BroadcastReads (UserId INTEGER NOT NULL CONSTRAINT PK_BroadcastReads PRIMARY KEY, LastReadId INTEGER NOT NULL DEFAULT 0)",
+   // v6.4: esqueci a senha (só o hash do código)
+   "CREATE TABLE IF NOT EXISTS PasswordResets (Id INTEGER NOT NULL CONSTRAINT PK_PasswordResets PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, TokenHash TEXT NOT NULL DEFAULT '', CreatedAt TEXT NOT NULL, ExpiresAt TEXT NOT NULL, UsedAt TEXT NULL, IpPrefix TEXT NOT NULL DEFAULT '')",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_PasswordResets_TokenHash ON PasswordResets (TokenHash)",
+   "CREATE INDEX IF NOT EXISTS IX_PasswordResets_UserId ON PasswordResets (UserId)",
+   // v6.18: fale com o VYRON
+   "CREATE TABLE IF NOT EXISTS FeedbackMessages (Id INTEGER NOT NULL CONSTRAINT PK_FeedbackMessages PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, FromStaff INTEGER NOT NULL DEFAULT 0, StaffUserId INTEGER NULL, Kind TEXT NOT NULL DEFAULT 'opiniao', Text TEXT NOT NULL DEFAULT '', ServerId INTEGER NULL, Client TEXT NOT NULL DEFAULT '', CreatedAt TEXT NOT NULL)",
+   "CREATE INDEX IF NOT EXISTS IX_FeedbackMessages_UserId_Id ON FeedbackMessages (UserId, Id)",
+   "CREATE TABLE IF NOT EXISTS FeedbackThreads (UserId INTEGER NOT NULL CONSTRAINT PK_FeedbackThreads PRIMARY KEY, Status TEXT NOT NULL DEFAULT 'aberta', LastAt TEXT NOT NULL, LastKind TEXT NOT NULL DEFAULT 'opiniao', LastFromStaff INTEGER NOT NULL DEFAULT 0, StaffReadId INTEGER NOT NULL DEFAULT 0, UserReadId INTEGER NOT NULL DEFAULT 0, Count INTEGER NOT NULL DEFAULT 0)",
+   "CREATE INDEX IF NOT EXISTS IX_FeedbackThreads_LastAt ON FeedbackThreads (LastAt)",
+   // v6.21: áudio temporário (quem já ouviu)
+   "CREATE TABLE IF NOT EXISTS VoiceListens (Id INTEGER NOT NULL CONSTRAINT PK_VoiceListens PRIMARY KEY AUTOINCREMENT, Scope TEXT NOT NULL DEFAULT 'c', MessageId INTEGER NOT NULL, UserId INTEGER NOT NULL, At TEXT NOT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_VoiceListens_Scope_MessageId_UserId ON VoiceListens (Scope, MessageId, UserId)"})
+   await db.Database.ExecuteSqlRawAsync(create);
+  // v6.21: mensagem de áudio
+  foreach(var alter in new[]{"ALTER TABLE Attachments ADD COLUMN DurationMs INTEGER NOT NULL DEFAULT 0","ALTER TABLE Attachments ADD COLUMN Waveform TEXT NOT NULL DEFAULT ''","ALTER TABLE Attachments ADD COLUMN Once INTEGER NOT NULL DEFAULT 0","ALTER TABLE Attachments ADD COLUMN Gone INTEGER NOT NULL DEFAULT 0"})
+   try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ }
+  foreach(var alter in new[]{"ALTER TABLE Reports ADD COLUMN PointsApplied INTEGER NOT NULL DEFAULT 0","ALTER TABLE Servers ADD COLUMN ModerationJson TEXT NULL","ALTER TABLE Reports ADD COLUMN AiJson TEXT NULL"})   // v6.3 passo 3 (+ passo 5: parecer da IA)
+   try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ }
+ }
+}

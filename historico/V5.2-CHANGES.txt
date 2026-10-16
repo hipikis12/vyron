@@ -1,0 +1,33 @@
+VYRON v5.2 - IP oculto, som das telas separado e sala Ausente
+==============================================================
+
+1) IP oculto nas chamadas de DM
+   - Ligacao com quem NAO e seu amigo: sempre passa pelo servidor (TURN) e a pessoa nunca ve o seu IP.
+   - Entre amigos continua direto (P2P, mais rapido), a nao ser que voce ligue:
+     Configuracoes > Voz e video > Privacidade > "Ocultar meu IP nas chamadas de DM".
+   - Na chamada aparece "IP oculto" no topo. Se o servidor nao tiver TURN, o app avisa e liga direto.
+
+2) Som das telas transmitidas (salas no modo video)
+   - O som da tela agora vai separado da voz (pela sala paralela no servidor proprio):
+       * quem esta na sala mas NAO clicou em "Assistir" nao ouve nada da transmissao;
+       * quem assiste comeca com o som DESLIGADO e liga no alto-falante sobre a tela (ou no botao direito),
+         com volume ate 150%;
+       * quem transmite pode silenciar o microfone sem cortar o som da tela.
+   - Moderador que silencia quem transmite corta tambem o som da tela; ao liberar, volta sozinho.
+   - Nas DMs a transmissao tambem comeca sem som (liga no alto-falante sobre a tela).
+   - Sem o servidor proprio (LiveKit fora do ar), volta ao jeito antigo (som junto com a voz).
+
+3) Sala "Ausente"
+   - Todo servidor novo ja vem com a sala "Ausente" (icone de lua). Os servidores que ja existem
+     ganham a sala automaticamente na primeira vez que o servidor atualizado iniciar.
+   - Na sala Ausente ninguem fala (o microfone fica preso no mudo, tambem no servidor de voz) e nao da para
+     ligar camera nem tela.
+   - Quem fica silenciado (microfone ou fone) por mais de 10 minutos numa sala e movido para a Ausente
+     (quem esta transmitindo ou com camera nao e movido).
+   - Moderadores: botao direito na pessoa > "Mover para" > Ausente (ou qualquer outra sala de voz).
+   - Configuracoes do servidor > Visao geral > "Sala Ausente": escolher a sala e o tempo
+     (1, 5, 10, 15, 30 min, 1 hora ou nunca mover sozinho).
+
+ATUALIZAR (servidor e app mudaram - todos precisam atualizar o app)
+   .\publish-release.ps1 -Version 5.2.0 -NoObfuscate
+   .\deploy-server.ps1 -Server root@177.153.68.22 -WithReleases -Domain vps71979.publiccloud.com.br

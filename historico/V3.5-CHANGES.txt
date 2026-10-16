@@ -1,0 +1,70 @@
+TRTCChat v3.5 — Segurança no app e no servidor
+===============================================
+
+IMPORTANTE: não foi compilado aqui (sem .NET SDK). Revisado à mão e por duas revisões independentes
+(compilação + segurança). Rode "dotnet build" nos dois projetos e mande qualquer erro completo.
+Guia de implantação segura (HTTPS, firewall, segredos, backup, LGPD): SEGURANCA.md
+
+LOGIN E CONTAS (servidor)
+- Limite de tentativas: 10 logins/cadastros por minuto por IP.
+- Bloqueio da conta por 15 minutos depois de 5 senhas erradas.
+- A resposta é sempre "Usuário ou senha incorretos" (e leva o mesmo tempo) quando a conta não existe,
+  está bloqueada ou a senha está errada — ninguém descobre quais usuários existem.
+- Nome de usuário: 3–32 caracteres (letras sem acento, números, ponto, sublinhado) e sem diferenciar
+  maiúsculas ("Ana" e "ana" não podem mais ser contas diferentes).
+- Política de senha: mínimo 8, máximo 72 (limite do BCrypt), recusa senhas muito comuns, igual ao usuário
+  ou repetitivas. BCrypt com fator 12; contas antigas são reforçadas no próximo login.
+- Trocar senha, "Sair de todos os dispositivos" e "Desativar conta" (pede a senha).
+- Revogação de sessão: cada token carrega uma versão; trocar senha / sair de todos / desativar invalida
+  na hora todos os tokens antigos e fecha as conexões em tempo real abertas com eles.
+- Chave do JWT: se o appsettings ainda tem a chave de exemplo, o servidor gera uma aleatória forte
+  e guarda em Data/jwt.key (antes a chave de exemplo era aceita!). Validade configurável (Jwt:ExpiryHours).
+- Cadastro pode ser fechado: Security:AllowRegistration = false.
+
+PROTEÇÃO CONTRA ABUSO
+- Limites por usuário: mensagens/reações/edições 20 a cada 10 s, uploads 30/min, convites e pedidos de
+  amizade 20/min, geral 600/min. Resposta 429 com mensagem amigável no app.
+- Ligações de DM: no máximo um toque a cada 3 s por pessoa.
+- Mensagens com no máximo 4000 caracteres (canais, DMs e edição).
+- Hub de tempo real: mensagem máxima de 64 KB; conexão fecha quando o token vence.
+
+ARQUIVOS
+- O servidor não confia mais no tipo informado pelo cliente: só imagens/vídeos/áudio/PDF/texto comuns são
+  mostrados; SVG, HTML e o resto viram download (evita script escondido em "imagem").
+- Extensões bloqueadas configuráveis (Security:BlockedExtensions: .scr, .pif, .hta, .lnk, .vbs...).
+- Nomes de arquivo limpos (sem caminho e caracteres de controle).
+- Avatar só pode ser trocado pelo upload (antes aceitava qualquer link externo, que podia rastrear o IP
+  de quem visse o avatar, ou apontar para o arquivo de outra pessoa).
+- App: aviso antes de baixar programas e scripts (.exe, .bat, .ps1, .js, .msi...).
+
+SERVIDOR (HTTP)
+- Cabeçalhos de segurança: nosniff, X-Frame-Options DENY, Referrer-Policy, CSP restritiva.
+- Erros internos não mostram detalhes/stack trace em produção.
+- Suporte a proxy reverso (Caddy/Nginx): IP real do cliente para os limites (Security:TrustedProxies).
+- HTTPS direto no Kestrel opcional (Security:HttpsRedirect + HSTS).
+- UserSig do TRTC agora vale 24 h (antes 7 dias); ids do TRTC só com caracteres aceitos pelo TRTC.
+
+REGISTRO DE AUDITORIA (como no Discord)
+- Configurações do servidor › Registro de auditoria: quem expulsou, baniu, mudou cargos, criou/excluiu
+  canais e categorias, excluiu mensagem de outra pessoa, fixou, moderou voz, trocou nome/ícone.
+- Visível para Moderador+ ou quem tem Gerenciar servidor/cargos, Expulsar ou Banir.
+
+APP
+- Versão Release sem o "modo de teste" que gerava UserSig com a SecretKey no próprio app
+  (TestUserSigService só existe em Debug).
+- Sessão expirada ou revogada: o app avisa e volta para a tela de login.
+- Configurações › Minha conta: Alterar senha, Sair, Sair de todos os dispositivos, Desativar conta.
+  Menu do perfil (clique no seu nome): Sair.
+- Cadastro valida usuário e senha com as mesmas regras do servidor antes de enviar.
+- Aviso na tela de login se o servidor não usa HTTPS.
+- Lista de mensagens (WebView2): Content-Security-Policy, sem autopreenchimento de senha/formulário,
+  sem objetos do app expostos à página, e o proxy de imagens só busca arquivos /media do próprio servidor.
+
+ARQUIVOS NOVOS
+- Servidor: Services/SecurityPolicy.cs (regras + AuditLog). Cliente: ChatHomeForm.Security.cs.
+- Raiz: SEGURANCA.md.
+
+PENDENTE (próximo passo de segurança, se quiser)
+- Chave de sala do TRTC (PrivateMapKey): hoje alguém removido de um canal privado ainda consegue
+  entrar na sala de voz dele até o UserSig vencer (até 24 h), se souber o número da sala.
+- Verificação em duas etapas (2FA por app autenticador).

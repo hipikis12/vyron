@@ -1,0 +1,1779 @@
+// VYRON — versão web (v5.8). Conversa com a mesma API e o mesmo tempo real do app para Windows.
+// Tudo que vem de usuários passa por esc() antes de virar HTML; nada é carregado de outros sites.
+"use strict";
+(function () {
+  const { Session, Api, esc, fmtDate, fmtBytes, mediaUrl, pad } = window.Vy;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
+  const root = $("#root");
+  const COLORS = ["#e5222e", "#757e8a", "#3ba55c", "#faa61a", "#5865f2", "#eb459e"];
+  const GROUP_MS = 7 * 60 * 1000;
+  const PERM = { ManageChannels: 1, ManageMessages: 2, ModerateVoice: 16, ManageServer: 64 };
+  const EMOJIS = ["👍","👎","❤️","😂","😮","😢","😡","🎉","🔥","👀","🙏","👏","💯","✅","❌","🤔","😎","🥳","😅","🤣","😭","🙌","💀","🫡","🤝","⭐","🚀","🎮","🍕","☕","😍","😴",
+    "😀","😃","😄","😁","😆","🙂","🙃","😉","😊","😇","🥰","😘","😋","😛","😜","🤪","🤗","🤭","🤫","🤨","😐","😑","😶","😏","😒","🙄","😬","😌","😔","😪","🤤","🤯",
+    "🥵","🥶","😳","🥺","😱","😤","🤬","😈","👻","👽","🤖","💩","🙈","🙉","🙊","💔","💕","💖","💙","💚","💛","💜","🖤","👌","✌️","🤞","🤟","🤘","👋","🤙","💪","🎂"];
+
+  const S = {
+    limits: { maxUploadMB: 500, maxImageMB: 8, maxEmojiKB: 512, videoOnOwnServer: false },   // v5.10: vem de /api/config
+    me: null, servers: [], serverId: null, channels: [], categories: [], members: [], voice: [], emojis: new Map(),
+    unread: new Map(), dms: [], dmId: null, dm: null, channelId: null, view: "friends", friendsTab: "online",
+    messages: [], byId: new Map(), hasMore: false, loadingOlder: false, replyTo: null, editing: null, typers: new Map(),
+    thread: null, myPerms: 0, rtState: "disconnected", attUrls: new Map(), lastTyping: 0
+  };
+  let rt = null;
+  // v5.9: preferências deste navegador (mensagens temporárias)
+  const prefs = (() => { try { return Object.assign({ expireChannel: 0, expireDm: 0 }, JSON.parse(localStorage.getItem("vyron.prefs") || "{}")); } catch (e) { return { expireChannel: 0, expireDm: 0 }; } })();
+  const savePrefs = () => { try { localStorage.setItem("vyron.prefs", JSON.stringify(prefs)); } catch (e) {} };
+
+  // ── utilidades ─────────────────────────────────────────────
+  function toast(text, ok) {
+    const t = document.createElement("div"); t.className = "toast" + (ok ? " ok" : ""); t.textContent = text;
+    $("#toasts").appendChild(t); setTimeout(() => t.remove(), 4500);
+  }
+  const color = id => COLORS[((id % 6) + 6) % 6];
+  function initials(n) { const p = String(n || "?").trim().split(/\s+/).filter(Boolean); if (!p.length) return "?"; return p.length === 1 ? p[0][0].toUpperCase() : p.slice(0, 2).map(x => x[0].toUpperCase()).join(""); }
+  function avatar(id, name, url, cls, status) {
+    const src = mediaUrl(url);
+    const inner = '<div class="av ' + (cls || "") + '" style="background:' + color(id) + '">' + (src ? '<img src="' + esc(src) + '" alt="">' : esc(initials(name))) + "</div>";
+    return status ? '<div class="av-wrap">' + inner + '<i class="status-dot ' + esc(status) + '"></i></div>' : inner;
+  }
+  const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  const hhmm = d => pad(d.getHours()) + ":" + pad(d.getMinutes());
+  function stamp(d) { const t = new Date(), y = new Date(); y.setDate(t.getDate() - 1); return sameDay(d, t) ? "Hoje às " + hhmm(d) : sameDay(d, y) ? "Ontem às " + hhmm(d) : fmtDate(d); }
+  const can = p => (S.myPerms & p) === p;
+  const memberName = uid => { const m = S.members.find(x => x.userId === uid); return m ? m.displayName : null; };
+
+  function modal(title, bodyHtml, buttons, opts) {
+    opts = opts || {};
+    const back = document.createElement("div"); back.className = "modal-back";
+    back.innerHTML = '<div class="modal' + (opts.wide ? " wide" : "") + '"><div class="modal-head"><div><h2>' + esc(title) + "</h2>" + (opts.sub ? "<p>" + esc(opts.sub) + "</p>" : "") +
+      '</div><button class="icon-btn" data-x title="Fechar">✕</button></div><div class="modal-body">' + bodyHtml + '</div>' + (buttons && buttons.length ? '<div class="modal-foot"></div>' : "") + "</div>";
+    const close = () => { back.remove(); document.removeEventListener("keydown", onKey); };
+    const onKey = e => { if (e.key === "Escape") close(); };
+    document.addEventListener("keydown", onKey);
+    back.addEventListener("mousedown", e => { if (e.target === back) close(); });
+    $("[data-x]", back).onclick = close;
+    const foot = $(".modal-foot", back);
+    for (const b of buttons || []) {
+      const el = document.createElement("button"); el.className = "btn " + (b.cls || ""); el.textContent = b.text;
+      el.onclick = async () => { if (b.onClick) { el.disabled = true; try { const r = await b.onClick(back); if (r !== false) close(); } catch (e) { const er = $(".error-text", back); if (er) er.textContent = e.message; else toast(e.message); } finally { el.disabled = false; } } else close(); };
+      foot.appendChild(el);
+    }
+    document.body.appendChild(back);
+    const first = $("input,textarea", back); if (first) setTimeout(() => first.focus(), 30);
+    back.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.tagName === "INPUT") { const p = $(".modal-foot .btn.primary,.modal-foot .btn.danger", back); if (p) p.click(); } });
+    return back;
+  }
+  function confirmBox(title, text, okText, danger) {
+    return new Promise(res => {
+      modal(title, "<p>" + esc(text) + "</p>", [{ text: "Cancelar", cls: "link", onClick: () => { res(false); } }, { text: okText || "Confirmar", cls: danger ? "danger" : "primary", onClick: () => { res(true); } }]);
+    });
+  }
+
+  // ── entrar / criar conta ───────────────────────────────────
+  function showAuth(mode, msg) {
+    if (rt) { rt.stop(); rt = null; }
+    const reg = mode === "register";
+    root.innerHTML = '<div class="auth"><form class="auth-card" autocomplete="on" novalidate><div class="brand"><div class="logo">V</div><b>VYRON</b></div>' +
+      "<h1>" + (reg ? "Criar uma conta" : "Boas-vindas de volta!") + '</h1><p class="sub">' + (reg ? "Leva menos de um minuto." : "Que bom te ver de novo.") + "</p>" +
+      (reg
+        ? '<div class="field"><label>E-mail <span class="req">*</span></label><input class="input" name="email" type="email" autocomplete="email" maxlength="254" required></div>' +
+          '<div class="field"><label>Nome de usuário <span class="req">*</span></label><input class="input" name="username" autocomplete="username" maxlength="32" required></div>' +
+          '<p class="hint">3 a 32 caracteres: letras sem acento, números, ponto ou sublinhado.</p>' +
+          '<div class="field"><label>Data de nascimento <span class="req">*</span></label><input class="input" name="birth" type="date" autocomplete="bday" required max="' + new Date().toISOString().slice(0, 10) + '" min="1900-01-01"></div>' +
+          '<p class="hint">Serve só para conferir a idade mínima (13 anos). Não aparece no seu perfil.</p>' +
+          '<div class="field"><label>Senha <span class="req">*</span></label><input class="input" name="password" type="password" autocomplete="new-password" maxlength="72" required></div>' +
+          '<div class="field"><label>Confirmar senha <span class="req">*</span></label><input class="input" name="password2" type="password" autocomplete="new-password" maxlength="72" required></div>'
+        : '<div class="field"><label>Usuário ou e-mail <span class="req">*</span></label><input class="input" name="username" autocomplete="username" maxlength="254" required></div>' +
+          '<div class="field"><label>Senha <span class="req">*</span></label><input class="input" name="password" type="password" autocomplete="current-password" maxlength="72" required></div>') +
+      '<label class="check" style="margin-bottom:12px"><input type="checkbox" name="remember" checked> Manter conectado neste navegador</label>' +
+      (reg ? '<label class="check" style="margin-bottom:16px;align-items:flex-start"><input type="checkbox" name="terms" style="margin-top:3px"> <span>Li e aceito os <a href="/termos/" target="_blank" rel="noopener">Termos de uso</a> do VYRON (inclui como cuidamos dos seus dados).</span></label>' : "") +
+      '<div class="error-text">' + esc(msg || "") + '</div><button class="btn primary" type="submit">' + (reg ? "Criar conta" : "Entrar") + "</button>" +
+      '<div class="switch">' + (reg ? 'Já tem uma conta? <a data-go="login">Entrar</a>' : 'Precisa de uma conta? <a data-go="register">Cadastre-se</a>') + "</div>" +
+      (reg ? "" : '<div class="switch small"><a data-forgot="1">Esqueci a senha</a></div>') +   // v6.4
+      '<div class="switch small"><a href="/baixar/">Baixar o app para Windows</a> • <a href="/ajuda/" target="_blank" rel="noopener">Central de ajuda</a> • <a href="/termos/" target="_blank" rel="noopener">Termos de uso</a></div></form></div>';
+    const form = $("form", root);
+    const fg = $("[data-forgot]", root); if (fg) fg.onclick = () => showForgot();
+    $("[data-go]", root).onclick = e => showAuth(e.target.dataset.go);
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(form).entries());
+      const err = $(".error-text", form), btn = $("button[type=submit]", form);
+      err.textContent = "";
+      if (reg) {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email || "")) { err.textContent = "Informe um e-mail válido."; return; }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(f.birth || "")) { err.textContent = "Informe a sua data de nascimento."; return; }
+        if ((f.password || "") !== (f.password2 || "")) { err.textContent = "As senhas não são iguais."; return; }
+        if (!f.terms) { err.textContent = "Para criar a conta, leia e aceite os Termos de uso."; return; }
+      }
+      btn.disabled = true;
+      try {
+        const r = await Api.post("/api/auth/" + (reg ? "register" : "login"),
+          { username: (f.username || "").trim(), password: f.password || "", remember: !!f.remember, email: reg ? (f.email || "").trim() : null, acceptTerms: reg && !!f.terms, birthDate: reg ? f.birth : null }, { noLogout: true });
+        Session.save(r, !!f.remember);
+        await boot();
+      } catch (ex) { err.textContent = ex.message; }
+      finally { btn.disabled = false; }
+    };
+  }
+
+  // ── v6.4: esqueci a senha (link por e-mail) ────────────────
+  function authCard(title, sub, body) {
+    root.innerHTML = '<div class="auth"><form class="auth-card" novalidate><div class="brand"><div class="logo">V</div><b>VYRON</b></div><h1>' + esc(title) + '</h1><p class="sub">' + esc(sub) + "</p>" + body + "</form></div>";
+    return $("form", root);
+  }
+  function showForgot(msg) {
+    const f = authCard("Esqueci a senha", "Digite o e-mail da sua conta. Vamos mandar um link para você criar uma senha nova.",
+      '<div class="field"><label>E-mail <span class="req">*</span></label><input class="input" name="email" type="email" autocomplete="email" maxlength="254" required></div>' +
+      '<div class="error-text">' + esc(msg || "") + '</div><div class="ok-text"></div><button class="btn primary" type="submit">Enviar o link</button>' +
+      '<div class="switch"><a data-back="1">Voltar para o login</a></div><p class="hint" style="margin-top:12px">Sem acesso ao e-mail? Peça para a administração do VYRON gerar uma senha temporária.</p>');
+    $("[data-back]", f).onclick = () => { location.hash = ""; showAuth("login"); };
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const email = f.email.value.trim(), btn = $("button[type=submit]", f);
+      $(".error-text", f).textContent = ""; $(".ok-text", f).textContent = "";
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $(".error-text", f).textContent = "Informe um e-mail válido."; return; }
+      btn.disabled = true;
+      try { const r = await Api.post("/api/auth/forgot", { email }, { noLogout: true }); $(".ok-text", f).textContent = r.message; btn.textContent = "Enviar de novo"; }
+      catch (ex) { $(".error-text", f).textContent = ex.message; }
+      finally { btn.disabled = false; }
+    };
+  }
+  function showReset(token) {
+    history.replaceState(null, "", location.pathname);   // o código sai da barra de endereço (e do histórico)
+    const f = authCard("Criar uma senha nova", "Escolha uma senha forte que você não usa em outro lugar.",
+      '<div class="field"><label>Senha nova <span class="req">*</span></label><input class="input" name="password" type="password" autocomplete="new-password" maxlength="72" required></div>' +
+      '<div class="field"><label>Confirmar a senha <span class="req">*</span></label><input class="input" name="password2" type="password" autocomplete="new-password" maxlength="72" required></div>' +
+      '<div class="error-text"></div><button class="btn primary" type="submit">Salvar a senha nova</button><div class="switch"><a data-back="1">Voltar para o login</a></div>');
+    $("[data-back]", f).onclick = () => showAuth("login");
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const err = $(".error-text", f);
+      if (f.password.value !== f.password2.value) { err.textContent = "As senhas não são iguais."; return; }
+      try { const r = await Api.post("/api/auth/reset", { token, password: f.password.value }, { noLogout: true }); Session.clear(); showAuth("login"); toast(r.message || "Senha nova criada!", true); }
+      catch (ex) { err.textContent = ex.message; }
+    };
+  }
+
+  // ── início ────────────────────────────────────────────────
+  async function boot() {
+    const rh = location.hash.match(/^#reset=([A-Za-z0-9_-]{20,100})$/);   // v6.4: link do e-mail
+    if (rh) { showReset(rh[1]); return; }
+    if (location.hash === "#forgot" && !Session.active()) { showForgot(); return; }
+    if (!Session.active()) { showAuth("login"); return; }
+    await Session.migrate();   // v6.2: sessão antiga (token no navegador) vira cookie protegido
+    if (!Session.active()) { showAuth("login", "Sua sessão terminou. Entre de novo."); return; }
+    try {
+      const [acc, prof] = await Promise.all([Api.get("/api/auth/me"), Api.get("/api/social/me")]);
+      try { S.limits = Object.assign(S.limits, await Api.get("/api/config")); } catch (e) {}   // v5.10: limites do painel
+      loadBilling();   // v6.0: plano da pessoa (ícone 💎 na barra)
+      loadTheme();     // v6.1: visual Premium da conta
+      S.me = { id: acc.userId, username: acc.username, email: acc.email || "", isAdmin: !!acc.isAdmin, displayName: prof.displayName || acc.username, avatarUrl: prof.avatarUrl || "", status: prof.status || "Online", bio: prof.bio || "" };
+    } catch (e) {
+      if (e.status === 401 || e.status === 403) { Session.clear(); showAuth("login", e.status === 403 ? e.message : "Sua sessão terminou. Entre de novo."); return; }
+      root.innerHTML = '<div class="auth"><div class="auth-card"><div class="brand"><div class="logo">V</div><b>VYRON</b></div><p class="sub">' + esc(e.message) + '</p><button class="btn primary" id="retry">Tentar de novo</button></div></div>';
+      $("#retry").onclick = boot; return;
+    }
+    renderShell();
+    connectRealtime();
+    loadSiteStatus();   // v6.3: avisos gerais (faixa no topo)
+    await Promise.all([loadServers(), loadUnread(), loadDms(), loadInbox()]);
+    loadFeedbackUnread();   // v6.18: resposta da equipe que você ainda não viu
+    // volta para onde estava (endereço com #)
+    const h = location.hash.match(/^#\/(s)\/(\d+)(?:\/(\d+))?$|^#\/dm\/(\d+)$/);
+    if (h && h[1] && S.servers.some(s => s.id === +h[2])) await openServer(+h[2], h[3] ? +h[3] : null);
+    else if (h && h[4]) { const d = S.dms.find(x => x.id === +h[4]); if (d) await openDm(d); else openHome(); }
+    else if (location.hash === "#/vyron") openInbox();   // v6.3
+    else openHome();
+    if (window.VyVoice && window.VyVoice.offerResume) window.VyVoice.offerResume();   // v6.14: estava numa sala → oferece voltar
+  }
+
+  function logout(msg) {
+    if (rt) { rt.stop(); rt = null; }
+    Session.logout();   // v6.2: encerra a sessão no servidor e apaga o cookie
+    try { window.VyTheme.use(null); } catch (e) {}   // v6.1: o próximo a entrar neste navegador começa no padrão
+    for (const u of S.attUrls.values()) URL.revokeObjectURL(u);
+    S.attUrls.clear();
+    location.hash = "";
+    showAuth("login", msg);
+  }
+  Api.onUnauthorized = () => logout("Sua sessão terminou. Entre de novo.");
+  Api.onMaintenance = msg => showMaintenance({ message: msg });   // v6.3
+
+  // ── v6.3: manutenção e avisos gerais ───────────────────────
+  let maintTimer = null;
+  function showMaintenance(st) {
+    if (document.getElementById("maint")) return;
+    if (rt) { try { rt.stop(); } catch (e) {} rt = null; }
+    const msg = String((st && st.message) || "").replace(/^VYRON em manutenção:\s*/, "");
+    const d = document.createElement("div"); d.id = "maint"; d.className = "maint";
+    d.innerHTML = '<div class="maint-card"><div class="logo">V</div><h1>Estamos em manutenção 🛠️</h1><p>' + esc(msg || "Estamos fazendo uma manutenção para melhorar o VYRON. Volta já!") + "</p>" +
+      (st && st.until ? '<p class="muted">Previsão de volta: <b>' + esc(fmtDate(st.until)) + "</b></p>" : "") +
+      '<p class="muted small">Esta página volta sozinha quando terminar. Suas mensagens e servidores estão seguros.</p><button class="btn" id="maintRetry">Tentar agora</button></div>';
+    document.body.appendChild(d);
+    const check = async () => {
+      try { const s = await Api.get("/api/status"); if (!s.maintenance) { location.reload(); return; } } catch (e) {}
+    };
+    $("#maintRetry").onclick = check;
+    clearInterval(maintTimer); maintTimer = setInterval(check, 30000);
+  }
+  let noticesClosed = new Set();
+  try { noticesClosed = new Set(JSON.parse(localStorage.getItem("vy.closedNotices") || "[]")); } catch (e) {}
+  async function loadSiteStatus() { try { applySiteStatus(await Api.get("/api/status")); } catch (e) {} }
+  function applySiteStatus(st) {
+    if (!st) return;
+    if (st.maintenance && !(S.me && S.me.isAdmin)) { showMaintenance(st); return; }
+    let box = $("#siteNotices");
+    if (!box) { box = document.createElement("div"); box.id = "siteNotices"; root.insertBefore(box, root.firstChild); }
+    const list = (st.announcements || []).filter(a => !noticesClosed.has(a.id));
+    box.innerHTML = (st.maintenance ? '<div class="site-notice urgent"><span>🛠️ <b>Manutenção ligada</b> — só a equipe está usando agora (você é da equipe).</span></div>' : "") +
+      list.map(a => '<div class="site-notice ' + esc(a.level) + '" data-id="' + esc(a.id) + '"><span>' + (a.level === "urgent" ? "🚨 " : a.level === "warn" ? "⚠️ " : "📣 ") + esc(a.text) + "</span>" +
+        (a.linkUrl ? ' <a href="' + esc(a.linkUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(a.linkText || "Saiba mais") + "</a>" : "") +
+        '<button class="icon-btn" data-close-notice="' + esc(a.id) + '" title="Fechar">✕</button></div>').join("");
+    $$("[data-close-notice]", box).forEach(b => b.onclick = () => {
+      noticesClosed.add(b.dataset.closeNotice); try { localStorage.setItem("vy.closedNotices", JSON.stringify([...noticesClosed].slice(-50))); } catch (e) {}
+      b.closest(".site-notice").remove(); fitNotices();
+    });
+    fitNotices();
+  }
+  function fitNotices() { const b = $("#siteNotices"); document.documentElement.style.setProperty("--nh", (b ? b.offsetHeight : 0) + "px"); }
+
+  // ── v6.18: "💬 fale-com-o-vyron" — perguntas, reclamações e opiniões para a equipe do VYRON (só a equipe vê) ──
+  S.feedback = { unread: 0, messages: [], kind: "opiniao", loaded: false, sending: false };
+  const FB_KINDS = [["pergunta", "❓ Pergunta"], ["reclamacao", "⚠️ Reclamação"], ["opiniao", "💡 Opinião"]];
+  const fbLabel = k => (FB_KINDS.find(x => x[0] === k) || FB_KINDS[2])[1];
+  const fbCfg = () => (S.limits && S.limits.feedback) || { enabled: false };
+  async function loadFeedbackUnread() {
+    if (!fbCfg().enabled) return;
+    try { S.feedback.unread = (await Api.get("/api/feedback/unread")).unread || 0; } catch (e) {}
+    if (S.serverId > 0) renderSidebar();
+  }
+  function openFeedback() {
+    if (!fbCfg().enabled) return;
+    leaveCurrent();
+    S.view = "feedback"; S.thread = null; S.dmId = null; S.dm = null;
+    location.hash = "#/s/" + S.serverId + "/vyron";
+    renderRail(); renderSidebar(); renderFeedback(); loadFeedback();
+  }
+  async function loadFeedback() {
+    try {
+      const d = await Api.get("/api/feedback");
+      S.feedback.messages = d.messages || []; S.feedback.status = d.status; S.feedback.loaded = true; S.feedback.unread = 0;
+      if (d.name || d.intro !== undefined) S.limits.feedback = Object.assign({}, fbCfg(), { enabled: d.enabled, name: d.name, intro: d.intro });
+    } catch (e) { toast(e.message); }
+    if (S.view === "feedback") renderFeedbackMessages();
+    if (S.serverId > 0) renderSidebar();
+  }
+  function renderFeedback() {
+    const cfg = fbCfg();
+    $("#main").innerHTML = '<div class="main-head"><button class="icon-btn menu-toggle" data-act="toggleSide">☰</button><span class="ico">💬</span><span class="t">' + esc(cfg.name || "fale-com-o-vyron") + '</span><span class="sp"></span><span class="muted small fb-private">🔒 Só a equipe do VYRON vê</span></div>' +
+      '<div class="fb-view"><div class="fb-msgs" id="fbMsgs"></div><div class="fb-compose"><div class="fb-kinds" role="radiogroup" aria-label="Tipo">' +
+      FB_KINDS.map(([k, t]) => '<button type="button" role="radio" class="fb-kind' + (S.feedback.kind === k ? " on" : "") + '" aria-checked="' + (S.feedback.kind === k) + '" data-k="' + k + '">' + t + "</button>").join("") + "</div>" +
+      '<textarea class="input" id="fbText" maxlength="2000" rows="3" placeholder="Escreva aqui para a equipe do VYRON..."></textarea>' +
+      '<div class="fb-row"><span class="muted small" id="fbCount">0 / 2000</span><button class="btn primary" id="fbSend">Enviar para a equipe</button></div></div></div>';
+    document.querySelectorAll(".fb-kind").forEach(b => b.onclick = () => { S.feedback.kind = b.dataset.k; document.querySelectorAll(".fb-kind").forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-checked", String(x === b)); }); });
+    const ta = $("#fbText");
+    ta.oninput = () => { $("#fbCount").textContent = ta.value.length + " / 2000"; };
+    ta.onkeydown = e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendFeedback(); } };
+    $("#fbSend").onclick = sendFeedback;
+    renderFeedbackMessages();
+  }
+  function renderFeedbackMessages() {
+    const box = $("#fbMsgs"); if (!box) return;
+    const cfg = fbCfg(), list = S.feedback.messages;
+    box.innerHTML = '<div class="fb-intro"><div class="av vyav">V</div><div><b>Fale com o VYRON</b><p>' + esc(cfg.intro || "Perguntas, reclamações e opiniões para melhorar o VYRON. Só a equipe do VYRON lê o que você escreve aqui — os outros membros do servidor não veem. A resposta chega aqui mesmo.") + "</p></div></div>" +
+      (!S.feedback.loaded ? '<p class="muted small">Carregando...</p>' : list.length ? list.map(m => '<div class="fb-msg ' + (m.fromStaff ? "staff" : "mine") + '"><div class="fb-meta">' +
+        (m.fromStaff ? "<b>" + esc(m.staffName || "Equipe VYRON") + '</b><span class="tag">equipe</span>' : '<b>Você</b><span class="fb-k k-' + esc(m.kind) + '">' + esc(fbLabel(m.kind)) + "</span>") +
+        '<span class="when">' + esc(fmtDate(m.createdAt, true)) + '</span></div><div class="fb-text">' + esc(m.text) + "</div></div>").join("")
+        : '<p class="muted small fb-empty">Nenhuma mensagem ainda. Escolha o tipo, escreva abaixo e envie. 👇</p>');
+    box.scrollTop = box.scrollHeight;
+  }
+  async function sendFeedback() {
+    const ta = $("#fbText"); if (!ta || S.feedback.sending) return;
+    const text = ta.value.trim();
+    if (text.length < 3) { toast("Escreva um pouco mais."); return; }
+    S.feedback.sending = true; $("#fbSend").disabled = true;
+    try {
+      const m = await Api.post("/api/feedback", { kind: S.feedback.kind, text, serverId: S.serverId > 0 ? S.serverId : null });
+      S.feedback.messages.push(m); ta.value = ""; $("#fbCount").textContent = "0 / 2000";
+      renderFeedbackMessages();
+      toast("Enviado! A equipe do VYRON vai ler e responder aqui.", true);
+    } catch (e) { toast(e.message); }
+    finally { S.feedback.sending = false; const b = $("#fbSend"); if (b) b.disabled = false; }
+  }
+
+  // ── v6.3: mensagens do VYRON (caixa na barra de servidores) ──
+  const INBOX = -1;
+  S.inbox = { items: [], unread: 0, lastRead: 0 };
+  async function loadInbox(announce) {
+    try {
+      const old = S.inbox.items.length ? S.inbox.items[0].id : 0;
+      S.inbox = await Api.get("/api/vyron/inbox");
+      const top = S.inbox.items[0];
+      if (announce && top && top.id > old && S.serverId !== INBOX) toast("📣 Nova mensagem do VYRON: " + top.title, true);
+    } catch (e) {}
+    renderRail();
+    if (S.serverId === INBOX) renderInbox();
+  }
+  function openInbox() {
+    leaveCurrent();
+    S.serverId = INBOX; S.dmId = null; S.dm = null; S.thread = null; S.view = "inbox"; S.members = []; S.emojis = new Map();
+    $("#sideHead").innerHTML = "<span>VYRON</span>";
+    $("#sideList").innerHTML = '<div class="inbox-side"><div class="ch active"><span class="ico">📣</span>novidades</div><p class="muted small" style="padding:8px">Novidades, promoções e avisos da equipe do VYRON. Ninguém responde por aqui.</p></div>';
+    renderRail(); renderInbox();
+    location.hash = "#/vyron";
+  }
+  function renderInbox() {
+    const items = S.inbox.items || [];
+    $("#main").innerHTML = '<div class="main-head"><button class="icon-btn menu-toggle" data-act="toggleSide">☰</button><span class="ico">📣</span><span class="t">novidades</span></div>' +
+      '<div class="inbox">' + (items.length ? items.map(b => '<article class="vy-msg' + (b.kind === "promo" ? " promo" : "") + (b.id > S.inbox.lastRead ? " new" : "") + '">' +
+        '<div class="vy-head"><div class="av vy">V</div><b>VYRON</b><span class="tag">equipe</span><span class="when">' + esc(fmtDate(b.createdAt)) + "</span></div>" +
+        (b.imageUrl ? '<img class="vy-img" src="' + esc(mediaUrl(b.imageUrl)) + '" alt="">' : "") +
+        "<h3>" + esc(b.title) + "</h3>" + (b.body ? '<p class="vy-body">' + esc(b.body) + "</p>" : "") +
+        (b.buttonUrl ? '<a class="btn primary" href="' + esc(b.buttonUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(b.buttonText || "Ver mais") + "</a>" : "") +
+        (b.expiresAt ? '<div class="muted small" style="margin-top:6px">Válido até ' + esc(fmtDate(b.expiresAt, false)) + "</div>" : "") + "</article>").join("")
+        : '<div class="empty">Nenhuma novidade por enquanto. 📭</div>') + "</div>";
+    const max = items.reduce((a, b) => Math.max(a, b.id), 0);
+    if (max > S.inbox.lastRead) { S.inbox.lastRead = max; S.inbox.unread = 0; renderRail(); Api.post("/api/vyron/inbox/read", { lastId: max }).catch(() => {}); }
+  }
+
+  // ── tempo real ─────────────────────────────────────────────
+  function connectRealtime() {
+    rt = new window.VyronRealtime(() => Session.token || (Session.active() ? "cookie" : ""));   // v6.2: cookie
+    rt.onstatechange = st => { S.rtState = st; const c = $("#conn"); if (c) c.classList.toggle("hidden", st === "connected"); };
+    rt.onreconnected = async () => {
+      if (S.channelId) { try { await rt.invoke("JoinChannel", S.channelId); } catch (e) {} await reloadHistory(); }
+      if (S.dmId) { try { await rt.invoke("JoinDirect", S.dmId); } catch (e) {} await reloadHistory(); }
+      loadUnread(); loadDms();
+      if (window.VyVoice) window.VyVoice.onReconnected();
+    };
+    const on = (n, f) => rt.on(n, f);
+    on("SiteConfigChanged", c => { if (c) Object.assign(S.limits, c); });   // v5.10: o admin mudou os limites
+    on("SiteStatus", st => applySiteStatus(st));   // v6.3: manutenção e avisos
+    on("VyronInboxChanged", () => loadInbox(true));   // v6.3: mensagem nova do VYRON
+    // v6.18: fale com o VYRON — a equipe respondeu (ou você escreveu em outro aparelho); o admin ligou/desligou o canal
+    on("FeedbackChanged", d => {
+      if (S.view === "feedback") { loadFeedback(); return; }
+      if (d && d.fromStaff) { S.feedback.unread = d.unread || 1; toast("💬 A equipe do VYRON respondeu você no canal " + (fbCfg().name || "fale-com-o-vyron") + ".", true); }
+      if (S.serverId > 0) renderSidebar();
+    });
+    on("FeedbackConfigChanged", c => { if (!c) return; S.limits.feedback = c; if (S.view === "feedback" && !c.enabled) openHome(); else if (S.view === "feedback") renderFeedback(); if (S.serverId > 0) renderSidebar(); });
+    on("PlansChanged", () => { loadBilling(); loadTheme(); if (window.VyVoice && window.VyVoice.planChanged) window.VyVoice.planChanged(); });   // v6.0 (v6.1: o visual depende do plano)
+    on("ThemeChanged", () => { if (!themePreviewing) loadTheme(); });   // v6.1: trocou o visual no app ou em outra aba
+    on("PremiumChanged", e => { loadBilling(); loadTheme(); if (window.VyVoice && window.VyVoice.planChanged) window.VyVoice.planChanged(); if (e && e.premium) toast("💎 Premium ativo" + (e.premiumUntil ? " até " + fmtDate(e.premiumUntil, false) : "") + ". Obrigado!", true); });
+    on("VoiceMediaDenied", (cid, why) => toast(why || "Câmera/tela não liberadas no seu plano."));
+    // v6.3: moderação — nova denúncia na fila (para quem modera), resposta a quem denunciou e aviso da moderação
+    on("ReportsChanged", e => { if (!e || e.ai) return;   /* v6.3 passo 5: só o parecer da IA chegou — sem aviso */ S.reportCounts = S.reportCounts || {}; S.reportCounts[e.serverId == null ? "site" : e.serverId] = e.open;
+      if (e.priority) { toast("💛 Alguém pode precisar de apoio" + (e.serverId == null ? " (fila do VYRON)" : " neste servidor") + ". Não é para punir — veja em " + (e.serverId == null ? "/admin › Moderação." : "Configurações do servidor › Denúncias.")); return; }   // v6.3 passo 4
+      if (e.open > 0 && e.reason) toast("⚑ Nova denúncia" + (e.serverId == null ? " para a equipe do VYRON" : " no servidor") + ": " + e.label + ". " + (e.serverId == null ? "Veja em /admin › Moderação." : "Veja em Configurações do servidor › Denúncias.")); });
+    on("ReportResolved", e => { if (e && e.outcome) toast(e.outcome, true); });
+    on("SupportNotice", e => { if (e) showSupport(e); });   // v6.3 passo 4: recado de apoio (só para a pessoa)
+    on("ModerationNotice", e => { if (e) modal(e.title || "Aviso da moderação", '<p style="white-space:pre-wrap">' + esc(e.text || "") + "</p>", [{ text: "Entendi", cls: "primary" }]); });
+    on("MessageCreated", m => { if (m.channelId === S.channelId && !m.threadId) appendMessage(normChannel(m)); });
+    on("FileCreated", x => { if (x && x.message && x.message.channelId === S.channelId) appendMessage(normChannel(x.message, x.attachment)); });
+    on("MessageUpdated", m => {
+      if (m.channelId !== S.channelId) return;
+      const n = normChannel(m);
+      if (m.threadId) { if (S.thread && S.thread.root.id === m.threadId) { const i = S.thread.messages.findIndex(x => x.id === m.id); if (i >= 0) { n.attachment = S.thread.messages[i].attachment; S.thread.messages[i] = n; renderThread(); } } return; }
+      const old = S.byId.get(m.id); if (!old) return;
+      n.attachment = old.attachment; replaceMessage(n);
+      if (S.thread && S.thread.root.id === m.id) { S.thread.root = n; renderThread(); }
+    });
+    on("MessageDeleted", (cid, id) => {
+      if (cid !== S.channelId) return;
+      removeMessage(id);
+      if (S.thread) { if (S.thread.root.id === id) closeThread(); else { const i = S.thread.messages.findIndex(x => x.id === id); if (i >= 0) { S.thread.messages.splice(i, 1); renderThread(); } } }
+    });
+    on("ReactionsChanged", (cid, id, list) => {
+      if (cid !== S.channelId) return;
+      const m = S.byId.get(id); if (m) { m.reactions = list || []; refreshMessage(m); }
+      if (S.thread) { const t = S.thread.root.id === id ? S.thread.root : S.thread.messages.find(x => x.id === id); if (t) { t.reactions = list || []; renderThread(); } }
+    });
+    on("ThreadMessageCreated", x => {
+      const m = x && x.message; if (!m || m.channelId !== S.channelId) return;
+      if (S.thread && S.thread.root.id === m.threadId && !S.thread.messages.some(y => y.id === m.id)) { S.thread.messages.push(normChannel(m, x.attachment)); renderThread(true); }
+    });
+    on("ThreadUpdated", (cid, rootId, count, last) => {
+      if (cid !== S.channelId) return;
+      const m = S.byId.get(rootId); if (m) { m.threadCount = count; m.threadLastAt = last; refreshMessage(m); }
+    });
+    on("ChannelActivity", (sid, cid, mid, mentioned) => {
+      if (cid === S.channelId && document.hasFocus()) { markRead(); return; }
+      const u = S.unread.get(cid) || { serverId: sid, mentions: 0 };
+      if ((mentioned || []).includes(S.me.id)) u.mentions++;
+      S.unread.set(cid, u); renderRail(); if (S.serverId === sid) renderSidebar();
+    });
+    on("MentionNotification", n => notifyDesktop((n.authorName || "Alguém") + " em #" + (n.channelName || ""), n.preview || ""));
+    on("ChannelTyping", (cid, uid, name, typing) => { if (cid !== S.channelId || uid === S.me.id) return; setTyper(uid, name, typing); });
+    on("VoiceHeard", ev => { if (ev) voiceHeard(ev); });   // v6.21: alguém ouviu um áudio temporário
+    on("DirectMessageCreated", dto => { if (dto.conversationId === S.dmId) appendMessage(normDm(dto)); loadDms(); });
+    on("DirectMessageUpdated", dto => { if (dto.conversationId !== S.dmId) return; const old = S.byId.get(dto.id); const n = normDm(dto); if (old && !n.attachment) n.attachment = old.attachment; replaceMessage(n); });
+    on("DirectMessageDeleted", (conv, id) => { if (conv === S.dmId) removeMessage(id); });
+    on("DirectReactionsChanged", (conv, id, list) => { if (conv !== S.dmId) return; const m = S.byId.get(id); if (m) { m.reactions = list || []; refreshMessage(m); } });
+    on("DirectTyping", (conv, uid, typing) => { if (conv !== S.dmId || uid === S.me.id) return; setTyper(uid, S.dm ? S.dm.displayName || S.dm.username : "Alguém", typing); });
+    on("DirectNotification", n => { loadDms(); if (n.conversationId !== S.dmId || !document.hasFocus()) notifyDesktop(n.senderName || "Mensagem direta", n.preview || ""); });
+    on("PresenceChanged", (uid, status) => {
+      const m = S.members.find(x => x.userId === uid); if (m) { m.status = status; renderMembers(); }
+      if (S.view === "friends" && S.serverId === null) renderFriendsSoon();
+    });
+    on("VoiceStateChanged", m => { if (m && m.serverId === S.serverId) loadVoice(); });
+    on("ChannelsChanged", sid => { if (sid === S.serverId) loadChannels(); });
+    on("ServerUpdated", () => loadServers());
+    on("RolesChanged", sid => { if (sid === S.serverId) loadMembers(); });
+    on("EmojisChanged", sid => { if (sid === S.serverId) loadEmojis(); });
+    on("ServerDeleted", sid => { S.servers = S.servers.filter(s => s.id !== sid); renderRail(); if (S.serverId === sid) { toast("Você não faz mais parte desse servidor."); openHome(); } });
+    on("FriendRequestReceived", () => { toast("Você recebeu um pedido de amizade."); renderFriendsSoon(); });
+    on("FriendshipChanged", () => renderFriendsSoon());
+    on("ProfileUpdated", p => { if (p.userId === S.me.id) { Object.assign(S.me, { displayName: p.displayName, avatarUrl: p.avatarUrl, status: p.status, bio: p.bio }); renderUserbar(); } });
+    on("PinsChanged", cid => { if (cid === S.channelId && S.sideMode === "pins") openPins(); });
+    on("DirectPinsChanged", conv => { if (conv === S.dmId && S.sideMode === "pins") openPins(); });
+    // v6.8: chamadas de DM (toque e sinais P2P — os mesmos do app para Windows)
+    on("DirectRing", (conv, from, name, ringing) => { if (window.VyCall) window.VyCall.onRing(conv, from, name, ringing); });
+    on("CallSignal", (conv, from, kind, payload) => { if (window.VyCall) window.VyCall.onSignal(conv, from, kind, payload); });
+    for (const ev of ["VoiceModeChanged", "VoiceKicked", "VoiceMoveTo", "VoiceModerated", "VoiceRefresh", "VoiceMediaDenied", "VoiceElsewhere"]) on(ev, (...args) => { if (window.VyVoice) window.VyVoice.hubEvent(ev, args); });
+    on("SessionRevoked", () => logout("Sua sessão foi encerrada (senha trocada ou saída de todos os dispositivos)."));
+    rt.start().catch(() => { /* tenta de novo sozinho */ });
+  }
+
+  function notifyDesktop(title, body) {
+    if (document.hasFocus() || !("Notification" in window) || Notification.permission !== "granted") return;
+    try { new Notification(title, { body: String(body).slice(0, 140), silent: false }); } catch (e) {}
+  }
+
+  // ── v6.19: celular — arrastar da borda esquerda abre a lista de canais; arrastar para a esquerda (ou tocar fora) fecha ──
+  function sideSwipe() {
+    let t = null;
+    const narrow = () => window.matchMedia("(max-width:640px)").matches;
+    document.addEventListener("touchstart", e => {
+      t = null;
+      const app = $("#app"); if (!app || !narrow() || e.touches.length !== 1) return;
+      const x = e.touches[0].clientX, y = e.touches[0].clientY, open = app.classList.contains("show-side");
+      if (e.target.closest(".voice-user.drag, .vpip, .call-view, .lightbox, .modal-back, .picker, input, textarea")) return;
+      if (open ? !e.target.closest(".sidebar, .side-shade") : x > 28) return;   // fechado: só da borda (para não brigar com a rolagem)
+      t = { x, y, open };
+    }, { passive: true });
+    document.addEventListener("touchend", e => {
+      if (!t) return;
+      const c = e.changedTouches[0], dx = c.clientX - t.x, dy = c.clientY - t.y, app = $("#app");
+      if (app && Math.abs(dx) > 60 && Math.abs(dy) < Math.abs(dx) * 0.7) {
+        if (!t.open && dx > 0) app.classList.add("show-side");
+        else if (t.open && dx < 0) app.classList.remove("show-side");
+      }
+      t = null;
+    }, { passive: true });
+    document.addEventListener("touchcancel", () => { t = null; }, { passive: true });
+  }
+
+  // ── estrutura da tela ──────────────────────────────────────
+  function renderShell() {
+    root.innerHTML = '<div id="app"><nav class="rail" id="rail"></nav><aside class="sidebar"><div class="side-head" id="sideHead"></div><div class="conn hidden" id="conn">Reconectando ao tempo real...</div>' +
+      '<div class="side-list" id="sideList"></div><div class="userbar" id="userbar"></div></aside><div class="side-shade" data-act="closeSide"></div><main class="main" id="main"></main></div>';
+    renderUserbar();
+    document.addEventListener("click", globalClick);
+    sideSwipe();
+    window.addEventListener("focus", () => { if (S.channelId || S.dmId) markRead(); });
+  }
+
+  function renderUserbar() {
+    const u = S.me; const el = $("#userbar"); if (!el || !u) return;
+    const st = { Online: "Disponível", Away: "Ausente", Busy: "Não perturbe", Offline: "Invisível" }[u.status] || "Disponível";
+    el.innerHTML = '<div class="who" data-act="settings" title="Configurações">' + avatar(u.id, u.displayName, u.avatarUrl, "", u.status) +
+      '<div class="nm">' + esc(u.displayName) + "<small>" + esc(st) + "</small></div></div>" +
+      '<a class="icon-btn" href="/ajuda/" target="_blank" rel="noopener" title="Central de ajuda">❔</a>' +
+      (u.isAdmin ? '<a class="icon-btn" href="/admin/" title="Painel de administração">🛡️</a>' : "") +
+      '<button class="icon-btn" data-act="settings" title="Configurações">⚙️</button>';
+  }
+
+  // ── servidores ─────────────────────────────────────────────
+  async function loadServers() {
+    try { S.servers = await Api.get("/api/servers"); } catch (e) { toast(e.message); }
+    renderRail();
+  }
+  function renderRail() {
+    const el = $("#rail"); if (!el) return;
+    const dmUnread = S.dms.reduce((a, d) => a + (d.unread || 0), 0);
+    let h = '<div class="rail-slot' + (S.serverId === null ? " active" : "") + '"><i class="rail-pill"></i><button class="rail-item' + (S.serverId === null ? " active" : "") + '" data-act="home" title="Mensagens diretas">' +
+      '<img class="vy-mark" src="/shared/vyron-mark.svg" alt="VYRON"></button>' + (dmUnread ? '<span class="rail-badge">' + Math.min(dmUnread, 99) + "</span>" : "") + '</div><div class="rail-sep"></div>';
+    for (const s of S.servers) {
+      const un = [...S.unread.entries()].filter(([, v]) => v.serverId === s.id);
+      const mentions = un.reduce((a, [, v]) => a + v.mentions, 0);
+      const icon = mediaUrl(s.iconUrl);
+      h += '<div class="rail-slot' + (S.serverId === s.id ? " active" : "") + (un.length ? " unread" : "") + '"><i class="rail-pill"></i><button class="rail-item' + (S.serverId === s.id ? " active" : "") +
+        (icon ? " has-img" : "") + '" data-act="server" data-id="' + s.id + '" title="' + esc(s.name) + '"' + (icon && iconBg.get(icon) ? ' style="--icon-bg:' + iconBg.get(icon) + '"' : "") + ">" + (icon ? '<img src="' + esc(icon) + '" alt="">' : esc(initials(s.name))) + "</button>" +
+        (mentions ? '<span class="rail-badge">' + Math.min(mentions, 99) + "</span>" : "") + "</div>";
+    }
+    h += '<div class="rail-slot"><button class="rail-item add" data-act="addServer" title="Criar ou entrar num servidor">+</button></div>';
+    // v6.0: planos (Premium)
+    if (S.billing && S.billing.plansOn) h += '<div class="rail-slot"><button class="rail-item premium' + (S.billing.me && S.billing.me.premium ? " on" : "") + '" data-act="premium" title="' + (S.billing.me && S.billing.me.premium ? "Seu Premium" : "Planos — Premium") + '">💎</button></div>';
+    // v6.3.1: novidades e promoções do VYRON no fim da barra
+    h += '<div class="rail-slot rail-bottom' + (S.serverId === INBOX ? " active" : "") + (S.inbox.unread ? " unread" : "") + '"><i class="rail-pill"></i><button class="rail-item vyron' + (S.serverId === INBOX ? " active" : "") + '" data-act="inbox" title="VYRON — novidades e promoções">📣</button>' +
+      (S.inbox.unread ? '<span class="rail-badge">' + Math.min(S.inbox.unread, 99) + "</span>" : "") + "</div>";
+    el.innerHTML = h;
+    $$(".rail-item.has-img img", el).forEach(img => { if (!iconBg.has(img.getAttribute("src"))) { if (img.complete) iconColor(img); else img.onload = () => iconColor(img); } });
+  }
+  /** v6.3.1: cor da borda do ícone do servidor (o fundo atrás dele fica dessa cor, não vermelho). */
+  const iconBg = new Map();
+  function iconColor(img) {
+    const src = img.getAttribute("src");
+    try {
+      const c = document.createElement("canvas"); c.width = c.height = 24;
+      const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(img, 0, 0, 24, 24);
+      const d = g.getImageData(0, 0, 24, 24).data; let r = 0, gg = 0, b = 0, n = 0, t = 0;
+      for (let y = 0; y < 24; y++) for (let x = 0; x < 24; x++) {
+        if (x > 2 && x < 21 && y > 2 && y < 21) continue;   // só a borda
+        const i = (y * 24 + x) * 4; t++;
+        if (d[i + 3] < 128) continue;
+        r += d[i]; gg += d[i + 1]; b += d[i + 2]; n++;
+      }
+      iconBg.set(src, n < t * 0.4 ? "transparent" : "rgb(" + Math.round(r / n) + "," + Math.round(gg / n) + "," + Math.round(b / n) + ")");
+    } catch (e) { iconBg.set(src, "transparent"); }
+    const btn = img.closest(".rail-item"); if (btn) btn.style.setProperty("--icon-bg", iconBg.get(src));
+  }
+
+  async function openServer(id, channelId) {
+    const s = S.servers.find(x => x.id === id); if (!s) return;
+    leaveCurrent();
+    S.serverId = id; S.dmId = null; S.dm = null; S.view = "chat"; S.thread = null;
+    S.channels = []; S.members = []; S.voice = []; S.emojis = new Map();
+    renderRail();
+    $("#sideHead").innerHTML = '<span>' + esc(s.name) + '</span><button class="icon-btn" data-act="serverMenu" title="Opções do servidor">⌄</button>';
+    $("#sideList").innerHTML = '<p class="muted small" style="padding:8px">Carregando...</p>';
+    $("#main").innerHTML = "";
+    await Promise.all([loadChannels(), loadMembers(), loadVoice(), loadEmojis()]);
+    if (S.serverId !== id) return;
+    const text = S.channels.filter(c => c.type !== "Voice");
+    const target = (channelId && text.find(c => c.id === channelId)) || text[0];
+    if (target) await openChannel(target.id);
+    else { $("#main").innerHTML = '<div class="main-head"><span class="t">Sem canais de texto</span></div><div class="empty">Este servidor ainda não tem canais de texto.</div>'; location.hash = "#/s/" + id; }
+  }
+
+  async function loadChannels() {
+    const sid = S.serverId; if (!sid) return;
+    try {
+      const [ch, cats] = await Promise.all([Api.get("/api/servers/" + sid + "/channels"), Api.get("/api/servers/" + sid + "/categories").catch(() => [])]);
+      if (S.serverId !== sid) return;
+      S.channels = ch; S.categories = cats || [];
+    } catch (e) { toast(e.message); }
+    renderSidebar();
+  }
+  async function loadMembers() {
+    const sid = S.serverId; if (!sid) return;
+    try {
+      const m = await Api.get("/api/servers/" + sid + "/members");
+      if (S.serverId !== sid) return;
+      S.members = m; const me = m.find(x => x.userId === S.me.id); S.myPerms = me ? me.permissions : 0;
+    } catch (e) {}
+    renderMembers(); renderSidebar();
+  }
+  async function loadVoice() {
+    const sid = S.serverId; if (!sid) return;
+    try { const v = await Api.get("/api/servers/" + sid + "/voice"); if (S.serverId === sid) S.voice = v; } catch (e) {}
+    renderSidebar();
+  }
+  async function loadEmojis() {
+    const sid = S.serverId; if (!sid) return;
+    try {
+      const list = await Api.get("/api/servers/" + sid + "/emojis");
+      if (S.serverId !== sid) return;
+      S.emojis = new Map(list.filter(e => /^[a-z0-9_]{2,32}$/.test(e.name) && mediaUrl(e.url)).map(e => [e.name, e.url]));
+      if (S.messages.length) renderMessages(true);
+    } catch (e) {}
+  }
+  async function loadUnread() {
+    try { const list = await Api.get("/api/unread"); S.unread = new Map(list.map(u => [u.channelId, { serverId: u.serverId, mentions: u.mentions }])); }
+    catch (e) {}
+    if (S.channelId) S.unread.delete(S.channelId);
+    renderRail(); if (S.serverId) renderSidebar();
+  }
+
+  function renderSidebar() {
+    const el = $("#sideList"); if (!el) return;
+    if (S.serverId === null) { renderDmList(); return; }
+    const byCat = new Map();
+    for (const c of S.channels) { const k = c.categoryId || 0; if (!byCat.has(k)) byCat.set(k, []); byCat.get(k).push(c); }
+    const cats = [{ id: 0, name: "" }].concat([...S.categories].sort((a, b) => a.position - b.position));
+    let h = "";
+    // v6.18: "💬 fale-com-o-vyron" no topo de todos os servidores (conversa particular com a equipe do VYRON)
+    const fbc = fbCfg();
+    if (fbc.enabled) h += '<div class="ch fb-ch' + (S.view === "feedback" ? " active" : "") + (S.feedback.unread ? " unread" : "") + '" data-act="feedback" title="Perguntas, reclamações e opiniões para a equipe do VYRON (só a equipe vê)">' +
+      '<span class="ico">💬</span><span class="nm">' + esc(fbc.name || "fale-com-o-vyron") + "</span>" + (S.feedback.unread ? '<span class="badge">' + S.feedback.unread + "</span>" : "") + "</div>";
+    for (const cat of cats) {
+      const afkId = (S.servers.find(x => x.id === S.serverId) || {}).afkChannelId;
+      const list = (byCat.get(cat.id) || []).sort((a, b) => (a.id === afkId) - (b.id === afkId) || a.position - b.position || a.id - b.id);   // v6.11: Ausente por último
+      if (!list.length && cat.id === 0) continue;
+      if (cat.id) h += '<div class="cat" data-cat="' + cat.id + '"><span>' + esc(cat.name) + "</span>" + (can(PERM.ManageChannels) ? '<button class="icon-btn" style="width:20px;height:20px;font-size:14px" data-act="newChannel" data-cat="' + cat.id + '" title="Criar canal">+</button>' : "") + "</div>";
+      for (const c of list) {
+        const voice = c.type === "Voice";
+        const un = S.unread.get(c.id);
+        h += '<div class="ch' + (c.id === S.channelId ? " active" : "") + (un && !voice ? " unread" : "") + '" data-act="' + (voice ? "voice" : "channel") + '" data-id="' + c.id + '">' +
+          '<span class="ico">' + (voice ? (c.id === afkId ? "🌙" : "🔊") : c.isPrivate ? "🔒" : "#") + '</span><span class="nm">' + esc(c.name) + "</span>" + (un && un.mentions ? '<span class="badge">' + un.mentions + "</span>" : "") + "</div>";
+        if (voice) {
+          const people = S.voice.filter(v => v.channelId === c.id);
+          const dragOk = uid => uid === S.me.id || can(PERM.ModerateVoice);   // v6.11: arrastar para outra sala (o servidor confere o cargo)
+          if (people.length) h += '<div class="voice-users">' + people.map(v => '<div class="voice-user' + (dragOk(v.userId) ? " drag" : "") + '" data-uid="' + v.userId + '" data-from="' + c.id + '"' + (dragOk(v.userId) ? ' title="Arraste para outra sala de voz"' : "") + ">" + avatar(v.userId, v.name, v.avatarUrl) + "<span>" + esc(v.name) + '</span><span class="flags">' +
+            (v.streaming ? "🖥️" : "") + (v.video ? "📷" : "") + (v.muted || v.serverMuted ? "🔇" : "") + (v.deafened || v.serverDeafened ? "🎧" : "") + "</span></div>").join("") + "</div>";
+        }
+      }
+    }
+    if (!h) h = '<p class="muted small" style="padding:8px">Nenhum canal.</p>';
+    if (can(PERM.ManageChannels)) h += '<button class="btn link sm" style="margin:12px 0 0 4px" data-act="newChannel">+ Criar canal</button>';
+    el.innerHTML = h;
+  }
+
+  // ── v6.11: arrastar quem está numa sala de voz para outra (mouse: arrastar; dedo: segurar e arrastar) ──
+  (function voiceDrag() {
+    let st = null;
+    const roomAt = (x, y) => { const el = document.elementFromPoint(x, y); const r = el && (el.closest('.ch[data-act="voice"]') || (el.closest(".voice-users") && el.closest(".voice-users").previousElementSibling)); return r && r.matches('.ch[data-act="voice"]') ? r : null; };
+    const clear = () => { document.querySelectorAll(".ch.drop-target").forEach(x => x.classList.remove("drop-target")); if (st && st.ghost) st.ghost.remove(); if (st && st.el) st.el.classList.remove("dragging"); };
+    document.addEventListener("pointerdown", e => {
+      const el = e.target.closest && e.target.closest(".voice-user.drag"); if (!el || e.button > 0) return;
+      st = { el, id: e.pointerId, x: e.clientX, y: e.clientY, on: false, touch: e.pointerType !== "mouse", t0: Date.now(), uid: +el.dataset.uid, from: +el.dataset.from };
+      if (st.touch) st.hold = setTimeout(() => { if (st) begin(); }, 350);
+    });
+    function begin() {
+      st.on = true; st.el.classList.add("dragging");
+      const g = st.ghost = st.el.cloneNode(true); g.className = "voice-user drag-ghost"; g.style.left = st.x + "px"; g.style.top = st.y + "px"; document.body.appendChild(g);
+      if (navigator.vibrate && st.touch) try { navigator.vibrate(15); } catch (e) {}
+    }
+    document.addEventListener("pointermove", e => {
+      if (!st || e.pointerId !== st.id) return;
+      const far = Math.abs(e.clientX - st.x) + Math.abs(e.clientY - st.y) > 8;
+      if (!st.on) { if (st.touch) { if (far) { clearTimeout(st.hold); st = null; } return; } if (!far) return; begin(); }
+      e.preventDefault();
+      st.ghost.style.left = e.clientX + "px"; st.ghost.style.top = e.clientY + "px";
+      const r = roomAt(e.clientX, e.clientY);
+      document.querySelectorAll(".ch.drop-target").forEach(x => { if (x !== r) x.classList.remove("drop-target"); });
+      if (r && +r.dataset.id !== st.from) r.classList.add("drop-target");
+    }, { passive: false });
+    document.addEventListener("touchmove", e => { if (st && st.on) e.preventDefault(); }, { passive: false });   // não rola a lista enquanto arrasta
+    const end = async e => {
+      if (!st || e.pointerId !== st.id) return;
+      clearTimeout(st.hold);
+      const was = st; const r = was.on ? roomAt(e.clientX, e.clientY) : null;
+      clear(); st = null;
+      if (!was.on) return;
+      const swallow = ev => { ev.stopPropagation(); ev.preventDefault(); }; document.addEventListener("click", swallow, { capture: true, once: true }); setTimeout(() => document.removeEventListener("click", swallow, true), 50);
+      if (!r || +r.dataset.id === was.from) return;
+      const to = S.channels.find(x => x.id === +r.dataset.id); if (!to) return;
+      if (was.uid === S.me.id) { if (window.VyVoice) window.VyVoice.open(to); return; }   // você mesmo: entra na sala
+      try { if (!rt) return; await rt.invoke("VoiceMoveUser", was.uid, to.id); const v = S.voice.find(x => x.userId === was.uid); toast((v ? v.name : "A pessoa") + " foi para " + to.name, true); }
+      catch (err) { toast(cleanHubError(err)); }
+    };
+    document.addEventListener("pointerup", end);
+    document.addEventListener("pointercancel", e => { if (st && e.pointerId === st.id) { clearTimeout(st.hold); clear(); st = null; } });
+  })();
+  function cleanHubError(e) { const m = (e && e.message) || String(e); const i = m.indexOf("HubException:"); return i >= 0 ? m.slice(i + 13).trim() : m.replace(/^.*Exception:\s*/, ""); }
+
+  function renderMembers() {
+    const el = $("#members"); if (!el) return;
+    const on = S.members.filter(m => m.status && m.status !== "Offline"), off = S.members.filter(m => !m.status || m.status === "Offline");
+    const row = m => '<div class="member' + (m.status === "Offline" ? " off" : "") + '" data-act="user" data-uid="' + m.userId + '">' + avatar(m.userId, m.displayName, m.avatarUrl, "", m.status || "Offline") +
+      '<span class="nm">' + esc(m.displayName) + "</span></div>";
+    el.innerHTML = (on.length ? "<h4>Online — " + on.length + "</h4>" + on.map(row).join("") : "") + (off.length ? "<h4>Offline — " + off.length + "</h4>" + off.map(row).join("") : "");
+  }
+
+  // ── início (DMs e amigos) ──────────────────────────────────
+  async function loadDms() {
+    try { S.dms = await Api.get("/api/social/dms"); } catch (e) {}
+    renderRail(); if (S.serverId === null) renderDmList();
+  }
+  function renderDmList() {
+    const el = $("#sideList"); if (!el) return;
+    let h = '<div class="ch' + (S.view === "friends" ? " active" : "") + '" data-act="friends"><span class="ico">👥</span><span class="nm">Amigos</span></div><div class="cat"><span>Mensagens diretas</span></div>';
+    if (!S.dms.length) h += '<p class="muted small" style="padding:4px 8px">Nenhuma conversa ainda. Abra pela lista de amigos ou clicando em alguém.</p>';
+    for (const d of S.dms) {
+      h += '<div class="dm-row' + (d.id === S.dmId ? " active" : "") + (d.unread ? " unread" : "") + '" data-act="dm" data-id="' + d.id + '">' + avatar(d.otherUserId, d.displayName || d.username, d.avatarUrl, "", d.status || "Offline") +
+        '<span class="nm">' + esc(d.displayName || d.username) + "<small>" + esc(d.lastMessage || "") + "</small></span>" + (d.unread ? '<span class="badge" style="background:var(--red);color:#fff;border-radius:8px;padding:0 5px;font-size:11px;font-weight:700">' + d.unread + "</span>" : "") + "</div>";
+    }
+    el.innerHTML = h;
+  }
+  function openHome() {
+    leaveCurrent();
+    S.serverId = null; S.view = "friends"; S.dmId = null; S.dm = null; S.thread = null; S.members = []; S.emojis = new Map();
+    $("#sideHead").innerHTML = "<span>Mensagens diretas</span>";
+    renderRail(); renderDmList(); renderFriends();
+    location.hash = "#/friends";
+  }
+
+  let friendsTimer = null;
+  function renderFriendsSoon() { clearTimeout(friendsTimer); friendsTimer = setTimeout(() => { if (S.serverId === null && S.view === "friends") renderFriends(); }, 250); }
+  async function renderFriends() {
+    const main = $("#main");
+    const tab = S.friendsTab;
+    main.innerHTML = '<div class="main-head"><button class="icon-btn menu-toggle" data-act="toggleSide">☰</button><span class="ico">👥</span><span class="t">Amigos</span><div class="tabs">' +
+      [["online", "Online"], ["all", "Todos"], ["pending", "Pendentes"], ["add", "Adicionar amigo"]].map(([k, t]) => '<button class="tab' + (k === "add" ? " add" : "") + (tab === k ? " active" : "") + '" data-act="ftab" data-tab="' + k + '">' + t + "</button>").join("") +
+      '</div></div>' + emailBanner() + '<div class="friends" id="friends"><p class="muted">Carregando...</p></div>';
+    const box = $("#friends");
+    try {
+      if (tab === "add") {
+        box.innerHTML = '<h3 style="margin:0 0 4px;color:var(--text)">Adicionar amigo</h3><p class="muted" style="margin:0 0 12px">Procure pelo nome de usuário.</p>' +
+          '<div style="display:flex;gap:8px"><input class="input" id="fq" placeholder="nome de usuário" style="flex:1" maxlength="32"><button class="btn primary" data-act="fsearch">Procurar</button></div><div id="fres" style="margin-top:12px"></div>';
+        $("#fq").addEventListener("keydown", e => { if (e.key === "Enter") searchUsers(); });
+        $("#fq").focus();
+        return;
+      }
+      if (tab === "pending") {
+        const list = await Api.get("/api/social/friends/pending");
+        box.innerHTML = list.length ? "<p class='muted small'>PENDENTES — " + list.length + "</p>" + list.map(p => '<div class="friend">' + avatar(p.userId, p.displayName, "") +
+          '<div class="nm">' + esc(p.displayName) + "<small>" + (p.incoming ? "Pedido recebido" : "Pedido enviado") + "</small></div>" +
+          (p.incoming ? '<button class="btn success sm" data-act="faccept" data-id="' + p.id + '">Aceitar</button><button class="btn sm" data-act="freject" data-id="' + p.id + '">Recusar</button>' : "") + "</div>").join("")
+          : '<div class="empty">Nenhum pedido pendente.</div>';
+        return;
+      }
+      let list = await Api.get("/api/social/friends");
+      if (tab === "online") list = list.filter(f => f.status && f.status !== "Offline");
+      box.innerHTML = list.length ? "<p class='muted small'>" + (tab === "online" ? "ONLINE" : "TODOS OS AMIGOS") + " — " + list.length + "</p>" + list.map(f => '<div class="friend">' + avatar(f.id, f.displayName, f.avatarUrl, "", f.status || "Offline") +
+        '<div class="nm">' + esc(f.displayName) + "<small>" + esc(f.username) + '</small></div><button class="btn sm" data-act="dmWith" data-uid="' + f.id + '">Mensagem</button></div>').join("")
+        : '<div class="empty">' + (tab === "online" ? "Nenhum amigo online agora." : "Você ainda não adicionou amigos.") + "</div>";
+    } catch (e) { box.innerHTML = '<div class="empty">' + esc(e.message) + "</div>"; }
+  }
+  async function searchUsers() {
+    const q = ($("#fq").value || "").trim(); const res = $("#fres");
+    if (q.length < 2) { res.innerHTML = '<p class="muted">Digite pelo menos 2 letras.</p>'; return; }
+    try {
+      const list = await Api.get("/api/social/users/search?q=" + encodeURIComponent(q));
+      res.innerHTML = list.length ? list.map(u => '<div class="friend">' + avatar(u.id, u.displayName, u.avatarUrl || "") + '<div class="nm">' + esc(u.displayName) + "<small>" + esc(u.username) + '</small></div><button class="btn primary sm" data-act="frequest" data-uid="' + u.id + '">Enviar pedido</button></div>').join("")
+        : '<p class="muted">Ninguém encontrado.</p>';
+    } catch (e) { res.innerHTML = '<p class="error-text">' + esc(e.message) + "</p>"; }
+  }
+
+  function emailBanner() {
+    return S.me && !S.me.email ? '<div class="banner"><span>📧 Sua conta ainda não tem e-mail. Adicione para recuperar o acesso se esquecer a senha.</span><button class="btn sm" data-act="settings" data-sec="account">Adicionar e-mail</button></div>' : "";
+  }
+
+  // ── abrir canal / DM ───────────────────────────────────────
+  function leaveCurrent() {
+    if (rt && S.channelId) rt.invoke("LeaveChannel", S.channelId).catch(() => {});
+    if (rt && S.dmId) rt.invoke("LeaveDirect", S.dmId).catch(() => {});
+    S.channelId = null; S.typers.clear(); S.replyTo = null; S.editing = null; closePicker();
+    if (window.VyAudioMsg) { VyAudioMsg.cancel(); VyAudioMsg.stopAll(); }   // v6.21: trocou de conversa
+    $("#app") && $("#app").classList.remove("show-side");
+  }
+
+  function chatLayout(title, icon, withMembers) {
+    $("#main").innerHTML = '<div class="main-head"><button class="icon-btn menu-toggle" data-act="toggleSide">☰</button><span class="ico">' + icon + '</span><span class="t">' + esc(title) + '</span><span class="sp"></span>' +
+      (S.view === "dm" && S.dm ? '<button class="icon-btn" data-act="dmCall" title="Chamada de voz">📞</button><button class="icon-btn" data-act="dmVideo" title="Chamada de vídeo">🎥</button>' : "") +   // v6.8
+      '<button class="icon-btn" data-act="pins" title="Mensagens fixadas">📌</button>' +
+      (withMembers ? '<input class="input search-box" id="searchBox" placeholder="Buscar" maxlength="200" title="Filtros: from:nome  in:canal  has:image/video/file/link/pin">' : "") +
+      (withMembers ? '<button class="icon-btn" data-act="toggleMembers" title="Membros">👥</button>' : "") + "</div>" + emailBanner() +
+      '<div class="content-row"><div class="chat"><div class="messages" id="msgs"></div><div class="typing" id="typing"></div><div class="composer" id="composer"></div></div>' +
+      '<div class="thread hidden" id="thread"></div><aside class="side-panel hidden" id="sidePanel"></aside>' + (withMembers ? '<aside class="members" id="members"></aside>' : "") + "</div>";
+    const sb = $("#searchBox");
+    if (sb) sb.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); runSearch(sb.value.trim(), 0); } else if (e.key === "Escape") { sb.value = ""; closeSidePanel(); } });
+    $("#msgs").addEventListener("scroll", onScroll);
+    renderComposer();
+    if (withMembers) renderMembers();
+  }
+
+  async function openChannel(id, around) {
+    const c = S.channels.find(x => x.id === id); if (!c) return;
+    if (c.type === "Voice") { if (window.VyVoice) window.VyVoice.open(c); else voiceInfo(c); return; }
+    if (around && S.channelId === id) { await jumpTo(around); return; }
+    leaveCurrent();
+    S.channelId = id; S.view = "chat"; S.thread = null;
+    S.unread.delete(id);
+    location.hash = "#/s/" + S.serverId + "/" + id;
+    renderRail(); renderSidebar();
+    chatLayout(c.name, "#", true);
+    if (rt) rt.invoke("JoinChannel", id).catch(() => {});
+    await reloadHistory(around);
+    if (!around) markRead();
+  }
+
+  async function openDm(d) {
+    leaveCurrent();
+    if (S.serverId !== null) { S.serverId = null; S.members = []; S.emojis = new Map(); $("#sideHead").innerHTML = "<span>Mensagens diretas</span>"; }
+    S.dmId = d.id; S.dm = d; S.view = "dm"; S.thread = null;
+    location.hash = "#/dm/" + d.id;
+    renderRail(); renderDmList();
+    chatLayout(d.displayName || d.username, "@", false);
+    if (rt) rt.invoke("JoinDirect", d.id).catch(() => {});
+    await reloadHistory();
+    markRead();
+  }
+
+  async function reloadHistory(around) {
+    const cid = S.channelId, dm = S.dmId;
+    try {
+      let list;
+      const q = "?take=60" + (around ? "&around=" + around : "");
+      if (cid) list = (await Api.get("/api/channels/" + cid + "/messages" + q)).map(m => normChannel(m));
+      else if (dm) list = (await Api.get("/api/social/dms/" + dm + "/messages" + q)).map(normDm);
+      else return;
+      if (cid !== S.channelId || dm !== S.dmId) return;
+      S.messages = list; S.byId = new Map(list.map(m => [m.id, m])); S.hasMore = around ? true : list.length >= 60;
+      renderMessages(false);
+      if (around) setTimeout(() => flashMessage(around), 50);
+    } catch (e) { const el = $("#msgs"); if (el) el.innerHTML = '<div class="empty">' + esc(e.message) + "</div>"; }
+  }
+
+  async function loadOlder() {
+    if (!S.hasMore || S.loadingOlder || !S.messages.length) return;
+    S.loadingOlder = true;
+    const cid = S.channelId, dm = S.dmId, before = S.messages[0].id;
+    try {
+      let list;
+      if (cid) list = (await Api.get("/api/channels/" + cid + "/messages?take=60&before=" + before)).map(m => normChannel(m));
+      else list = (await Api.get("/api/social/dms/" + dm + "/messages?take=60&before=" + before)).map(normDm);
+      if (cid !== S.channelId || dm !== S.dmId) return;
+      const older = list.filter(m => !S.byId.has(m.id));
+      S.messages = older.concat(S.messages); for (const m of older) S.byId.set(m.id, m);
+      S.hasMore = list.length >= 60;
+      const el = $("#msgs"), h = el.scrollHeight, top = el.scrollTop;
+      renderMessages(true);
+      el.scrollTop = top + (el.scrollHeight - h);
+    } catch (e) { toast(e.message); }
+    finally { S.loadingOlder = false; }
+  }
+  function onScroll(e) { if (e.target.scrollTop < 200) loadOlder(); }
+  function flashMessage(id) {
+    const n = $('#msgs .msg[data-id="' + id + '"]'); if (!n) return false;
+    n.scrollIntoView({ block: "center" }); n.classList.add("flash"); setTimeout(() => n.classList.remove("flash"), 1800);
+    return true;
+  }
+  /** v5.9: vai até uma mensagem do canal/conversa atual (carrega o trecho se não estiver na tela) */
+  async function jumpTo(id) {
+    if (flashMessage(id)) return;
+    await reloadHistory(id);
+  }
+
+  async function markRead() {
+    if (!document.hasFocus() || !S.messages.length) return;
+    const last = S.messages[S.messages.length - 1].id;
+    try {
+      if (S.channelId) { await Api.post("/api/channels/" + S.channelId + "/read", { messageId: last }); S.unread.delete(S.channelId); renderRail(); renderSidebar(); }
+      else if (S.dmId) { await Api.post("/api/social/dms/" + S.dmId + "/read"); const d = S.dms.find(x => x.id === S.dmId); if (d && d.unread) { d.unread = 0; renderRail(); renderDmList(); } }
+    } catch (e) {}
+  }
+
+  // ── mensagens ──────────────────────────────────────────────
+  function normChannel(m, att) {
+    return {
+      id: m.id, channelId: m.channelId, userId: m.userId, type: m.type || "Text", content: m.content || "", createdAt: m.createdAt,
+      authorName: m.displayName || m.username || ("Usuário " + m.userId), username: m.username || "", avatarUrl: m.avatarUrl || "",
+      reply: m.reply || null, edited: !!m.editedAt, reactions: m.reactions || [], attachment: att || m.attachment || null,
+      threadId: m.threadId || null, threadCount: m.threadCount || 0, threadLastAt: m.threadLastAt || null, bot: !!m.bot, dm: false, expiresAt: m.expiresAt || null,
+      pinned: !!m.pinnedAt
+    };
+  }
+  function normDm(m) {
+    const mine = m.senderUserId === S.me.id;
+    const peer = S.dm || {};
+    return {
+      id: m.id, channelId: 0, userId: m.senderUserId, type: m.type || "Text", content: m.content || "", createdAt: m.createdAt,
+      authorName: mine ? S.me.displayName : (peer.displayName || peer.username || "Usuário"), username: mine ? S.me.username : (peer.username || ""),
+      avatarUrl: mine ? S.me.avatarUrl : (peer.avatarUrl || ""), reply: m.reply || null, edited: !!m.editedAt, reactions: m.reactions || [],
+      attachment: m.attachment || null, threadId: null, threadCount: 0, bot: false, dm: true, expiresAt: m.expiresAt || null,
+      pinned: !!m.pinnedAt
+    };
+  }
+  const isPin = m => (m.type || "").toLowerCase() === "pin";
+  const mentionsMe = m => m.userId !== S.me.id && (new RegExp("(^|[\\s(])@" + S.me.username.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\w]|\\.\\w)", "i").test(m.content) || (m.reply && m.reply.userId === S.me.id));
+  function startsGroup(m, prev) {
+    if (!prev || isPin(prev) || m.reply) return true;
+    if (prev.userId !== m.userId || prev.bot !== m.bot || (m.bot && prev.authorName !== m.authorName)) return true;
+    const a = new Date(prev.createdAt), b = new Date(m.createdAt);
+    return b - a > GROUP_MS || !sameDay(a, b);
+  }
+
+  // ── v6.21: mensagem de áudio (gravar e tocar; o código fica em /shared/voicemsg.js, o mesmo do app para Windows) ──
+  const voiceMsgs = new Map();   // id do anexo → mensagem (para os botões do áudio acharem a mensagem depois de redesenhar)
+  function voiceCtx(m) {
+    return { att: m.attachment, me: S.me.id, mine: m.userId === S.me.id, dm: !!m.dm,
+      fetch: (att, once) => once ? Api.post("/api/files/" + att.id + "/listen", null, { blob: true }) : Api.blob("/api/files/" + att.id),
+      toast: t => toast(t), changed: () => refreshMessage(m) };
+  }
+  if (window.VyAudioMsg) new MutationObserver(() => VyAudioMsg.hydrate(document.body, id => { const m = voiceMsgs.get(id); return m ? voiceCtx(m) : null; }))
+    .observe(document.body, { childList: true, subtree: true });
+  async function recordVoice() {
+    if (!window.VyAudioMsg || !VyAudioMsg.supported()) { toast("Este navegador não grava áudio."); return; }
+    if (VyAudioMsg.busy()) return;
+    const el = $("#composer"), box = el && $(".box", el); if (!box) return;
+    const path = S.channelId ? "/api/channels/" + S.channelId + "/files" : S.dmId ? "/api/social/dms/" + S.dmId + "/files" : null;
+    if (!path) return;
+    const exp = S.channelId ? prefs.expireChannel : prefs.expireDm;
+    box.style.display = "none";
+    const r = await VyAudioMsg.record(el, { toast });
+    box.style.display = "";
+    if (!r) return;
+    const name = "audio-" + new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "") + "." + r.ext;
+    const bar = $("#upl");
+    try {
+      await Api.uploadFile(path, new File([r.blob], name, { type: r.mime }), { voiceMs: r.ms, waveform: r.wave, once: r.once ? "true" : "false", expiresInMinutes: exp || "" }, p => { if (bar) bar.style.width = p + "%"; });
+    } catch (e) { toast("Áudio não enviado: " + e.message); }
+    finally { if (bar) bar.style.width = "0"; }
+  }
+  function voiceHeard(ev) {
+    const m = voiceMsgs.get(ev.attachmentId); if (!m || !m.attachment) return;
+    const a = m.attachment; a.heardBy = (a.heardBy || []).filter(x => x !== ev.userId).concat([ev.userId]); if (ev.gone) a.gone = true;
+    refreshMessage(m);
+  }
+
+  function bodyHtml(m) {
+    const a = m.attachment;
+    if (a && (m.type || "") === "Voice" && window.VyAudioMsg) { voiceMsgs.set(a.id, m); return VyAudioMsg.html(a, voiceCtx(m)); }   // v6.21
+    const isFile = a || ["file", "image", "video"].includes((m.type || "").toLowerCase());
+    if (isFile && a) {
+      const ct = (a.contentType || "").toLowerCase();
+      if (ct.startsWith("image/")) return '<img class="att-img" data-att="' + a.id + '" data-scope="' + (m.dm ? "d" : "c") + '" alt="' + esc(a.originalName) + '">';
+      if (ct.startsWith("video/")) return '<video class="att-img" controls preload="none" data-att="' + a.id + '" data-scope="' + (m.dm ? "d" : "c") + '"></video>' + fileCard(m, a);
+      return fileCard(m, a);
+    }
+    if (isFile) return '<div class="body">📎 ' + esc(m.content) + "</div>";
+    const usernames = S.members.map(x => x.username);
+    const emojis = m.dm ? null : S.emojis;
+    return '<div class="body' + (window.VyMd.jumbo(m.content, emojis) ? " jumbo" : "") + '">' + window.VyMd.markdown(m.content, { usernames, emojis }) + (m.edited ? '<span class="edited">(editado)</span>' : "") + "</div>";
+  }
+  function fileCard(m, a) {
+    return '<div class="file-card"><span class="fi">📄</span><div class="fm"><a data-act="download" data-att="' + a.id + '" data-scope="' + (m.dm ? "d" : "c") + '" data-name="' + esc(a.originalName) + '">' + esc(a.originalName) + "</a><small>" + fmtBytes(a.size) + "</small></div></div>";
+  }
+  function emojiHtml(e, dm) {
+    const c = /^:([a-z0-9_]{2,32}):$/.exec(e || "");
+    if (c && !dm && S.emojis.has(c[1])) return '<img src="' + esc(S.emojis.get(c[1])) + '" alt="' + esc(e) + '">';
+    return esc(e);
+  }
+  function reactionsHtml(m) {
+    if (!m.reactions || !m.reactions.length) return "";
+    return '<div class="rxs">' + m.reactions.map(r => {
+      const me = (r.userIds || []).includes(S.me.id);
+      const who = (r.userIds || []).slice(0, 5).map(u => u === S.me.id ? "Você" : (memberName(u) || "alguém")).join(", ");
+      return '<button class="rx' + (me ? " me" : "") + '" data-act="react" data-emoji="' + esc(r.emoji) + '" title="' + esc(who) + '">' + emojiHtml(r.emoji, m.dm) + " " + r.count + "</button>";
+    }).join("") + "</div>";
+  }
+  function msgHtml(m, head, inThread) {
+    const d = new Date(m.createdAt);
+    if (isPin(m)) return '<div class="msg" data-id="' + m.id + '"><span class="gut">📌</span><div class="body muted">📌 <b>' + esc(m.authorName) + "</b> fixou uma mensagem. <span class='time'>" + esc(stamp(d)) + "</span></div></div>";
+    const mine = m.userId === S.me.id;
+    const canEdit = mine && !m.attachment && (m.type || "Text") === "Text";
+    const canDel = mine || (!m.dm && can(PERM.ManageMessages));
+    const reply = m.reply ? '<div class="reply" data-act="jump" data-target="' + m.reply.id + '"><b>@' + esc(m.reply.authorName || "") + "</b><span>" + esc(m.reply.content || "Mensagem original excluída") + "</span></div>" : "";
+    const name = m.bot ? '<span class="name" style="cursor:default">' + esc(m.authorName) + '</span><span class="bot">Bot</span>' : '<span class="name" data-act="user" data-uid="' + m.userId + '">' + esc(m.authorName) + "</span>";
+    const thread = !inThread && !m.dm && m.threadCount ? '<div class="threadbar" data-act="thread">💬 ' + m.threadCount + (m.threadCount === 1 ? " resposta" : " respostas") + (m.threadLastAt ? " <small>última " + esc(stamp(new Date(m.threadLastAt)).replace(/^Hoje/, "hoje").replace(/^Ontem/, "ontem")) + "</small>" : "") + "</div>" : "";
+    const tools = '<div class="tools"><button data-act="pick" title="Reagir">😊</button><button data-act="reply" title="Responder">↩️</button>' +
+      (!inThread && !m.dm && !m.threadId ? '<button data-act="thread" title="Abrir tópico">💬</button>' : "") +
+      (canEdit ? '<button data-act="edit" title="Editar">✏️</button>' : "") + (canDel ? '<button data-act="delete" title="Excluir">🗑️</button>' : "") +
+      '<button data-act="msgMenu" title="Mais">⋯</button></div>';
+    return '<div class="msg' + (head ? " head" : "") + (mentionsMe(m) ? " mention" : "") + (m.pending ? " pending" : "") + '" data-id="' + m.id + '">' + reply +
+      (head ? (m.bot ? '<div class="av" style="background:var(--accent)">🤖</div>' : avatar(m.userId, m.authorName, m.avatarUrl).replace('class="av ', 'data-act="user" data-uid="' + m.userId + '" class="av ')) +
+        '<div class="hdr">' + name + '<span class="time" title="' + esc(d.toLocaleString("pt-BR")) + '">' + esc(stamp(d)) + "</span>" + (m.expiresAt ? '<span class="time" title="Mensagem temporária">⌛</span>' : "") + "</div>"
+        : '<span class="gut">' + hhmm(d) + "</span>") +
+      bodyHtml(m) + reactionsHtml(m) + thread + tools + "</div>";
+  }
+
+  function renderMessages(keep) {
+    const el = $("#msgs"); if (!el) return;
+    const wasBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    let h = '<div class="fill"></div>';
+    if (S.hasMore) h += '<div class="loading-older">Carregando mensagens antigas...</div>';
+    else if (S.channelId) { const c = S.channels.find(x => x.id === S.channelId); h += '<div class="welcome"><div class="big">#</div><h1>Boas-vindas a #' + esc(c ? c.name : "") + "!</h1><p>Este é o começo do canal.</p></div>"; }
+    else if (S.dm) h += '<div class="welcome">' + avatar(S.dm.otherUserId, S.dm.displayName || S.dm.username, S.dm.avatarUrl, "", null).replace('class="av ', 'style="width:68px;height:68px;font-size:26px;background:' + color(S.dm.otherUserId) + '" class="av ') +
+      "<h1>" + esc(S.dm.displayName || S.dm.username) + "</h1><p>Este é o começo da sua conversa com <b>@" + esc(S.dm.username) + "</b>.</p></div>";
+    let prev = null;
+    for (const m of S.messages) {
+      const d = new Date(m.createdAt);
+      if (!prev || !sameDay(new Date(prev.createdAt), d)) h += '<div class="day"><span>' + esc(d.toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" })) + "</span></div>";
+      h += msgHtml(m, startsGroup(m, prev), false); prev = m;
+    }
+    el.innerHTML = h;
+    hydrateMedia(el);
+    if (!keep || wasBottom) el.scrollTop = el.scrollHeight;
+  }
+  function appendMessage(m) {
+    if (S.byId.has(m.id)) return;
+    const el = $("#msgs"); if (!el) return;
+    const wasBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+    const prev = S.messages[S.messages.length - 1] || null;
+    S.messages.push(m); S.byId.set(m.id, m);
+    let h = "";
+    if (!prev || !sameDay(new Date(prev.createdAt), new Date(m.createdAt))) h += '<div class="day"><span>' + esc(new Date(m.createdAt).toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" })) + "</span></div>";
+    h += msgHtml(m, startsGroup(m, prev), false);
+    el.insertAdjacentHTML("beforeend", h);
+    hydrateMedia(el);
+    setTyper(m.userId, "", false);
+    if (wasBottom || m.userId === S.me.id) el.scrollTop = el.scrollHeight;
+    if (document.hasFocus()) markReadSoon();
+  }
+  let readTimer = null;
+  function markReadSoon() { clearTimeout(readTimer); readTimer = setTimeout(markRead, 600); }
+  function replaceMessage(m) {
+    const i = S.messages.findIndex(x => x.id === m.id); if (i < 0) return;
+    S.messages[i] = m; S.byId.set(m.id, m);
+    if (S.editing !== m.id) refreshMessage(m);
+  }
+  function refreshMessage(m) {
+    const node = $('#msgs .msg[data-id="' + m.id + '"]'); if (!node) return;
+    const i = S.messages.indexOf(m);
+    const tmp = document.createElement("div"); tmp.innerHTML = msgHtml(m, startsGroup(m, S.messages[i - 1] || null), false);
+    node.replaceWith(tmp.firstChild); hydrateMedia($("#msgs"));
+  }
+  function removeMessage(id) {
+    const i = S.messages.findIndex(x => x.id === id); if (i < 0) return;
+    S.messages.splice(i, 1); S.byId.delete(id);
+    if (S.replyTo && S.replyTo.id === id) { S.replyTo = null; renderComposer(); }
+    renderMessages(true);
+  }
+
+  // anexos: precisam do token → baixa e mostra como blob
+  async function attUrl(id, scope, thumb) {   // v6.11: thumb = miniatura leve (a original só ao abrir)
+    const key = scope + id + (thumb ? "t" : "");
+    if (S.attUrls.has(key)) return S.attUrls.get(key);
+    let b;
+    try { b = await Api.blob("/api/files/" + id + (thumb ? "/thumb" : "")); }
+    catch (e) { if (!thumb) throw e; b = await Api.blob("/api/files/" + id); }   // servidor antigo: sem miniatura
+    const u = URL.createObjectURL(b); S.attUrls.set(key, u); return u;
+  }
+  function hydrateMedia(rootEl) {
+    for (const img of $$("img.att-img:not([data-state])", rootEl)) {
+      img.dataset.state = "loading"; img.classList.add("loading");
+      const key = (img.dataset.scope || "c") + img.dataset.att + "t";
+      if (S.attUrls.has(key)) { img.src = S.attUrls.get(key); }   // já baixada: sem piscar
+      img.addEventListener("load", () => { img.classList.remove("loading"); img.dataset.state = "ok"; keepBottom(img); }, { once: true });
+      img.addEventListener("error", () => { img.classList.remove("loading"); img.classList.add("failed"); img.dataset.state = "failed"; }, { once: true });
+      if (!img.src) attUrl(img.dataset.att, img.dataset.scope, true).then(u => { img.src = u; }).catch(() => { img.classList.remove("loading"); img.classList.add("failed"); img.alt = "Imagem indisponível"; });
+    }
+    for (const v of $$("video.att-img:not([data-ready])", rootEl)) {
+      v.dataset.ready = "1";
+      v.addEventListener("play", () => { if (!v.src) attUrl(v.dataset.att, v.dataset.scope).then(u => { v.src = u; v.play().catch(() => {}); }).catch(() => toast("Vídeo indisponível.")); }, { once: true });
+      v.addEventListener("click", () => { if (!v.src) v.play().catch(() => {}); }, { once: true });
+    }
+  }
+  /** imagem terminou de carregar: se a lista estava no fim, continua no fim (a altura mudou) */
+  function keepBottom(el) {
+    const list = el.closest(".messages"); if (!list) return;
+    if (list.scrollHeight - list.scrollTop - list.clientHeight < 500) list.scrollTop = list.scrollHeight;
+  }
+  async function download(id, scope, name) {
+    try {
+      const u = await attUrl(id, scope);
+      const a = document.createElement("a"); a.href = u; a.download = name || "arquivo"; document.body.appendChild(a); a.click(); a.remove();
+    } catch (e) { toast(e.message); }
+  }
+
+  // ── digitando ──────────────────────────────────────────────
+  function setTyper(uid, name, on) {
+    if (on) S.typers.set(uid, { name, until: Date.now() + 9000 }); else S.typers.delete(uid);
+    renderTyping();
+  }
+  function renderTyping() {
+    const el = $("#typing"); if (!el) return;
+    const now = Date.now();
+    for (const [k, v] of S.typers) if (v.until < now) S.typers.delete(k);
+    const names = [...S.typers.values()].map(v => v.name);
+    el.innerHTML = names.length === 0 ? "" : names.length === 1 ? "<b>" + esc(names[0]) + "</b> está digitando..." : names.length < 4 ? "<b>" + esc(names.join(", ")) + "</b> estão digitando..." : "Várias pessoas estão digitando...";
+  }
+  setInterval(renderTyping, 3000);
+  function sendTyping() {
+    if (!rt || Date.now() - S.lastTyping < 3000) return;
+    S.lastTyping = Date.now();
+    if (S.channelId) rt.invoke("TypingChannel", S.channelId, true).catch(() => {});
+    else if (S.dmId) rt.invoke("TypingDirect", S.dmId, true).catch(() => {});
+  }
+
+  // ── campo de mensagem ──────────────────────────────────────
+  function renderComposer() {
+    const el = $("#composer"); if (!el) return;
+    const target = S.channelId ? "#" + ((S.channels.find(c => c.id === S.channelId) || {}).name || "") : S.dm ? "@" + (S.dm.displayName || S.dm.username) : "";
+    el.innerHTML = '<div class="upload-progress" id="upl"></div>' + (S.replyTo ? '<div class="reply-bar"><span>Respondendo a <b>' + esc(S.replyTo.authorName) + '</b></span><button class="icon-btn" data-act="cancelReply" style="width:22px;height:22px;font-size:12px">✕</button></div>' : "") +
+      '<div class="box"><button class="icon-btn" data-act="attach" title="Enviar arquivo">➕</button><textarea id="input" rows="1" maxlength="4000" placeholder="Conversar em ' + esc(target) + '"></textarea>' +
+      (window.VyAudioMsg && VyAudioMsg.supported() ? '<button class="icon-btn" data-act="voiceRec" title="Mensagem de áudio (dá para escolher &quot;temporário&quot; antes de enviar)">🎙</button>' : "") +
+      '<button class="icon-btn" data-act="emoji" title="Emojis">😊</button></div><input type="file" id="file" multiple class="hidden">';
+    const ta = $("#input");
+    ta.addEventListener("input", () => { fit(ta); sendTyping(); });
+    ta.addEventListener("keydown", e => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+      else if (e.key === "Escape" && S.replyTo) { S.replyTo = null; renderComposer(); }
+      else if (e.key === "ArrowUp" && !ta.value) { const mine = [...S.messages].reverse().find(m => m.userId === S.me.id && !m.attachment && (m.type || "Text") === "Text"); if (mine) { e.preventDefault(); startEdit(mine); } }
+    });
+    ta.addEventListener("paste", e => { const files = [...(e.clipboardData && e.clipboardData.files || [])]; if (files.length) { e.preventDefault(); uploadFiles(files); } });
+    $("#file").addEventListener("change", e => { uploadFiles([...e.target.files]); e.target.value = ""; });
+    const chat = $(".chat");
+    if (chat && !chat.dataset.drop) {
+      chat.dataset.drop = "1";
+      chat.addEventListener("dragover", e => { if ([...(e.dataTransfer.types || [])].includes("Files")) e.preventDefault(); });
+      chat.addEventListener("drop", e => { const f = [...(e.dataTransfer.files || [])]; if (f.length) { e.preventDefault(); uploadFiles(f); } });
+    }
+    setTimeout(() => ta.focus(), 0);
+  }
+  function fit(ta) { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 240) + "px"; }
+
+  async function sendMessage() {
+    const ta = $("#input"); const text = ta.value.trim();
+    if (!text) return;
+    if (text.length > 4000) { toast("A mensagem pode ter no máximo 4000 caracteres."); return; }
+    const replyTo = S.replyTo ? S.replyTo.id : null;
+    ta.value = ""; fit(ta);
+    if (S.replyTo) { S.replyTo = null; renderComposer(); }
+    try {
+      if (S.channelId) await Api.post("/api/channels/" + S.channelId + "/messages", { content: text, type: "Text", replyToId: replyTo, expiresInMinutes: prefs.expireChannel });
+      else if (S.dmId) await Api.post("/api/social/dms/" + S.dmId + "/messages", { content: text, type: "Text", replyToId: replyTo, expiresInMinutes: prefs.expireDm });
+      S.lastTyping = 0;
+    } catch (e) { toast(e.message); const t = $("#input"); if (t && !t.value) { t.value = text; fit(t); } }
+  }
+
+  async function uploadFiles(files) {
+    for (const f of files.slice(0, 10)) {
+      if (f.size > S.limits.maxUploadMB * 1048576) { toast(f.name + ": maior que o limite de " + S.limits.maxUploadMB + " MB."); continue; }
+      const exp = S.channelId ? prefs.expireChannel : prefs.expireDm;
+      const bar = $("#upl");
+      try {
+        const path = S.channelId ? "/api/channels/" + S.channelId + "/files" : S.dmId ? "/api/social/dms/" + S.dmId + "/files" : null;
+        if (!path) return;
+        // v6.18: arquivos grandes vão em pedaços (passam do limite de 100 MB da Cloudflare e retomam se a internet piscar)
+        await Api.uploadFile(path, f, { expiresInMinutes: exp || "" }, p => { if (bar) bar.style.width = p + "%"; }, { channelId: S.channelId || null });
+      } catch (e) { toast(f.name + ": " + e.message); }
+      finally { if (bar) bar.style.width = "0"; }
+    }
+  }
+
+  function startEdit(m, inThread) {
+    const node = $((inThread ? "#threadMsgs" : "#msgs") + ' .msg[data-id="' + m.id + '"]'); if (!node) return;
+    const body = $(".body", node); if (!body) return;
+    S.editing = m.id;
+    const box = document.createElement("div"); box.className = "editbox";
+    box.innerHTML = '<textarea maxlength="4000"></textarea><small>Esc para cancelar • Enter para salvar</small>';
+    body.replaceWith(box);
+    const ta = $("textarea", box); ta.value = m.content; fit(ta); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+    const done = () => { S.editing = null; if (inThread) renderThread(); else refreshMessage(m); };
+    ta.addEventListener("input", () => fit(ta));
+    ta.addEventListener("keydown", async e => {
+      if (e.key === "Escape") { e.preventDefault(); done(); }
+      else if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        const t = ta.value.trim();
+        if (!t) { done(); deleteMessage(m); return; }
+        if (t === m.content) { done(); return; }
+        try { await Api.patch(m.dm ? "/api/social/dms/messages/" + m.id : "/api/messages/" + m.id, { content: t }); m.content = t; m.edited = true; }
+        catch (ex) { toast(ex.message); }
+        done();
+      }
+    });
+  }
+  async function deleteMessage(m) {
+    if (!await confirmBox("Excluir mensagem", "Tem certeza de que quer excluir esta mensagem?" + (m.threadCount ? " As respostas do tópico também serão apagadas." : ""), "Excluir", true)) return;
+    try { await Api.del(m.dm ? "/api/social/dms/messages/" + m.id : "/api/messages/" + m.id); } catch (e) { toast(e.message); }
+  }
+  async function react(m, emoji) {
+    try { await Api.post(m.dm ? "/api/social/dms/messages/" + m.id + "/reactions" : "/api/messages/" + m.id + "/reactions", { emoji }); } catch (e) { toast(e.message); }
+  }
+
+  // ── seletor de emojis ──────────────────────────────────────
+  let picker = null;
+  function closePicker() { if (picker) { picker.remove(); picker = null; } }
+  function openPicker(anchor, onPick, dm) {
+    closePicker();
+    picker = document.createElement("div"); picker.className = "picker";
+    let h = '<div class="ttl">Emojis</div><div class="grid">' + EMOJIS.map(e => '<button data-e="' + e + '">' + e + "</button>").join("") + "</div>";
+    if (!dm && S.emojis.size) h += '<div class="ttl" style="margin-top:8px">Servidor</div><div class="grid">' + [...S.emojis.keys()].sort().map(n => '<button data-e=":' + esc(n) + ':" title=":' + esc(n) + ':"><img src="' + esc(S.emojis.get(n)) + '" alt=""></button>').join("") + "</div>";
+    picker.innerHTML = h;
+    document.body.appendChild(picker);
+    const r = anchor.getBoundingClientRect(), w = picker.offsetWidth, ph = picker.offsetHeight;
+    picker.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)) + "px";
+    picker.style.top = (r.top - ph - 6 > 8 ? r.top - ph - 6 : Math.min(innerHeight - ph - 8, r.bottom + 6)) + "px";
+    picker.addEventListener("click", e => { const b = e.target.closest("button[data-e]"); if (!b) return; e.stopPropagation(); closePicker(); onPick(b.dataset.e); });
+  }
+  function insertAtCaret(text) {
+    const ta = $("#input"); if (!ta) return;
+    const s = ta.selectionStart ?? ta.value.length, e = ta.selectionEnd ?? s;
+    const before = ta.value.slice(0, s), sp = before && !/\s$/.test(before) ? " " : "";
+    ta.value = before + sp + text + ta.value.slice(e);
+    const pos = (before + sp + text).length; ta.focus(); ta.setSelectionRange(pos, pos); fit(ta);
+  }
+
+  // ── tópicos ────────────────────────────────────────────────
+  async function openThread(rootId) {
+    const panel = $("#thread"); if (!panel || !S.channelId) return;
+    try {
+      const page = await Api.get("/api/messages/" + rootId + "/thread?take=100");
+      S.thread = { root: normChannel(page.root, page.root.attachment), messages: page.messages.map(m => normChannel(m, m.attachment)), replyTo: null };
+      panel.classList.remove("hidden");
+      const mem = $("#members"); if (mem) mem.classList.add("hidden");
+      renderThread(true);
+    } catch (e) { toast(e.message); }
+  }
+  function closeThread() { S.thread = null; const p = $("#thread"); if (p) { p.classList.add("hidden"); p.innerHTML = ""; } const mem = $("#members"); if (mem && !mem.dataset.off) mem.classList.remove("hidden"); }
+  function renderThread(toBottom) {
+    const p = $("#thread"); if (!p || !S.thread) return;
+    const t = S.thread;
+    const old = $("#threadMsgs"), wasBottom = old ? old.scrollHeight - old.scrollTop - old.clientHeight < 100 : true, draft = $("#threadInput") ? $("#threadInput").value : "";
+    const title = (t.root.attachment ? t.root.attachment.originalName : t.root.content).replace(/\s+/g, " ").slice(0, 60) || "Tópico";
+    let h = '<div class="main-head"><span class="ico">💬</span><span class="t">' + esc(title) + '</span><span class="sp"></span><button class="icon-btn" data-act="closeThread" title="Fechar">✕</button></div><div class="messages" id="threadMsgs">' +
+      msgHtml(t.root, true, true) + '<div class="day"><span>' + (t.messages.length ? t.messages.length + (t.messages.length === 1 ? " resposta" : " respostas") : "Nenhuma resposta ainda") + "</span></div>";
+    let prev = null;
+    for (const m of t.messages) { h += msgHtml(m, startsGroup(m, prev), true); prev = m; }
+    h += '</div><div class="composer">' + (t.replyTo ? '<div class="reply-bar"><span>Respondendo a <b>' + esc(t.replyTo.authorName) + '</b></span><button class="icon-btn" data-act="cancelThreadReply" style="width:22px;height:22px;font-size:12px">✕</button></div>' : "") +
+      '<div class="box"><textarea id="threadInput" rows="1" maxlength="4000" placeholder="Responder no tópico"></textarea></div></div>';
+    p.innerHTML = h;
+    hydrateMedia(p);
+    const list = $("#threadMsgs"); if (toBottom || wasBottom) list.scrollTop = list.scrollHeight;
+    const ta = $("#threadInput"); ta.value = draft; fit(ta);
+    ta.addEventListener("input", () => fit(ta));
+    ta.addEventListener("keydown", async e => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        const text = ta.value.trim(); if (!text || !S.thread) return;
+        const reply = S.thread.replyTo ? S.thread.replyTo.id : null;
+        ta.value = ""; fit(ta);
+        try { await Api.post("/api/messages/" + S.thread.root.id + "/thread", { content: text, type: "Text", replyToId: reply }); if (S.thread && S.thread.replyTo) { S.thread.replyTo = null; renderThread(true); } }
+        catch (ex) { toast(ex.message); ta.value = text; }
+      } else if (e.key === "Escape") { if (S.thread.replyTo) { S.thread.replyTo = null; renderThread(); } else closeThread(); }
+    });
+  }
+
+  // ── perfis e menus ─────────────────────────────────────────
+  async function showProfile(uid) {
+    if (!uid || uid <= 0) return;
+    try {
+      const p = await Api.get("/api/social/users/" + uid + "/profile");
+      const name = p.displayName || p.username;
+      const back = modal(name, '<div style="display:flex;gap:16px;align-items:center;margin-bottom:12px">' + avatar(uid, name, p.avatarUrl).replace('class="av ', 'style="width:72px;height:72px;font-size:26px;background:' + color(uid) + '" class="av ') +
+        '<div><div style="font-size:18px;color:var(--text);font-weight:700">' + esc(name) + '</div><div class="muted">@' + esc(p.username) + "</div></div></div>" +
+        (p.bio ? '<div class="card" style="white-space:pre-wrap">' + esc(p.bio) + "</div>" : "") + (p.memberSince || p.createdAt ? '<p class="muted small">Membro desde ' + esc(fmtDate(p.memberSince || p.createdAt, false)) + "</p>" : ""),
+        uid === S.me.id ? [{ text: "Editar perfil", cls: "primary", onClick: () => { openSettings("profile"); } }]
+          : (p.relationship === "Blocked"
+              ? [{ text: "Desbloquear", onClick: async () => { await Api.del("/api/social/blocks/" + uid); toast("Desbloqueado.", true); } }]
+              : [{ text: "Bloquear", cls: "danger", onClick: async () => { if (!await confirmBox("Bloquear " + name, "Essa pessoa não vai mais conseguir te mandar mensagens diretas nem pedidos de amizade.", "Bloquear", true)) return false; await Api.post("/api/social/blocks", { userId: uid }); toast("Bloqueado.", true); } }]
+                .concat(p.relationship === "Friend" ? [{ text: "Remover amizade", onClick: async () => { await Api.del("/api/social/friends/" + uid); toast("Amizade removida.", true); renderFriendsSoon(); } }]
+                  : p.relationship === "None" ? [{ text: "Adicionar amigo", onClick: async () => { await Api.post("/api/social/friends/request", { userId: uid }); toast("Pedido de amizade enviado.", true); } }] : [])
+                .concat([{ text: "💛 Estou preocupado", cls: "link", onClick: () => { concern(uid, name); } }])   // v6.3 passo 4
+                .concat([{ text: "⚑ Denunciar", cls: "link", onClick: () => { openReport({ scope: "profile", userId: uid, who: name }); } }])   // v6.3
+                .concat([{ text: "Enviar mensagem", cls: "primary", onClick: async () => { await dmWith(uid); } }])));
+      return back;
+    } catch (e) { toast(e.message); }
+  }
+  // ── v6.3 passo 4: acolhimento ──
+  function showSupport(e) {
+    modal(e.title || "Você não está sozinho 💛", VyMod.supportHtml(e), [{ text: "Abrir o chat do CVV", cls: "link", onClick: () => { window.open("https://cvv.org.br", "_blank", "noopener"); return false; } }, { text: "Obrigado", cls: "primary" }]);
+  }
+  async function concern(uid, name) {
+    if (!await confirmBox("Estou preocupado com " + name, "Vamos mandar para " + name + " um recado gentil com contatos de apoio (CVV 188), sem dizer quem pediu. Não é uma denúncia e ninguém é punido.", "Enviar recado", false)) return;
+    try {
+      const r = await Api.post("/api/wellbeing/concern", { userId: uid });
+      modal("Obrigado por se importar 💛", '<p>' + esc(r.message || "Recado enviado.") + "</p>" + '<p class="muted small">E você? Cuidar de alguém também cansa. O CVV atende você também: <b>188</b>, de graça, 24 h.</p>', [{ text: "Fechar", cls: "primary" }]);
+    } catch (e) { toast(e.message); }
+  }
+  // ── v6.3: denunciar (mensagem do canal, mensagem direta ou perfil) ──
+  let reasonCache = null;
+  async function openReport(t) {
+    try { reasonCache = reasonCache || await Api.get("/api/reports/reasons"); } catch (e) { toast(e.message); return; }
+    const back = modal("Denunciar" + (t.who ? " " + t.who : ""),
+      '<p class="muted" style="margin-top:0">' + (t.scope === "message" ? "A denúncia vai para a moderação do servidor (motivos graves vão direto para a equipe do VYRON)." : "A denúncia vai para a equipe do VYRON.") +
+      " Quem foi denunciado não fica sabendo quem denunciou.</p>" +
+      '<div class="reasons">' + reasonCache.map((r, i) => '<label class="check reason"><input type="radio" name="rr" value="' + esc(r.id) + '"' + (i === 0 ? " checked" : "") + "> " + esc(r.label) + "</label>").join("") + "</div>" +
+      '<div class="note warn rr-risk hidden">Se alguém corre perigo agora, ligue <b>190</b> (polícia) ou <b>192</b> (SAMU). Se for você que está passando por um momento difícil, o <b>CVV</b> atende 24 h pelo <b>188</b> ou em cvv.org.br — de graça.</div>' +
+      '<div class="field"><label>Conte o que aconteceu (opcional)</label><textarea class="input" id="rrNote" maxlength="500" rows="3"></textarea></div><div class="error-text"></div>',
+      [{ text: "Cancelar", cls: "link" }, { text: "Enviar denúncia", cls: "danger", onClick: async b => {
+        const reason = ($("input[name=rr]:checked", b) || {}).value || "outro";
+        const r = await Api.post("/api/reports", { scope: t.scope, messageId: t.messageId || null, userId: t.userId || null, reason, note: $("#rrNote", b).value.trim() });
+        toast(r.message || "Denúncia enviada. Obrigado!", true);
+      } }]);
+    $$("input[name=rr]", back).forEach(i => i.onchange = () => $(".rr-risk", back).classList.toggle("hidden", !["risco", "ameaca"].includes(i.value)));
+  }
+
+  async function dmWith(uid) {
+    const conv = await Api.post("/api/social/dms/with/" + uid);
+    await loadDms();
+    const d = S.dms.find(x => x.id === conv.id) || { id: conv.id, otherUserId: uid, username: "", displayName: memberName(uid) || "Conversa" };
+    await openDm(d);
+  }
+
+  let ctx = null;
+  function closeCtx() { if (ctx) { ctx.remove(); ctx = null; } }
+  function openCtx(x, y, items) {
+    closeCtx();
+    ctx = document.createElement("div"); ctx.className = "ctx";
+    for (const it of items) {
+      if (it === "-") { ctx.appendChild(document.createElement("hr")); continue; }
+      const b = document.createElement("button"); b.textContent = it.text; if (it.danger) b.className = "danger";
+      b.onclick = () => { closeCtx(); it.onClick(); };
+      ctx.appendChild(b);
+    }
+    document.body.appendChild(ctx);
+    ctx.style.left = Math.min(x, innerWidth - ctx.offsetWidth - 8) + "px";
+    ctx.style.top = Math.min(y, innerHeight - ctx.offsetHeight - 8) + "px";
+  }
+
+  function serverMenu(anchor) {
+    const s = S.servers.find(x => x.id === S.serverId); if (!s) return;
+    const r = anchor.getBoundingClientRect();
+    const items = [{ text: "Convidar pessoas", onClick: invitePeople }, { text: "Configurações do servidor", onClick: () => window.VyManage.openServerSettings() }];
+    if (can(PERM.ManageChannels)) { items.push({ text: "Criar canal", onClick: () => newChannel(null) }); items.push({ text: "Criar categoria", onClick: () => window.VyManage.newCategory() }); }
+    items.push("-");
+    if (s.role !== "Owner") items.push({ text: "Sair do servidor", danger: true, onClick: leaveServer });
+    else items.push({ text: "Excluir servidor", danger: true, onClick: () => window.VyManage.openServerSettings("delete") });
+    openCtx(r.left, r.bottom + 4, items);
+  }
+  async function invitePeople() {
+    try {
+      const inv = await Api.post("/api/servers/" + S.serverId + "/invites", { expiresInHours: 24, maxUses: 0 });
+      const link = "trtc://convite/" + inv.code;
+      modal("Convidar pessoas", '<p class="muted">Envie este código para alguém entrar no servidor (no app ou na versão web, em "+ › Entrar num servidor"). Vale por 24 horas.</p>' +
+        '<div class="field"><label>Código do convite</label><input class="input" readonly value="' + esc(inv.code) + '"></div><div class="field"><label>Link para o app</label><input class="input" readonly value="' + esc(link) + '"></div>',
+        [{ text: "Copiar código", cls: "primary", onClick: async () => { try { await navigator.clipboard.writeText(inv.code); toast("Código copiado.", true); } catch (e) { toast("Não foi possível copiar."); } } }]);
+    } catch (e) { toast(e.message); }
+  }
+  async function leaveServer() {
+    const s = S.servers.find(x => x.id === S.serverId); if (!s) return;
+    if (!await confirmBox("Sair de " + s.name, "Tem certeza? Você só volta com um novo convite.", "Sair do servidor", true)) return;
+    try { await Api.post("/api/servers/" + s.id + "/leave"); S.servers = S.servers.filter(x => x.id !== s.id); openHome(); } catch (e) { toast(e.message); }
+  }
+  function newChannel(catId) {
+    modal("Criar canal", '<div class="field"><label>Tipo</label><select class="input" id="nct"><option value="Text"># Texto</option><option value="Voice">🔊 Voz</option></select></div>' +
+      '<div class="field"><label>Nome do canal</label><input class="input" id="ncn" maxlength="100" placeholder="novo-canal"></div><div class="error-text"></div>',
+      [{ text: "Cancelar", cls: "link" }, { text: "Criar canal", cls: "primary", onClick: async back => {
+        const name = $("#ncn", back).value.trim(); if (!name) throw new Error("Dê um nome ao canal.");
+        const c = await Api.post("/api/servers/" + S.serverId + "/channels", { name, type: $("#nct", back).value, isPrivate: false, categoryId: catId ? +catId : null });
+        await loadChannels(); if (c && c.type !== "Voice") openChannel(c.id);
+      } }]);
+  }
+  function addServer() {
+    modal("Adicionar um servidor", '<p class="muted" style="margin-top:0">Crie o seu próprio servidor ou entre num com um convite.</p>' +
+      '<div class="field"><label>Criar servidor — nome</label><input class="input" id="nsn" maxlength="100" placeholder="Servidor de ' + esc(S.me.displayName) + '"></div>' +
+      '<div class="field"><label>Ou entrar com convite — código ou link</label><input class="input" id="nsi" maxlength="80" placeholder="ex.: abc123 ou trtc://convite/abc123"></div><div class="error-text"></div>',
+      [{ text: "Cancelar", cls: "link" }, { text: "Continuar", cls: "primary", onClick: async back => {
+        const code = ($("#nsi", back).value || "").trim().replace(/^.*convite\//i, "").replace(/[^a-z0-9]/gi, "").toLowerCase();
+        const name = ($("#nsn", back).value || "").trim();
+        if (code) {
+          const r = await Api.post("/api/invites/join", { code });
+          await loadServers(); await openServer(r.serverId, r.channelType && r.channelType.toLowerCase() === "text" ? r.channelId : null);
+          toast("Você entrou no servidor!", true); return;
+        }
+        if (!name) throw new Error("Escreva um nome para criar, ou um código de convite para entrar.");
+        const s = await Api.post("/api/servers", { name });
+        await loadServers(); await openServer(s.id);
+      } }]);
+  }
+  function voiceInfo(c) {
+    const people = S.voice.filter(v => v.channelId === c.id);
+    modal("🔊 " + c.name, '<p>As salas de voz, câmera e transmissão de tela funcionam no <b>app para Windows</b>. Na versão web você acompanha quem está na sala e conversa pelos canais de texto.</p>' +
+      (people.length ? '<div class="card">' + people.map(v => '<div style="display:flex;align-items:center;gap:8px;margin:4px 0">' + avatar(v.userId, v.name, v.avatarUrl) + esc(v.name) + "</div>").join("") + "</div>" : '<p class="muted">Ninguém na sala agora.</p>'),
+      [{ text: "Ok", cls: "primary" }]);
+  }
+
+  // ── configurações ──────────────────────────────────────────
+  function openSettings(sec) {
+    const back = modal("Configurações", '<div class="settings"><nav><button data-sec="account">Minha conta</button><button data-sec="profile">Perfil</button><button data-sec="messages">Mensagens</button><button data-sec="notify">Notificações</button>' +
+      '<button data-sec="look">💎 Visual</button><button data-sec="help">Ajuda e termos</button>' +
+      '<hr style="border:0;border-top:1px solid var(--sep)"><button data-sec="logout" style="color:var(--red)">Sair</button></nav><section id="setSec"></section></div>', [], { wide: true });
+    const show = s => {
+      if (s !== "look") revertThemePreview();   // v6.1: saiu do editor sem salvar → volta ao visual salvo
+      $$("nav button", back).forEach(b => b.classList.toggle("active", b.dataset.sec === s));
+      const box = $("#setSec", back);
+      if (s === "look") { themeEditor(box, back); return; }
+      if (s === "logout") { box.innerHTML = '<h3>Sair</h3><p class="muted">Encerra a sessão neste navegador.</p><button class="btn danger" id="doLogout">Sair</button>'; $("#doLogout", back).onclick = () => { back.remove(); logout(); }; return; }
+      if (s === "account") {
+        box.innerHTML = '<h3>Minha conta</h3><div class="card"><div class="row"><div><div class="lbl">Nome de usuário</div><div class="val">' + esc(S.me.username) + '</div></div></div>' +
+          '<div class="row"><div><div class="lbl">E-mail</div><div class="val">' + (S.me.email ? esc(S.me.email) : '<span style="color:var(--yellow)">nenhum e-mail cadastrado</span>') + '</div></div><button class="btn sm" id="chEmail">' + (S.me.email ? "Trocar" : "Adicionar") + "</button></div></div>" +
+          '<div class="card" id="emailForm" style="display:none"><div class="field"><label>Novo e-mail</label><input class="input" id="em1" type="email" maxlength="254" autocomplete="email"></div>' +
+          '<div class="field"><label>Sua senha (para confirmar)</label><input class="input" id="em2" type="password" maxlength="72" autocomplete="current-password"></div><div class="error-text" id="emErr"></div><button class="btn primary" id="emSave">Salvar e-mail</button></div>' +
+          '<h3 style="margin-top:24px">Senha</h3><div class="card"><div class="field"><label>Senha atual</label><input class="input" id="pw1" type="password" maxlength="72" autocomplete="current-password"></div>' +
+          '<div class="field"><label>Nova senha</label><input class="input" id="pw2" type="password" maxlength="72" autocomplete="new-password"></div><div class="field"><label>Confirmar nova senha</label><input class="input" id="pw3" type="password" maxlength="72" autocomplete="new-password"></div>' +
+          '<div class="error-text" id="pwErr"></div><button class="btn primary" id="pwSave">Trocar senha</button></div>' +
+          '<h3 style="margin-top:24px">Sessões</h3><div class="card"><p class="muted" style="margin-top:0">Onde a sua conta está conectada agora. Não reconhece alguma? Encerre e troque a senha.</p><div id="sessList" class="sess-list"><p class="muted">Carregando...</p></div>' +
+          '<button class="btn danger" id="logoutAll" style="margin-top:10px">Sair de todos os dispositivos</button></div>' +
+          // v6.2: LGPD — acesso/portabilidade e eliminação
+          '<h3 style="margin-top:24px">Seus dados (LGPD)</h3><div class="card"><p class="muted" style="margin-top:0">Baixe um arquivo com tudo o que o VYRON guarda sobre você: conta, perfil, servidores, amizades, mensagens, pagamentos e sessões.</p>' +
+          '<button class="btn" id="myData">Baixar os meus dados</button></div>' +
+          '<div class="card danger-zone"><b>Excluir a conta</b><p class="muted">Apaga e-mail, data de nascimento, perfil, foto, amizades e sessões, e tira você de todos os servidores. As mensagens enviadas ficam para os outros como "usuário excluído". Não dá para desfazer.</p>' +
+          '<button class="btn danger" id="delAcc">Excluir a minha conta</button></div>';
+        $("#chEmail", back).onclick = () => { const f = $("#emailForm", back); f.style.display = "block"; $("#em1", back).value = S.me.email; $("#em1", back).focus(); };
+        $("#emSave", back).onclick = async () => {
+          const err = $("#emErr", back); err.textContent = "";
+          try { const r = await Api.post("/api/auth/email", { email: $("#em1", back).value.trim(), password: $("#em2", back).value }); S.me.email = r.email; toast("E-mail salvo.", true); show("account"); const bn = $(".banner"); if (bn) bn.remove(); }
+          catch (e) { err.textContent = e.message; }
+        };
+        $("#pwSave", back).onclick = async () => {
+          const err = $("#pwErr", back); err.textContent = "";
+          if ($("#pw2", back).value !== $("#pw3", back).value) { err.textContent = "As senhas novas não são iguais."; return; }
+          try { const r = await Api.post("/api/auth/password", { currentPassword: $("#pw1", back).value, newPassword: $("#pw2", back).value }); Session.save(r, Session.remember); toast("Senha trocada. Os outros dispositivos foram desconectados.", true); if (rt) { rt.stop(); connectRealtime(); } show("account"); }
+          catch (e) { err.textContent = e.message; }
+        };
+        sessionsList($("#sessList", back));
+        $("#myData", back).onclick = async () => {
+          try {
+            const blob = await Api.blob("/api/auth/my-data");
+            const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "vyron-meus-dados-" + S.me.username + ".json";
+            document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+            toast("Arquivo baixado.", true);
+          } catch (e) { toast(e.message); }
+        };
+        $("#delAcc", back).onclick = () => {
+          const m = modal("Excluir a minha conta", '<p>Isto <b>não pode ser desfeito</b>. Seus dados pessoais são apagados agora e você sai de todos os servidores. Se for dono de algum servidor, exclua-o antes.</p>' +
+            '<div class="field"><label>Sua senha</label><input class="input" id="daPw" type="password" maxlength="72" autocomplete="current-password"></div>' +
+            '<div class="field"><label>Digite <b>EXCLUIR</b> para confirmar</label><input class="input" id="daOk" maxlength="10" autocomplete="off"></div><div class="error-text"></div>',
+            [{ text: "Cancelar", cls: "link" }, { text: "Excluir para sempre", cls: "danger", onClick: async b => {
+              await Api.post("/api/auth/delete", { password: $("#daPw", b).value, confirm: $("#daOk", b).value.trim() });
+              back.remove(); logout("A sua conta foi excluída.");
+            } }]);
+          return m;
+        };
+        $("#logoutAll", back).onclick = async () => { if (!await confirmBox("Sair de todos os dispositivos", "Todos os apps e navegadores conectados à sua conta vão sair.", "Sair de todos", true)) return; try { await Api.post("/api/auth/logout-all"); } catch (e) {} back.remove(); logout("Você saiu de todos os dispositivos."); };
+        return;
+      }
+      if (s === "profile") {
+        box.innerHTML = '<h3>Perfil</h3><div class="card" style="display:flex;gap:16px;align-items:center">' + avatar(S.me.id, S.me.displayName, S.me.avatarUrl).replace('class="av ', 'id="pfAv" style="width:80px;height:80px;font-size:28px;background:' + color(S.me.id) + '" class="av ') +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary sm" id="avUp">Trocar foto</button>' + (S.me.avatarUrl ? '<button class="btn sm" id="avDel">Remover</button>' : "") + '<input type="file" id="avFile" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden"></div></div>' +
+          '<div class="field"><label>Nome de exibição</label><input class="input" id="pfName" maxlength="40" value="' + esc(S.me.displayName) + '"></div>' +
+          '<div class="field"><label>Sobre mim</label><textarea class="input" id="pfBio" maxlength="300">' + esc(S.me.bio || "") + "</textarea></div>" +
+          '<div class="field"><label>Status</label><select class="input" id="pfSt">' + [["Online", "Disponível"], ["Away", "Ausente"], ["Busy", "Não perturbe"], ["Offline", "Invisível"]].map(([v, t]) => '<option value="' + v + '"' + (S.me.status === v ? " selected" : "") + ">" + t + "</option>").join("") + "</select></div>" +
+          '<div class="error-text" id="pfErr"></div><button class="btn primary" id="pfSave">Salvar</button>';
+        $("#avUp", back).onclick = () => $("#avFile", back).click();
+        $("#avFile", back).onchange = async e => {
+          const f = e.target.files[0]; if (!f) return;
+          if (f.size > S.limits.maxImageMB * 1048576) { toast("Imagem maior que " + S.limits.maxImageMB + " MB."); return; }
+          const form = new FormData(); form.append("file", f, f.name);
+          try { const r = await Api.upload("/api/social/me/avatar", form); S.me.avatarUrl = (r && r.avatarUrl) || S.me.avatarUrl; renderUserbar(); show("profile"); toast("Foto atualizada.", true); } catch (ex) { toast(ex.message); }
+        };
+        const del = $("#avDel", back); if (del) del.onclick = async () => { try { await Api.del("/api/social/me/avatar"); S.me.avatarUrl = ""; renderUserbar(); show("profile"); } catch (ex) { toast(ex.message); } };
+        $("#pfSave", back).onclick = async () => {
+          const err = $("#pfErr", back); err.textContent = "";
+          const body = { displayName: $("#pfName", back).value.trim(), bio: $("#pfBio", back).value, avatarUrl: S.me.avatarUrl, status: $("#pfSt", back).value };
+          try {
+            await Api.put("/api/social/me", body);
+            Object.assign(S.me, { displayName: body.displayName || S.me.username, bio: body.bio, status: body.status });
+            if (rt) rt.invoke("SetPresence", body.status).catch(() => {});
+            renderUserbar(); toast("Perfil salvo.", true);
+          } catch (e) { err.textContent = e.message; }
+        };
+        return;
+      }
+      if (s === "messages") {
+        const opts = [[0, "Nunca (ficam até alguém apagar)"], [60, "1 hora"], [1440, "1 dia"], [10080, "1 semana"]];
+        const sel = (id, v) => '<select class="input" id="' + id + '">' + opts.map(([m, t]) => '<option value="' + m + '"' + (+v === m ? " selected" : "") + ">" + t + "</option>").join("") + "</select>";
+        box.innerHTML = '<h3>Mensagens temporárias</h3><div class="card"><p style="margin-top:0">As mensagens que <b>você</b> enviar a partir de agora somem sozinhas depois do tempo escolhido (para todo mundo). Vale neste navegador.</p>' +
+          '<div class="field"><label>Em canais de servidores</label>' + sel("exC", prefs.expireChannel) + '</div><div class="field"><label>Em mensagens diretas</label>' + sel("exD", prefs.expireDm) + "</div></div>";
+        const upd = () => { prefs.expireChannel = +$("#exC", back).value; prefs.expireDm = +$("#exD", back).value; savePrefs(); toast("Preferência salva.", true); };
+        $("#exC", back).onchange = upd; $("#exD", back).onchange = upd;
+        return;
+      }
+      if (s === "help") {
+        // v6.7: instalar a versão web como app (celular, Mac, Linux, Windows)
+        const standalone = window.matchMedia && matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+        const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+        const inst = standalone ? '<p style="color:var(--green);margin:0">✔ Você está usando o VYRON instalado.</p>'
+          : installPrompt ? '<button class="btn primary" id="pwaInstall">📲 Instalar o VYRON neste aparelho</button>'
+          : ios ? '<p class="muted" style="margin:0">No iPhone/iPad: abra no <b>Safari</b>, toque em <b>Compartilhar</b> (□↑) e em <b>Adicionar à Tela de Início</b>.</p>'
+          : '<p class="muted" style="margin:0">No Chrome ou Edge: clique no ícone de instalar na barra de endereço (ou menu ⋮ → <b>Instalar VYRON</b>).</p>';
+        box.innerHTML = '<h3>Ajuda e termos</h3><div class="card"><p style="margin-top:0">Use o VYRON como um app, com ícone próprio, sem abrir o navegador.</p>' + inst + '</div>' +
+          '<div class="card"><p style="margin-top:0">Guia completo das funções, atalhos e como criar bots e webhooks.</p><a class="btn primary" href="/ajuda/" target="_blank" rel="noopener">Abrir a Central de ajuda</a></div>' +
+          '<div class="card"><p style="margin-top:0">Regras de uso e como cuidamos dos seus dados (LGPD).</p><a class="btn" href="/termos/" target="_blank" rel="noopener">Ler os Termos de uso</a></div>';
+        const ib = $("#pwaInstall", back);
+        if (ib) ib.onclick = async () => { const p = installPrompt; installPrompt = null; try { p.prompt(); const r = await p.userChoice; if (r && r.outcome === "accepted") toast("VYRON instalado!", true); } catch (e) {} show("help"); };
+        return;
+      }
+      if (s === "notify") {
+        const perm = "Notification" in window ? Notification.permission : "unsupported";
+        box.innerHTML = '<h3>Notificações</h3><div class="card"><p style="margin-top:0">Avisos do navegador quando alguém te mencionar ou mandar mensagem direta com esta aba em segundo plano.</p>' +
+          (perm === "granted" ? '<p style="color:var(--green)">✔ Ligadas neste navegador.</p>' : perm === "denied" ? '<p class="muted">Bloqueadas nas configurações do navegador para este site.</p>' : perm === "unsupported" ? '<p class="muted">Este navegador não tem notificações.</p>' : '<button class="btn primary" id="nfOn">Ligar notificações</button>') + "</div>";
+        const b = $("#nfOn", back); if (b) b.onclick = async () => { try { await Notification.requestPermission(); } catch (e) {} show("notify"); };
+      }
+    };
+    $$("nav button", back).forEach(b => b.onclick = () => show(b.dataset.sec));
+    show(sec || "account");
+    // v6.1: fechou as configurações no meio de uma prévia → volta ao visual salvo
+    const gone = new MutationObserver(() => { if (!back.isConnected) { gone.disconnect(); revertThemePreview(); } });
+    gone.observe(document.body, { childList: true });
+  }
+
+  // ── v6.2: sessões (aparelhos conectados) ──
+  async function sessionsList(box) {
+    let list;
+    try { list = await Api.get("/api/auth/sessions"); } catch (e) { box.innerHTML = '<p class="error-text">' + esc(e.message) + "</p>"; return; }
+    if (!list.length) { box.innerHTML = '<p class="muted">Nenhuma sessão registrada ainda (as sessões aparecem a partir da versão 6.2).</p>'; return; }
+    box.innerHTML = list.map(s => '<div class="sess' + (s.current ? " cur" : "") + '"><div class="ic">' + (s.client === "web" ? "🌐" : "🖥️") + '</div><div class="tx"><b>' + esc(s.device || s.client) + "</b>" + (s.current ? ' <span class="tag">esta sessão</span>' : "") +
+      '<small>' + esc(s.client === "web" ? "Versão web" : "App " + s.client.replace(/^app\s*/, "")) + " • rede " + esc(s.ipPrefix || "?") + " • ativa em " + esc(fmtDate(s.lastSeenAt)) + " • entrou em " + esc(fmtDate(s.createdAt, false)) + "</small></div>" +
+      '<button class="btn sm' + (s.current ? "" : " danger") + '" data-end="' + esc(s.id) + '">' + (s.current ? "Sair" : "Encerrar") + "</button></div>").join("");
+    $$("[data-end]", box).forEach(b => b.onclick = async () => {
+      const cur = list.find(x => x.id === b.dataset.end && x.current);
+      try { await Api.del("/api/auth/sessions/" + encodeURIComponent(b.dataset.end)); } catch (e) { toast(e.message); return; }
+      if (cur) { const mb = box.closest(".modal-back"); if (mb) mb.remove(); logout("Você saiu."); return; }
+      toast("Sessão encerrada.", true); sessionsList(box);
+    });
+  }
+
+  // ── v6.1: visual Premium (cores e fonte, salvo na conta; o mesmo do app) ──
+  let themePreviewing = false;
+  async function loadTheme() {
+    try { S.theme = await Api.get("/api/me/theme"); window.VyTheme.use(S.theme.active); } catch (e) { /* servidor antigo */ }
+  }
+  function revertThemePreview() {
+    if (!themePreviewing) return;
+    themePreviewing = false;
+    window.VyTheme.apply(S.theme ? S.theme.active : null);
+  }
+  async function themeEditor(box, back) {
+    box.innerHTML = '<h3>💎 Visual personalizado</h3><p class="muted">Carregando...</p>';
+    await loadTheme();
+    const T = S.theme, VT = window.VyTheme;
+    if (!T) { box.innerHTML = '<h3>💎 Visual personalizado</h3><p class="muted">O servidor ainda não tem o visual personalizado.</p>'; return; }
+    const cur = getComputedStyle(document.documentElement);
+    const start = T.theme || T.presets[0] || { id: "vyron", colors: {}, font: "" };
+    let draft = { preset: start.preset || start.id || "custom", colors: Object.assign({}, start.colors), font: start.font || "" };
+    VT.KEYS.forEach(k => { if (!/^#[0-9a-f]{6}$/i.test(draft.colors[k] || "")) draft.colors[k] = (cur.getPropertyValue({ bg: "--bg", panel: "--panel", rail: "--rail", input: "--input", text: "--text", textNormal: "--text-normal", muted: "--muted", accent: "--accent", link: "--link" }[k]) || "#000000").trim(); });
+    const mock = c => '<span class="th-mock" style="background:' + c.bg + '"><i style="background:' + c.rail + '"></i><i class="p" style="background:' + c.panel + '"><u style="background:' + c.muted + '"></u><u class="on" style="background:' + c.accent + '"></u><u style="background:' + c.muted + '"></u></i>' +
+      '<b><u style="background:' + c.text + '"></u><u class="w" style="background:' + c.textNormal + '"></u><u style="background:' + c.text + '"></u><u class="w" style="background:' + c.link + '"></u><s style="background:' + c.input + '"></s></b></span>';
+    box.innerHTML = '<h3>💎 Visual personalizado</h3>' +
+      '<p class="muted" style="margin-top:-8px">Troque as cores e a fonte do VYRON. Fica salvo na sua conta e vale aqui e no app para Windows. As mudanças aparecem na hora — só ficam se você salvar.</p>' +
+      (T.allowed ? "" : '<div class="note warn">' + (T.plansOn ? 'Pode experimentar à vontade. <b>Salvar o visual é do Premium.</b> <a id="thPlans">Ver planos 💎</a>' : "O visual personalizado está desligado no momento.") + "</div>") +
+      '<div class="th-presets">' + T.presets.map(p => '<button class="th-card" data-p="' + esc(p.id) + '">' + mock(p.colors) + "<span class='nm'>" + esc(p.name) + "</span><small>" + esc(p.subtitle) + "</small></button>").join("") + "</div>" +
+      '<div class="th-grid">' + VT.KEYS.map((k, i) => '<label class="th-row"><span>' + esc(VT.LABELS[i]) + '</span><input type="color" data-k="' + k + '"><input class="input th-hex" data-h="' + k + '" maxlength="7" spellcheck="false"></label>').join("") + "</div>" +
+      '<div class="field" style="max-width:320px;margin-top:12px"><label>Fonte</label><select id="thFont">' + T.fonts.map(f => '<option value="' + esc(f) + '">' + (f ? esc(f) : "Padrão do VYRON") + "</option>").join("") + "</select></div>" +
+      '<div class="error-text" id="thErr"></div>' +
+      '<div class="th-actions"><button class="btn primary" id="thSave">' + (T.allowed ? "Salvar visual" : T.plansOn ? "💎 Ver planos" : "Indisponível") + '</button>' +
+      (T.theme ? '<button class="btn" id="thReset">Voltar ao padrão</button>' : "") + '<button class="btn link" id="thUndo">Desfazer</button></div>';
+    const err = $("#thErr", box), save = $("#thSave", box);
+    if (!T.allowed && !T.plansOn) save.disabled = true;
+    const sync = (preview = true) => {
+      VT.KEYS.forEach(k => { $('[data-k="' + k + '"]', box).value = draft.colors[k]; const h = $('[data-h="' + k + '"]', box); if (document.activeElement !== h) h.value = draft.colors[k]; });
+      $("#thFont", box).value = draft.font;
+      $$(".th-card", box).forEach(c => c.classList.toggle("on", c.dataset.p === draft.preset));
+      const p = VT.problem(draft.colors);
+      err.textContent = p ? p + " Escolha cores mais diferentes entre texto e fundo." : "";
+      if (T.allowed) save.disabled = !!p;
+      if (!preview) return;   // abriu o editor: a página continua com o visual salvo até a pessoa mexer
+      themePreviewing = true;
+      VT.apply(draft);
+    };
+    $$(".th-card", box).forEach(c => c.onclick = () => { const p = T.presets.find(x => x.id === c.dataset.p); if (!p) return; draft = { preset: p.id, colors: Object.assign({}, p.colors), font: p.font || "" }; sync(); });
+    $$("[data-k]", box).forEach(inp => inp.oninput = () => { draft.colors[inp.dataset.k] = inp.value.toLowerCase(); draft.preset = "custom"; sync(); });
+    $$("[data-h]", box).forEach(inp => inp.oninput = () => {
+      let v = inp.value.trim().toLowerCase(); if (v && v[0] !== "#") v = "#" + v;
+      const ok = /^#[0-9a-f]{6}$/.test(v); inp.classList.toggle("bad", !ok && v.length >= 7);
+      if (ok) { draft.colors[inp.dataset.h] = v; draft.preset = "custom"; sync(); }
+    });
+    $("#thFont", box).onchange = e => { draft.font = e.target.value; sync(); };
+    $("#thUndo", box).onclick = () => { const s0 = T.theme || T.presets[0]; draft = { preset: s0.preset || s0.id, colors: Object.assign({}, s0.colors), font: s0.font || "" }; sync(); };
+    const pl = $("#thPlans", box); if (pl) pl.onclick = () => { back.remove(); openPremium(); };
+    save.onclick = async () => {
+      if (!T.allowed) { back.remove(); openPremium(); return; }
+      err.textContent = ""; save.classList.add("busy");
+      try {
+        const r = await Api.put("/api/me/theme", draft);
+        S.theme.theme = r.theme; S.theme.active = r.active; themePreviewing = false; VT.use(r.active);
+        toast("Visual salvo. No app para Windows ele aparece ao reiniciar.", true); themeEditor(box, back);
+      } catch (e) { err.textContent = e.message; }
+      finally { save.classList.remove("busy"); }
+    };
+    const rs = $("#thReset", box); if (rs) rs.onclick = async () => {
+      try { await Api.del("/api/me/theme"); themePreviewing = false; await loadTheme(); toast("Voltou ao visual padrão.", true); themeEditor(box, back); } catch (e) { toast(e.message); }
+    };
+    sync(false);
+  }
+
+  // ── cliques ────────────────────────────────────────────────
+  function msgOf(el) {
+    const n = el.closest(".msg"); if (!n) return null;
+    const id = +n.dataset.id;
+    if (el.closest("#thread") && S.thread) return S.thread.root.id === id ? S.thread.root : S.thread.messages.find(m => m.id === id) || null;
+    return S.byId.get(id) || null;
+  }
+  async function globalClick(e) {
+    const t = e.target;
+    if (picker && !t.closest(".picker") && !t.closest('[data-act="pick"],[data-act="emoji"]')) closePicker();
+    if (ctx && !t.closest(".ctx")) closeCtx();
+    const sp = t.closest(".spoiler"); if (sp) { sp.classList.add("shown"); return; }
+    const img = t.closest("img.att-img"); if (img && img.dataset.state === "ok" && img.src.startsWith("blob:")) {
+      // v6.11: abre já com a miniatura e troca pela original quando ela chegar
+      const lb = document.createElement("div"); lb.className = "lightbox"; lb.innerHTML = '<img alt="" src="' + esc(img.src) + '">'; lb.onclick = () => lb.remove(); document.body.appendChild(lb);
+      attUrl(img.dataset.att, img.dataset.scope || "c", false).then(u => { const big = lb.querySelector("img"); if (big && lb.isConnected) big.src = u; }).catch(() => {});
+      return; }
+    const a = t.closest("[data-act]"); if (!a) return;
+    const act = a.dataset.act;
+    const inThread = !!a.closest("#thread");
+    switch (act) {
+      case "home": openHome(); break;
+      case "inbox": openInbox(); break;   // v6.3
+      case "dmCall": if (window.VyCall && S.dm) window.VyCall.start(S.dm, false); break;   // v6.8: chamada de DM na web
+      case "dmVideo": if (window.VyCall && S.dm) window.VyCall.start(S.dm, true); break;
+      case "server": {   // v6.6: servidor da sala de voz em que você está → volta para a sala
+        const sid = +a.dataset.id, vv = window.VyVoice;
+        if (vv && vv.channelId && vv.serverId === sid) { if (S.serverId === sid) vv.show(); else openServer(sid).then(() => vv.show()); }
+        else openServer(sid);
+        break;
+      }
+      case "addServer": addServer(); break;
+      case "premium": openPremium(); break;   // v6.0
+      case "serverMenu": serverMenu(a); break;
+      case "channel": openChannel(+a.dataset.id); break;
+      case "feedback": openFeedback(); break;   // v6.18
+      case "voice": { const c = S.channels.find(x => x.id === +a.dataset.id); if (c) { if (window.VyVoice) window.VyVoice.open(c); else voiceInfo(c); } break; }
+      case "pins": openPins(); break;
+      case "closeSidePanel": closeSidePanel(); break;
+      case "searchPage": runSearch(S.lastSearch || "", +a.dataset.skip); break;
+      case "result": { const cid = +a.dataset.cid, mid = +a.dataset.id; if (S.dmId || cid === S.channelId) jumpTo(mid); else openChannel(cid, mid); break; }
+      case "unpin": try { await setPinned({ id: +a.dataset.id, dm: !!S.dmId }, false); openPins(); } catch (ex) { toast(ex.message); } break;
+      case "msgMenu": { const m = msgOf(a); if (m) { const r = a.getBoundingClientRect(); messageMenu(m, r.left - 150, r.bottom + 4, inThread); } break; }
+      case "newChannel": newChannel(a.dataset.cat || null); break;
+      case "friends": openHome(); break;
+      case "dm": { const d = S.dms.find(x => x.id === +a.dataset.id); if (d) openDm(d); break; }
+      case "ftab": S.friendsTab = a.dataset.tab; renderFriends(); break;
+      case "fsearch": searchUsers(); break;
+      case "frequest": try { await Api.post("/api/social/friends/request", { userId: +a.dataset.uid }); toast("Pedido enviado.", true); a.disabled = true; } catch (ex) { toast(ex.message); } break;
+      case "faccept": case "freject": try { await Api.post("/api/social/friends/" + a.dataset.id + "/action", { action: act === "faccept" ? "accept" : "reject" }); renderFriends(); } catch (ex) { toast(ex.message); } break;
+      case "dmWith": try { await dmWith(+a.dataset.uid); } catch (ex) { toast(ex.message); } break;
+      case "settings": openSettings(a.dataset.sec); break;
+      case "user": showProfile(+a.dataset.uid); break;
+      case "toggleMembers": { const m = $("#members"); if (m) { m.classList.toggle("hidden"); m.dataset.off = m.classList.contains("hidden") ? "1" : ""; } break; }
+      case "toggleSide": $("#app").classList.toggle("show-side"); break;
+      case "closeSide": $("#app").classList.remove("show-side"); break;
+      case "attach": $("#file").click(); break;
+      case "voiceRec": recordVoice(); break;   // v6.21
+      case "emoji": if (picker) closePicker(); else openPicker(a, e2 => insertAtCaret(e2), !!S.dmId); break;
+      case "cancelReply": S.replyTo = null; renderComposer(); break;
+      case "cancelThreadReply": if (S.thread) { S.thread.replyTo = null; renderThread(); } break;
+      case "closeThread": closeThread(); break;
+      case "download": download(a.dataset.att, a.dataset.scope, a.dataset.name); break;
+      case "pick": { const m = msgOf(a); if (m) openPicker(a, em => react(m, em), m.dm); break; }
+      case "react": { const m = msgOf(a); if (m) react(m, a.dataset.emoji); break; }
+      case "reply": { const m = msgOf(a); if (!m) break; if (inThread && S.thread) { S.thread.replyTo = m; renderThread(); setTimeout(() => $("#threadInput") && $("#threadInput").focus(), 0); } else { S.replyTo = m; renderComposer(); } break; }
+      case "edit": { const m = msgOf(a); if (m) startEdit(m, inThread); break; }
+      case "delete": { const m = msgOf(a); if (m) deleteMessage(m); break; }
+      case "thread": { const m = msgOf(a); if (m) openThread(m.id); break; }
+      case "jump": jumpTo(+a.dataset.target); break;
+    }
+  }
+
+  // ── v5.9: menu da mensagem, fixadas e busca ────────────────
+  function messageMenu(m, x, y, inThread) {
+    const mine = m.userId === S.me.id;
+    const items = [
+      { text: "Responder", onClick: () => { if (inThread && S.thread) { S.thread.replyTo = m; renderThread(); } else { S.replyTo = m; renderComposer(); } } },
+      { text: "Copiar texto", onClick: () => copyText(m.attachment ? m.attachment.originalName : m.content) },
+      { text: "Citar", onClick: () => { const q = String(m.content || "").split("\n").slice(0, 6).map(l => "> " + l).join("\n") + "\n@" + (m.username || "") + " "; insertAtCaret(q); } }
+    ];
+    if (!inThread && !m.dm && !m.threadId) items.push({ text: m.threadCount ? "Abrir tópico (" + m.threadCount + ")" : "Criar tópico", onClick: () => openThread(m.id) });
+    if (!m.threadId && (m.dm || can(PERM.ManageMessages))) items.push({ text: m.pinned ? "Desafixar mensagem" : "Fixar mensagem", onClick: async () => { try { await setPinned(m, !m.pinned); m.pinned = !m.pinned; toast(m.pinned ? "Mensagem fixada." : "Mensagem desafixada.", true); } catch (e) { toast(e.message); } } });
+    if (!m.bot && !mine && m.userId > 0) items.push({ text: "Ver perfil", onClick: () => showProfile(m.userId) });
+    items.push({ text: "Copiar ID da mensagem", onClick: () => copyText(String(m.id)) });
+    if (!mine && !m.bot && m.userId > 0) items.push("-", { text: "💛 Estou preocupado com essa pessoa", onClick: () => concern(m.userId, m.displayName || m.username) }, { text: "⚑ Denunciar mensagem", danger: true, onClick: () => openReport({ scope: m.dm ? "dm" : "message", messageId: m.id, who: m.displayName || m.username }) });   // v6.3
+    if (mine && !m.attachment && (m.type || "Text") === "Text") items.push("-", { text: "Editar mensagem", onClick: () => startEdit(m, inThread) });
+    if (mine || (!m.dm && can(PERM.ManageMessages))) items.push("-", { text: "Excluir mensagem", danger: true, onClick: () => deleteMessage(m) });
+    openCtx(x, y, items);
+  }
+  async function copyText(t) { try { await navigator.clipboard.writeText(t); toast("Copiado.", true); } catch (e) { toast("Não foi possível copiar."); } }
+  async function setPinned(m, pinned) {
+    await Api.post(m.dm ? "/api/social/dms/messages/" + m.id + "/pin" : "/api/messages/" + m.id + "/pin", { pinned });
+  }
+  function sidePanel(title, html) {
+    const p = $("#sidePanel"); if (!p) return null;
+    closeThread();
+    p.classList.remove("hidden");
+    const mem = $("#members"); if (mem) mem.classList.add("hidden");
+    p.innerHTML = '<div class="main-head"><span class="t">' + esc(title) + '</span><span class="sp"></span><button class="icon-btn" data-act="closeSidePanel" title="Fechar">✕</button></div><div class="side-body">' + html + "</div>";
+    return p;
+  }
+  function closeSidePanel() {
+    const p = $("#sidePanel"); if (!p || p.classList.contains("hidden")) return;
+    p.classList.add("hidden"); p.innerHTML = ""; S.sideMode = null;
+    const mem = $("#members"); if (mem && !mem.dataset.off) mem.classList.remove("hidden");
+  }
+  function resultCard(m, chanName) {
+    return '<div class="result" data-act="result" data-id="' + m.id + '" data-cid="' + (m.channelId || 0) + '">' + (chanName ? '<div class="rchan"># ' + esc(chanName) + "</div>" : "") +
+      msgHtml(m, true, true).replace('<div class="tools">', '<div class="tools hidden">') + "</div>";
+  }
+  async function openPins() {
+    S.sideMode = "pins";
+    const p = sidePanel("Mensagens fixadas", '<p class="muted" style="padding:12px">Carregando...</p>'); if (!p) return;
+    try {
+      const list = S.dmId ? (await Api.get("/api/social/dms/" + S.dmId + "/pins")).map(normDm) : (await Api.get("/api/channels/" + S.channelId + "/pins")).map(m => normChannel(m));
+      if (S.sideMode !== "pins") return;
+      const canUnpin = !!S.dmId || can(PERM.ManageMessages);
+      $(".side-body", p).innerHTML = list.length ? list.map(m => resultCard(m, "").replace('<div class="result"', (canUnpin ? '<div class="ract"><button class="btn sm" data-act="unpin" data-id="' + m.id + '">Desafixar</button></div>' : "") + '<div class="result"')).join("")
+        : '<div class="empty">📌<br>Nenhuma mensagem fixada aqui ainda.</div>';
+      hydrateMedia(p);
+    } catch (e) { $(".side-body", p).innerHTML = '<p class="error-text" style="padding:12px">' + esc(e.message) + "</p>"; }
+  }
+  async function runSearch(q, skip) {
+    if (!q || !S.serverId) return;
+    S.lastSearch = q; S.sideMode = "search";
+    const p = sidePanel("Resultados da busca", '<p class="muted" style="padding:12px">Buscando...</p>'); if (!p) return;
+    try {
+      const r = await Api.get("/api/servers/" + S.serverId + "/search?q=" + encodeURIComponent(q) + "&skip=" + skip + "&take=25");
+      if (S.sideMode !== "search") return;
+      const list = (r.messages || []).map(m => normChannel(m, m.attachment));
+      const chan = id => (S.channels.find(c => c.id === id) || {}).name || "";
+      const total = r.total || 0;
+      $(".side-body", p).innerHTML = '<div class="rhead">' + total + (total === 1 ? " resultado" : " resultados") + "</div>" +
+        (list.length ? list.map(m => resultCard(m, chan(m.channelId))).join("") : '<div class="empty">🔎<br>Nada encontrado. Dica: <code>from:nome</code>, <code>in:canal</code>, <code>has:image</code>.</div>') +
+        (total > 25 ? '<div class="pager"><button class="btn sm" data-act="searchPage" data-skip="' + Math.max(0, skip - 25) + '"' + (skip <= 0 ? " disabled" : "") + '>Anterior</button><span>' + (Math.floor(skip / 25) + 1) + " de " + Math.ceil(total / 25) +
+          '</span><button class="btn sm" data-act="searchPage" data-skip="' + (skip + 25) + '"' + (skip + 25 >= total ? " disabled" : "") + ">Próxima</button></div>" : "");
+      hydrateMedia(p);
+    } catch (e) { $(".side-body", p).innerHTML = '<p class="error-text" style="padding:12px">' + esc(e.message) + "</p>"; }
+  }
+
+  // botão direito: mensagens, canais e membros
+  document.addEventListener("contextmenu", e => {
+    const t = e.target;
+    if (t.closest("input,textarea") || (window.getSelection && String(window.getSelection()))) return;
+    const msg = t.closest(".msg"); const m = msg && !msg.closest(".result") ? msgOf(msg) : null;
+    if (m) { e.preventDefault(); messageMenu(m, e.clientX, e.clientY, !!msg.closest("#thread")); return; }
+    const ch = t.closest('.ch[data-act="channel"],.ch[data-act="voice"]');
+    if (ch && window.VyManage) { e.preventDefault(); window.VyManage.channelMenu(+ch.dataset.id, e.clientX, e.clientY); return; }
+    const cat = t.closest(".cat[data-cat]");
+    if (cat && window.VyManage) { e.preventDefault(); window.VyManage.categoryMenu(+cat.dataset.cat, e.clientX, e.clientY); return; }
+    const mem = t.closest(".member[data-uid]");
+    if (mem && window.VyManage) { e.preventDefault(); window.VyManage.memberMenu(+mem.dataset.uid, e.clientX, e.clientY); return; }
+  });
+
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { closePicker(); closeCtx(); } });
+
+  // v5.9: o que os módulos de gerenciamento (manage.js) e voz (voice.js) usam
+  // ── v6.0: planos (Premium pelo Mercado Pago) ───────────────
+  async function loadBilling() {
+    try { S.billing = await Api.get("/api/billing/me"); S.ent = S.billing.me; } catch (e) { S.billing = null; }
+    renderRail();
+  }
+  const brl = v => (+v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  function tierList(t) {
+    if (!t) return "";
+    return "<ul class='perks'>" + [
+      [t.camera, "Ligar a câmera"], [t.screen, "Transmitir a tela até " + esc((t.maxQuality || "").replace("p", "p • ") + " fps")],
+      [t.watchHQ, "Assistir telas em alta qualidade"], [true, t.maxUploadMB ? "Arquivos até " + t.maxUploadMB + " MB" : "Arquivos até " + S.limits.maxUploadMB + " MB"],
+      [!!t.themes, "Visual personalizado (cores e fonte)"], [!!t.hideIp, "Ocultar o IP em todas as chamadas de DM (no app)"]   // v6.3
+    ].map(([on, txt]) => "<li class='" + (on ? "on" : "off") + "'>" + (on ? "✔" : "✖") + " " + txt + "</li>").join("") + "</ul>";
+  }
+  async function openPremium() {
+    await loadBilling();
+    const b = S.billing; if (!b) { toast("Não foi possível carregar os planos agora."); return; }
+    const me = b.me || {};
+    const status = me.premium && me.premiumUntil ? '<div class="note ok">💎 Você é <b>Premium</b> até <b>' + esc(fmtDate(me.premiumUntil, false)) + "</b>. Comprar de novo soma os dias.</div>"
+      : '<div class="note">Você está no plano <b>Grátis</b>.</div>';
+    const buy = (k, o, label, sub) => o ? '<button class="plan-buy" data-plan="' + k + '"' + (b.purchasable ? "" : " disabled") + '><b>' + label + "</b><span>" + brl(o.price) + "</span><small>" + sub + "</small></button>" : "";
+    const html = status +
+      '<div class="plans"><div class="plan"><h3>Grátis</h3>' + tierList(b.free) + '<p class="muted small">Salas de voz quando há lugar nos servidores (o Premium tem prioridade). Câmera e tela no servidor do VYRON quando houver capacidade.</p></div>' +
+      '<div class="plan hi"><h3>💎 Premium</h3>' + tierList(b.premium) + '<p class="muted small">✔ Prioridade nas salas de voz: entra mesmo quando os servidores estão cheios. Transmite e assiste em alta qualidade, também quando a sala vai para o Tencent.</p>' +
+      '<div class="buy">' + buy("monthly", b.monthly, "Mensal", "30 dias") + buy("annual", b.annual, "Anual", "365 dias" + (b.monthly && b.annual ? " • economize " + Math.max(0, Math.round(100 - b.annual.price / (b.monthly.price * 12) * 100)) + "%" : "")) + "</div>" +
+      (b.purchasable ? '<p class="muted small">Pagamento pelo Mercado Pago (PIX, cartão ou boleto). Aprovado, o Premium liga sozinho.</p>' : '<p class="muted small">Pagamentos ainda não liberados neste servidor.</p>') + "</div></div>" +
+      (b.serverTencent ? '<div class="plan" style="margin-top:12px"><h3>🖥️ Servidor com Tencent próprio</h3><p class="muted small">Dono de servidor? Use o seu próprio Tencent (SDKAppID + chave) e as salas do seu servidor rodam 100% no Tencent, pagas por você. Configure em Configurações do servidor → Tencent próprio' + (b.serverTencentRequiresPremium ? " (precisa do Premium)" : "") + ".</p>" + tierList(b.serverTencent) + "</div>" : "") +
+      ((b.payments || []).length ? '<h3 style="margin-top:16px">Seus pagamentos</h3><table class="pays">' + b.payments.map(p => "<tr><td>" + esc(fmtDate(p.createdAt, true)) + "</td><td>" + esc(p.admin ? "cortesia" : p.plan === "annual" ? "Anual" : "Mensal") + "</td><td>" + (p.admin ? p.days + " dias" : brl(p.amount)) + "</td><td>" + esc({ approved: "aprovado", pending: "aguardando", granted: "cortesia", rejected: "recusado", cancelled: "cancelado", refunded: "estornado", in_process: "em análise" }[p.status] || p.status) + "</td><td>" + (p.status === "pending" || p.status === "in_process" ? '<a data-check="' + p.id + '">Já paguei</a>' : "") + "</td></tr>").join("") + "</table>" : "");
+    const back = modal("Planos do VYRON", html, [], { wide: true });
+    $$("[data-plan]", back).forEach(btn => btn.onclick = async () => {
+      btn.disabled = true;
+      try {
+        const r = await Api.post("/api/billing/checkout", { plan: btn.dataset.plan });
+        window.open(r.url, "_blank", "noopener");
+        toast("Abrimos o Mercado Pago em outra aba. Depois de pagar, o Premium liga sozinho em instantes.", true);
+      } catch (e) { toast(e.message); }
+      finally { btn.disabled = false; }
+    });
+    $$("[data-check]", back).forEach(a => a.onclick = async () => {
+      try { const r = await Api.post("/api/billing/payments/" + a.dataset.check + "/check"); toast(r.status === "approved" ? "Pagamento aprovado! Premium ligado." : "Ainda não aprovado (" + r.status + "). PIX costuma levar alguns segundos.", r.status === "approved"); if (r.status === "approved") { back.remove(); loadBilling(); } } catch (e) { toast(e.message); }
+    });
+  }
+  // voltou do Mercado Pago
+  if (/^#premium-(ok|pending|fail)/.test(location.hash)) {
+    const k = location.hash.slice(9); history.replaceState(null, "", location.pathname);
+    setTimeout(() => toast(k === "ok" ? "Pagamento recebido! O Premium liga em instantes." : k === "pending" ? "Pagamento em análise. Avisamos quando for aprovado." : "O pagamento não foi concluído.", k === "ok"), 1500);
+  }
+
+  // v6.7: versão web instalável (PWA) — o service worker não guarda nada em cache, só deixa instalar
+  let installPrompt = null;
+  window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e; });
+  window.addEventListener("appinstalled", () => { installPrompt = null; });
+  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/app/sw.js", { scope: "/app/" }).catch(() => {});
+  window.VyApp = {
+    S, openPremium, loadBilling, PERM, can, toast, modal, confirmBox, avatar, color, openCtx, closeCtx, initials,
+    get rt() { return rt; },
+    loadChannels, loadMembers, loadServers, loadEmojis, loadVoice, openServer, openChannel, openHome, showProfile, dmWith, renderSidebar, renderMembers
+  };
+  boot();
+})();

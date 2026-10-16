@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src blob: mediastream:; script-src 'self' 'unsafe-inline' blob:; connect-src 'self' wss: https:; worker-src 'self' blob:">
+<title>VYRON - som da tela</title>
+<!--
+  v5.2 — Som das telas transmitidas nas salas em modo vídeo (o vídeo vai pelo Tencent).
+  Cada sala tem uma sala paralela no servidor próprio (LiveKit) só com o som das telas:
+   • quem transmite publica o som do PC (sem o som do VYRON) em estéreo 128 kbps;
+   • quem assiste uma tela recebe só o som dela, começando mudo; quem não assiste não recebe nada.
+  Página invisível: o app manda tudo por mensagens.
+-->
+</head>
+<body>
+<div id="audios"></div>
+<script>
+// v5.6: erros desta página vão para os relatórios de erro do app (no máximo 20 por abertura)
+(function () {
+  let n = 0;
+  const send = o => { if (++n > 20) return; try { chrome.webview.postMessage(Object.assign({ type: "jsError" }, o)); } catch (e) {} };
+  window.addEventListener("error", e => send({ kind: "error", message: String(e.message || e.error || "erro"), file: String(e.filename || "").split("/").pop(),
+    line: e.lineno | 0, col: e.colno | 0, stack: e.error && e.error.stack ? String(e.error.stack).slice(0, 4000) : "" }));
+  window.addEventListener("unhandledrejection", e => { const r = e.reason;
+    send({ kind: "promise", message: String((r && r.message) || r || "promessa rejeitada"), stack: r && r.stack ? String(r.stack).slice(0, 4000) : "" }); });
+})();
+</script>
+<script src="vendor/livekit-client.umd.js"></script>
+<script>
+"use strict";
+const post = o => { try { chrome.webview.postMessage(o); } catch (e) {} };
+const LK = window.LivekitClient;
+let room = null, settings = { speakerName: "", outVol: 100 }, deaf = false;
+const watching = new Set();            // identidades cujas telas você está assistindo
+const audio = new Map();               // identidade → { muted, v }
+let audioCtx = null, pcmNode = null, pubTrack = null, publishing = false, wantPublish = false;
+
+const PCM_WORKLET = `
+class PcmPlayer extends AudioWorkletProcessor {
+  constructor() { super(); this.q = []; this.cur = null; this.pos = 0; this.rate = sampleRate; this.frames = 0; this.primed = false;
+    this.port.onmessage = e => {
+      const d = e.data;
+      if (d.reset) { this.q = []; this.cur = null; this.frames = 0; this.primed = false; return; }
+      this.rate = d.rate; this.q.push(d.pcm); this.frames += d.pcm.length / 2;
+      while (this.frames > sampleRate * 0.4 && this.q.length > 1) { const x = this.q.shift(); this.frames -= x.length / 2; }   // atraso máx ~0,4 s
+    };
+  }
+  process(inputs, outputs) {
+    const out = outputs[0], L = out[0], R = out[1] || out[0];
+    if (!this.primed && this.frames < sampleRate * 0.06) { L.fill(0); R.fill(0); return true; }   // junta ~60 ms antes de tocar
+    this.primed = true;
+    const step = this.rate / sampleRate;
+    for (let i = 0; i < L.length; i++) {
+      if (!this.cur || this.pos >= this.cur.length / 2) {
+        this.cur = this.q.shift() || null; this.pos = 0;
+        if (!this.cur) { this.primed = false; L[i] = 0; R[i] = 0; continue; }
+        this.frames -= this.cur.length / 2;
+      }
+      const k = Math.floor(this.pos) * 2;
+      L[i] = this.cur[k] / 32768; R[i] = this.cur[k + 1] / 32768;
+      this.pos += step;
+    }
+    return true;
+  }
+}
+registerProcessor("pcm-player", PcmPlayer);`;
+
+async function ensurePcm() {
+  if (pcmNode) return;
+  audioCtx = new AudioContext({ sampleRate: 48000 });
+  const dest = audioCtx.createMediaStreamDestination(); dest.channelCount = 2;
+  await audioCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([PCM_WORKLET], { type: "application/javascript" })));
+  pcmNode = new AudioWorkletNode(audioCtx, "pcm-player", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+  pcmNode.connect(dest);
+  pubTrack = dest.stream.getAudioTracks()[0];
+}
+
+// uma operação de cada vez: publicar/parar nunca se atropelam (sem som duplicado nem trilha "esquecida")
+let chain = Promise.resolve();
+function syncPublish() { chain = chain.then(doSync, doSync); return chain; }
+async function doSync() {
+  if (!room) return;
+  const canPublish = !room.localParticipant.permissions || room.localParticipant.permissions.canPublish !== false;
+  if (wantPublish && canPublish && !publishing) {
+    try {
+      await ensurePcm();
+      try { await audioCtx.resume(); } catch (e) {}
+      pcmNode.port.postMessage({ reset: true });
+      await room.localParticipant.publishTrack(pubTrack, {
+        source: LK.Track.Source.ScreenShareAudio, name: "screen-audio",
+        dtx: false, red: false, forceStereo: true, audioPreset: { maxBitrate: 128000 }
+      });
+      publishing = true;
+      post({ type: "publishing", on: true });
+    } catch (e) { post({ type: "error", message: "Não foi possível enviar o som da tela: " + (e && e.message ? e.message : e) }); }
+  } else if ((!wantPublish || !canPublish) && publishing) {
+    publishing = false;
+    try { await room.localParticipant.unpublishTrack(pubTrack, false); } catch (e) {}
+    if (pcmNode) pcmNode.port.postMessage({ reset: true });
+    post({ type: "publishing", on: false });
+  }
+}
+
+function onPcm(m) {
+  if (!publishing || !pcmNode) return;
+  const bin = atob(m.d), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+  pcmNode.port.postMessage({ rate: m.rate || 48000, pcm }, [pcm.buffer]);
+}
+/** v6.12: o som chega do app por memória compartilhada (sem base64 nem JSON) — bem menos processador. */
+chrome.webview.addEventListener("sharedbufferreceived", e => {
+  let buf = null;
+  try {
+    buf = e.getBuffer();
+    const meta = e.additionalData || {};
+    if (meta.type !== "pcm") return;
+    if (!publishing || !pcmNode) return;
+    const pcm = new Int16Array(buf.slice(0, buf.byteLength & ~1));   // cópia: a memória volta para o app logo abaixo
+    pcmNode.port.postMessage({ rate: meta.rate || 48000, pcm }, [pcm.buffer]);
+  } catch (err) {}
+  finally { if (buf) { try { chrome.webview.releaseBuffer(buf); } catch (err) {} } }
+});
+
+function screenPubs(p) { return [...p.trackPublications.values()].filter(x => x.source === LK.Track.Source.ScreenShareAudio); }
+
+function applyWatch(identity) {
+  const p = room && room.remoteParticipants.get(identity); if (!p) return;
+  const on = watching.has(identity);
+  for (const pub of screenPubs(p)) { try { pub.setSubscribed(on); } catch (e) {} }
+  applyVolume(identity);
+}
+
+function applyVolume(identity) {
+  const p = room && room.remoteParticipants.get(identity); if (!p) return;
+  const a = audio.get(identity) || { muted: true, v: 100 };   // começa mudo: você liga
+  const vol = deaf || a.muted ? 0 : Math.max(0, Math.min(1.5, a.v / 100)) * Math.max(0, Math.min(1, settings.outVol / 100));
+  try { p.setVolume(vol, LK.Track.Source.ScreenShareAudio); } catch (e) {}
+}
+
+async function setSink() {
+  if (!room || !settings.speakerName) return;
+  try {
+    let list = await navigator.mediaDevices.enumerateDevices();
+    if (!list.some(x => x.kind === "audiooutput" && x.label)) {
+      // os nomes dos dispositivos só aparecem com permissão de áudio: pede uma vez e solta na hora
+      try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach(t => t.stop()); } catch (e) {}
+      list = await navigator.mediaDevices.enumerateDevices();
+    }
+    const n = settings.speakerName.toLowerCase();
+    const d = list.find(x => x.kind === "audiooutput" && x.label && (x.label.toLowerCase() === n || x.label.toLowerCase().includes(n) || n.includes(x.label.toLowerCase())));
+    await room.switchActiveDevice("audiooutput", d ? d.deviceId : "default");
+  } catch (e) {}
+}
+
+async function connect(url, token) {
+  room = new LK.Room({ adaptiveStream: false, dynacast: false, webAudioMix: true, disconnectOnPageLeave: true, stopLocalTrackOnUnpublish: false });
+  const E = LK.RoomEvent;
+  room.on(E.TrackPublished, (pub, p) => {
+        if (pub.source !== LK.Track.Source.ScreenShareAudio) return;
+        post({ type: "available", identity: p.identity, on: true });
+        applyWatch(p.identity);
+      })
+      .on(E.TrackUnpublished, (pub, p) => { if (pub.source === LK.Track.Source.ScreenShareAudio) post({ type: "available", identity: p.identity, on: false }); })
+      .on(E.TrackSubscribed, (track, pub, p) => {
+        if (track.kind !== "audio") return;
+        const el = track.attach(); el.autoplay = true; document.getElementById("audios").appendChild(el);
+        applyVolume(p.identity);
+      })
+      .on(E.TrackUnsubscribed, track => { try { track.detach().forEach(x => x.remove()); } catch (e) {} })
+      .on(E.ParticipantDisconnected, p => post({ type: "available", identity: p.identity, on: false }))
+      // moderador tirou/devolveu a permissão: para ou volta a mandar o som
+      .on(E.ParticipantPermissionsChanged, (prev, p) => { if (p === room.localParticipant) { if (p.permissions && p.permissions.canPublish === false) publishing = false; syncPublish(); } })
+      .on(E.Disconnected, () => { publishing = false; post({ type: "disconnected" }); });
+  await room.connect(url, token, { autoSubscribe: false });
+  try { await room.startAudio(); } catch (e) {}
+  await setSink();
+  for (const p of room.remoteParticipants.values())
+    if (screenPubs(p).length) { post({ type: "available", identity: p.identity, on: true }); applyWatch(p.identity); }
+  post({ type: "connected" });
+  syncPublish();   // pediu para transmitir antes de conectar
+}
+
+chrome.webview.addEventListener("message", async ev => {
+  const m = ev.data;
+  switch (m.type) {
+    case "init":
+      if (!LK) { post({ type: "failed", message: "A biblioteca de voz não carregou." }); return; }
+      settings = Object.assign(settings, m.settings || {}); deaf = !!m.deaf;
+      try { await connect(m.url, m.token); } catch (e) { post({ type: "failed", message: e && e.message ? e.message : String(e) }); }
+      break;
+    case "publish": wantPublish = !!m.on; await syncPublish(); break;
+    case "pcm": onPcm(m); break;
+    case "watch": if (m.on) watching.add(m.identity); else watching.delete(m.identity); applyWatch(m.identity); break;
+    case "audio": audio.set(m.identity, { muted: !!m.muted, v: m.v ?? 100 }); applyVolume(m.identity); break;
+    case "deaf": deaf = !!m.on; if (room) for (const id of room.remoteParticipants.keys()) applyVolume(id); break;
+    case "settings": {
+      const old = settings.speakerName; settings = Object.assign({}, settings, m.settings || {});
+      if (old !== settings.speakerName) await setSink();
+      if (room) for (const id of room.remoteParticipants.keys()) applyVolume(id);
+      break;
+    }
+    case "leave": try { if (room) await room.disconnect(); } catch (e) {} break;
+  }
+});
+window.addEventListener("beforeunload", () => { try { if (room) room.disconnect(); } catch (e) {} });
+post({ type: "ready", livekit: !!LK });
+</script>
+</body>
+</html>

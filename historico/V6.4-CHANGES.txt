@@ -1,0 +1,53 @@
+VYRON v6.4 — 3 VPS com segurança, PostgreSQL, Cloudflare, "esqueci a senha" por e-mail e página de download
+=========================================================================================================
+
+INFRAESTRUTURA (guia completo: INFRA-3VPS.md)
+- deploy/cluster.sh: monta as 3 VPS — SERVIDOR (VYRON + e-mail + túnel), BANCO (PostgreSQL) e MÍDIA (voz/vídeo + TURN).
+  init (gera chaves e senhas uma vez) → db → media → app → app-migrate. Também: status, mail-test, close-web.
+- Em todas: rede privada WireGuard (10.66.0.0/24) entre as 3; firewall fechando tudo menos o necessário; SSH só com chave
+  (desliga a senha sozinho quando há chave instalada — nunca te tranca para fora), limite de tentativas ou só o seu IP;
+  fail2ban (SSH + reincidentes); atualizações de segurança automáticas; kernel endurecido (SYN cookies, anti-spoofing,
+  sem redirecionamentos); agente de uso no painel.
+- Banco: PostgreSQL ajustado à memória, só na rede privada, só o servidor do VYRON entra, sempre com SSL e senha SCRAM;
+  backup diário (14 dias) e envio opcional para fora (rclone).
+- Mídia: LiveKit + TURN (proibido de alcançar endereços internos, cotas e limite de banda por sessão) + Caddy (wss com
+  certificado). A API do LiveKit só aceita o servidor do VYRON pela rede privada.
+- Servidor: sem porta web aberta — o site entra só pelo Cloudflare Tunnel (IP escondido). O Caddy do endereço antigo continua
+  até todos atualizarem (cluster.sh close-web fecha). Backup diário das chaves e configurações.
+- Cada VPS guarda só os segredos que usa (banco e mídia não ficam com as chaves das outras).
+- server-setup.sh: na VPS do servidor em modo 3 VPS, não instala mais LiveKit/TURN locais. O Caddy apaga o cabeçalho
+  CF-Connecting-IP de quem tenta forjar.
+
+BANCO DE DADOS
+- PostgreSQL além do SQLite (Database__Provider=postgres). No PostgreSQL o VYRON cria sozinho tabelas, colunas e índices novos
+  a cada versão (nunca apaga nada) — as próximas atualizações continuam simples.
+- Cópia única do SQLite para o PostgreSQL: VYRON.Server --migrate-sqlite-to-postgres Data/vyron.db (cluster.sh app-migrate),
+  mantendo os mesmos números (Id), acertando os contadores e guardando o arquivo antigo.
+- Buscas e menções sem diferenciar maiúsculas também no PostgreSQL.
+
+CLOUDFLARE
+- IP real das pessoas pelo CF-Connecting-IP (só vindo do túnel no próprio servidor) — limites contra abuso, sessões e o
+  registro do Marco Civil continuam com o IP certo.
+- App: domínio novo https://vyronbr.com.br. Se ele não responder ao abrir, o app usa o endereço antigo sozinho, e a sessão
+  salva vale nos dois (ninguém precisa entrar de novo).
+
+ESQUECI A SENHA (e-mail)
+- Web: "Esqueci a senha" na tela de entrar → link por e-mail → criar senha nova. App: o mesmo link abre a página no navegador.
+- Segurança: a resposta é sempre a mesma (não revela se o e-mail tem conta); código de 256 bits, guardado só como hash;
+  vale 30 minutos e uma vez só; no máximo 3 pedidos por conta por hora e 5 por IP a cada 15 min; ao trocar, todas as sessões
+  caem, bloqueios de tentativas são desfeitos e chega o e-mail "sua senha foi alterada".
+- Envio pelo Postfix da VPS do servidor (só envio, só em localhost, assinatura DKIM) ou por um serviço de envio (relay).
+  O cluster.sh gera os registros SPF, DKIM e DMARC e avisa se a porta 25 estiver bloqueada.
+
+DOWNLOAD DO APP (/baixar)
+- Página oficial com versão, tamanho, data e SHA-256 do instalador (e /download/VYRON-Setup.exe.sha256), instruções de
+  instalação e do SmartScreen, e como conferir o arquivo no PowerShell.
+- Download sempre como anexo, só HTTPS, sem cache velho, com limite por IP (10 por hora), suporte a continuar download
+  interrompido e cabeçalho Digest com o hash. Links em Login (web), Ajuda e Termos.
+- Opcional em /etc/vyron.env: Updates__Signed=true e Updates__Publisher="Seu nome" para a página mostrar a assinatura digital.
+
+TERMOS E AJUDA
+- Termos (revisão 4): Cloudflare e provedores de servidor no compartilhamento; uso do e-mail para recuperar a senha.
+- Ajuda: esqueci a senha e onde baixar o app.
+
+Versão 6.4.0 (app, servidor e web).

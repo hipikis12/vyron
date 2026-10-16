@@ -1,0 +1,48 @@
+VYRON v6.18 — Mais leve, mais estável e o canal "💬 fale-com-o-vyron"
+
+NOVO: 💬 FALE COM O VYRON (todos os servidores)
+- Canal fixo no topo da lista de canais de todos os servidores (app e web). A pessoa escolhe Pergunta, Reclamação ou
+  Opinião e escreve. É uma conversa PARTICULAR com a equipe do VYRON: os outros membros não veem.
+- A equipe responde pelo painel /admin › 💬 Opiniões (qualquer função da equipe): lista com "esperando resposta",
+  filtros por situação e tipo, busca, conversa completa (servidor de onde veio, versão do app), "Responder" e
+  "Responder e resolver". O número de conversas esperando aparece no menu do painel.
+- A resposta chega no mesmo canal: bolinha vermelha no canal, aviso na web e o VYRON pisca na barra de tarefas.
+- ⚙️ Canal (função Suporte técnico ou dono): ligar/desligar em todos os servidores, nome e texto de apresentação.
+- Silenciados e suspensos também podem escrever (é o caminho para contestar). Limite: 8 mensagens a cada 10 min.
+- Excluir a conta apaga a conversa; "Baixar os meus dados" inclui a conversa.
+
+MAIS RÁPIDO
+- O servidor parou de gravar CADA consulta ao banco no log (era o "Executed DbCommand" do journalctl): menos
+  processador e disco, e o log mostra só o que importa.
+- Online/ausente e o jogo de cada pessoa vão só para quem conhece a pessoa (amigos, DMs e membros dos servidores em
+  comum) — antes iam para todo mundo conectado no site (e estranhos viam o status e o jogo de qualquer um).
+- "Pode ver este canal?" fica guardado por até 20 s (antes: 2 a 4 consultas ao banco em cada mensagem, "digitando" e
+  histórico). Qualquer mudança em membros, cargos, canais, acessos ou banimentos invalida na hora.
+- Abrir de novo a mesma foto, vídeo ou arquivo não baixa tudo outra vez (guardado no aparelho de quem tem acesso).
+- Web: o código das salas do Tencent só é baixado quando alguém entra numa.
+
+MAIS ESTÁVEL
+- Arquivos grandes (acima de 32 MB) vão em pedaços de 8 MB, no app e na web: passam do limite de 100 MB por envio da
+  Cloudflare (antes, arquivos entre 100 e 500 MB falhavam) e, se a internet piscar, só o pedaço que faltou vai de
+  novo. Pedaços abandonados somem em 24 h.
+- Mesma conta na mesma sala em dois aparelhos (app + web, dois PCs): antes os dois se derrubavam sem parar e a sala
+  ia para o Tencent à toa ("Conexão com o servidor de mídia caiu (motivo 2)"). Agora a sala fica no aparelho que
+  entrou por último; o outro sai sozinho com um aviso e não tenta voltar.
+- Corrigido "Cannot access a disposed object: SettingsDialog" (aviso aberto depois de fechar uma janela).
+
+INFRAESTRUTURA (cluster.sh 6.18.0)
+- sudo bash cluster.sh tunnel http2   (VPS do servidor) — túnel da Cloudflare por TCP: mais estável quando a rede
+  perde pacotes. "cluster.sh app" já deixa assim. Para voltar: tunnel auto.
+- sudo bash cluster.sh slow-queries [--reset]   (VPS do banco) — as consultas que mais gastam tempo do banco.
+  Liga com "sudo bash cluster.sh db" desta versão (o banco reinicia em ~2 s uma vez).
+- .github/workflows/build.yml — com o projeto no GitHub, cada envio compila o servidor e o app para Windows e
+  confere os scripts da web. Erro de compilação aparece lá antes de chegar a você.
+
+TESTES
+- 52 verificações novas (canal de opiniões na web e no painel, envio em pedaços com falha e retomada, sala em outro
+  aparelho, módulo do Tencent sob demanda) + todas as suítes anteriores (web, Tencent, celular, chamadas).
+- O C# não pôde ser compilado aqui: confira compilando (ou pela compilação automática do GitHub).
+
+VERSÕES
+- App para Windows 6.18.0 • servidor 6.18.0 • web 6.18.0-web. Publicar app E servidor (o app tem o canal novo,
+  o envio em pedaços e a correção da sala em dois aparelhos).

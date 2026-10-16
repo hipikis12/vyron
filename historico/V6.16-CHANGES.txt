@@ -1,0 +1,36 @@
+VYRON v6.16 — A versão web entra nas salas no modo vídeo (Tencent)
+====================================================================
+
+ANTES
+- Quando a sala ia para o Tencent (alguém com câmera/tela pelo app no modo automático, "tudo no Tencent",
+  servidor com Tencent próprio, sala cheia para Premium), a web mostrava "entre pelo app" e saía da sala.
+
+AGORA (navegador do computador e do celular)
+- Entra nas salas do Tencent com o SDK web oficial do Tencent (TRTC v5), servido pelo próprio VYRON.
+- Microfone, silenciar, ensurdecer, volume de cada pessoa e quem está falando (borda verde).
+- Câmera (720p) — no celular, 🔄 troca frente/traseira; no PC, a próxima webcam.
+- Telas: "Assistir" recebe a tela de quem transmite (app ou web) e o som dela, como no app (sala paralela do som
+  das telas no servidor de voz próprio — só quem assiste recebe; volume e mudo só para você).
+- Transmitir a sua tela pelo computador: mesmo diálogo (qualidade até o plano, Texto ou Jogo, com som) e troca de
+  qualidade durante a transmissão.
+- A sala trocou de modo (servidor próprio ↔ Tencent), foi movido, o dono trocou o Tencent do servidor: a web
+  reconecta sozinha em 1–2 s, como o app. Caiu a conexão: entra de novo uma vez sozinha.
+- Plano: câmera/tela seguem o plano (Grátis no Tencent do VYRON explica o Premium); virou Premium no meio da sala:
+  pega o passe novo (permissões protegidas) e reconecta. Servidor recusou a mídia: desliga câmera/tela.
+- Moderação: silenciado/ensurdecido por moderador não consegue desfazer; sala Ausente entra no mudo e sem
+  câmera/tela (e ao sair dela o microfone volta como estava — vale também no servidor próprio).
+
+SERVIDOR
+- deploy: baixa o SDK web do Tencent (trtc-sdk-v5 5.18.x, conferido pelo hash do npm) para a pasta Vendor e serve
+  em /vendor/trtc.js. Se o download falhar, só as salas do Tencent na web ficam indisponíveis (aviso claro).
+- Proteção das páginas (CSP): liberados só os endereços do Tencent usados pelo SDK (sinalização, agendamento e
+  relatórios) e processadores de áudio "blob:"; scripts embutidos e outros sites continuam bloqueados.
+  Se algum endereço do Tencent for bloqueado, a web avisa o nome dele na tela (para ajustar).
+
+TESTES (sem o Tencent de verdade aqui: SDK simulado com a mesma interface da documentação v5)
+- 106 verificações da sala do Tencent na web (entrar, áudio, câmera, telas, som das telas, troca de modo, plano,
+  moderação, queda, Ausente, celular, CSP real do servidor) + suíte completa da web e chamadas.
+- Falta confirmar no servidor de verdade: entrar numa sala do Tencent pela web com alguém no app.
+
+VERSÕES
+- App para Windows 6.16.0 (sem mudanças além do número) • servidor 6.16.0 • web 6.16.0-web.

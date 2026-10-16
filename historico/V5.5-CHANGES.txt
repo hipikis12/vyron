@@ -1,0 +1,26 @@
+VYRON v5.5 - Mencoes, volumes salvos e mensagens temporarias
+=============================================================
+
+1) Mencao (@voce) some depois de vista
+   - A faixa amarela de "mencionaram voce" sai devagar depois que a mensagem fica uns 2,5 s na tela
+     com o VYRON em primeiro plano. Fica salvo neste computador: abrindo o canal de novo, ela nao volta.
+   - Vale para canais e DMs (e para respostas a voce).
+
+2) Volume de cada pessoa fica salvo
+   - O volume e o "silenciar para voce" que voce escolhe para alguem continuam valendo depois de sair
+     da sala, trocar de sala ou fechar o app (salas so de voz e salas com video).
+   - Silenciar/volume do som de uma TELA transmitida nao e salvo (vale so para aquela transmissao).
+   - Separado por conta e por servidor.
+
+3) Mensagens temporarias
+   - Configuracoes > Mensagens: escolha quanto tempo as SUAS mensagens ficam:
+       * Canais de texto dos servidores: Nunca / 1 hora / 1 dia / 1 semana
+       * Conversas privadas (DM): Nunca / 1 hora / 1 dia / 1 semana
+   - Vale para texto e arquivos que voce enviar dali pra frente. Quando o tempo acaba, a mensagem (e o
+     arquivo) e apagada do servidor para todo mundo.
+   - Mensagens temporarias mostram uma ampulheta; passe o mouse para ver quando somem.
+   - O campo de digitar avisa: "suas mensagens somem em 1 dia".
+
+ATUALIZAR (servidor e app mudaram)
+   .\publish-release.ps1 -Version 5.5.0 -NoObfuscate
+   .\deploy-server.ps1 -Server root@177.153.68.22 -WithReleases -Domain vps71979.publiccloud.com.br

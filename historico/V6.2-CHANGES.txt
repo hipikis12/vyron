@@ -1,0 +1,55 @@
+VYRON v6.2 — Segurança e LGPD
+=============================
+
+SESSÕES E COOKIES
+- Cada login vira uma sessão (aparelho/navegador). Configurações › Minha conta › Sessões: onde a conta está
+  conectada (app ou navegador, rede aproximada, última atividade) e "Encerrar" uma por uma (derruba também o tempo real dela).
+- Versão web: o login não fica mais no navegador — vai num cookie __Host-vyron HttpOnly + Secure + SameSite=Strict
+  (script injetado não consegue roubar). Sessões antigas da web viram cookie sozinhas na primeira abertura.
+- Anti-CSRF: com cookie, pedido que muda algo precisa do cabeçalho X-Vyron-Version e da mesma origem; o tempo real
+  só aceita o cookie vindo do próprio site. "Sair" agora encerra a sessão no servidor (app e web).
+- Trocar a senha, "sair de todos", desativar/excluir a conta e as ações do admin encerram as sessões também.
+
+CABEÇALHOS E PÁGINAS
+- CSP mais fechada (connect-src só o site e o LiveKit; upgrade-insecure-requests em HTTPS), HSTS,
+  Cross-Origin-Opener-Policy, Permissions-Policy, X-Permitted-Cross-Domain-Policies, sem "Server: Kestrel"
+  (e "header -Server" no Caddy), respostas da API sem cache.
+- Página 404 no estilo do VYRON (só para o navegador; a API segue com 404 simples), robots.txt e
+  /.well-known/security.txt (contato vem de Legal__SecurityContact ou Legal__ContactEmail).
+
+LIMITES E ENTRADAS
+- Contas novas por IP por dia (Security:RegistrationsPerIpPerDay = 5), painel admin 240/min, desbloqueio do admin
+  10 a cada 5 min por IP, exportar dados 3/hora, tempo real 60 chamadas a cada 10 s por conexão.
+- Filtro em toda a API: remove caracteres de controle e os invisíveis de direção do texto (U+202E e afins, usados para
+  disfarçar nomes de arquivo e links). Senhas, chaves e códigos não são tocados.
+- SQL: tudo pelo Entity Framework com parâmetros (conferido). Script: nada volta como HTML; app e web escapam tudo.
+
+PAINEL ADMIN
+- Abre bloqueado: pede a senha de novo e (se ligado) o código do app autenticador. Liberado 30 min sem uso, só naquela
+  sessão. 5 erros = 15 min bloqueado. Botão "Bloquear o painel".
+- Verificação em duas etapas (TOTP — Google/Microsoft Authenticator, Authy) em /admin › 🔐 Segurança (chave cifrada no banco).
+- Lista de redes permitidas opcional (Security__AdminAllowedIps__0=189.40.0.0/16).
+- 📜 Registro: toda ação que muda algo pelo painel (quem, o quê, quando, rede), guardado 1 ano.
+- Apagar relatórios de erro (também pelo app) exige o painel desbloqueado.
+
+LGPD
+- Data de nascimento obrigatória no cadastro (app e web) com idade mínima de 13 anos (Security:MinAge). Não aparece para ninguém.
+  Apps antigos sem o campo recebem "atualize o app" ao criar conta.
+- Baixar os meus dados (JSON): conta, perfil, visual, servidores, amizades, bloqueios, mensagens, DMs, pagamentos, sessões e registro de acesso.
+- Excluir a conta: apaga e-mail, nascimento, perfil, foto, visual, amizades, bloqueios, sessões e 2 etapas; tira dos servidores;
+  nome vira "excluido_N"; mensagens ficam como "usuário excluído"; pagamentos e registro de acesso só pelo prazo legal.
+- Marco Civil (art. 15): IP completo + porta + horário de cada login/cadastro na tabela AccessLog por 6 meses (apagado sozinho).
+- Termos (revisão 2026-10-12b): base legal, prazos de guarda, compartilhamento (Tencent, Mercado Pago), direitos do art. 18,
+  ANPD e contato do controlador/encarregado (Legal__Controller, Legal__ContactEmail, Legal__DpoName no /etc/vyron.env).
+
+SERVIDOR
+- Tabelas novas (criadas sozinhas): UserSessions, AdminAudit, AccessLog. Colunas: Users.BirthDate, TotpSecretEnc,
+  TotpEnabled, FailedAdminUnlocks, AdminLockoutUntil.
+- Rotas: POST /api/auth/logout, GET/DELETE /api/auth/sessions, GET /api/auth/my-data, POST /api/auth/delete, GET /api/legal,
+  GET/POST /api/admin/lock, POST /api/admin/unlock, POST /api/admin/2fa/{setup,enable,disable}, GET /api/admin/audit.
+
+DEPOIS DO DEPLOY
+1. Entre no /admin (vai pedir a senha de novo) › 🔐 Segurança › ligue a verificação em duas etapas.
+2. Preencha no /etc/vyron.env: Legal__Controller, Legal__ContactEmail, Legal__DpoName (e reinicie o serviço).
+
+VERSÕES: app 6.2.0, servidor 6.2.0, web 6.2.0-web.

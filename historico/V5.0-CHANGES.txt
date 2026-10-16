@@ -1,0 +1,44 @@
+VYRON v5.0 - Servidor de voz proprio
+=====================================
+
+1) Salas de voz so de audio no servidor da VYRON (sem custo por minuto)
+   - Enquanto ninguem liga camera ou tela, a sala roda no servidor de midia proprio (LiveKit, na mesma VPS).
+   - Quem clica em camera ou tela: a sala inteira passa para o Tencent (modo video) e todos reconectam
+     sozinhos em 1-2 s, sem sair da sala (a lista lateral nao pisca). Sua camera/tela liga assim que entra.
+   - 20 s sem ninguem com camera/tela: a sala volta sozinha para o servidor proprio.
+   - Se o servidor de voz estiver fora do ar, salas novas usam o Tencent automaticamente.
+   - Apps antigos (v4.x) na sala: ela fica no Tencent ate esvaziar, para todos se ouvirem.
+
+2) Qualidade do audio
+   - Opus 40 kbps mono com DTX (quem esta calado quase nao gasta banda) e RED (copia do pacote anterior:
+     a voz nao "picota" com perda de pacotes).
+   - Anti-eco, anti-ruido e ganho automatico do WebRTC + supressao de ruido com IA (RNNoise), que roda no
+     seu computador: Configuracoes > Voz e video > "Supressao de ruido com IA (RNNoise)". Tambem vale nas DMs.
+   - Corte de sons de fundo (automatico ou manual), pressionar para falar, microfone/alto-falante e volumes
+     das Configuracoes valem tambem nas salas novas.
+   - Indicador de quem esta falando, de conexao ruim e de microfone/fone desligado em cada bloco.
+
+3) Volume e moderacao
+   - Botao direito em alguem (bloco da sala ou lista lateral): silenciar para voce e volume.
+   - Silenciar/ensurdecer/desconectar no servidor agora valem direto no servidor de midia
+     (mesmo um app modificado nao consegue falar ou ouvir).
+
+ATUALIZAR (servidor e app mudaram - TODOS precisam atualizar o app)
+   1. Servidor (o -Domain e obrigatorio: as salas proprias precisam de HTTPS/wss):
+      .\deploy-server.ps1 -Server root@177.153.68.22 -WithReleases -Domain vps71979.publiccloud.com.br
+      O script instala o LiveKit, gera as chaves em /etc/vyron.env, baixa as bibliotecas de voz
+      (versoes fixas, conferidas por hash) e configura o Caddy.
+   2. Painel do provedor da VPS: liberar 7881/TCP e 7882/UDP (o ufw o script ja libera).
+   3. App:
+      .\publish-release.ps1 -Version 5.0.0 -NoObfuscate
+
+CONFERIR NO SERVIDOR
+   sudo systemctl status livekit         (ativo)
+   curl -s http://127.0.0.1:7880         (responde OK)
+   ls /opt/vyron/Vendor                   (livekit-client.umd.js, rnnoise-worklet.js, rnnoise*.wasm, VERSION)
+
+Testado aqui: a pagina da sala com um LiveKit simulado (entrar, quem entra/sai, falando, volume,
+silenciar para voce, ensurdecer, pressionar para falar, moderacao, tirar e devolver a voz, menu,
+pedido de camera/tela, falha de conexao) e de novo as chamadas de DM (P2P, camera, tela, som da tela).
+Nao deu para testar aqui: o LiveKit de verdade, a troca real entre os servidores e o Windows (precisam
+da VPS e do app compilado). Primeiro teste sugerido: duas contas numa sala, falar, depois ligar a camera.

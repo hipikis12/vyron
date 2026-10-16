@@ -1,0 +1,43 @@
+VYRON v6.11 — Servidor mais seguro e rápido: cópia no R2, monitoramento, miniaturas, limpeza e arrastar entre salas
+=====================================================================================================================
+
+CÓPIA FORA DAS VPS (CLOUDFLARE R2) E TESTE DE RESTAURAÇÃO — pronta para ligar
+- cluster.sh backup-r2 (nas VPS do banco e do servidor): pede Account ID, chave e bucket do R2 e configura o rclone.
+  Tudo é CRIPTOGRAFADO na VPS antes de sair (o R2 só vê arquivos embaralhados). A senha da criptografia é criada na
+  primeira VPS — guarde fora das VPS e digite a mesma na segunda.
+- O que vai para o R2: banco todo dia (30 dias), chaves/configurações (30 dias) e os anexos (espelho; os apagados
+  ficam 14 dias em uploads-old). Passo a passo: INFRA-3VPS.md → Backups.
+- cluster.sh backup-test [--remote]: restaura a última cópia num banco de teste (o de verdade não é tocado) e conta as
+  contas e mensagens; com --remote baixa a cópia do R2 e restaura essa. Roda sozinho todo mês (dia 5).
+
+MONITORAMENTO
+- /api/health: 200 = tudo ok, 503 = banco fora (para UptimeRobot ou Cloudflare Health Checks).
+- A cada 5 min o VYRON confere banco, disco (80% / 90%), cópias (atrasada, falhou, sem cópia externa, restauração não
+  testada há 40 dias) e VPS de voz. Os avisos aparecem no topo do painel /admin e vão por e-mail para os donos do site e
+  a função Técnico (no máximo 1 por problema a cada 6 h). O painel mostra a situação das cópias e da limpeza.
+- Para valer em quem já tem as 3 VPS: rode a versão nova do cluster.sh — "sudo bash cluster.sh db" no banco e
+  "sudo bash cluster.sh app" no servidor (reescreve os scripts de cópia; não apaga nada).
+
+VELOCIDADE
+- Respostas compactadas (Brotli/Gzip) — menos dados entre o servidor e o túnel, e para quem acessa direto.
+  (O login e o tempo real não são compactados, por segurança.)
+- Scripts e estilos com versão no endereço ficam guardados no navegador por 1 ano (antes: 1 hora).
+- Imagens do chat: a conversa mostra uma miniatura WebP leve (até 720 px, sem dados de GPS/câmera); a original só
+  baixa ao abrir. Vale para as imagens antigas também (a miniatura é feita na primeira vez). GIF continua animado.
+
+ESPAÇO EM DISCO
+- Limpeza automática diária: arquivos que nenhuma mensagem usa mais, miniaturas de imagens apagadas e relatórios de erro
+  com mais de 90 dias. Trava de segurança: se a conta parecer errada, não apaga nada.
+- Espaço de arquivos por servidor, pelo plano do DONO: Grátis 2 GB, Premium 20 GB (ajuste em /admin → Planos;
+  0 = sem limite). Mensagens diretas não contam. O uso aparece em Configurações do servidor → Visão geral.
+
+SALAS DE VOZ
+- A sala Ausente fica sempre por último (app e web; na web com a lua 🌙).
+- Arrastar entre salas: arraste o seu nome para outra sala para trocar de sala; quem tem "Moderar voz" (donos e
+  administradores) arrasta os outros — o servidor confere a permissão e o cargo. A sala de destino fica destacada.
+  No celular (web): segure o nome e arraste.
+
+VERSÕES
+- Servidor 6.11.0 • web 6.11.0-web • app para Windows 6.11.0 • cluster.sh 6.11.0.
+- Pacote novo no servidor: SixLabors.ImageSharp 3.1.12 (miniaturas). Licença gratuita para projetos e empresas com
+  receita abaixo de US$ 1 milhão por ano.

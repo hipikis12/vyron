@@ -1,0 +1,46 @@
+# v6.18 — Compilação automática: a cada envio para o GitHub (ou pelo botão "Run workflow"), compila o servidor e o app
+# para Windows e confere os arquivos da versão web. Um erro de compilação aparece aqui (em vermelho) antes de chegar a você.
+name: Compilar VYRON
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  servidor-e-app:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - name: Servidor (ASP.NET Core)
+        run: dotnet build VYRON.Server/VYRON.Server.csproj -c Release -nologo
+      - name: App para Windows
+        run: dotnet build VYRON/VYRON.csproj -c Release -p:Platform=x64 -nologo
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Sintaxe dos scripts da web, do painel e das páginas do app
+        shell: bash
+        run: |
+          set -e
+          for f in $(git ls-files 'VYRON.Server/wwwroot/**/*.js'); do node --check "$f"; done
+          echo "scripts ok"
+          # v6.21: o áudio do chat é o mesmo arquivo na web e no app para Windows
+          cmp VYRON.Server/wwwroot/shared/voicemsg.js VYRON/Web/voicemsg.js || { echo "::error::VYRON/Web/voicemsg.js ficou diferente de VYRON.Server/wwwroot/shared/voicemsg.js (copie um sobre o outro)"; exit 1; }
+      - name: Scripts de instalação (bash)
+        shell: bash
+        run: for f in $(git ls-files 'deploy/*.sh' 'VYRON.Server/deploy/*.sh' '*.sh'); do bash -n "$f"; done

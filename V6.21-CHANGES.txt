@@ -1,0 +1,28 @@
+VYRON v6.21 — Mensagem de áudio e áudio temporário
+
+MENSAGEM DE ÁUDIO (canais e DMs, app para Windows e versão web/celular)
+- Botão 🎙 no campo de mensagem. Abre a barra de gravação: tempo, nível do microfone, 🗑 cancelar (Esc) e ➤ enviar (Enter).
+- Na própria barra, ANTES de enviar, o botão "⏱ Temporário" decide se o áudio é temporário.
+- Na conversa: botão de tocar, ondas do áudio (clique para pular para um ponto), tempo e velocidade 1× / 1,5× / 2×.
+  Tocar outro áudio para o que estava tocando.
+- Até 15 minutos por áudio. Gravado em Opus (~4 MB em 15 min). Conta no limite de arquivos do plano e no espaço do servidor.
+
+ÁUDIO TEMPORÁRIO ("ouvir uma vez")
+- Cada pessoa ouve uma vez; depois some para ela ("você já ouviu"). Quem enviou não ouve de novo.
+- DM: assim que a outra pessoa ouve, o arquivo é apagado do servidor. Quem enviou vê "ouvido ✓" na hora.
+- Canal: cada pessoa ouve uma vez; quem enviou vê "ouvido por N ✓". O arquivo some em 14 dias (ou antes, se a mensagem
+  temporária escolhida for menor).
+- O servidor garante: o áudio temporário não sai pelo download comum nem pela miniatura, só pelo "ouvir" (uma vez por
+  pessoa, até com dois cliques ao mesmo tempo). Trocar de conversa no meio do áudio temporário conta como ouvido.
+- Ninguém impede alguém de gravar o som do PC enquanto ouve — como em qualquer app de mensagens.
+
+TÉCNICO
+- Servidor: tipo de mensagem "Voice"; anexos ganham DurationMs, Waveform, Once e Gone; tabela VoiceListens (quem ouviu).
+  Novo: POST /api/files/{id}/listen. Evento "VoiceHeard" para quem está com a conversa aberta.
+  Os campos novos são criados sozinhos ao iniciar (SQLite e PostgreSQL).
+- O mesmo voicemsg.js na web (wwwroot/shared) e no app (VYRON/Web, embutido na página do chat). A compilação do GitHub
+  confere que as duas cópias são iguais.
+- App: a página do chat pode usar o microfone (só ela). Tipos de áudio do iPhone (audio/mp4, aac) aceitos.
+
+VERSÕES
+- App para Windows 6.21.0 • servidor 6.21.0 • web 6.21.0-web.

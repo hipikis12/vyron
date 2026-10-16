@@ -1,0 +1,10 @@
+TRTCChat v2.7 - Unified Voice/Video + Modern Forms
+
+- Voice/video rooms now open inside the central ChatHomeForm content area.
+- Reuses the existing TRTC MainForm engine as an embedded borderless child form (TopLevel=false), avoiding a risky TRTC rewrite.
+- Returning to a text channel closes the embedded voice room and restores chat/composer.
+- Modernized login/register form with dark card layout, password visibility toggle, inline validation/status and busy state.
+- New reusable ModernPromptDialog.
+- New ChannelCreateDialog combines channel name, Text/Voice type and private-channel choice in one modern modal.
+- Existing v2.6 features remain: servers/channels, administration, invites, friends/DMs, presence, rich chat, YouTube, code viewer, uploads and TRTC.
+- Compile compatibility retained: net8.0-windows, C# 12, System.Net.Http/System.IO imports and WPF aliases in TRTCVideoRender.

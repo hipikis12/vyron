@@ -1,0 +1,405 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.ResponseCompression;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+using Vyron.Server.Data;
+using Vyron.Server.Hubs;
+using Vyron.Server.Services;
+
+// v6.4: no PostgreSQL as datas continuam como no SQLite (sem fuso; o VYRON grava tudo em UTC)
+AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+var b = WebApplication.CreateBuilder(args);
+// v6.4: cópia única do SQLite para o PostgreSQL (mudança para as 3 VPS) — roda e sai, sem abrir o servidor
+if (args.Length >= 2 && args[0] == "--migrate-sqlite-to-postgres")
+{
+    Environment.ExitCode = await SqliteToPostgres.RunAsync(args[1], b.Configuration, args.Contains("--force"));
+    return;
+}
+b.WebHost.ConfigureKestrel(o => o.AddServerHeader = false);   // v6.2: não anuncia o servidor ("Server: Kestrel")
+Directory.CreateDirectory("Data");
+Directory.CreateDirectory(b.Configuration["Storage:Root"] ?? "Uploads");
+
+// ── v3.5: chave do JWT ─────────────────────────────────────────
+// Se o appsettings ainda tem a chave de exemplo, gera uma aleatória (64 bytes) e guarda em Data/jwt.key.
+// Em produção você também pode passar pela variável de ambiente Jwt__Key.
+var jwtKey = b.Configuration["Jwt:Key"] ?? "";
+if (jwtKey.Length < 32 || jwtKey.StartsWith("CHANGE-ME", StringComparison.OrdinalIgnoreCase))
+{
+    var keyFile = Path.Combine("Data", "jwt.key");
+    if (!File.Exists(keyFile))
+    {
+        File.WriteAllText(keyFile, Convert.ToBase64String(RandomNumberGenerator.GetBytes(64)));
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(keyFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    }
+    jwtKey = File.ReadAllText(keyFile).Trim();
+}
+JwtService.SigningKey = jwtKey;
+
+b.Services.AddDbContext<AppDbContext>(o => DbSetup.Configure(o, b.Configuration));   // v6.4: SQLite (padrão) ou PostgreSQL (Database__Provider=postgres)
+b.Services.AddScoped<JwtService>();
+b.Services.AddScoped<ServerPermissionService>();
+b.Services.AddScoped<TrtcUserSigService>();
+b.Services.AddScoped<MessageExtras>();
+b.Services.AddScoped<ServerEvents>();
+b.Services.AddScoped<AuditLog>();
+b.Services.AddScoped<Membership>();   // v5.6.1: perder acesso tira dos canais/voz; excluir canal apaga o conteúdo
+b.Services.AddSingleton<SiteConfig>();
+b.Services.AddSingleton<SecretBox>();   // v6.0: segredos cifrados no banco (Data/secrets.key)
+b.Services.AddSingleton<PlanConfig>();  // v6.0: planos Grátis / Premium / servidor com Tencent próprio
+b.Services.AddScoped<Entitlements>();
+b.Services.AddHttpClient("mercadopago", c => { c.BaseAddress = new Uri("https://api.mercadopago.com/"); c.Timeout = TimeSpan.FromSeconds(20); });
+b.Services.AddHttpClient("tencentapi", c => c.Timeout = TimeSpan.FromSeconds(20));
+b.Services.AddSingleton<TrtcUsage>();   // v6.0: minutos do Tencent (contagem própria + API oficial)
+b.Services.AddHostedService(sp => sp.GetRequiredService<TrtcUsage>());
+b.Services.AddSingleton<UsageMonitor>();   // v5.11: uso das VPS e troca automática para o Tencent perto do limite
+b.Services.AddHostedService(sp => sp.GetRequiredService<UsageMonitor>());   // v5.10: configurações do site pelo painel (limites de envio, servidor de voz)
+b.Services.AddSingleton<LiveKitService>();   // v5.0: salas de voz no servidor de mídia próprio
+b.Services.AddHostedService<AfkMover>();   // v5.2: sala Ausente
+b.Services.AddHostedService<VoiceSync>();   // v5.9.2: estado das salas sobrevive ao reinício + ninguém fica em sala partida
+b.Services.AddHostedService<VoiceRoomGuard>();   // v5.3: ninguém fica ouvindo escondido nas salas do LiveKit
+b.Services.AddHostedService<MediaNodeWatch>();   // v6.5: várias VPS de voz — a que cair passa as salas para outra
+b.Services.AddHostedService<MessageExpiry>();   // v5.5: mensagens temporárias
+// v5.6: relatórios de erro (apps, páginas e o próprio servidor) gravados na tabela ErrorReports
+b.Services.AddScoped<WebhookPoster>();   // v5.7: avisos de outros sistemas e respostas de bots no canal
+b.Services.AddSingleton<OutgoingBots>();   // v5.7: comandos (!algo) enviados para bots externos
+b.Services.AddHostedService(sp => sp.GetRequiredService<OutgoingBots>());
+b.Services.AddSingleton<ErrorSink>();
+b.Services.AddHostedService(sp => sp.GetRequiredService<ErrorSink>());
+b.Logging.AddProvider(new ErrorSinkLoggerProvider());
+// v6.18: o servidor gravava no log CADA consulta ao banco ("Executed DbCommand") — gastava processador e disco e escondia o que
+// importa. Agora só avisos e erros do banco (vale mesmo se um appsettings antigo na VPS pedir mais).
+b.Logging.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.Warning);
+b.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
+b.Services.AddHostedService<SessionJanitor>();
+b.Services.AddSingleton<HealthWatch>();             // v6.11: monitoramento (banco, disco, cópias, VPS de voz) → painel e e-mail
+b.Services.AddHostedService(sp => sp.GetRequiredService<HealthWatch>());
+b.Services.AddSingleton<StorageJanitor>();          // v6.11: limpeza diária de arquivos sem uso
+b.Services.AddHostedService(sp => sp.GetRequiredService<StorageJanitor>());
+// v6.11: respostas compactadas (Brotli/Gzip): listas de mensagens e páginas 3 a 5 vezes menores
+b.Services.AddResponseCompression(o =>
+{
+    o.EnableForHttps = true;
+    o.Providers.Add<BrotliCompressionProvider>(); o.Providers.Add<GzipCompressionProvider>();
+    o.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(new[] { "application/manifest+json", "image/svg+xml" });
+});
+b.Services.Configure<BrotliCompressionProviderOptions>(o => o.Level = System.IO.Compression.CompressionLevel.Fastest);
+b.Services.Configure<GzipCompressionProviderOptions>(o => o.Level = System.IO.Compression.CompressionLevel.Fastest);
+b.Services.AddSingleton<WordFilter>();          // v6.3: filtro de palavras (global + por servidor), em memória
+b.Services.AddScoped<ModerationService>();      // v6.3: denúncias
+b.Services.AddSingleton<ModerationConfig>();    // v6.3 passo 3: pontos e escada do VYRON (Data/moderation.json)
+b.Services.AddScoped<Discipline>();             // v6.3 passo 3: silenciar, suspender, pontos
+b.Services.AddScoped<Wellbeing>();
+b.Services.AddSingleton<AiModeration>();            // v6.3 passo 5: moderação por IA (fila em segundo plano)
+b.Services.AddHostedService(sp => sp.GetRequiredService<AiModeration>());
+b.Services.AddSingleton<Mailer>();                  // v6.4: e-mail (esqueci a senha) pelo Postfix local ou um serviço de envio
+b.Services.AddSingleton<SiteOps>();                 // v6.3: manutenção e avisos gerais (Data/site-ops.json)
+b.Services.AddScoped<VyronInbox>();                 // v6.3: mensagens do VYRON (caixa na barra de servidores)              // v6.3 passo 4: acolhimento (risco de suicídio/autolesão — nunca pune)
+b.Services.AddControllers(o => o.Filters.Add<InputSanitizer>());   // v6.2: tira caracteres de controle e de direção do texto
+b.Services.AddSignalR(o =>
+{
+    o.MaximumReceiveMessageSize = 64 * 1024;        // nada legítimo pelo hub passa disso
+    o.EnableDetailedErrors = b.Environment.IsDevelopment();
+    Microsoft.AspNetCore.SignalR.HubOptionsExtensions.AddFilter(o, new ErrorCaptureHubFilter());   // v5.6: erros inesperados nos métodos do tempo real viram relatório
+    Microsoft.AspNetCore.SignalR.HubOptionsExtensions.AddFilter(o, new HubRateLimitFilter());     // v6.2: limite de chamadas por conexão
+});
+
+b.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
+{
+    o.TokenValidationParameters = new()
+    {
+        ValidateIssuer = true, ValidateAudience = true, ValidateLifetime = true, ValidateIssuerSigningKey = true,
+        ValidIssuer = b.Configuration["Jwt:Issuer"], ValidAudience = b.Configuration["Jwt:Audience"],
+        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
+        ClockSkew = TimeSpan.FromMinutes(1)
+    };
+    o.Events = new JwtBearerEvents
+    {
+        OnMessageReceived = c =>
+        {
+            var t = c.Request.Query["access_token"];
+            if (!string.IsNullOrEmpty(t) && c.HttpContext.Request.Path.StartsWithSegments("/hubs/chat")) { c.Token = t; return Task.CompletedTask; }
+            // v6.2: versão web — o token fica num cookie HttpOnly (o JavaScript da página não enxerga)
+            if (string.IsNullOrEmpty(c.Request.Headers.Authorization) && Sessions.ReadCookie(c.Request) is string ck)
+            {
+                // tempo real: só aceita o cookie vindo de uma página do próprio site (sem isso, outro site abriria a conexão em seu nome)
+                if (c.Request.Path.StartsWithSegments("/hubs") && !Sessions.SameOrigin(c.Request)) return Task.CompletedTask;
+                c.Token = ck;
+                c.HttpContext.Items[Sessions.CookieAuthItem] = true;
+            }
+            return Task.CompletedTask;
+        },
+        // v3.5: token de antes da troca de senha / "sair de todos" / conta desativada não vale mais
+        OnTokenValidated = async c =>
+        {
+            var id = c.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+            var tv = c.Principal?.FindFirstValue("tv");
+            if (!int.TryParse(id, out var uid) || !int.TryParse(tv ?? "0", out var version)) { c.Fail("Token inválido."); return; }
+            var db = c.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+            if (!await SecurityPolicy.TokenIsCurrent(db, uid, version)) { c.Fail("Sessão encerrada."); return; }
+            // v6.2: a sessão (aparelho) foi encerrada pela pessoa ou venceu
+            if (c.Principal?.FindFirstValue(Sessions.Claim) is string sid && !await Sessions.IsActive(db, sid, uid)) c.Fail("Sessão encerrada.");
+        }
+    };
+});
+b.Services.AddAuthorization();
+
+// ── v3.5: limite de requisições (anti força bruta e anti spam) ──
+static string ClientIp(HttpContext c) => c.Connection.RemoteIpAddress?.ToString() ?? "desconhecido";
+static string UserOrIp(HttpContext c) => c.User.FindFirstValue(ClaimTypes.NameIdentifier) is string u ? "u" + u : "ip" + ClientIp(c);
+b.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.OnRejected = async (ctx, ct) =>
+    {
+        ctx.HttpContext.Response.ContentType = "text/plain; charset=utf-8";
+        if (ctx.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retry)) ctx.HttpContext.Response.Headers.RetryAfter = ((int)retry.TotalSeconds).ToString();
+        await ctx.HttpContext.Response.WriteAsync("Você está indo rápido demais. Espere alguns segundos e tente de novo.", ct);
+    };
+    // geral: 600 requisições por minuto por usuário (ou IP)
+    o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(c =>
+        RateLimitPartition.GetFixedWindowLimiter(UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
+    // login/cadastro: 10 por minuto por IP
+    o.AddPolicy("auth", c => RateLimitPartition.GetFixedWindowLimiter(ClientIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+    // v6.2: contas novas por IP por dia (anti robôs criando contas em massa) — Security:RegistrationsPerIpPerDay
+    var regPerDay = Math.Clamp(b.Configuration.GetValue<int?>("Security:RegistrationsPerIpPerDay") ?? 5, 1, 1000);
+    o.AddPolicy("register", c => RateLimitPartition.GetFixedWindowLimiter("reg:" + ClientIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = regPerDay, Window = TimeSpan.FromDays(1) }));
+    // v6.2: painel admin (por usuário) e o desbloqueio dele (por IP)
+    o.AddPolicy("admin", c => RateLimitPartition.GetFixedWindowLimiter("adm:" + UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 240, Window = TimeSpan.FromMinutes(1) }));
+    o.AddPolicy("unlock", c => RateLimitPartition.GetFixedWindowLimiter("unl:" + ClientIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(5) }));
+    // v6.2: exportar os dados (pesado): 3 por hora por usuário
+    // v6.3: denúncias: 10 por hora por usuário (evita "denúncia em massa" como forma de assédio)
+    o.AddPolicy("forgot", c => RateLimitPartition.GetFixedWindowLimiter("fg:" + ClientIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(15) }));   // v6.4: esqueci a senha
+    o.AddPolicy("download", c => RateLimitPartition.GetFixedWindowLimiter("dl:" + ClientIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromHours(1) }));   // v6.4: baixar o instalador
+    o.AddPolicy("report", c => RateLimitPartition.GetFixedWindowLimiter("rep:" + UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromHours(1) }));
+    o.AddPolicy("export", c => RateLimitPartition.GetFixedWindowLimiter("exp:" + UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 3, Window = TimeSpan.FromHours(1) }));
+    // mensagens, reações, edições: 20 a cada 10 s por usuário (rajada curta, como o "slow down" do Discord)
+    o.AddPolicy("write", c => RateLimitPartition.GetSlidingWindowLimiter(UserOrIp(c), _ => new SlidingWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromSeconds(10), SegmentsPerWindow = 5 }));
+    // uploads: 30 por minuto por usuário
+    o.AddPolicy("upload", c => RateLimitPartition.GetFixedWindowLimiter(UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
+    // v6.18: pedaços dos envios grandes (8 MB cada; 600/min ≈ 80 MB/s — o limite real é o tamanho combinado no início)
+    o.AddPolicy("feedback", c => RateLimitPartition.GetFixedWindowLimiter(UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 8, Window = TimeSpan.FromMinutes(10) }));   // v6.18: fale com o VYRON
+    o.AddPolicy("chunk", c => RateLimitPartition.GetFixedWindowLimiter(UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
+    // v5.6: relatórios de erro dos apps: 30 por minuto por usuário (ou IP)
+    o.AddPolicy("diag", c => RateLimitPartition.GetFixedWindowLimiter(UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
+    o.AddPolicy("mp", c => RateLimitPartition.GetFixedWindowLimiter("mp:" + ClientIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));   // v6.0: avisos do Mercado Pago
+    // convites (ver/entrar): 20 por minuto por usuário — evita adivinhar códigos
+    // v5.7: URL pública dos webhooks: 30 avisos por minuto por webhook (o id vem na rota)
+    o.AddPolicy("webhook", c => RateLimitPartition.GetFixedWindowLimiter("wh:" + (c.Request.RouteValues.TryGetValue("id", out var whId) ? whId?.ToString() : ClientIp(c)), _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
+    o.AddPolicy("invite", c => RateLimitPartition.GetFixedWindowLimiter(UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
+});
+
+// atrás de Caddy/Nginx na mesma máquina: confia nos cabeçalhos X-Forwarded-* vindos do localhost
+// Proxy em OUTRA máquina/contêiner: liste o IP dele em Security:TrustedProxies (senão todos parecem vir do mesmo IP)
+b.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    foreach (var ip in b.Configuration.GetSection("Security:TrustedProxies").Get<string[]>() ?? Array.Empty<string>())
+        if (System.Net.IPAddress.TryParse(ip, out var addr)) o.KnownProxies.Add(addr);
+});
+
+var app = b.Build();
+VoiceModes.Init(app.Services);
+VoiceRooms.Init(app.Services);
+VoiceSeats.Init(app.Services);   // v5.9.2: compatibilidade entre versões nas salas de voz   // v5.6: saída das salas com tolerância para quedas de conexão
+// v6.4: Cloudflare Tunnel — a conexão chega do cloudflared (localhost) com o IP real em CF-Connecting-IP.
+// Só vale vindo do próprio servidor (o Caddy apaga esse cabeçalho de quem tenta mandar de fora).
+app.Use(async (c, next) =>
+{
+    var ip = c.Connection.RemoteIpAddress;
+    if (ip != null && System.Net.IPAddress.IsLoopback(ip) && c.Request.Headers["CF-Connecting-IP"].ToString() is { Length: > 0 } cf
+        && System.Net.IPAddress.TryParse(cf.Trim(), out var real))
+    {
+        c.Connection.RemoteIpAddress = real;
+        if (string.Equals(c.Request.Headers["X-Forwarded-Proto"].ToString(), "https", StringComparison.OrdinalIgnoreCase)) c.Request.Scheme = "https";
+        c.Request.Headers.Remove("X-Forwarded-For"); c.Request.Headers.Remove("X-Forwarded-Proto");   // já resolvido aqui
+    }
+    await next();
+});
+app.UseForwardedHeaders();
+// v6.11: compacta tudo menos login/senha (respostas com segredos não são compactadas: evita o ataque BREACH) e o tempo real
+app.UseWhen(c => !c.Request.Path.StartsWithSegments("/api/auth") && !c.Request.Path.StartsWithSegments("/api/password") && !c.Request.Path.StartsWithSegments("/hubs"),
+    a => a.UseResponseCompression());
+
+if (!app.Environment.IsDevelopment()) app.UseExceptionHandler(e => e.Run(async c =>
+{
+    // v5.6: o erro vai para os relatórios (com a rota), sem detalhes para quem chamou
+    var err = c.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerPathFeature>();
+    // v6.17: o banco piscou → resposta rápida "instabilidade, tente de novo" (503), sem relatório por pedido
+    if (DbGate.IsDbDown(err?.Error))
+    {
+        DbGate.Saw(err!.Error);
+        c.Response.StatusCode = 503; c.Response.ContentType = "text/plain; charset=utf-8";
+        c.Response.Headers.RetryAfter = "3"; c.Response.Headers.CacheControl = "no-store";
+        await c.Response.WriteAsync(DbGate.UserMessage);
+        return;
+    }
+    if (err?.Error != null)
+    {
+        int? uid = int.TryParse(c.User.FindFirstValue(ClaimTypes.NameIdentifier), out var u) ? u : null;
+        ErrorSink.Capture(err.Error, "http:" + c.Request.Method + " " + err.Path, null, uid);
+    }
+    c.Response.StatusCode = 500; c.Response.ContentType = "text/plain; charset=utf-8";
+    await c.Response.WriteAsync("Erro interno no servidor.");   // sem detalhes/stack trace para o cliente
+}));
+
+// v3.5: HTTPS direto no Kestrel (opcional; com proxy na frente, o proxy cuida do certificado)
+if (app.Configuration.GetValue<bool>("Security:HttpsRedirect")) { app.UseHsts(); app.UseHttpsRedirection(); }
+
+// v6.2: o servidor de mídia (LiveKit) pode estar em outro endereço/porta — só ele entra no connect-src além do próprio site
+// v6.5: todas as VPS de voz
+var mediaOrigins = string.Concat(app.Services.GetRequiredService<LiveKitService>().PublicOrigins().Distinct().Select(o => " " + o));
+
+// v3.5: cabeçalhos de segurança em todas as respostas
+app.Use(async (c, next) =>
+{
+    var h = c.Response.Headers;
+    h.XContentTypeOptions = "nosniff";
+    h.XFrameOptions = "DENY";
+    h["Referrer-Policy"] = "no-referrer";
+    h["Cross-Origin-Resource-Policy"] = "same-site";
+    // v6.2: mais cabeçalhos — janela isolada de outros sites, recursos do navegador só os que usamos, Flash/PDF antigos sem acesso
+    h["Cross-Origin-Opener-Policy"] = "same-origin";
+    h["Permissions-Policy"] = "camera=(self), microphone=(self), display-capture=(self), fullscreen=(self), autoplay=(self), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), magnetometer=(), gyroscope=(), accelerometer=()";
+    h["X-Permitted-Cross-Domain-Policies"] = "none";
+    if (c.Request.IsHttps) h.StrictTransportSecurity = "max-age=31536000; includeSubDomains";   // atrás do Caddy: vale pelo X-Forwarded-Proto
+    var path = c.Request.Path;
+    if (path.StartsWithSegments("/api") || path.StartsWithSegments("/hubs")) h.CacheControl = "no-store";   // respostas com dados pessoais não ficam em cache
+    // v5.8: versão web (/app) e painel (/admin): só scripts e estilos do próprio servidor, tempo real no mesmo endereço
+    bool page = path.StartsWithSegments("/app") || path.StartsWithSegments("/admin") || path.StartsWithSegments("/shared")
+        || path.StartsWithSegments("/termos") || path.StartsWithSegments("/ajuda") || path.StartsWithSegments("/baixar");   // v5.9: termos e ajuda; v6.4: página de download
+    h.ContentSecurityPolicy = page
+        ? PageCsp(c.Request.IsHttps, mediaOrigins)
+        : "default-src 'none'; img-src 'self'; media-src 'self'; frame-ancestors 'none'";
+    if (path.StartsWithSegments("/admin")) h["X-Robots-Tag"] = "noindex, nofollow";
+    await next();
+});
+
+// v6.2: página "não encontrado" no estilo do VYRON para quem abre um endereço errado no navegador (a API continua respondendo só 404)
+app.UseStatusCodePages(async ctx =>
+{
+    var c = ctx.HttpContext; var p = c.Request.Path;
+    if (c.Response.StatusCode != 404 || !HttpMethods.IsGet(c.Request.Method)) return;
+    if (p.StartsWithSegments("/api") || p.StartsWithSegments("/hubs") || p.StartsWithSegments("/media") || p.StartsWithSegments("/updates") || p.StartsWithSegments("/vendor")) return;
+    if (!c.Request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase)) return;
+    var file = Path.Combine(app.Environment.WebRootPath ?? "wwwroot", "404.html");
+    if (!File.Exists(file)) return;
+    c.Response.ContentType = "text/html; charset=utf-8";
+    c.Response.Headers.CacheControl = "no-store";
+    c.Response.Headers.ContentSecurityPolicy = PageCsp(c.Request.IsHttps, mediaOrigins);
+    c.Response.Headers["X-Robots-Tag"] = "noindex";
+    await c.Response.SendFileAsync(file);
+});
+
+// v6.11: "está tudo ok?" para um monitor de fora (UptimeRobot, Cloudflare Health Checks): 200 = ok, 503 = banco fora.
+// Sem detalhes internos; guarda a resposta por 10 s (ninguém derruba o banco chamando isto sem parar).
+(DateTime At, bool Ok, object Body) healthCache = (DateTime.MinValue, false, new object());
+app.MapGet("/api/health", async (HttpContext c, AppDbContext db, LiveKitService lk) =>
+{
+    if (DateTime.UtcNow - healthCache.At > TimeSpan.FromSeconds(10))
+    {
+        var (ok, body) = await HealthWatch.Probe(db, lk, c.RequestAborted);
+        healthCache = (DateTime.UtcNow, ok, body);
+    }
+    c.Response.Headers.CacheControl = "no-store";
+    return Results.Json(healthCache.Body, statusCode: healthCache.Ok ? 200 : 503);
+}).AllowAnonymous();
+
+// v6.2: como avisar sobre falhas de segurança (padrão RFC 9116)
+app.MapGet("/.well-known/security.txt", (HttpContext c) =>
+{
+    var contact = (app.Configuration["Legal:SecurityContact"] ?? app.Configuration["Legal:ContactEmail"] ?? "").Trim();
+    var site = $"{c.Request.Scheme}://{c.Request.Host}";
+    var lines = new List<string>
+    {
+        "Contact: " + (contact.Length == 0 ? site + "/termos/#lei" : contact.Contains(':') ? contact : "mailto:" + contact),
+        "Expires: " + DateTime.UtcNow.Date.AddYears(1).ToString("yyyy-MM-dd'T'00:00:00.000'Z'"),
+        "Preferred-Languages: pt, en",
+        "Policy: " + site + "/termos/#seguranca",
+        "Canonical: " + site + "/.well-known/security.txt"
+    };
+    return Results.Text(string.Join("\n", lines) + "\n", "text/plain; charset=utf-8");
+});
+
+// v6.2: versão web com sessão em cookie — pedido que muda algo precisa vir das nossas páginas (anti-CSRF).
+// O cookie já é SameSite=Strict; além disso exigimos o cabeçalho X-Vyron-Version (outro site não consegue mandá-lo sem permissão de CORS,
+// que não damos) e, se o navegador informar a origem, ela tem de ser este site.
+static bool UnsafeMethod(string m) => !(HttpMethods.IsGet(m) || HttpMethods.IsHead(m) || HttpMethods.IsOptions(m));
+
+
+// v5.8: versão web em /app e painel de administração em /admin (arquivos em wwwroot); "/" leva para a versão web
+app.MapGet("/", () => Results.Redirect("/app/"));
+app.UseDefaultFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = c =>
+    {
+        // páginas sempre conferem se há versão nova; scripts/estilos têm ?v= no endereço
+        // v6.7: o service worker e o manifest da versão instalável também conferem sempre
+        // v6.11: com ?v= no endereço o arquivo nunca muda → o navegador guarda por 1 ano sem nem perguntar
+        c.Context.Response.Headers.CacheControl = c.File.Name.EndsWith(".html", StringComparison.OrdinalIgnoreCase) || c.File.Name is "sw.js" or "manifest.json" ? "no-cache"
+            : c.Context.Request.Query.ContainsKey("v") ? "public, max-age=31536000, immutable" : "public, max-age=3600";
+    }
+});
+
+// v3.4: pasta das atualizações do app (gerada pelo "vpk pack" do Velopack) servida em /updates
+var releases = Path.GetFullPath(b.Configuration["Updates:Root"] ?? "Releases"); Directory.CreateDirectory(releases);
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(releases), RequestPath = "/updates",
+    ServeUnknownFileTypes = true, DefaultContentType = "application/octet-stream",
+    OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache"
+});
+
+app.UseAuthentication();
+app.Use(async (c, next) =>
+{
+    if (c.Items.ContainsKey(Sessions.CookieAuthItem) && UnsafeMethod(c.Request.Method) &&
+        (string.IsNullOrEmpty(c.Request.Headers["X-Vyron-Version"]) || !Sessions.SameOrigin(c.Request)))
+    {
+        c.Response.StatusCode = 403; c.Response.ContentType = "text/plain; charset=utf-8";
+        await c.Response.WriteAsync("Pedido recusado (origem não confere). Recarregue a página.");
+        return;
+    }
+    await next();
+});
+// v6.3: manutenção — a API e o tempo real só atendem a equipe (web e app mostram a tela "Em manutenção")
+app.Use(async (c, next) =>
+{
+    var ops = c.RequestServices.GetRequiredService<SiteOps>();
+    if (await ops.Blocks(c)) { await ops.Write503(c); return; }
+    await next();
+});
+app.UseRateLimiter();
+app.UseAuthorization();
+app.MapControllers();
+app.MapHub<ChatHub>("/hubs/chat", o => o.CloseOnAuthenticationExpiration = true);   // token venceu → conexão fecha
+
+using (var s = app.Services.CreateScope())
+{
+    var db = s.ServiceProvider.GetRequiredService<AppDbContext>();
+    await DbSetup.InitAsync(db, app.Logger);   // v6.4: SQLite ou PostgreSQL (cria o que falta, nunca apaga)
+    await TencentServers.Refresh(db, app.Services.GetRequiredService<PlanConfig>().Current.ServerTencentEnabled);   // v6.0
+    // v6.3: lista global inicial do filtro (só na primeira vez; depois o admin cuida pelo painel)
+    var seeded = Path.Combine("Data", "filter.seeded");
+    if (!File.Exists(seeded))
+    {
+        if (!await db.FilterRules.AnyAsync(x => x.ServerId == null)) await Vyron.Server.Controllers.AdminModerationController.Seed(db, 0);
+        File.WriteAllText(seeded, DateTime.UtcNow.ToString("O"));
+    }
+}
+app.Run();
+
+// v6.2: CSP das páginas (web, painel, termos, ajuda, 404): tempo real só no mesmo endereço; em HTTPS, nada carrega por http
+// v6.16: + endereços do Tencent (salas no modo vídeo pela web: sinalização, agendamento e relatórios do SDK);
+// scripts blob: = processadores de áudio que o SDK cria na hora (só quem já roda script no site cria um blob)
+static string TencentOrigins() => " https://*.rtc-web.com wss://*.rtc-web.com https://*.rtc-web.io wss://*.rtc-web.io https://*.tencentcloud.com wss://*.tencentcloud.com" +
+    " https://*.tencent-cloud.com wss://*.tencent-cloud.com https://*.qcloud.com wss://*.qcloud.com https://*.qq.com wss://*.qq.com https://*.my-imcloud.com wss://*.my-imcloud.com https://*.trtc.io wss://*.trtc.io";
+static string PageCsp(bool https, string mediaOrigins) =>
+    "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'" + mediaOrigins + TencentOrigins() + "; " +
+    "font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; worker-src 'self' blob:" + (https ? "; upgrade-insecure-requests" : "");

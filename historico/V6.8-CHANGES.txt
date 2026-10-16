@@ -1,0 +1,26 @@
+VYRON v6.8 — Vídeo no celular: chamadas de DM na web, tela cheia e câmera da frente/traseira
+============================================================================================
+
+CHAMADA DE VOZ E VÍDEO POR DM NA WEB (e no celular)
+- Botões 📞 (voz) e 🎥 (vídeo) no topo da conversa. Mesmo jeito do app para Windows (P2P, sinais pelo servidor, IP
+  oculto para quem não é amigo ou com "ocultar meu IP"), então funciona web ↔ web e web ↔ app.
+- "Está te ligando": atender só com voz, atender com vídeo ou recusar (quem ligou vê "recusou"). Toque com som e
+  vibração; aviso do navegador se a aba estiver em segundo plano.
+- Tela da chamada: o vídeo de quem está do outro lado ocupa a tela; a sua câmera fica num canto (arraste; ⇄ troca de
+  lugar); 🔄 frente/traseira; botões somem sozinhos (um toque mostra; no PC, mexer o mouse); dois toques = preencher a
+  tela ↔ ver inteiro; ⛶ tela cheia; ⌄ minimiza para um cartão no canto e você continua usando o VYRON.
+- No PC (navegador): também dá para compartilhar a tela na chamada de DM (com o som da aba/janela, quando o
+  navegador oferece).
+- Entrar numa chamada tira você da sala de voz em que estava (como no app).
+
+SALAS DE VOZ NO CELULAR
+- Quando alguém liga a câmera ou transmite a tela, o primeiro vídeo ocupa a tela toda e os outros ficam numa faixa
+  embaixo — toque num deles para trocar. ⊞ volta para a grade. Controles por cima do vídeo, somem sozinhos.
+- 🔄 troca a câmera (frente ↔ traseira no celular; a próxima webcam no PC) sem sair da sala; a traseira não espelha.
+- ⛶ tela cheia (Android/PC; no iPhone, use o VYRON instalado na Tela de Início).
+- No PC, o "dois cliques" na tela grande continua; agora quem não está em foco aparece numa faixa (antes sumia).
+- A tela do celular não apaga enquanto você está numa sala ou chamada.
+- No celular o botão de transmitir a tela não aparece (o sistema não deixa).
+
+VERSÕES
+- Servidor 6.8.0 • web 6.8.0-web • app para Windows sem mudança (6.7.0).

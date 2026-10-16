@@ -1,0 +1,24 @@
+TRTCChat v3.7 — Instalador assinado (assinatura de código)
+==========================================================
+
+- publish-release.ps1 agora assina o instalador e o app:
+    -CertThumbprint <thumbprint>   certificado no Windows (token USB ou nuvem: SimplySign, eSigner...)
+    -PfxPath <arquivo.pfx>         só para teste (senha em TRTC_SIGN_PFX_PASSWORD)
+    -AzureMetadata <json>          Azure Artifact Signing
+  Assina Setup.exe, Update.exe, o .exe e as DLLs do app com SHA-256 e carimbo de tempo (/tr);
+  arquivos que já vêm assinados (Microsoft, Tencent) não são mexidos.
+- O script confere o certificado antes (existe, não venceu, é de assinatura de código) e a assinatura
+  do Setup.exe no fim (Get-AuthenticodeSignature). Sem certificado, avisa que sai "Editor desconhecido".
+- Correção: o vpk agora é instalado na MESMA versão do pacote Velopack usado pelo app
+  (lida do obj\project.assets.json), como o Velopack recomenda — versões diferentes podem quebrar o pack.
+- create-test-certificate.ps1: cria um certificado de TESTE para experimentar o fluxo sem comprar nada.
+- ASSINATURA.md: qual certificado comprar morando no Brasil, como instalar, achar o thumbprint,
+  testar, SmartScreen (reputação) e cuidados com a chave.
+- Versão do app: 3.7.0.
+
+Não foi executado aqui (precisa de Windows); rode e me mande qualquer erro.
+
+v3.7.2
+- Correção: os scripts .ps1 agora são salvos em UTF-8 com BOM. O Windows PowerShell 5.1 lia como ANSI
+  e os acentos/travessões quebravam o script ("A cadeia de caracteres não tem o terminador").
+- Inclui deploy-server.ps1, deploy/server-setup.sh e DEPLOY.md (envio do servidor para o Ubuntu por SSH).

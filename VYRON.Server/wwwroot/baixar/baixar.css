@@ -1,0 +1,29 @@
+.dl{max-width:980px;margin:0 auto;padding:28px 20px 60px}
+.dl .hero{text-align:center;padding:30px 0 26px}
+.dl .big-logo{width:132px;height:132px;filter:drop-shadow(0 12px 40px rgba(229,34,46,.35))}
+.dl h1{font-size:34px;margin:14px 0 8px;color:var(--text)}
+.dl .lead{max-width:620px;margin:0 auto 22px;color:var(--int);font-size:16px;line-height:1.5}
+.dl .dl-btn{display:inline-flex;align-items:center;justify-content:center;font-size:17px;height:52px;padding:0 30px;border-radius:12px;text-decoration:none}
+.dl .dl-btn.off{opacity:.5;pointer-events:none}
+.dl .meta{margin:12px 0 4px;color:var(--text)}
+.dl .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:12px 0 16px}
+.dl .card{background:var(--bg-2,#16171b);border:1px solid var(--sep);border-radius:14px;padding:18px 20px}
+.dl .card h2{font-size:17px;margin:0 0 10px;color:var(--text)}
+.dl ul.plain{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8px;line-height:1.45}
+.dl .hash{display:flex;gap:8px;align-items:center;background:#0e0f12;border:1px solid var(--sep);border-radius:8px;padding:8px 10px}
+.dl .hash code{flex:1;font-family:Consolas,monospace;font-size:12px;word-break:break-all;color:var(--text)}
+.dl pre.cmd{background:#0e0f12;border:1px solid var(--sep);border-radius:8px;padding:8px 10px;font-size:12px;overflow-x:auto;white-space:pre-wrap;word-break:break-all}
+.dl .steps ol{margin:0 0 10px;padding-left:20px;line-height:1.55}
+@media (max-width:760px){.dl .grid2{grid-template-columns:1fr}.dl h1{font-size:27px}}
+html{background:var(--rail)}body{height:auto;min-height:100%}
+/* v6.7: outros aparelhos */
+.dl .plats{margin:6px 0 18px}
+.dl .plats>h2{font-size:20px;margin:6px 0 4px;color:var(--text)}
+.dl .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:12px 0}
+.dl .plat{padding:16px}
+.dl .plat .pi{font-size:28px}
+.dl .plat h3{margin:6px 0 8px;font-size:16px;color:var(--text)}
+.dl .plat ol{margin:0;padding-left:18px;font-size:13px;line-height:1.5;color:var(--int)}
+.dl .plat.me{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+@media (max-width:900px){.dl .grid4{grid-template-columns:1fr 1fr}}
+@media (max-width:520px){.dl .grid4{grid-template-columns:1fr}}

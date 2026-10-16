@@ -1,0 +1,42 @@
+VYRON v6.0 — Planos: Grátis, Premium (Mercado Pago) e servidor com Tencent próprio
+===================================================================================
+
+PLANOS (painel /admin → 💎 Planos)
+- Liga/desliga os planos. Desligados = todo mundo com tudo liberado (como antes).
+- Premium mensal (padrão R$ 6,99 / 30 dias) e anual (R$ 69,99 / 365 dias), preços e cada um liga/desliga.
+- O que cada plano pode (Grátis, Premium, Servidor com Tencent próprio): câmera, tela, qualidade máxima
+  da tela (540p a 1080p 30), assistir em alta qualidade e tamanho de envio de arquivos.
+- "Grátis pode levar câmera/tela para o Tencent do VYRON" (padrão: não — Grátis transmite só no servidor
+  próprio, quando houver capacidade).
+- Assinantes, pagamentos, receita do mês, "dar dias de Premium" (cortesia/teste; negativo tira).
+
+PREMIUM PELO MERCADO PAGO
+- Checkout Pro: PIX, cartão ou boleto. Aprovado → soma 30/365 dias. Sem renovação automática (comprar de
+  novo soma os dias). Estorno/chargeback tira os dias.
+- O servidor sempre confere o pagamento direto na API do Mercado Pago (valor, moeda, referência) e valida a
+  assinatura dos avisos (x-signature) quando MercadoPago__WebhookSecret está configurado.
+- "Já paguei" confere na hora se o aviso atrasar.
+- /etc/vyron.env: MercadoPago__AccessToken e MercadoPago__WebhookSecret (o deploy deixa as linhas prontas).
+- Termos de uso: seção 7-A (pagamentos, arrependimento em 7 dias, estornos, Tencent próprio).
+
+ÍCONE 💎 NA BARRA DE SERVIDORES (app e web)
+- Mostra o plano atual, o que cada plano libera, compra (abre o Mercado Pago) e os seus pagamentos.
+
+SERVIDOR COM TENCENT PRÓPRIO
+- O dono configura pela versão web (Configurações do servidor → Tencent próprio): SDKAppID + SDKSecretKey.
+  A chave fica cifrada (AES-256-GCM, Data/secrets.key) e nunca volta para nenhum app.
+- As salas de voz do servidor rodam sempre no Tencent, com o app TRTC do dono — funciona em todos os apps.
+- Painel: ligar a função e exigir Premium do dono (opcional).
+
+BLOQUEIOS (no app, na web e no servidor)
+- Servidor: passe do servidor próprio só com as fontes que o plano libera (câmera/tela); levar a sala para o
+  Tencent do VYRON só para quem pode; câmera/tela fora do plano são recusadas ("VoiceMediaDenied") e o app
+  desliga; limite de envio por plano.
+- App/web: botões bloqueados com aviso e atalho para os planos, qualidades acima do plano travadas,
+  "assistir em alta qualidade" (sem ele, recebe a camada menor no servidor próprio).
+
+CONSUMO DO TENCENT (painel → 💎 Planos)
+- Contagem própria por minuto (Tencent do VYRON e de cada servidor com Tencent próprio), por dia e no mês.
+- Números oficiais da Tencent (DescribeTrtcUsage, assinatura TC3) com custo estimado — com
+  TencentApi__SecretId/SecretKey em /etc/vyron.env.
+- Limite de minutos por mês: passou → câmera e tela deixam de usar o Tencent do VYRON até virar o mês.

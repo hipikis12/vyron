@@ -1,0 +1,44 @@
+VYRON v5.6.1 - Revisao completa do chat, arquivos e parte social
+=================================================================
+
+Revisao linha por linha de: mensagens (canais e DMs), envio/download de arquivos, menções, nao lidas,
+amizades, bloqueios, perfil, convites, expulsar/banir, excluir canal/servidor e a pagina do chat.
+
+SEGURANCA E PRIVACIDADE (servidor)
+   - Expulso/banido continuava RECEBENDO as mensagens novas dos canais que estavam abertos no app dele
+     (ate reconectar) e continuava na sala de voz. Agora sai dos canais e da voz na hora, e o servidor some da lista dele.
+   - Tirar alguem de um canal privado: para de receber as mensagens dele na hora (antes so ao reconectar).
+   - Sair/ser expulso do servidor remove o acesso aos canais privados (voltar por convite nao devolve mais).
+   - Quem saiu do servidor nao consegue mais editar as mensagens antigas.
+   - So o dono pode tornar alguem Admin (antes um Admin podia criar outros Admins).
+   - Nome de exibicao e bio: caracteres invisiveis que invertem o texto (usados para se passar por
+     outra pessoa, ex.: "nimda" aparecendo como "admin") e quebras de linha no nome sao removidos.
+   - Contas desativadas nao aparecem mais na busca de usuarios nem recebem pedido de amizade/DM.
+   - Nome interno dos arquivos enviados: so letras/numeros na extensao.
+
+ARQUIVOS E DADOS
+   - Excluir um canal ou servidor agora apaga as mensagens e os ARQUIVOS dele (antes ficavam esquecidos no disco
+     da VPS para sempre). Na primeira vez que o servidor novo iniciar, ele limpa o que sobrou de exclusoes antigas.
+   - Excluir mensagem: o arquivo so sai do disco depois que o banco confirmou (antes podia sumir o arquivo e ficar a mensagem).
+   - Excluir a sala de voz que era a "Ausente" desliga a sala Ausente (antes apontava para uma sala inexistente).
+   - Envio sem arquivo nao derruba mais o servidor com erro 500.
+   - Download: sem o limite de 20 s (arquivos grandes travavam), sem deixar arquivo pela metade quando a internet cai,
+     e mensagens claras ("o arquivo nao existe mais", "voce nao tem mais acesso").
+
+DESEMPENHO
+   - Nao lidas ao abrir o app: de 2-3 consultas por canal para poucas consultas no total.
+   - Lista de DMs: de 3 consultas por conversa para poucas no total (ela recarrega a cada mensagem recebida).
+     A previa mostra [imagem], [video] e [arquivo] em vez do nome tecnico.
+
+CHAT
+   - Mensagens que chegaram enquanto o tempo real estava fora (internet caiu) agora aparecem sozinhas quando ele volta
+     (antes so apareciam ao trocar de canal). Nao lidas e lista de DMs tambem se atualizam.
+   - "@ana" nao marca mais a "ana.silva" como mencionada.
+   - Mencoes e nao lidas de canais privados seguem a mesma regra de quem pode ver o canal (inclui cargos com
+     "Gerenciar canais").
+   - Pagina do chat: teste de seguranca com 13 tipos de ataque (script em nome, mensagem, link, codigo, citacao,
+     spoiler, convite, nome de arquivo, reacao): nenhum executou.
+
+ATUALIZAR (servidor e app mudaram)
+   .\publish-release.ps1 -Version 5.6.1 -NoObfuscate
+   .\deploy-server.ps1 -Server root@177.153.68.22 -WithReleases -Domain vps71979.publiccloud.com.br

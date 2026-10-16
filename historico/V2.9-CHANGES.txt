@@ -1,0 +1,48 @@
+TRTCChat v2.9 - Mensagens no estilo Discord + Convites para canal/sala
+
+LISTA DE MENSAGENS (novo MessageView.cs + Web/chat.html, num único WebView2)
+- Avatar de 40px (imagem do perfil ou iniciais coloridas), nome na cor do cargo e "Hoje às 01:24".
+- Agrupamento: mensagens seguidas do mesmo autor em até 7 minutos não repetem avatar/nome;
+  o horário aparece na margem ao passar o mouse.
+- Separadores de data ("4 de outubro de 2026") e linha vermelha "NOVO" desde a última mensagem lida
+  (guardada localmente em %LocalAppData%\TRTCChat\lidas-*.json).
+- Sem "cartões": fundo só no hover, com barra de ações flutuante (Citar, Copiar texto, Mais).
+  Clique direito abre menu escuro (Citar, Copiar, Baixar anexo, Mencionar, Copiar ID).
+- Markdown: **negrito**, *itálico*, __sublinhado__, ~~riscado~~, `código`, ||spoiler||, > citação, # títulos,
+  links automáticos e @menções (mensagem que menciona você fica destacada em amarelo).
+- Blocos ``` com realce de sintaxe (tema One Dark), nome da linguagem e botão Copiar.
+- Imagens inline (clique abre em tela cheia), vídeos com player, cartão de arquivo com Baixar,
+  cartão de código com preview das primeiras linhas + Abrir código / Baixar.
+  Os anexos passam por um proxy local que injeta o token (nada de URL pública).
+- YouTube: cartão com miniatura e botão play; o player só carrega no clique (antes: um WebView2 por link).
+- Rolagem infinita: ao chegar no topo carrega mensagens mais antigas (GET .../messages?before=).
+- "Fulano está digitando..." nos canais (novo TypingChannel no hub) e nas DMs, com os três pontinhos.
+- Barra "Ir para o presente" quando chega mensagem e você está lendo mensagens antigas.
+- Digitar com a lista em foco joga o texto direto no campo de mensagem.
+- As DMs usam o mesmo renderizador.
+
+CONVITES PARA CANAL / SALA
+- Convites podem apontar para um canal de texto ou sala de voz (coluna ChannelId em ServerInvites,
+  criada automaticamente pelo SchemaUpgrade).
+- Modal "Convidar amigos" no estilo Discord: lista de amigos com botão Convidar (envia o link por DM),
+  link trtc://convite/{código} com Copiar e "Editar link de convite" (validade: 1h…30 dias/Nunca; usos: 1…100/sem limite).
+- Onde convidar: ícone de convite ao passar o mouse no canal, menu do canal ("Convidar para o canal/sala"),
+  menu do servidor ("Convidar pessoas", leva ao canal atual), botão "Convidar para a sala" na sala de voz,
+  e Configurações do servidor.
+- Links de convite viram um cartão na conversa (nome do servidor, canal/sala, online e membros) com botão
+  Entrar/Abrir. Entrar já abre o canal ou entra direto na sala de voz. Funciona também a partir das DMs.
+- A bússola aceita o link inteiro ou só o código.
+- Convite para canal privado concede acesso àquele canal para quem entrar.
+
+PERMISSÕES (mudança)
+- Como no Discord, qualquer membro pode criar convites. Convites para canais privados continuam exigindo
+  Moderador ou acima.
+
+SERVIDOR
+- GET /api/invites/{código}: prévia do convite. POST /api/invites/join devolve serverId, channelId e channelType.
+- GET /api/channels/{id}/messages?before={id}&take=60.
+- Hub: TypingChannel(channelId, typing) → ChannelTyping(channelId, userId, nome, typing).
+
+OBSERVAÇÕES
+- Requer o Microsoft Edge WebView2 Runtime (já era necessário para o YouTube).
+- Pacote preparado sem o SDK .NET no ambiente de geração: rode `dotnet build` no Windows.
