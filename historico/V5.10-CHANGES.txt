@@ -1,0 +1,63 @@
+VYRON v5.11.1 — Sem a barrinha "Parar compartilhamento / Ocultar"
+================================================================
+- Ao transmitir a tela pelo servidor próprio ou na chamada de DM, o navegador embutido (WebView2) mostrava
+  uma janelinha embaixo ("… está compartilhando sua tela — Parar compartilhamento / Ocultar").
+  Agora o app a esconde sozinho logo que a transmissão começa (igual a clicar em "Ocultar").
+  Para parar, use os botões do VYRON. Na versão web (navegador) essa barra é do navegador e continua.
+
+VYRON v5.11 — Controles da transmissão no servidor próprio e uso das VPS no painel
+==================================================================================
+
+TRANSMISSÃO NO SERVIDOR PRÓPRIO (app e web)
+- Antes de transmitir: janela para escolher a qualidade (540p a 1080p 30 fps) e se manda o som.
+  A escolha fica salva (no app, junto com a qualidade das Configurações).
+- Durante: sobre a sua tela, "Som ligado/desligado" (para de mandar o som sem parar a tela) e
+  "Qualidade" (troca na hora, sem parar).
+- Quem assiste: botão para silenciar o som da tela e volume (até 200% no app), só para você,
+  lembrado para cada pessoa.
+
+USO DAS VPS (/admin → 📈 Uso das VPS)
+- CPU, memória, rede (Mbps recebendo/enviando), disco e carga da VPS, a cada 10 s, com gráficos da
+  última hora e das últimas 24 h (histórico em Data/usage-history.json).
+- Carga do servidor de mídia: salas, conexões e trilhas de câmera/tela no servidor próprio.
+- Salas de voz agora e onde estão (servidor próprio ou Tencent).
+- Atualiza sozinho a cada 15 s.
+
+TROCA AUTOMÁTICA PARA O TENCENT (/admin → Configurações → Capacidade da VPS)
+- Limites de CPU, memória e banda (Mbps contratados + % considerada "perto do limite").
+- Com "Tudo no servidor próprio": perto do limite por 30 s → câmera e tela passam para o Tencent
+  (salas com vídeo ligado mudam e o app retoma a câmera/tela lá); novas câmeras/telas vão direto
+  para o Tencent. Volta sozinho quando a VPS aliviar por 2 min. A voz continua no servidor próprio.
+- Fica registrado nos relatórios de erro (tipo "Capacidade").
+
+VÁRIAS VPS (preparação)
+- Outras VPS mandam o uso delas para o painel com o agente deploy/usage-agent.sh
+  (instala como serviço, manda a cada 30 s). Token em /etc/vyron.env (Usage__NodeToken), criado
+  pelo server-setup.sh. Cada VPS aparece com nome, papel e "sem notícias" se parar de mandar.
+
+VYRON v5.10 — Vídeo no servidor próprio, configurações no painel e som só da tela também na DM
+==============================================================================================
+
+PAINEL DE ADMINISTRAÇÃO (/admin → ⚙️ Configurações) — vale na hora, sem reiniciar
+- Tamanho máximo dos arquivos: anexos (1 a 2000 MB), fotos de perfil/ícones de servidor (1 a 50 MB)
+  e emojis (32 a 4096 KB). O app e a web conferem antes de enviar e são avisados na hora quando muda.
+- Onde rodam as salas de voz e vídeo:
+  • Automático (padrão, como antes): voz no servidor próprio; câmera/tela levam a sala para o Tencent.
+  • Tudo no servidor próprio: voz, câmera e transmissão de tela no LiveKit da VPS — sem Tencent.
+  • Tudo no Tencent: todas as salas no Tencent (a web não entra nelas).
+  Salas com gente reconectam sozinhas no modo novo; quem está transmitindo não é cortado.
+- Guardado em Data/site-settings.json. Caddy da instalação passou a aceitar envios de até 2100 MB
+  (rode o deploy com -Domain para atualizar o Caddyfile).
+
+VÍDEO NO SERVIDOR PRÓPRIO (opção "Tudo no servidor próprio")
+- App para Windows: câmera e transmissão de tela na sala do servidor próprio. As telas aparecem com
+  "Assistir" (só quem assiste recebe o vídeo e o som), dois cliques = tela grande, Esc volta.
+  Qualidade da transmissão = a escolhida nas Configurações. Som da tela só dos programas da
+  janela/monitor escolhido. "N assistindo" continua funcionando.
+- Versão web: câmera e tela pelo navegador também (o som da tela é o que o navegador oferece).
+- Apps antigos (antes da 5.10) que ligam câmera/tela ainda levam a sala para o Tencent (compatibilidade).
+
+SOM DA TELA NA CHAMADA DE DM
+- Igual às salas: janela = só o programa dela; tela inteira = só os programas com janela naquele monitor.
+- Captura e mistura juntas numa peça só (ScreenAudioCapture), usada pela DM, pelas salas do Tencent e
+  pelas salas de vídeo do servidor próprio.

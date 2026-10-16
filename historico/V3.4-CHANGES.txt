@@ -1,0 +1,91 @@
+TRTCChat v3.4 — Login sem URL, avatar e ícone por imagem, categorias, cargos e instalador
+=========================================================================================
+
+IMPORTANTE: este pacote NÃO foi compilado (o ambiente onde foi feito não tem o .NET SDK).
+O código foi revisado à mão e por uma segunda revisão independente. Rode "dotnet build" no servidor
+e no cliente e mande qualquer erro completo que eu corrijo.
+
+LOGIN / ENDEREÇO DO SERVIDOR
+- O campo "Servidor" saiu da tela de login. O endereço agora fica no código:
+    TRTCVideoChatWinForms\ServerConfig.cs  →  public const string Url = "http://localhost:5080";
+  Troque para o seu domínio antes de gerar a versão dos usuários (ex.: "https://chat.seudominio.com.br").
+- Mensagens de erro mais claras quando o servidor não responde.
+
+AVATAR E ÍCONE DO SERVIDOR (imagem, não mais URL)
+- Meu perfil: "Mudar avatar" escolhe uma imagem do computador; o app recorta o centro em quadrado
+  (256x256) e envia. "Remover avatar" volta para as iniciais.
+- Configurações do servidor › Visão geral: nome e ícone do servidor (512x512). O ícone aparece na barra
+  de servidores no lugar das iniciais, para todo mundo, na hora.
+- Servidor: imagens ficam em Uploads/avatars e Uploads/icons e são públicas em /media/... (como no Discord).
+  O tipo é conferido pelos bytes do arquivo (PNG, JPG, GIF, WEBP), máximo 8 MB.
+
+CATEGORIAS E ORDEM DOS CANAIS
+- Categorias de verdade (antes eram fixas "Canais de texto" / "Canais de voz"):
+  criar, renomear e excluir (clique direito na categoria ou no nome do servidor).
+  Excluir a categoria não apaga os canais: eles vão para o topo, sem categoria.
+- Arraste canais para reordenar ou para mudar de categoria; arraste categorias para mudar a ordem.
+  Uma linha azul mostra onde vai cair. Salva no servidor e atualiza para todos na hora.
+- Editar canal (renomear). Canais de texto viram minúsculas com hífens, como no Discord.
+- Categorias recolhidas continuam mostrando o canal aberto e salas de voz com gente.
+- Servidores novos já nascem com "Canais de texto" (#geral) e "Canais de voz" (Geral).
+- Na primeira vez que o servidor atualizado rodar, cada servidor existente ganha essas duas categorias
+  com os canais que já tinha (nada é apagado).
+- "+" ao lado da categoria cria o canal já dentro dela.
+
+CARGOS PERSONALIZADOS (cor, exibir separado e permissões)
+- Configurações do servidor › Cargos: criar cargo, nome, cor (paleta do Discord ou cor personalizada),
+  "Exibir membros com este cargo separadamente", permissões, subir/descer na ordem, excluir.
+- Permissões: Gerenciar servidor, Gerenciar cargos, Gerenciar canais, Gerenciar mensagens,
+  Expulsar membros, Banir membros, Moderar voz.
+- Permissões somam: cargo base (Dono/Admin/Moderador/Membro) + todos os cargos personalizados da pessoa.
+  Ex.: um Membro com o cargo "Ajudante" (Gerenciar mensagens) pode fixar e excluir mensagens.
+- Hierarquia: você só age (expulsar, banir, moderar voz, dar cargos) em quem está abaixo de você —
+  primeiro pelo cargo base, depois pelo cargo personalizado mais alto. O Dono nunca é alvo.
+- Quem tem "Gerenciar cargos" só mexe em cargos abaixo do seu mais alto e não consegue dar
+  permissões que não tem. Reordenar cargos: só Admin/Dono.
+- Nome colorido pela cor do cargo mais alto (no chat e na lista de membros); cargos "exibidos
+  separadamente" viram grupos próprios na lista de membros, do mais alto para o mais baixo.
+- Dar/tirar cargos: clique no membro (lista de membros) › Cargos, ou em Configurações do servidor › Membros.
+- Tudo atualiza ao vivo para quem está no servidor.
+
+SERVIDOR (menu do nome do servidor)
+- Configurações do servidor (aparece para quem tem Gerenciar servidor/cargos ou Expulsar/Banir).
+- Criar categoria, Sair do servidor (menos o dono), Excluir servidor (só o dono, digitando o nome).
+
+INSTALADOR E ATUALIZAÇÃO AUTOMÁTICA (Velopack)
+- O app agora tem Setup.exe e se atualiza sozinho: ao abrir (e a cada 4 horas) procura versão nova em
+  {ServerConfig.Url}/updates, baixa em segundo plano e pergunta se pode reiniciar.
+  Se você disser "não", instala na próxima vez que abrir.
+- "Procurar atualizações" no menu da bandeja e em Configurações de usuário › Minha conta (mostra a versão).
+- Para publicar uma versão (no Windows, PowerShell, pasta do projeto):
+      .\publish-release.ps1 -Version 3.4.0
+  Gera Releases\TRTCChat-win-Setup.exe (mande para os usuários) e os pacotes de atualização.
+  Copie TODO o conteúdo de Releases para a pasta "Releases" ao lado do TRTCChat.Server no servidor
+  (o servidor serve essa pasta em /updates). A cada versão nova, aumente o número e rode de novo.
+- O cliente é publicado "self-contained" (não precisa instalar o .NET). O WebView2 Runtime continua
+  necessário (já vem no Windows 11 e na maioria dos Windows 10 atualizados).
+- Rodando pelo Visual Studio (sem instalar) a atualização automática fica desligada.
+
+SERVIDOR — mudanças técnicas (atualização automática do banco, sem apagar dados)
+- Servers.IconUrl; Channels.CategoryId e Position; tabelas ChannelCategories, ServerRoles, MemberRoles.
+- Novos endpoints:
+  PATCH/DELETE /api/servers/{id}            POST /api/servers/{id}/leave
+  GET/POST /api/servers/{id}/categories     PATCH/DELETE /api/servers/{id}/categories/{cid}
+  PUT /api/servers/{id}/layout              PATCH /api/servers/{id}/channels/{cid}
+  GET/POST /api/servers/{id}/roles          PATCH/DELETE /api/servers/{id}/roles/{rid}
+  PUT /api/servers/{id}/roles/order         PUT /api/servers/{id}/members/{uid}/roles
+  POST/DELETE /api/social/me/avatar         POST/DELETE /api/servers/{id}/icon
+  GET /media/avatars/{arquivo}, /media/icons/{arquivo} (público)   GET /updates/... (público)
+- /api/servers/{id}/members agora traz RoleIds e Permissions (efetivas) de cada membro.
+- Eventos SignalR novos: ChannelsChanged, RolesChanged, ServerUpdated, ServerDeleted.
+- appsettings.json: "Updates": { "Root": "Releases" }.
+
+ARQUIVOS
+- Novos (cliente): ServerConfig.cs, ImageTools.cs, ServerSettingsDialog.cs, ChatHomeForm.Server.cs,
+  AppUpdater.cs; publish-release.ps1 na raiz.
+- Novos (servidor): Controllers/ServerController.cs, Controllers/MediaController.cs, Services/ServerEvents.cs.
+- Removido: ServerAdminForm.cs (substituído por ServerSettingsDialog.cs).
+
+OBSERVAÇÃO
+- Em produção use HTTPS no ServerConfig.Url (o login envia senha, e o Windows/antivírus confiam mais
+  em atualizações baixadas por HTTPS). Um proxy como Caddy ou Nginx na frente do servidor resolve.

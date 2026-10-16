@@ -1,0 +1,1253 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<!-- v3.5: só carrega imagens/vídeos pelo proxy do app (media.trtc.example) e miniaturas do YouTube; nada de scripts externos -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https://media.trtc.example https://i.ytimg.com data:; media-src https://media.trtc.example; frame-src https://www.youtube.com https://www.youtube-nocookie.com; font-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>VYRON</title>
+<!-- v2.9 — lista de mensagens no estilo Discord. Hospedada num WebView2 pelo MessageView.cs.
+     C# -> JS: chrome.webview.postMessage / PostWebMessageAsJson   JS -> C#: chrome.webview.postMessage({type,...}) -->
+<style>
+:root{
+  --bg:#313338;--hover:#2e3035;--panel:#2b2d31;--rail:#1e1f22;--text:#dbdee1;--head:#f2f3f5;
+  --muted:#949ba4;--int:#b5bac1;--link:#00a8fc;--accent:#5865f2;--red:#f23f43;--green:#23a55a;
+  --mention-bg:rgba(240,178,50,.08);--mention-bar:#f0b232;--sep:#3f4147;
+  --icons:"Segoe Fluent Icons","Segoe MDL2 Assets";
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);overflow:hidden;
+  font-family:"gg sans","Segoe UI","Noto Sans",Arial,sans-serif;font-size:16px;line-height:1.375;
+  -webkit-font-smoothing:antialiased;user-select:none}
+#scroller{position:absolute;left:0;right:0;top:0;bottom:24px;overflow-y:auto;overflow-x:hidden;overflow-anchor:none}
+#scroller::-webkit-scrollbar{width:16px}
+#scroller::-webkit-scrollbar-track{background:var(--panel);border:4px solid var(--bg);border-radius:8px}
+#scroller::-webkit-scrollbar-thumb{background:var(--rail);border:4px solid transparent;background-clip:padding-box;border-radius:8px;min-height:40px}
+#list{padding:0 0 12px;min-height:100%;display:flex;flex-direction:column;justify-content:flex-end}
+#list>*{flex:none}
+.spacer{height:16px}
+.loading-older{display:flex;justify-content:center;padding:16px;color:var(--muted);font-size:14px}
+
+/* boas-vindas no começo do canal */
+.welcome{padding:16px 16px 4px;margin-top:16px}
+.welcome .big{width:68px;height:68px;border-radius:50%;background:#41434a;display:flex;align-items:center;justify-content:center;
+  color:#fefefe;font-size:42px;font-weight:300;margin-bottom:8px;overflow:hidden}
+.welcome .big.avatar-like{font-size:26px;font-weight:600}
+.welcome h1{margin:8px 0;font-size:32px;line-height:40px;font-weight:700;color:var(--head)}
+.welcome p{margin:0;color:var(--muted)}
+
+/* separadores */
+.divider{position:relative;margin:24px 16px 8px 16px;border-top:1px solid var(--sep);height:0}
+.divider span{position:absolute;left:50%;top:0;transform:translate(-50%,-50%);background:var(--bg);padding:2px 4px;
+  font-size:12px;font-weight:600;color:var(--muted);line-height:13px;white-space:nowrap}
+.divider.new{border-color:var(--red)}
+.divider.new span{display:none}
+.divider .tag{position:absolute;right:0;top:-9px;height:16px;line-height:16px;padding:0 4px 0 5px;background:var(--red);color:#fff;
+  font-size:10px;font-weight:700;border-radius:0 4px 4px 0;text-transform:uppercase}
+.divider.new.dated span{display:block;color:var(--red)}
+
+/* mensagens */
+.msg{position:relative;padding:2px 48px 2px 72px;min-height:22px;user-select:text}
+.msg.head{margin-top:17px;min-height:44px}
+.msg:hover,.msg.menu-open{background:var(--hover)}
+.msg.mentioned{background:var(--mention-bg)}
+.msg.mentioned:hover{background:rgba(240,178,50,.1)}
+.msg.mentioned::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--mention-bar);transition:opacity .9s}
+/* v5.5: menção já vista some devagar */
+.msg.mentioned{transition:background-color .9s}
+.msg.mentioned.seen{background:transparent}
+.msg.mentioned.seen::before{opacity:0}
+.exp{font-size:11px;margin-left:6px;opacity:.75;cursor:default;user-select:none}
+.msg.pending{opacity:.5}
+.avatar{position:absolute;left:16px;top:4px;width:40px;height:40px;border-radius:50%;cursor:pointer;display:flex;align-items:center;
+  justify-content:center;color:#fff;font-weight:600;font-size:15px;overflow:hidden;user-select:none}
+.avatar img{width:100%;height:100%;object-fit:cover}
+.avatar:active{transform:translateY(1px)}
+.header{display:flex;align-items:baseline;gap:8px;line-height:22px}
+.name{font-weight:500;color:var(--head);cursor:pointer;white-space:nowrap}
+.name:hover{text-decoration:underline}
+.time{font-size:12px;color:var(--muted);white-space:nowrap}
+.gutter{position:absolute;left:0;width:64px;text-align:center;font-size:11px;color:var(--muted);top:4px;line-height:22px;visibility:hidden;user-select:none}
+.msg:hover .gutter{visibility:visible}
+.content{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text)}
+.content .edited{font-size:10px;color:var(--muted)}
+.content code{background:var(--panel);padding:0 .2em;margin:-.2em 0;border-radius:4px;font-family:Consolas,"Cascadia Mono",monospace;font-size:85%;white-space:pre-wrap}
+.content h1,.content h2,.content h3{margin:8px 0 4px;color:var(--head);line-height:1.375}
+.content h1{font-size:24px}.content h2{font-size:20px}.content h3{font-size:16px}
+blockquote{margin:0;padding:0 8px 0 12px;border-left:4px solid #4e5058;border-radius:4px 0 0 4px}
+.spoiler{background:#1e1f22;color:transparent;border-radius:4px;cursor:pointer;transition:background .1s}
+.spoiler *{visibility:hidden}
+.spoiler:hover{background:#26272b}
+.spoiler.shown{background:rgba(255,255,255,.1);color:inherit;cursor:text}
+.spoiler.shown *{visibility:visible}
+.mention{background:rgba(88,101,242,.3);color:#c9cdfb;border-radius:3px;padding:0 2px;font-weight:500;cursor:pointer}
+.mention:hover{background:var(--accent);color:#fff}
+a{color:var(--link);text-decoration:none;cursor:pointer}
+a:hover{text-decoration:underline}
+
+/* blocos de código */
+pre{position:relative;background:var(--panel);border:1px solid var(--rail);border-radius:4px;padding:8px 10px;margin:6px 0 2px;max-width:90%;
+  overflow:auto;font-family:Consolas,"Cascadia Mono",monospace;font-size:14px;line-height:18px;white-space:pre;color:#b5bac1;tab-size:4}
+pre::-webkit-scrollbar{height:8px;width:8px}
+pre::-webkit-scrollbar-thumb{background:var(--rail);border-radius:4px}
+pre .copy{position:absolute;top:6px;right:6px;display:none;background:#4e5058;color:#fefefe;border:0;border-radius:3px;font:12px "Segoe UI";padding:3px 8px;cursor:pointer}
+pre:hover .copy{display:block}
+pre .lang{position:absolute;bottom:4px;right:8px;font-size:11px;color:var(--muted);font-family:"Segoe UI"}
+.tk-c{color:#5c6370;font-style:italic}.tk-s{color:#98c379}.tk-n{color:#d19a66}.tk-k{color:#c678dd}.tk-f{color:#61afef}.tk-t{color:#e5c07b}
+
+/* anexos e embeds */
+.media{margin-top:4px;max-width:min(400px,100%);max-height:300px;border-radius:8px;display:block;cursor:pointer;background:var(--panel)}
+video.media{cursor:default;background:#000}
+.file{display:flex;align-items:center;gap:10px;margin-top:4px;width:432px;max-width:100%;background:var(--panel);border:1px solid #232428;border-radius:8px;padding:10px 12px}
+.file .ficon{font-family:var(--icons);font-size:28px;color:var(--int);width:30px;text-align:center}
+.file .fmeta{min-width:0;flex:1}
+.file .fname{color:var(--link);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.file .fname:hover{text-decoration:underline}
+.file .fsize{font-size:12px;color:var(--muted)}
+.icon-btn{font-family:var(--icons);font-size:18px;color:var(--int);background:none;border:0;cursor:pointer;width:32px;height:32px;border-radius:4px}
+.icon-btn:hover{color:var(--head);background:rgba(78,80,88,.4)}
+.codecard{margin-top:4px;width:520px;max-width:100%;background:var(--panel);border:1px solid #232428;border-radius:8px;overflow:hidden}
+.codecard .top{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid #232428}
+.codecard .top .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;color:var(--head);font-weight:500}
+.codecard .top .s{font-size:12px;color:var(--muted)}
+.codecard pre{margin:0;border:0;border-radius:0;max-width:none;max-height:120px;overflow:hidden}
+.codecard .bar{display:flex;justify-content:flex-end;gap:8px;padding:6px 10px;background:#232428}
+.btn{background:#4e5058;color:#fefefe;border:0;border-radius:3px;height:32px;padding:0 14px;font:500 14px "Segoe UI",sans-serif;cursor:pointer}
+.btn:hover{background:#6d6f78}
+.btn.primary{background:var(--accent)}.btn.primary:hover{background:#4752c4}
+.btn.green{background:#248046}.btn.green:hover{background:#1a6334}
+.embed{margin-top:4px;width:432px;max-width:100%;background:var(--panel);border-left:4px solid #1e1f22;border-radius:4px;padding:8px 16px 16px 12px}
+.embed.yt{border-left-color:#ff0000}
+.embed .provider{font-size:12px;color:var(--int);margin-top:8px}
+.embed .etitle{color:var(--link);font-weight:600;margin-top:8px;font-size:15px;display:block}
+.yt-thumb{position:relative;margin-top:16px;width:100%;aspect-ratio:16/9;border-radius:4px;overflow:hidden;cursor:pointer;background:#000}
+.yt-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.yt-thumb .play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:56px;height:56px;border-radius:50%;
+  background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;transition:transform .1s}
+.yt-thumb:hover .play{transform:translate(-50%,-50%) scale(1.08)}
+.yt-thumb .play::after{content:"";border-style:solid;border-width:11px 0 11px 18px;border-color:transparent transparent transparent #fff;margin-left:4px}
+.yt-frame{margin-top:16px;width:100%;aspect-ratio:16/9;border:0;border-radius:4px;display:block}
+
+/* convite */
+.invite{margin-top:4px;width:432px;max-width:100%;background:var(--panel);border-radius:8px;padding:16px}
+.invite h5{margin:0 0 12px;font-size:12px;font-weight:700;color:var(--int);text-transform:uppercase;letter-spacing:.02em}
+.invite .row{display:flex;align-items:center;gap:16px}
+.invite .sicon{width:50px;height:50px;border-radius:16px;background:var(--accent);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;font-size:18px;flex:none}
+.invite .info{flex:1;min-width:0}
+.invite .title{font-weight:600;color:var(--head);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.invite .chan{font-size:14px;color:var(--int);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.invite .meta{font-size:14px;color:var(--muted);display:flex;gap:12px;margin-top:2px}
+.invite .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:1px}
+.invite .btn{height:40px;flex:none}
+.invite.invalid .sicon{background:#4e5058}
+.invite.invalid .title{color:var(--red)}
+
+/* barra de ações ao passar o mouse */
+.toolbar{position:absolute;right:14px;top:-16px;display:none;background:var(--bg);border-radius:6px;box-shadow:0 0 0 1px rgba(0,0,0,.25),0 2px 8px rgba(0,0,0,.2);z-index:2;padding:2px}
+.msg:hover .toolbar,.msg.menu-open .toolbar{display:flex}
+.toolbar button{font-family:var(--icons);font-size:16px;width:32px;height:32px;border:0;background:none;color:var(--int);cursor:pointer;border-radius:4px}
+.toolbar button:hover{background:#35373c;color:var(--head)}
+
+/* v3.2: respostas, editado, reações, edição inline */
+.reply{position:relative;display:flex;align-items:center;gap:4px;height:22px;font-size:14px;color:var(--int);margin-bottom:2px;cursor:pointer;min-width:0}
+.reply::before{content:"";position:absolute;left:-38px;top:11px;width:32px;height:12px;border-left:2px solid #4e5058;border-top:2px solid #4e5058;border-top-left-radius:6px}
+.reply .rav{width:16px;height:16px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:8px;color:#fff;font-weight:600;flex:none;overflow:hidden}
+.reply .rav img{width:100%;height:100%;object-fit:cover}
+.reply .rname{font-weight:500;white-space:nowrap;flex:none}
+.reply .rname:hover{text-decoration:underline}
+.reply .rtext{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--int);opacity:.85}
+.reply .rtext:hover{color:var(--head)}
+.reply.gone .rtext{font-style:italic}
+.edited{font-size:10px;color:var(--muted);margin-left:4px;user-select:none;white-space:nowrap}
+.reactions{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 2px}
+.rx{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 7px;border-radius:8px;background:var(--panel);border:1px solid transparent;color:var(--int);font:600 14px "Segoe UI",sans-serif;cursor:pointer;user-select:none}
+.rx .e{font-size:16px;line-height:1;font-family:"Segoe UI Emoji","Segoe UI",sans-serif}
+.rx:hover{border-color:#4e5058;background:#35373c}
+.rx.me{background:rgba(88,101,242,.15);border-color:var(--accent);color:#dee0fc}
+.rx-add{font-family:var(--icons);font-size:13px;opacity:0;padding:0 8px}
+.msg:hover .rx-add{opacity:1}
+#picker{position:fixed;display:none;width:344px;background:#2b2d31;border-radius:8px;box-shadow:0 0 0 1px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35);padding:8px;z-index:30}
+/* v5.7.1: os emojis ficam numa área com fundo próprio (mais escuro), separada do cabeçalho do seletor */
+#picker .grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px;background:#1e1f22;border-radius:6px;padding:6px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.04)}
+#picker .grid::-webkit-scrollbar{width:8px}
+#picker .grid::-webkit-scrollbar-thumb{background:#404249;border-radius:4px}
+#picker button{font:22px "Segoe UI Emoji",sans-serif;background:#26272b;border:0;border-radius:6px;height:36px;min-width:0;padding:0;cursor:pointer;transition:background .08s,transform .08s}
+#picker button:hover{background:#404249;transform:scale(1.08)}
+#picker button:active{transform:scale(.96)}
+#picker .title{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;margin:2px 4px 6px}
+.editbox{margin:4px 0}
+.editbox textarea{width:100%;min-height:44px;background:#383a40;color:var(--text);border:0;border-radius:8px;padding:11px 16px;font:inherit;resize:none;outline:none;overflow:hidden;display:block}
+.editbox .hint{font-size:12px;color:var(--text);margin:4px 0 0}
+.editbox .hint a{color:var(--link)}
+.msg.replying{background:rgba(88,101,242,.1)}
+.msg.replying::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--accent)}
+.msg.flash{animation:flash 1.8s ease-out}
+@keyframes flash{0%,30%{background:rgba(88,101,242,.28)}100%{background:transparent}}
+
+/* rodapé: digitando / ir para o presente */
+#typing{position:absolute;left:0;right:0;bottom:0;height:24px;padding-left:16px;font-size:14px;color:var(--text);display:flex;align-items:center;gap:6px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#typing b{font-weight:600}
+#typing .dots{display:inline-flex;gap:3px;margin-right:4px}
+#typing .dots i{width:6px;height:6px;border-radius:50%;background:var(--int);animation:blink 1.4s infinite both}
+#typing .dots i:nth-child(2){animation-delay:.2s}#typing .dots i:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,80%,100%{opacity:.3;transform:scale(.8)}40%{opacity:1;transform:scale(1)}}
+#jump{position:absolute;left:16px;right:32px;bottom:24px;height:32px;background:var(--accent);color:#fff;border-radius:8px 8px 0 0;padding:0 12px;
+  font-size:14px;font-weight:600;display:none;align-items:center;justify-content:space-between;cursor:pointer;z-index:3}
+#jump:hover{background:#4752c4}
+#notice{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;color:var(--muted);text-align:center;padding:24px}
+#notice h2{color:var(--head);margin:0 0 8px;font-size:20px}
+
+/* v3.3: aviso de fixação, arrastar arquivos, resultados de busca/fixadas */
+.msg.system{min-height:22px;margin-top:8px;padding-top:4px;padding-bottom:4px}
+.msg.system .sicon{position:absolute;left:28px;top:5px;font-family:var(--icons);font-size:15px;color:var(--muted)}
+.msg.system .stext{font-size:15px;color:var(--muted)}
+.msg.system .stext b{color:var(--head);font-weight:500;cursor:pointer}
+.msg.system .stext b:hover{text-decoration:underline}
+.msg.system .stext a{color:var(--head);font-weight:600}
+.msg.system .time{margin-left:6px}
+#drop{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:40;pointer-events:none}
+#drop .box{width:310px;padding:8px;border-radius:12px;background:var(--accent);box-shadow:0 8px 24px rgba(0,0,0,.4)}
+#drop .inner{border:2px dashed rgba(255,255,255,.55);border-radius:8px;padding:28px 16px 18px;text-align:center;color:#fff}
+#drop .ico{font-family:var(--icons);font-size:44px;line-height:1;margin-bottom:12px}
+#drop h3{margin:0 0 6px;font-size:20px;font-weight:700}
+#drop p{margin:0;font-size:14px;opacity:.9}
+/* v3.6: gaveta lateral (busca / fixadas) na mesma página — um WebView2 só */
+#side{position:absolute;top:0;right:0;bottom:0;width:420px;max-width:60%;background:var(--panel);border-left:1px solid #1f2023;display:none;flex-direction:column;z-index:5}
+body.side-open #side{display:flex}
+body.side-open #scroller,body.side-open #typing{right:min(420px,60%)}
+body.side-open #jump{right:calc(min(420px,60%) + 32px)}
+#side .side-head{flex:none;height:48px;display:flex;align-items:center;justify-content:space-between;padding:0 8px 0 16px;border-bottom:1px solid #1f2023}
+#side .side-title{font-weight:700;color:var(--head);font-size:15px}
+#side .side-close{font-family:var(--icons);font-size:12px;width:32px;height:32px;border:0;border-radius:4px;background:none;color:var(--int);cursor:pointer}
+#side .side-close:hover{background:#404249;color:var(--head)}
+#sideScroller{flex:1;overflow-y:auto;overflow-x:hidden}
+#sideScroller::-webkit-scrollbar{width:12px}
+#sideScroller::-webkit-scrollbar-track{background:var(--panel)}
+#sideScroller::-webkit-scrollbar-thumb{background:#1a1b1e;border:3px solid var(--panel);border-radius:6px}
+#sideList{padding:8px 8px 16px}
+.rhead{padding:8px 8px 12px;font-size:12px;font-weight:700;text-transform:uppercase;color:var(--muted);letter-spacing:.02em}
+.rempty{display:flex;flex-direction:column;align-items:center;text-align:center;color:var(--muted);padding:48px 24px;gap:12px}
+.rempty .big{font-family:var(--icons);font-size:48px;color:#4e5058}
+.result{position:relative;background:var(--bg);border:1px solid transparent;border-radius:8px;margin:0 0 8px;overflow:hidden;cursor:pointer}
+.result:hover{border-color:#4e5058}
+.result .rchan{font-size:12px;font-weight:600;color:var(--muted);padding:8px 12px 0}
+.result .msg{padding-right:12px;padding-bottom:8px}
+.result .msg.head{margin-top:4px}
+.result .msg:hover{background:transparent}
+.result .toolbar,.result .rx-add{display:none!important}
+.result .reactions{pointer-events:none}
+.result .media{max-width:min(300px,100%);max-height:200px}
+.result .ract{position:absolute;right:8px;top:6px;display:none;gap:4px;z-index:3}
+.result:hover .ract{display:flex}
+.ract button{height:24px;padding:0 8px;font:600 12px "Segoe UI",sans-serif;background:#4e5058;color:#fefefe;border:0;border-radius:4px;cursor:pointer}
+.ract button:hover{background:#6d6f78}
+.ract button.danger:hover{background:var(--red)}
+.pager{display:flex;align-items:center;justify-content:center;gap:12px;padding:8px;color:var(--muted);font-size:14px}
+.pager .btn[disabled]{opacity:.4;cursor:default}
+mark{background:rgba(240,178,50,.32);color:inherit;border-radius:2px;padding:0 1px}
+
+/* v5.7: tópicos (threads), emojis do servidor e bots */
+.threadbar{display:inline-flex;align-items:center;gap:8px;margin:4px 0 2px;padding:4px 10px 4px 8px;border-radius:6px;background:var(--panel);border:1px solid transparent;color:var(--int);font-size:13px;cursor:pointer;user-select:none;max-width:100%}
+.threadbar:hover{border-color:#4e5058;background:#35373c;color:var(--head)}
+.threadbar .ticon{font-family:var(--icons);font-size:14px;color:var(--link)}
+.threadbar b{color:var(--link);font-weight:600}
+.threadbar .tlast{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bot-tag{display:inline-block;background:var(--accent);color:#fff;font-size:10px;font-weight:700;line-height:15px;height:15px;padding:0 4px;border-radius:3px;vertical-align:1px;margin-left:-3px;text-transform:uppercase;user-select:none}
+.avatar.bot{cursor:default;font-family:var(--icons);font-size:20px;font-weight:400}
+.avatar.bot:active{transform:none}
+.name.bot{cursor:default}
+.name.bot:hover{text-decoration:none}
+img.cemoji{width:22px;height:22px;object-fit:contain;vertical-align:-5px;margin:0 1px}
+.content.jumbo img.cemoji{width:48px;height:48px;vertical-align:-12px}
+.rx img.cemoji{width:16px;height:16px;vertical-align:-3px;margin:0}
+#picker .grid button img{width:28px;height:28px;object-fit:contain;vertical-align:middle}
+#picker .title.sv{margin-top:8px}
+#picker .grid.custom{max-height:160px;overflow-y:auto}
+#picker .grid.big{max-height:236px;overflow-y:auto}
+#thread{position:absolute;top:0;right:0;bottom:0;width:420px;max-width:60%;background:var(--bg);border-left:1px solid #1f2023;display:none;flex-direction:column;z-index:6}
+body.thread-open #thread{display:flex}
+body.thread-open #scroller,body.thread-open #typing{right:min(420px,60%)}
+body.thread-open #jump{right:calc(min(420px,60%) + 32px)}
+#thread .side-head{flex:none;height:48px;display:flex;align-items:center;gap:8px;padding:0 8px 0 16px;border-bottom:1px solid #1f2023;background:var(--panel)}
+#thread .side-head .ticon{font-family:var(--icons);font-size:16px;color:var(--int)}
+#thread .side-title{flex:1;min-width:0;font-weight:700;color:var(--head);font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#thread .side-close{font-family:var(--icons);font-size:12px;width:32px;height:32px;border:0;border-radius:4px;background:none;color:var(--int);cursor:pointer}
+#thread .side-close:hover{background:#404249;color:var(--head)}
+#threadScroller{flex:1;overflow-y:auto;overflow-x:hidden}
+#threadScroller::-webkit-scrollbar{width:12px}
+#threadScroller::-webkit-scrollbar-track{background:var(--bg)}
+#threadScroller::-webkit-scrollbar-thumb{background:#1a1b1e;border:3px solid var(--bg);border-radius:6px}
+#threadList{padding:0 0 12px}
+#threadList .msg{padding-right:16px}
+#threadList .toolbar{right:8px}
+.thread-root{border-bottom:1px solid var(--sep);padding-bottom:8px;margin-bottom:4px}
+.thread-root .msg.head{margin-top:12px}
+.thread-count{padding:8px 16px 0;font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.02em}
+.thread-more{display:flex;justify-content:center;padding:8px}
+.thread-composer{flex:none;padding:0 16px 16px}
+.thread-composer .treply{display:none;align-items:center;justify-content:space-between;gap:8px;background:var(--panel);border-radius:8px 8px 0 0;padding:6px 12px;font-size:13px;color:var(--int)}
+.thread-composer .treply.on{display:flex}
+.thread-composer .treply b{color:var(--head)}
+.thread-composer .treply button{font-family:var(--icons);font-size:10px;background:none;border:0;color:var(--int);cursor:pointer;width:20px;height:20px;border-radius:50%}
+.thread-composer .treply button:hover{background:#404249;color:var(--head)}
+.thread-composer textarea{width:100%;min-height:44px;max-height:200px;background:#383a40;color:var(--text);border:0;border-radius:8px;padding:11px 16px;font:inherit;resize:none;outline:none;overflow-y:auto;display:block;user-select:text}
+.thread-composer .treply.on + textarea{border-radius:0 0 8px 8px}
+.thread-composer .tempty{font-size:12px;color:var(--muted);margin-top:4px}
+
+/* visualizador de imagem */
+#lightbox{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;flex-direction:column;z-index:10}
+#lightbox img{max-width:90vw;max-height:80vh;border-radius:4px}
+#lightbox a{margin-top:12px;font-size:14px;color:#fff;opacity:.8}
+</style>
+</head>
+<body>
+<div id="scroller"><div id="list"></div></div>
+<aside id="side"><div class="side-head"><span class="side-title"></span><button class="side-close" data-act="closeSide" title="Fechar">&#xE711;</button></div><div id="sideScroller"><div id="sideList"></div></div></aside>
+<aside id="thread"><div class="side-head"><span class="ticon">&#xE8F2;</span><span class="side-title">Tópico</span><button class="side-close" data-act="closeThread" title="Fechar tópico">&#xE711;</button></div>
+<div id="threadScroller"><div id="threadList"></div></div>
+<div class="thread-composer"><div class="treply"><span>Respondendo a <b></b></span><button data-act="cancelThreadReply" title="Cancelar resposta">&#xE711;</button></div><textarea id="threadInput" rows="1" maxlength="4000" spellcheck="true" placeholder="Responder no tópico"></textarea><div class="tempty">Enter envia • Shift+Enter quebra a linha</div></div></aside>
+<div id="notice"></div>
+<div id="jump"><span>Você está vendo mensagens antigas</span><span>Ir para o presente ↓</span></div>
+<div id="typing"></div>
+<div id="lightbox"><img alt=""><a>Abrir original</a></div>
+<div id="picker"><div class="title">Reagir</div><div class="grid"></div></div>
+<div id="drop"><div class="box"><div class="inner"><div class="ico">&#xE898;</div><h3></h3><p>Você pode adicionar comentários antes de enviar. Segure Shift para enviar direto.</p></div></div></div>
+<script>
+// v5.6: erros desta página vão para os relatórios de erro do app (no máximo 20 por abertura)
+(function () {
+  let n = 0;
+  const send = o => { if (++n > 20) return; try { chrome.webview.postMessage(Object.assign({ type: "jsError" }, o)); } catch (e) {} };
+  window.addEventListener("error", e => send({ kind: "error", message: String(e.message || e.error || "erro"), file: String(e.filename || "").split("/").pop(),
+    line: e.lineno | 0, col: e.colno | 0, stack: e.error && e.error.stack ? String(e.error.stack).slice(0, 4000) : "" }));
+  window.addEventListener("unhandledrejection", e => { const r = e.reason;
+    send({ kind: "promise", message: String((r && r.message) || r || "promessa rejeitada"), stack: r && r.stack ? String(r.stack).slice(0, 4000) : "" }); });
+})();
+</script>
+<script>
+"use strict";
+const MEDIA = "https://media.trtc.example";
+const AVATAR_COLORS = ["#5865F2","#757E8A","#3BA55C","#FAA61A","#ED4245","#EB459E"];
+const GROUP_MS = 7 * 60 * 1000;
+const EMOJIS = ["👍","👎","❤️","😂","😮","😢","😡","🎉","🔥","👀","🙏","👏","💯","✅","❌","🤔","😎","🥳","😅","🤣","😭","🙌","💀","🫡","🤝","⭐","🚀","🎮","🍕","☕","😍","😴"];
+const I = { reply:"\uE97A", copy:"\uE8C8", more:"\uE712", react:"\uE76E", edit:"\uE70F", add:"\uE710", file:"\uE8A5", download:"\uE896", code:"\uE943", play:"\uE768", pin:"\uE718", search:"\uE721", thread:"\uE8F2", bot:"\uE99A" };
+
+const S = {
+  me: { id: 0, username: "" }, kind: "text", channel: "", lastRead: 0, hasMore: false, loadingOlder: false,
+  messages: [], byId: new Map(), usernames: [], newMarked: false, editing: null, replying: null, invites: new Map(), codes: new Map(), dmPeer: null,
+  detached: false, canUpload: false, target: "", results: null, rById: new Map(),
+  thread: null, emojis: new Map()   // v5.7: tópico aberto { root, messages, byId, hasMore, replying } e emojis do servidor (nome → url)
+};
+const $ = s => document.querySelector(s);
+const scroller = $("#scroller"), list = $("#list"), sideList = $("#sideList"), threadList = $("#threadList"), threadScroller = $("#threadScroller"), threadInput = $("#threadInput");
+
+function post(m) { try { window.chrome && window.chrome.webview && window.chrome.webview.postMessage(m); } catch (e) {} }
+const esc = s => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+function initials(n) {
+  const p = String(n || "?").trim().split(/\s+/).filter(Boolean);
+  if (!p.length) return "?";
+  return p.length === 1 ? p[0][0].toUpperCase() : p.slice(0, 3).map(x => x[0].toUpperCase()).join("");
+}
+const avatarColor = id => AVATAR_COLORS[((id % 6) + 6) % 6];
+const proxied = url => /^https?:\/\//i.test(url || "") ? MEDIA + "/proxy?url=" + encodeURIComponent(url) : "";
+function fmtBytes(n) { const u = ["B","KB","MB","GB"]; let v = n, i = 0; while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; } return (Math.round(v * 100) / 100).toLocaleString("pt-BR") + " " + u[i]; }
+const pad = n => String(n).padStart(2, "0");
+const hhmm = d => pad(d.getHours()) + ":" + pad(d.getMinutes());
+function sameDay(a, b) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
+function fmtStamp(d) {
+  const today = new Date(), y = new Date(); y.setDate(today.getDate() - 1);
+  if (sameDay(d, today)) return "Hoje às " + hhmm(d);
+  if (sameDay(d, y)) return "Ontem às " + hhmm(d);
+  return pad(d.getDate()) + "/" + pad(d.getMonth() + 1) + "/" + d.getFullYear() + " " + hhmm(d);
+}
+const fmtDay = d => d.toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" });
+
+/* ── realce de sintaxe simples (tema One Dark) ───────────────────── */
+const KW = new Set(("abstract as async await base bool break byte case catch char checked class const continue decimal default delegate do double else enum event explicit extern " +
+  "false finally fixed float for foreach goto if implicit in int interface internal is lock long namespace new null object operator out override params private protected public " +
+  "readonly record ref return sbyte sealed short sizeof stackalloc static string struct switch this throw true try typeof uint ulong unchecked unsafe ushort using var virtual void volatile while " +
+  "yield get set init required let function export import from extends implements super undefined declare type keyof module def elif lambda pass raise with not and or None True False self " +
+  "nonlocal global del print fn mut impl pub use crate match loop where trait func go defer chan package map range select val fun when data companion end then begin echo local").split(" "));
+const HASH_COMMENT = new Set(["py","python","sh","bash","shell","yaml","yml","ps1","powershell","rb","ruby","r","toml","dockerfile","conf"]);
+function highlight(code, lang) {
+  lang = (lang || "").toLowerCase();
+  const hash = HASH_COMMENT.has(lang);
+  const re = new RegExp([
+    hash ? "(#.*$)" : "(\\/\\/.*$|\\/\\*[\\s\\S]*?\\*\\/|<!--[\\s\\S]*?-->)",
+    "(\"\"\"[\\s\\S]*?\"\"\"|\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'|`(?:\\\\.|[^`\\\\])*`)",
+    "\\b(0x[0-9a-fA-F]+|\\d+(?:\\.\\d+)?[fFdDmMlL]?)\\b",
+    "\\b([A-Za-z_$][\\w$]*)(?=\\s*\\()",
+    "\\b([A-Za-z_$][\\w$]*)\\b"
+  ].join("|"), "gm");
+  let out = "", last = 0, m;
+  while ((m = re.exec(code))) {
+    out += esc(code.slice(last, m.index));
+    const t = m[0];
+    if (m[1]) out += '<span class="tk-c">' + esc(t) + "</span>";
+    else if (m[2]) out += '<span class="tk-s">' + esc(t) + "</span>";
+    else if (m[3]) out += '<span class="tk-n">' + esc(t) + "</span>";
+    else if (m[4]) out += KW.has(t) ? '<span class="tk-k">' + esc(t) + "</span>" : '<span class="tk-f">' + esc(t) + "</span>";
+    else if (m[5]) out += KW.has(t) ? '<span class="tk-k">' + esc(t) + "</span>" : /^[A-Z][a-z0-9]/.test(t) ? '<span class="tk-t">' + esc(t) + "</span>" : esc(t);
+    last = re.lastIndex;
+    if (t.length === 0) re.lastIndex++;
+  }
+  return out + esc(code.slice(last));
+}
+
+/* ── markdown estilo Discord ─────────────────────────────────────── */
+const YT_RE = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/gi;
+const INVITE_RE = /trtc:\/\/convite\/([a-z0-9]{4,32})/gi;
+function markdown(text) {
+  const keep = [];
+  const hold = html => "\u0000" + (keep.push(html) - 1) + "\u0000";
+  let s = String(text ?? "").replace(/\u0000/g, "");   // v5.6.1: o marcador interno nunca vem do texto da mensagem
+  // blocos de código ```lang\n...```
+  s = s.replace(/```(?:([\w#+.-]+)\n)?([\s\S]*?)```/g, (_, lang, body) => {
+    body = body.replace(/^\n+|\n+$/g, "");
+    return hold('<pre data-lang="' + esc(lang || "") + '"><button class="copy" data-act="copycode">Copiar</button>' + highlight(body, lang) +
+      (lang ? '<span class="lang">' + esc(lang) + "</span>" : "") + "</pre>");
+  });
+  // código inline
+  s = s.replace(/``([^`]+)``|`([^`\n]+)`/g, (_, a, b) => hold("<code>" + esc(a || b) + "</code>"));
+  // links (antes de escapar; o texto do link é escapado)
+  s = s.replace(/\b(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])|\b(trtc:\/\/convite\/[a-z0-9]+)/gi, url =>
+    hold('<a data-url="' + esc(url) + '">' + esc(url) + "</a>"));
+  s = esc(s);
+  // v5.7: emojis do servidor (:nome:) — guardados como os links, para "_" do nome não virar itálico
+  if (S.emojis.size && S.kind !== "dm") s = s.replace(/:([a-z0-9_]{2,32}):/g, (all, name) => S.emojis.has(name) ? hold(emojiImg(name)) : all);
+  // títulos e citações (por linha)
+  const lines = s.split("\n"), outLines = [];
+  let quote = [];
+  const flushQuote = () => { if (quote.length) { outLines.push("<blockquote>" + quote.join("\n") + "</blockquote>"); quote = []; } };
+  for (const line of lines) {
+    const q = /^&gt; ?(.*)$/.exec(line);
+    if (q) { quote.push(q[1]); continue; }
+    flushQuote();
+    const h = /^(#{1,3}) (.+)$/.exec(line);
+    outLines.push(h ? "<h" + h[1].length + ">" + h[2] + "</h" + h[1].length + ">" : line);
+  }
+  flushQuote();
+  s = outLines.join("\n").replace(/<\/(h\d|blockquote)>\n/g, "</$1>");
+  // ênfases
+  s = s.replace(/\|\|([\s\S]+?)\|\|/g, '<span class="spoiler"><span>$1</span></span>')
+       .replace(/\*\*\*([^*]+?)\*\*\*/g, "<b><i>$1</i></b>")
+       .replace(/\*\*([^*]+?)\*\*/g, "<b>$1</b>")
+       .replace(/__([^_]+?)__/g, "<u>$1</u>")
+       .replace(/(^|[^\w*])\*([^*\n]+?)\*(?!\w)/g, "$1<i>$2</i>")
+       .replace(/(^|[^\w])_([^_\n]+?)_(?!\w)/g, "$1<i>$2</i>")
+       .replace(/~~([^~]+?)~~/g, "<s>$1</s>");
+  // menções a membros conhecidos
+  if (S.usernames.length) {
+    s = s.replace(/(^|[\s(])@([\w.\-]{2,32})/g, (all, pre, name) => {
+      const u = S.usernames.find(x => x.toLowerCase() === name.toLowerCase());
+      return u ? pre + '<span class="mention" data-mention="' + esc(u) + '">@' + esc(u) + "</span>" : all;
+    });
+  }
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => keep[+i]);
+}
+/* v5.7: emoji do servidor como imagem (só endereços do próprio servidor, pelo proxy do app) */
+function emojiImg(name) {
+  const src = proxied(S.emojis.get(name));
+  return src ? '<img class="cemoji" src="' + esc(src) + '" alt=":' + esc(name) + ':" title=":' + esc(name) + ':" draggable="false">' : ":" + esc(name) + ":";
+}
+function emojiHtml(e) {   // emoji de reação: Unicode ou :nome:
+  const c = /^:([a-z0-9_]{2,32}):$/.exec(e || "");
+  return c && S.emojis.has(c[1]) ? emojiImg(c[1]) : esc(e);
+}
+/* mensagem só com emojis do servidor (até 27): mostra grande, como no Discord */
+function jumbo(text) {
+  const t = String(text || "").trim();
+  if (!t || !S.emojis.size) return false;
+  const parts = t.split(/\s+/);
+  return parts.length <= 27 && parts.every(p => { const c = /^:([a-z0-9_]{2,32}):$/.exec(p); return c && S.emojis.has(c[1]); });
+}
+const mentionsMe = text => !!S.me.username && new RegExp("(^|[\\s(])@" + S.me.username.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i").test(text || "");
+
+/* ── construção dos elementos ────────────────────────────────────── */
+function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+
+function avatarHtml(m) {
+  if (m.bot) return '<div class="avatar bot" style="background:var(--accent)">' + I.bot + "</div>";   // v5.7: bot/webhook
+  const src = proxied(m.avatarUrl);
+  return '<div class="avatar" data-act="user" style="background:' + avatarColor(m.userId) + '">' +
+    (src ? '<img src="' + esc(src) + '" alt="" onerror="this.remove()">' : "") + esc(initials(m.authorName)) + "</div>";
+}
+
+function attachmentHtml(m) {
+  const a = m.attachment;
+  if (!a) return '<div class="content">' + esc(m.content) + "</div>";
+  const url = MEDIA + "/file/" + a.id;
+  const ct = (a.contentType || "").toLowerCase();
+  if (ct.startsWith("image/"))
+    // v6.11: miniatura leve na conversa (a original abre ao clicar); servidor antigo sem miniatura → a original
+    return '<img class="media" data-act="image" data-att="' + a.id + '" src="' + MEDIA + "/thumb/" + a.id + '" onerror="if(!this.dataset.f){this.dataset.f=1;this.src=\'' + url + '\'}" alt="' + esc(a.name) + '" loading="lazy">';
+  if (ct.startsWith("video/"))
+    return '<video class="media" controls preload="metadata" src="' + url + '"></video>' + fileCard(a);
+  if (a.isCode) {
+    if (!S.codes.has(a.id)) { S.codes.set(a.id, null); post({ type: "codePreview", attachmentId: a.id }); }
+    const pv = S.codes.get(a.id);
+    return '<div class="codecard" data-code="' + a.id + '"><div class="top"><span class="ficon" style="font-family:var(--icons);color:var(--int)">' + I.code + '</span>' +
+      '<span class="t">' + esc(a.name) + '</span><span class="s">' + esc(a.lang || "Código") + " • " + fmtBytes(a.size) + '</span></div>' +
+      '<pre>' + (pv == null ? '<span class="tk-c">Carregando preview...</span>' : highlight(pv, a.ext)) + '</pre>' +
+      '<div class="bar"><button class="btn" data-act="opencode" data-att="' + a.id + '">Abrir código</button>' +
+      '<button class="btn primary" data-act="download" data-att="' + a.id + '">Baixar</button></div></div>';
+  }
+  return fileCard(a);
+}
+
+function fileCard(a) {
+  return '<div class="file"><span class="ficon">' + I.file + '</span><div class="fmeta"><a class="fname" data-act="download" data-att="' + a.id + '">' +
+    esc(a.name) + '</a><div class="fsize">' + fmtBytes(a.size) + '</div></div><button class="icon-btn" title="Baixar" data-act="download" data-att="' + a.id + '">' + I.download + "</button></div>";
+}
+
+function embedsHtml(m) {
+  let html = "";
+  const text = m.content || "", seenYt = new Set(), seenInv = new Set();
+  for (const x of text.matchAll(YT_RE)) {
+    const id = x[1]; if (seenYt.has(id)) continue; seenYt.add(id);
+    html += '<div class="embed yt"><div class="provider">YouTube</div><a class="etitle" data-url="https://www.youtube.com/watch?v=' + id + '">Assistir no YouTube</a>' +
+      '<div class="yt-thumb" data-act="yt" data-yt="' + id + '"><img src="https://i.ytimg.com/vi/' + id + '/hqdefault.jpg" alt="" onerror="this.style.visibility=\'hidden\'"><div class="play"></div></div></div>';
+  }
+  for (const x of text.matchAll(INVITE_RE)) {
+    const code = x[1].toLowerCase(); if (seenInv.has(code)) continue; seenInv.add(code);
+    html += inviteHtml(code);
+  }
+  return html;
+}
+
+function inviteHtml(code) {
+  if (!S.invites.has(code)) { S.invites.set(code, undefined); post({ type: "invitePreview", code }); }
+  const d = S.invites.get(code);
+  if (d === undefined)
+    return '<div class="invite" data-invite="' + code + '"><h5>Convite</h5><div class="row"><div class="sicon">…</div><div class="info"><div class="title">Carregando convite...</div></div></div></div>';
+  if (d === null)
+    return '<div class="invite invalid" data-invite="' + code + '"><h5>Você recebeu um convite, mas...</h5><div class="row"><div class="sicon">?</div><div class="info">' +
+      '<div class="title">Convite inválido</div><div class="chan">Peça um novo convite para quem enviou.</div></div></div></div>';
+  const voice = (d.channelType || "").toLowerCase() === "voice";
+  const head = d.channelId ? (voice ? "Você foi convidado para uma sala de voz" : "Você foi convidado para um canal") : "Você foi convidado para entrar em um servidor";
+  const chan = d.channelId ? '<div class="chan">' + (voice ? "🔊 " : "# ") + esc(d.channelName) + "</div>" : "";
+  const label = d.alreadyMember ? (d.channelId ? (voice ? "Entrar na sala" : "Abrir canal") : "Abrir") : "Entrar";
+  return '<div class="invite" data-invite="' + code + '"><h5>' + esc(head) + '</h5><div class="row"><div class="sicon">' + esc(initials(d.serverName)) + '</div>' +
+    '<div class="info"><div class="title">' + esc(d.serverName) + "</div>" + chan +
+    '<div class="meta"><span><i class="dot" style="background:var(--green)"></i>' + d.onlineCount + ' online</span><span><i class="dot" style="background:#80848e"></i>' +
+    d.memberCount + " membro" + (d.memberCount === 1 ? "" : "s") + '</span></div></div><button class="btn green" data-act="join" data-code="' + code + '">' + label + "</button></div></div>";
+}
+
+function bodyHtml(m) {
+  if (m.attachment || ["file","image","video"].includes((m.type || "").toLowerCase())) return attachmentHtml(m);
+  return '<div class="content' + (jumbo(m.content) ? " jumbo" : "") + '">' + markdown(m.content) + (m.edited ? '<span class="edited" title="Editada">(editado)</span>' : "") + (m._head ? "" : expiryHtml(m)) + "</div>" + embedsHtml(m);
+}
+
+function toolbarHtml(m, inThread) {
+  return '<div class="toolbar"><button title="Adicionar reação" data-act="pick">' + I.react + '</button>' +
+    '<button title="Responder" data-act="reply">' + I.reply + '</button>' +
+    (canThread(m, inThread) ? '<button title="Abrir tópico" data-act="thread">' + I.thread + '</button>' : "") +
+    (m.canEdit ? '<button title="Editar" data-act="edit">' + I.edit + '</button>' : '<button title="Copiar texto" data-act="copy">' + I.copy + '</button>') +
+    '<button title="Mais" data-act="more">' + I.more + "</button></div>";
+}
+
+function replyHtml(m) {
+  const r = m.reply;
+  if (!r) return "";
+  if (!r.userId) return '<div class="reply gone"><span class="rtext">' + esc(r.content || "Mensagem original excluída") + "</span></div>";
+  const src = proxied(r.avatarUrl);
+  return '<div class="reply" data-act="jump" data-target="' + r.id + '"><span class="rav" style="background:' + avatarColor(r.userId) + '">' +
+    (src ? '<img src="' + esc(src) + '" alt="" onerror="this.remove()">' : esc(initials(r.authorName))) + "</span>" +
+    '<span class="rname" style="color:' + esc(r.color || "#f2f3f5") + '">@' + esc(r.authorName) + '</span><span class="rtext">' + esc(r.content) + "</span></div>";
+}
+
+function reactionsHtml(m) {
+  const list = m.reactions || [];
+  if (!list.length) return '<div class="reactions" data-rx="' + m.id + '" style="display:none"></div>';
+  return '<div class="reactions" data-rx="' + m.id + '">' + list.map(r =>
+    '<button class="rx' + (r.me ? " me" : "") + '" data-act="react" data-emoji="' + esc(r.emoji) + '" title="' + esc((r.title || "") + (/^:/.test(r.emoji) ? " — " + r.emoji : "")) + '"><span class="e">' + emojiHtml(r.emoji) + "</span>" + r.count + "</button>").join("") +
+    '<button class="rx rx-add" data-act="pick" title="Adicionar reação">' + I.add + "</button></div>";
+}
+
+const isPin = m => (m.type || "").toLowerCase() === "pin";
+function startsGroup(m, prev) {
+  if (!prev) return true;
+  if (isPin(prev)) return true;
+  if (prev.userId !== m.userId) return true;
+  if (!!prev.bot !== !!m.bot || (m.bot && prev.authorName !== m.authorName)) return true;   // v5.7: cada bot é um "autor"
+  if (m._date - prev._date > GROUP_MS) return true;
+  if (!sameDay(m._date, prev._date)) return true;
+  return false;
+}
+
+function isFirstNew(m, prev) {
+  return !S.newMarked && S.lastRead > 0 && m.id > S.lastRead && m.userId !== S.me.id && (!prev || prev.id <= S.lastRead);
+}
+
+function renderOne(m, prev, frag) {
+  m._date = m._date || new Date(m.createdAt);
+  const newDiv = isFirstNew(m, prev);
+  const dayChange = !prev || !sameDay(m._date, prev._date);
+  if (newDiv) S.newMarked = true;
+  if (dayChange || newDiv) {
+    const d = el("div", "divider" + (newDiv ? " new" : "") + (newDiv && dayChange ? " dated" : ""),
+      "<span>" + esc(fmtDay(m._date)) + "</span>" + (newDiv ? '<div class="tag">Novo</div>' : ""));
+    frag.appendChild(d);
+  }
+  if (isPin(m)) {
+    const sys = el("div", "msg system");
+    sys.dataset.id = m.id; sys.dataset.uid = m.userId;
+    sys.innerHTML = pinNoticeHtml(m);
+    frag.appendChild(sys);
+    return sys;
+  }
+  const head = dayChange || newDiv || !!m.reply || startsGroup(m, prev);
+  const mentioned = m.userId !== S.me.id && (mentionsMe(m.content) || (m.reply && m.reply.userId === S.me.id)) && !seenMentions.has(mentionKey(m.id));
+  const node = el("div", "msg" + (head ? " head" : "") + (mentioned ? " mentioned" : "") + (m.pending ? " pending" : "") + (S.replying === m.id ? " replying" : ""));
+  node.dataset.id = m.id; node.dataset.uid = m.userId;
+  node.innerHTML = msgInner(m, head);
+  frag.appendChild(node);
+  if (mentioned) watchMention(node);
+  return node;
+}
+
+function pinNoticeHtml(m) {
+  const where = S.kind === "dm" ? "nesta conversa" : "neste canal";
+  return '<span class="sicon">' + I.pin + '</span><span class="stext"><b data-act="user" style="color:' + esc(m.color || "#f2f3f5") + '">' + esc(m.authorName) +
+    '</b> fixou <a data-act="jump" data-target="' + esc(m.content) + '">uma mensagem</a> ' + where + '. Veja todas as <a data-act="pins">mensagens fixadas</a>.</span>' +
+    '<span class="time" title="' + esc(m._date.toLocaleString("pt-BR")) + '">' + esc(fmtStamp(m._date)) + "</span>";
+}
+
+function msgInner(m, head, inThread) {
+  m._head = head;
+  const name = m.bot
+    ? '<span class="name bot" style="color:#f2f3f5">' + esc(m.authorName) + '</span><span class="bot-tag" title="Mensagem automática (webhook ou bot)">Bot</span>'
+    : '<span class="name" data-act="user" style="color:' + esc(m.color || "#f2f3f5") + '">' + esc(m.authorName) + "</span>";
+  return replyHtml(m) + (head
+      ? avatarHtml(m) + '<div class="header">' + name +
+        '<span class="time" title="' + esc(m._date.toLocaleString("pt-BR")) + '">' + esc(fmtStamp(m._date)) + "</span>" + expiryHtml(m) + "</div>"
+      : '<span class="gutter">' + hhmm(m._date) + "</span>") +
+    bodyHtml(m) + reactionsHtml(m) + (inThread ? "" : threadBarHtml(m)) + toolbarHtml(m, inThread);
+}
+
+/* ── v5.7: tópicos ─────────────────────────────────────────────── */
+const canThread = (m, inThread) => !inThread && S.kind === "text" && !isPin(m) && !m.threadId && m.id > 0;
+function threadBarHtml(m) {
+  if (!m.threadCount || S.kind !== "text") return "";
+  const last = m.threadLastAt ? new Date(m.threadLastAt) : null;
+  return '<div class="threadbar" data-act="thread"><span class="ticon">' + I.thread + "</span><b>" + m.threadCount + (m.threadCount === 1 ? " resposta" : " respostas") + "</b>" +
+    (last && !isNaN(last) ? '<span class="tlast">última ' + esc(fmtStamp(last).replace(/^Hoje/, "hoje").replace(/^Ontem/, "ontem")) + "</span>" : "") + "</div>";
+}
+function threadNodeOf(id) { return threadList.querySelector('.msg[data-id="' + id + '"]'); }
+function threadNearBottom() { return threadScroller.scrollHeight - threadScroller.scrollTop - threadScroller.clientHeight < 80; }
+function threadToBottom() { threadScroller.scrollTop = threadScroller.scrollHeight; }
+
+function openThread(d) {
+  closeSide(true);
+  const root = normalize(d.root);
+  const msgs = (d.messages || []).map(normalize);
+  S.thread = { root, messages: msgs, byId: new Map(msgs.map(m => [m.id, m])), hasMore: !!d.hasMore, replying: null };
+  $("#thread .side-title").textContent = d.title || "Tópico";
+  document.body.classList.add("thread-open");
+  threadInput.value = ""; setThreadReply(null);
+  renderThread(false);
+  threadToBottom();
+  setTimeout(() => { threadToBottom(); try { threadInput.focus(); } catch (e) {} }, 50);
+}
+function closeThread(notify) {
+  if (!S.thread) return;
+  const id = S.thread.root.id;
+  S.thread = null;
+  document.body.classList.remove("thread-open");
+  threadList.replaceChildren();
+  if (notify) post({ type: "closeThread", id });
+}
+function renderThread(keep) {
+  const t = S.thread; if (!t) return;
+  const top = threadScroller.scrollTop, wasBottom = threadNearBottom(), height = threadScroller.scrollHeight;
+  const frag = document.createDocumentFragment();
+  const head = el("div", "thread-root");
+  const rn = el("div", "msg head"); rn.dataset.id = t.root.id; rn.dataset.uid = t.root.userId;
+  t.root._date = t.root._date || new Date(t.root.createdAt);
+  rn.innerHTML = msgInner(t.root, true, true);
+  head.appendChild(rn);
+  frag.appendChild(head);
+  frag.appendChild(el("div", "thread-count", t.messages.length ? (t.messages.length + (t.hasMore ? "+" : "") + (t.messages.length === 1 ? " resposta" : " respostas")) : "Nenhuma resposta ainda — comece a conversa"));
+  if (t.hasMore) frag.appendChild(el("div", "thread-more", '<button class="btn" data-act="threadOlder">Carregar respostas anteriores</button>'));
+  const savedMarked = S.newMarked; S.newMarked = true;   // sem a linha "NOVO" dentro do tópico
+  let prev = null;
+  for (const m of t.messages) {
+    const node = renderOne(m, prev, frag);
+    if (node && !isPin(m)) node.innerHTML = msgInner(m, node.classList.contains("head"), true);
+    prev = m;
+  }
+  S.newMarked = savedMarked;
+  threadList.replaceChildren(frag);
+  if (t.replying) { const n = threadNodeOf(t.replying); if (n) n.classList.add("replying"); }
+  if (!keep || wasBottom) threadToBottom(); else threadScroller.scrollTop = top + (keep === "prepend" ? threadScroller.scrollHeight - height : 0);
+}
+function setThreadReply(id) {
+  if (!S.thread) return;
+  S.thread.replying = id || null;
+  const m = id ? (S.thread.byId.get(id) || (S.thread.root.id === id ? S.thread.root : null)) : null;
+  const bar = $("#thread .treply");
+  if (m) { bar.querySelector("b").textContent = m.authorName; bar.classList.add("on"); } else { bar.classList.remove("on"); S.thread.replying = null; }
+  threadList.querySelectorAll(".msg.replying").forEach(n => n.classList.remove("replying"));
+  if (S.thread.replying) { const n = threadNodeOf(S.thread.replying); if (n) n.classList.add("replying"); }
+  if (m) try { threadInput.focus(); } catch (e) {}
+}
+function sendThread() {
+  if (!S.thread) return;
+  const text = threadInput.value.trim();
+  if (!text) return;
+  post({ type: "threadSend", id: S.thread.root.id, content: text, replyTo: S.thread.replying || null });
+  threadInput.value = ""; fitThreadInput(); setThreadReply(null);
+}
+function fitThreadInput() { threadInput.style.height = "auto"; threadInput.style.height = Math.min(threadInput.scrollHeight, 200) + "px"; }
+threadInput.addEventListener("input", fitThreadInput);
+threadInput.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendThread(); }
+  else if (e.key === "Escape") { e.preventDefault(); if (S.thread && S.thread.replying) setThreadReply(null); else closeThread(true); }
+});
+/* atualiza o "N respostas" embaixo da mensagem no canal */
+function setThreadInfo(id, count, lastAt) {
+  const m = S.byId.get(id);
+  if (m) {
+    m.threadCount = count; m.threadLastAt = lastAt || null;
+    const n = nodeOf(id);
+    if (n && S.editing !== id) {
+      const wasBottom = nearBottom();
+      const old = n.querySelector(".threadbar"), html = threadBarHtml(m);
+      if (old) { if (html) old.outerHTML = html; else old.remove(); }
+      else if (html) { const rx = n.querySelector('.reactions[data-rx="' + id + '"]'); if (rx) rx.insertAdjacentHTML("afterend", html); }
+      if (wasBottom) toBottom();
+    }
+  }
+  if (S.thread && S.thread.root.id === id) { S.thread.root.threadCount = count; }
+}
+
+/* re-renderiza tudo mantendo a posição de leitura (usado ao editar/excluir) */
+function rerender() {
+  const wasBottom = nearBottom(), top = scroller.scrollTop;
+  renderAll(false);
+  if (wasBottom) toBottom(); else scroller.scrollTop = top;
+  if (S.thread) renderThread(true);   // v5.7: o tópico aberto acompanha (edição, exclusão, emojis)
+}
+
+function nodeOf(id) { return list.querySelector('.msg[data-id="' + id + '"]'); }
+function flashNode(n) { n.scrollIntoView({ block: "center" }); n.classList.remove("flash"); void n.offsetWidth; n.classList.add("flash"); }
+
+/* ── v3.3: resultados de busca e mensagens fixadas (painel lateral) ── */
+function renderResults(d) {
+  closeThread(true);   // v5.7: uma gaveta lateral por vez
+  S.results = d;
+  const items = (d.messages || []).map(normalize);
+  S.rById = new Map(items.map(m => [m.id, m]));
+  document.body.classList.add("side-open");
+  $("#side .side-title").textContent = d.mode === "pins" ? "Mensagens fixadas" : "Resultados da busca";
+  const frag = document.createDocumentFragment();
+  if (d.loading) { frag.appendChild(el("div", "rhead", d.mode === "pins" ? "Carregando..." : "Buscando...")); sideList.replaceChildren(frag); return; }
+  frag.appendChild(el("div", "rhead", esc(d.title || "")));
+  if (!items.length)
+    frag.appendChild(el("div", "rempty", '<div class="big">' + (d.mode === "pins" ? I.pin : I.search) + "</div><div>" + esc(d.empty || "Nenhum resultado.") + "</div>"));
+  for (const m of items) {
+    const card = el("div", "result"); card.dataset.id = m.id;
+    if (m.channelName) card.appendChild(el("div", "rchan", esc(m.channelName)));
+    const node = el("div", "msg head"); node.dataset.id = m.id; node.dataset.uid = m.userId;
+    node.innerHTML = msgInner(m, true);
+    card.appendChild(node);
+    card.appendChild(el("div", "ract", '<button data-act="goto">Ir</button>' + (d.mode === "pins" && m.canPin ? '<button class="danger" data-act="unpin" title="Desafixar mensagem">Desafixar</button>' : "")));
+    frag.appendChild(card);
+  }
+  const size = d.pageSize || 25, skip = d.skip || 0, total = d.total || 0;
+  if (d.mode !== "pins" && total > size) {
+    const page = Math.floor(skip / size) + 1, pages = Math.ceil(total / size);
+    frag.appendChild(el("div", "pager", '<button class="btn" data-act="page" data-skip="' + (skip - size) + '"' + (page <= 1 ? " disabled" : "") + ">Anterior</button>" +
+      "<span>Página " + page + " de " + pages + '</span><button class="btn" data-act="page" data-skip="' + (skip + size) + '"' + (page >= pages ? " disabled" : "") + ">Próxima</button>"));
+  }
+  sideList.replaceChildren(frag);
+  $("#sideScroller").scrollTop = 0;
+  for (const c of sideList.querySelectorAll(".result .content")) markTerms(c, d.terms || []);
+}
+
+function closeSide(notify) {
+  if (!document.body.classList.contains("side-open")) return;
+  document.body.classList.remove("side-open");
+  sideList.replaceChildren(); S.results = null; S.rById = new Map();
+  if (notify) post({ type: "closeResults" });
+}
+
+function markTerms(root, terms) {
+  const words = terms.filter(t => t && t.indexOf(":") < 0).map(t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!words.length) return;
+  const re = new RegExp("(" + words.join("|") + ")", "gi");
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const n of nodes) {
+    if (!re.test(n.nodeValue)) continue; re.lastIndex = 0;
+    const span = document.createElement("span");
+    span.innerHTML = esc(n.nodeValue).replace(re, "<mark>$1</mark>");
+    n.replaceWith(...span.childNodes);
+  }
+}
+
+function startEdit(m, inThread) {
+  const node = inThread ? threadNodeOf(m.id) : nodeOf(m.id); if (!node || node.querySelector(".editbox")) return;
+  const content = node.querySelector(".content"); if (!content) return;
+  const box = el("div", "editbox", '<textarea spellcheck="true"></textarea><div class="hint">esc para <a data-act="cancelEdit">cancelar</a> • enter para <a data-act="saveEdit">salvar</a></div>');
+  content.replaceWith(box);
+  node.querySelectorAll(".embed,.invite").forEach(e => e.style.display = "none");
+  const ta = box.querySelector("textarea");
+  ta.value = m.content;
+  const fit = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 400) + "px"; };
+  ta.addEventListener("input", fit);
+  ta.addEventListener("keydown", e => {
+    if (e.key === "Escape") { e.preventDefault(); cancelEdit(); }
+    else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); saveEdit(m, ta.value); }
+  });
+  fit(); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+  S.editing = m.id;
+  if (!inThread && nearBottom()) toBottom();
+}
+
+function cancelEdit() { S.editing = null; rerender(); }
+
+function saveEdit(m, text) {
+  const t = text.trim();
+  S.editing = null;
+  if (!t) { post({ type: "delete", id: m.id }); rerender(); return; }   // apagar todo o texto = excluir (como no Discord)
+  if (t !== m.content) { m.content = t; m.edited = true; post({ type: "edit", id: m.id, content: t }); }
+  rerender();
+}
+
+/* v5.7.2: mais emojis para o botão de emojis do campo de mensagem */
+const EMOJIS_MORE = ["😀","😃","😄","😁","😆","🙂","🙃","😉","😊","😇","🥰","😘","😋","😛","😜","🤪","🤗","🤭","🤫","🤨","😐","😑","😶","😏","😒","🙄","😬","😌","😔","😪","🤤","🤒",
+  "🤯","🥵","🥶","😳","🥺","😱","😤","🤬","😈","👻","👽","🤖","💩","🙈","🙉","🙊","💔","💕","💖","💙","💚","💛","💜","🖤","👌","✌️","🤞","🤟","🤘","👋","🤙","💪",
+  "🎂","🎁","🏆","⚽","🏀","🎧","🎵","📷","💻","📱","💡","📌","⏰","✨","🌙","☀️","🌧️","❄️","🌈","🍔","🍟","🍺","🥤","🍫","🐶","🐱","🦊","🐸","🐧","🦄","🌹","🍀"];
+let pickerMode = "react";
+function fillPicker(p, insert) {
+  const grid = p.querySelector(".grid");
+  const want = insert ? "insert" : "react";
+  if (grid.dataset.mode !== want) {
+    grid.dataset.mode = want;
+    grid.classList.toggle("big", insert);
+    grid.innerHTML = (insert ? EMOJIS.concat(EMOJIS_MORE.filter(e => !EMOJIS.includes(e))) : EMOJIS).map(e => '<button data-emoji="' + e + '">' + e + "</button>").join("");
+  }
+  p.querySelector(".title").textContent = insert ? "Emojis" : "Reagir";
+  p.querySelectorAll(".sv,.custom").forEach(x => x.remove());
+  if (S.kind === "text" && S.emojis.size) {
+    p.appendChild(el("div", "title sv", "Servidor"));
+    p.appendChild(el("div", "grid custom", [...S.emojis.keys()].sort().map(n => '<button data-emoji=":' + esc(n) + ':" title=":' + esc(n) + ':">' + emojiImg(n) + "</button>").join("")));
+  }
+}
+/* aberto pelo botão de emojis do campo de mensagem (fica no canto de baixo, à direita) */
+function openInsertPicker() {
+  const p = $("#picker");
+  if (p.style.display === "block" && pickerMode === "insert") { closePicker(); return; }
+  pickerMode = "insert";
+  fillPicker(p, true);
+  p.style.display = "block";
+  const w = p.offsetWidth, h = p.offsetHeight;
+  p.style.left = Math.max(8, window.innerWidth - w - 12) + "px";
+  p.style.top = Math.max(8, window.innerHeight - h - 8) + "px";
+}
+function openPicker(anchor, m) {
+  const p = $("#picker");
+  pickerMode = "react";
+  fillPicker(p, false);
+  p.dataset.id = m.id;
+  p.style.display = "block";
+  const r = anchor.getBoundingClientRect(), w = p.offsetWidth, h = p.offsetHeight;
+  p.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)) + "px";
+  p.style.top = (r.top - h - 6 > 8 ? r.top - h - 6 : Math.min(window.innerHeight - h - 8, r.bottom + 6)) + "px";
+}
+function closePicker() { $("#picker").style.display = "none"; }
+
+function welcomeHtml() {
+  if (S.kind === "dm" && S.dmPeer) {
+    return '<div class="welcome"><div class="big avatar-like" style="background:' + avatarColor(S.dmPeer.id) + '">' + esc(initials(S.dmPeer.name)) + "</div>" +
+      "<h1>" + esc(S.dmPeer.name) + "</h1><p>Este é o começo do seu histórico de mensagens diretas com <b>@" + esc(S.dmPeer.name) + "</b>.</p></div>";
+  }
+  return '<div class="welcome"><div class="big">#</div><h1>Boas-vindas a #' + esc(S.channel) + "!</h1><p>Este é o começo do canal #" + esc(S.channel) + ".</p></div>";
+}
+
+function renderAll(keepAnchor) {
+  const prevHeight = scroller.scrollHeight, prevTop = scroller.scrollTop;
+  S.newMarked = false;
+  const frag = document.createDocumentFragment();
+  if (S.hasMore) frag.appendChild(el("div", "loading-older", "Carregando mensagens antigas..."));
+  else if (S.channel || S.dmPeer) frag.appendChild(el("div", null, welcomeHtml()));
+  let prev = null;
+  for (const m of S.messages) { renderOne(m, prev, frag); prev = m; }
+  frag.appendChild(el("div", "spacer"));
+  list.replaceChildren(frag);
+  if (keepAnchor) scroller.scrollTop = prevTop + (scroller.scrollHeight - prevHeight);
+}
+
+function nearBottom() { return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120; }
+function toBottom() { scroller.scrollTop = scroller.scrollHeight; $("#jump").style.display = "none"; }
+function normalize(m) { m._date = new Date(m.createdAt); m._exp = m.expiresAt ? new Date(m.expiresAt) : null; return m; }
+
+/* ── v5.5: mensagens temporárias ── */
+function expiryHtml(m) {
+  if (!m._exp) return "";
+  const mins = Math.max(0, Math.round((m._exp - Date.now()) / 60000));
+  const left = mins < 1 ? "menos de 1 min" : mins < 60 ? mins + " min" : mins < 1440 ? Math.round(mins / 60) + " h" : Math.round(mins / 1440) + (Math.round(mins / 1440) === 1 ? " dia" : " dias");
+  return '<span class="exp" title="Mensagem temporária: some em ' + left + " (" + esc(m._exp.toLocaleString("pt-BR")) + ')">⌛</span>';
+}
+setInterval(() => {   // venceu: some aqui na hora (o servidor apaga e avisa logo depois)
+  const now = Date.now(), gone = S.messages.filter(m => m._exp && m._exp <= now);
+  if (!gone.length) return;
+  for (const m of gone) { S.byId.delete(m.id); S.rById.delete(m.id); }
+  S.messages = S.messages.filter(m => !(m._exp && m._exp <= now));
+  rerender();
+}, 15000);
+
+/* ── v5.5: menção a você some depois que você viu (fica salvo neste computador) ── */
+const SEEN_KEY = "vyron.seenMentions";
+let seenMentions;
+try { seenMentions = new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || "[]")); } catch (e) { seenMentions = new Set(); }
+const mentionKey = id => (S.me.server || "") + "|" + S.me.id + "|" + (S.kind === "dm" ? "d:" : "c:") + id;   // por conta (e por servidor)
+let windowActive = true;
+function saveSeen() {
+  try { const arr = [...seenMentions]; localStorage.setItem(SEEN_KEY, JSON.stringify(arr.slice(-3000))); } catch (e) {}
+}
+const mentionTimers = new Map();
+const mentionObserver = new IntersectionObserver(entries => {
+  for (const e of entries) {
+    const node = e.target, id = node.dataset.id;
+    // vista = 60% dela na tela, ou (mensagem alta) ocupando metade da área de leitura
+    const enough = e.isIntersecting && (e.intersectionRatio >= 0.6 || (e.rootBounds && e.intersectionRect.height >= e.rootBounds.height * 0.5));
+    if (enough) {
+      if (!mentionTimers.has(node)) mentionTimers.set(node, setTimeout(() => markSeen(node), 2500));
+    } else {
+      if (mentionTimers.has(node)) { clearTimeout(mentionTimers.get(node)); mentionTimers.delete(node); }
+      if (!node.isConnected) mentionObserver.unobserve(node);   // mensagem redesenhada: solta o nó antigo
+    }
+  }
+}, { root: scroller, threshold: [0, 0.6, 1] });
+function watchMention(node) { mentionObserver.observe(node); }
+function markSeen(node) {
+  mentionTimers.delete(node);
+  if (!node.isConnected) { mentionObserver.unobserve(node); return; }
+  if (!windowActive || document.visibilityState !== "visible" || !node.isConnected) {   // janela sem foco: tenta de novo daqui a pouco
+    mentionTimers.set(node, setTimeout(() => markSeen(node), 2500)); return;
+  }
+  mentionObserver.unobserve(node);
+  seenMentions.add(mentionKey(+node.dataset.id)); saveSeen();
+  node.classList.add("seen");
+  setTimeout(() => node.classList.remove("mentioned", "seen"), 950);
+}
+
+function setMessages(msgs) { S.messages = msgs.map(normalize); S.byId = new Map(S.messages.map(m => [m.id, m])); }
+
+/* ── mensagens vindas do C# ──────────────────────────────────────── */
+function handle(d) {
+  switch (d.type) {
+    case "active": windowActive = !!d.on; break;   // v5.5: janela do app em primeiro plano
+    case "reset":
+      S.me = d.me || S.me; S.kind = d.kind || "text"; S.channel = d.channel || ""; S.lastRead = d.lastRead || 0; S.dmPeer = d.dmPeer || null;
+      S.hasMore = false; S.loadingOlder = false; S.editing = null; S.replying = null; setMessages([]); closePicker();
+      S.detached = false; S.canUpload = !!d.canUpload; S.target = d.target || "";
+      closeThread(false);
+      $("#notice").style.display = "none"; scroller.style.display = "";
+      list.replaceChildren(); $("#typing").innerHTML = ""; $("#jump").style.display = "none";
+      break;
+    case "history":
+      setMessages(d.messages || []); S.hasMore = !!d.hasMore; S.detached = !!d.detached; S.loadingOlder = false;
+      renderAll(false);
+      if (d.focus) {
+        const n = nodeOf(d.focus);
+        if (n) flashNode(n); else toBottom();
+        if (S.detached) $("#jump").style.display = "flex";
+      } else {
+        toBottom();
+        // imagens que carregam depois mudam a altura: mantém no fim
+        settleBottom();
+      }
+      break;
+    case "focus": {
+      const n = nodeOf(d.id);
+      if (n) flashNode(n);
+      break;
+    }
+    case "results":
+      renderResults(d);
+      break;
+    case "closeSide":
+      closeSide(false);
+      break;
+    case "prepend": {
+      const older = (d.messages || []).map(normalize).filter(m => !S.byId.has(m.id));
+      S.messages = older.concat(S.messages); for (const m of older) S.byId.set(m.id, m);
+      S.hasMore = !!d.hasMore; S.loadingOlder = false;
+      renderAll(true);
+      break;
+    }
+    case "append": {
+      const m = normalize(d.message);
+      if (S.byId.has(m.id)) return;
+      if (S.detached) {   // vendo mensagens antigas: não cria buraco no histórico
+        if (m.userId === S.me.id) post({ type: "jumpPresent" });
+        else $("#jump").style.display = "flex";
+        return;
+      }
+      const wasBottom = nearBottom();
+      const prev = S.messages[S.messages.length - 1] || null;
+      S.messages.push(m); S.byId.set(m.id, m);
+      const frag = document.createDocumentFragment();
+      renderOne(m, prev, frag);
+      list.insertBefore(frag, list.lastElementChild);
+      if (wasBottom || m.userId === S.me.id) { toBottom(); settleBottom(); }
+      else $("#jump").style.display = "flex";
+      break;
+    }
+    case "members":
+      S.usernames = d.usernames || [];
+      break;
+    case "typing":
+      $("#typing").innerHTML = d.text ? '<span class="dots"><i></i><i></i><i></i></span>' + d.text : "";
+      break;
+    case "codePreview":
+      S.codes.set(d.attachmentId, d.text || "");
+      for (const c of document.querySelectorAll('.codecard[data-code="' + d.attachmentId + '"] pre')) c.innerHTML = highlight(d.text || "", d.ext || "");
+      break;
+    case "invite":
+      S.invites.set(d.code, d.data || null);
+      for (const c of document.querySelectorAll('.invite[data-invite="' + d.code + '"]')) {
+        const wasBottom = nearBottom();
+        c.outerHTML = inviteHtml(d.code);
+        if (wasBottom) toBottom();
+      }
+      break;
+    case "notice":
+      list.replaceChildren(); scroller.style.display = "none";
+      $("#notice").innerHTML = "<h2>" + esc(d.title || "") + "</h2><div>" + esc(d.text || "") + "</div>";
+      $("#notice").style.display = "flex";
+      break;
+    case "scrollBottom":
+      toBottom();
+      break;
+    case "update": {
+      const m = normalize(d.message), i = S.messages.findIndex(x => x.id === m.id);
+      let hit = false;
+      if (i >= 0) { S.messages[i] = m; S.byId.set(m.id, m); hit = true; }
+      if (S.thread) {   // v5.7: também dentro do tópico aberto (e a mensagem que abriu o tópico)
+        const t = S.thread, j = t.messages.findIndex(x => x.id === m.id);
+        if (j >= 0) { t.messages[j] = m; t.byId.set(m.id, m); hit = true; }
+        if (t.root.id === m.id) { t.root = i >= 0 ? m : Object.assign(normalize(d.message), { threadCount: t.root.threadCount }); hit = true; }
+      }
+      if (hit && S.editing !== m.id) rerender();
+      break;
+    }
+    case "remove": {
+      const i = S.messages.findIndex(x => x.id === d.id);
+      if (S.thread && S.thread.root.id === d.id) closeThread(false);   // excluíram a mensagem que abriu o tópico
+      let hit = false;
+      if (i >= 0) { S.messages.splice(i, 1); S.byId.delete(d.id); hit = true; }
+      if (S.thread) { const j = S.thread.messages.findIndex(x => x.id === d.id); if (j >= 0) { S.thread.messages.splice(j, 1); S.thread.byId.delete(d.id); hit = true; } }
+      if (hit) rerender();
+      break;
+    }
+    case "reactions": {
+      const all = [S.byId.get(d.id), S.thread && (S.thread.byId.get(d.id) || (S.thread.root.id === d.id ? S.thread.root : null))].filter(Boolean);
+      if (!all.length) return;
+      for (const m of all) m.reactions = d.reactions || [];
+      const m = all[0];
+      const bar = list.querySelector('.reactions[data-rx="' + d.id + '"]');
+      if (bar) { const wasBottom = nearBottom(); bar.outerHTML = reactionsHtml(m); if (wasBottom) toBottom(); }
+      for (const b of threadList.querySelectorAll('.reactions[data-rx="' + d.id + '"]')) { const wb = threadNearBottom(); b.outerHTML = reactionsHtml(m); if (wb) threadToBottom(); }
+      break;
+    }
+    // ── v5.7: tópicos e emojis do servidor ──
+    case "thread": openThread(d); break;
+    case "closeThread": closeThread(false); break;
+    case "threadAppend": {
+      const t = S.thread; if (!t || t.root.id !== d.rootId) return;
+      const m = normalize(d.message);
+      if (t.byId.has(m.id)) return;
+      const wasBottom = threadNearBottom();
+      t.messages.push(m); t.byId.set(m.id, m);
+      renderThread(true);
+      if (wasBottom || m.userId === S.me.id) threadToBottom();
+      break;
+    }
+    case "threadPrepend": {
+      const t = S.thread; if (!t || t.root.id !== d.rootId) return;
+      const older = (d.messages || []).map(normalize).filter(m => !t.byId.has(m.id));
+      t.messages = older.concat(t.messages); for (const m of older) t.byId.set(m.id, m);
+      t.hasMore = !!d.hasMore; t._loading = false;
+      renderThread("prepend");
+      break;
+    }
+    case "threadInfo": setThreadInfo(d.id, d.count | 0, d.lastAt); break;
+    case "threadReplying": setThreadReply(d.id); break;
+    case "emojiPicker": openInsertPicker(); break;   // v5.7.2
+    case "threadEdit": { const m = S.thread && S.thread.byId.get(d.only); if (m && m.canEdit) { const n = threadNodeOf(m.id); if (n) n.scrollIntoView({ block: "nearest" }); startEdit(m, true); } break; }
+    case "emojis":
+      S.emojis = new Map((d.list || []).filter(x => x && /^[a-z0-9_]{2,32}$/.test(x.name) && x.url).map(x => [x.name, x.url]));
+      if (S.messages.length || S.thread) rerender();
+      break;
+    case "replying": {
+      S.replying = d.id || null;
+      list.querySelectorAll(".msg.replying").forEach(n => n.classList.remove("replying"));
+      if (S.replying) { const n = nodeOf(S.replying); if (n) n.classList.add("replying"); }
+      break;
+    }
+    case "editLast": {
+      for (let i = S.messages.length - 1; i >= 0; i--) {
+        const m = S.messages[i];
+        if (m.userId === S.me.id && m.canEdit && (!d.only || d.only === m.id)) { const n = nodeOf(m.id); if (n) n.scrollIntoView({ block: "nearest" }); startEdit(m); break; }
+      }
+      break;
+    }
+  }
+}
+
+function settleBottom() {
+  for (const img of list.querySelectorAll("img")) if (!img.complete) img.addEventListener("load", () => { if (nearBottom() || S._settling) toBottom(); }, { once: true });
+  S._settling = true; setTimeout(() => S._settling = false, 1500);
+}
+
+/* ── interação ───────────────────────────────────────────────────── */
+scroller.addEventListener("scroll", () => {
+  if (nearBottom() && !S.detached) $("#jump").style.display = "none";
+  if (S.hasMore && !S.loadingOlder && scroller.scrollTop < 300 && S.messages.length) {
+    S.loadingOlder = true; post({ type: "loadOlder", beforeId: S.messages[0].id });
+  }
+});
+$("#jump").addEventListener("click", () => { if (S.detached) post({ type: "jumpPresent" }); else toBottom(); });
+
+function msgOf(node) {
+  const n = node.closest(".msg"); if (!n) return null;
+  const id = +n.dataset.id;
+  if (node.closest("#thread") && S.thread) return S.thread.byId.get(id) || (S.thread.root.id === id ? S.thread.root : null);
+  return S.byId.get(id) || null;
+}
+
+$("#picker").addEventListener("click", e => {
+  const b = e.target.closest("button[data-emoji]"); if (!b) return;
+  e.stopPropagation();
+  if (pickerMode === "insert") { closePicker(); post({ type: "insertEmoji", text: b.dataset.emoji }); return; }   // v5.7.2: vai para o campo de mensagem
+  const id = +$("#picker").dataset.id; closePicker();
+  post({ type: "react", id, emoji: b.dataset.emoji });
+});
+
+document.addEventListener("mousedown", e => { if (!e.target.closest("#picker") && !e.target.closest('[data-act="pick"]')) closePicker(); });
+
+document.addEventListener("click", e => {
+  const t = e.target;
+  const sp = t.closest(".spoiler"); if (sp && !sp.classList.contains("shown")) { sp.classList.add("shown"); return; }
+  const a = t.closest("[data-url]"); if (a) { e.preventDefault(); const u = a.dataset.url; const inv = /trtc:\/\/convite\/([a-z0-9]+)/i.exec(u); post(inv ? { type: "joinInvite", code: inv[1].toLowerCase() } : { type: "openUrl", url: u }); return; }
+  const mention = t.closest(".mention"); if (mention) { post({ type: "mention", username: mention.dataset.mention }); return; }
+  const act = t.closest("[data-act]");
+  if (act && act.dataset.act === "closeSide") { closeSide(true); return; }
+  if (act && act.dataset.act === "closeThread") { closeThread(true); return; }
+  if (act && act.dataset.act === "cancelThreadReply") { setThreadReply(null); return; }
+  if (act && act.dataset.act === "threadOlder") {
+    const t = S.thread;
+    if (t && !t._loading && t.messages.length) { t._loading = true; act.disabled = true; post({ type: "threadOlder", id: t.root.id, beforeId: t.messages[0].id }); }
+    return;
+  }
+  const card = t.closest(".result");
+  if (card) {   // painel de resultados: o cartão inteiro leva à mensagem
+    const rm = S.rById.get(+card.dataset.id);
+    const a = act ? act.dataset.act : "";
+    if (a === "unpin") { if (rm) post({ type: "unpin", id: rm.id }); return; }
+    if (a === "image" || a === "download" || a === "opencode" || a === "yt" || a === "join") { /* segue para o tratamento normal */ }
+    else { if (rm) post({ type: "jumpResult", id: rm.id, channelId: rm.channelId || 0 }); return; }
+  }
+  if (!act) return;
+  const m = msgOf(act);
+  const inThread = !!act.closest("#thread");
+  switch (act.dataset.act) {
+    case "user": if (m && !m.bot && m.userId > 0) post({ type: "user", userId: m.userId }); break;
+    case "quote": if (m) post({ type: "quote", id: m.id }); break;
+    case "reply": if (m) { if (inThread) setThreadReply(m.id); else post({ type: "reply", id: m.id }); } break;
+    case "thread": if (m) post({ type: "openThread", id: m.id }); break;
+    case "edit": if (m) startEdit(m, inThread); break;
+    case "cancelEdit": cancelEdit(); break;
+    case "saveEdit": { const ta = act.closest(".msg").querySelector("textarea"); if (m && ta) saveEdit(m, ta.value); break; }
+    case "pick": if (m) openPicker(act, m); break;
+    case "react": if (m) post({ type: "react", id: m.id, emoji: act.dataset.emoji }); break;
+    case "jump": {
+      if (inThread) { const tn = threadNodeOf(act.dataset.target); if (tn) { tn.scrollIntoView({ block: "center" }); tn.classList.remove("flash"); void tn.offsetWidth; tn.classList.add("flash"); break; } }
+      const n = nodeOf(act.dataset.target);
+      if (n && S.kind !== "results") flashNode(n);
+      else post({ type: "jumpTo", id: +act.dataset.target });
+      break;
+    }
+    case "copy": if (m) post({ type: "copy", id: m.id }); break;
+    case "pins": post({ type: "openPins" }); break;
+    case "page": if (!act.disabled) post({ type: "page", skip: Math.max(0, +act.dataset.skip) }); break;
+    case "more": if (m) openMenu(act, m); break;
+    case "download": post({ type: "download", attachmentId: +act.dataset.att }); break;
+    case "opencode": post({ type: "openCode", attachmentId: +act.dataset.att }); break;
+    case "join": post({ type: "joinInvite", code: act.dataset.code }); break;
+    case "copycode": {
+      const pre = act.closest("pre"); const text = [...pre.childNodes].filter(n => !(n.classList && (n.classList.contains("copy") || n.classList.contains("lang")))).map(n => n.textContent).join("");
+      post({ type: "copyText", text }); act.textContent = "Copiado!"; setTimeout(() => act.textContent = "Copiar", 1500); break;
+    }
+    case "yt": {
+      const id = act.dataset.yt;
+      const f = document.createElement("iframe");
+      f.className = "yt-frame"; f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen"; f.allowFullscreen = true;
+      f.src = "https://www.youtube.com/embed/" + id + "?autoplay=1&rel=0";
+      act.replaceWith(f); break;
+    }
+    case "image": {
+      const lb = $("#lightbox"); lb.querySelector("img").src = MEDIA + "/file/" + act.dataset.att; lb.dataset.att = act.dataset.att; lb.style.display = "flex"; break;   // v6.11: a original
+    }
+  }
+});
+
+function openMenu(anchor, m) {
+  const node = anchor.closest(".msg"); node.classList.add("menu-open");
+  post({ type: "context", id: m.id });
+  setTimeout(() => node.classList.remove("menu-open"), 400);
+}
+
+document.addEventListener("contextmenu", e => {
+  e.preventDefault();
+  const m = e.target.closest("#side") ? null : msgOf(e.target);
+  if (m && !window.getSelection().toString()) post({ type: "context", id: m.id });
+  else if (window.getSelection().toString()) post({ type: "copyText", text: window.getSelection().toString(), menu: true });
+});
+
+$("#lightbox").addEventListener("click", e => {
+  const lb = $("#lightbox");
+  if (e.target.tagName === "A") post({ type: "download", attachmentId: +lb.dataset.att });
+  lb.style.display = "none";
+});
+
+document.addEventListener("keydown", e => {
+  if (e.target && e.target.tagName === "TEXTAREA") return;
+  if (e.key === "Escape") {
+    const lb = $("#lightbox"), picker = $("#picker");
+    if (lb.style.display === "flex" || picker.style.display === "block") { lb.style.display = "none"; closePicker(); }
+    else if (document.body.classList.contains("side-open")) closeSide(true);
+    else closeThread(true);
+    return;
+  }
+  if (e.ctrlKey && !e.altKey && (e.key === "v" || e.key === "V")) { e.preventDefault(); post({ type: "paste" }); return; }
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.key.length === 1 || e.key === "Enter") { e.preventDefault(); post({ type: "focusComposer", key: e.key.length === 1 ? e.key : "" }); }
+});
+
+/* ── v3.3: arrastar arquivos para enviar ─────────────────────────── */
+let dragDepth = 0;
+const hasFiles = e => !!e.dataTransfer && [...(e.dataTransfer.types || [])].includes("Files");
+function showDrop() { $("#drop h3").textContent = "Enviar para " + (S.target || "a conversa"); $("#drop").style.display = "flex"; }
+function hideDrop() { $("#drop").style.display = "none"; }
+document.addEventListener("dragenter", e => { if (!hasFiles(e)) return; e.preventDefault(); if (!S.canUpload) return; dragDepth++; showDrop(); });
+document.addEventListener("dragover", e => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = S.canUpload ? "copy" : "none"; });
+document.addEventListener("dragleave", e => { if (!hasFiles(e)) return; if (--dragDepth <= 0) { dragDepth = 0; hideDrop(); } });
+document.addEventListener("drop", e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); dragDepth = 0; hideDrop();
+  if (!S.canUpload) return;
+  const files = e.dataTransfer.files;
+  if (files && files.length && window.chrome && window.chrome.webview && window.chrome.webview.postMessageWithAdditionalObjects)
+    window.chrome.webview.postMessageWithAdditionalObjects({ type: "dropFiles", direct: e.shiftKey }, files);
+});
+
+if (window.chrome && window.chrome.webview) window.chrome.webview.addEventListener("message", e => handle(e.data));
+window.__handle = handle; // usado nos testes
+post({ type: "ready" });
+</script>
+</body>
+</html>

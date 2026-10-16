@@ -1,0 +1,55 @@
+/* VYRON — páginas de texto (Termos de uso e Central de ajuda) */
+body{background:var(--rail);color:var(--text-normal);line-height:1.6}
+.doc-top{position:sticky;top:0;z-index:5;background:rgba(10,11,14,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--sep)}
+.doc-top .in{max-width:1180px;margin:0 auto;display:flex;align-items:center;gap:16px;padding:10px 20px}
+.doc-top .brand{margin:0;justify-content:flex-start}
+.doc-top .brand .logo{width:32px;height:32px;border-radius:9px;font-size:18px}
+.doc-top .brand b{font-size:18px}
+.doc-top nav{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}
+.doc-top nav a{color:var(--int);padding:6px 12px;border-radius:6px;font-weight:500}
+.doc-top nav a:hover{background:var(--hover);color:var(--text);text-decoration:none}
+.doc-top nav a.on{background:var(--accent-soft);color:#fff}
+.doc-top nav a.cta{background:var(--accent);color:#fff}
+.doc-top nav a.cta:hover{background:var(--accent-hover)}
+.doc-wrap{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:250px minmax(0,1fr);gap:32px;padding:28px 20px 80px}
+.toc{position:sticky;top:76px;align-self:start;max-height:calc(100vh - 96px);overflow-y:auto;padding-right:6px}
+.toc h4{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.toc a{display:block;color:var(--int);padding:5px 10px;border-radius:6px;font-size:14px;border-left:2px solid transparent}
+.toc a:hover{background:var(--hover);color:var(--text);text-decoration:none}
+.toc a.sub{padding-left:22px;font-size:13px;color:var(--muted)}
+article{min-width:0;background:var(--bg);border:1px solid var(--sep);border-radius:12px;padding:32px 40px}
+article h1{margin:0 0 6px;color:var(--text);font-size:32px;line-height:1.2}
+article .meta{color:var(--muted);margin:0 0 24px;font-size:14px}
+article h2{margin:40px 0 10px;color:var(--text);font-size:22px;padding-top:8px;border-top:1px solid var(--sep);scroll-margin-top:80px}
+article h2:first-of-type{border-top:0;margin-top:24px}
+article h3{margin:26px 0 8px;color:var(--text);font-size:17px;scroll-margin-top:80px}
+article p,article li{font-size:15.5px}
+article ul,article ol{padding-left:22px}
+article li{margin:4px 0}
+article code{background:var(--panel);border:1px solid var(--sep);padding:1px 6px;border-radius:4px;font-family:Consolas,"Cascadia Mono",monospace;font-size:88%;color:#e6e7ea}
+article pre{background:#0b0c0f;border:1px solid var(--sep);border-radius:8px;padding:14px 16px;overflow:auto;font-family:Consolas,"Cascadia Mono",monospace;font-size:13.5px;line-height:1.5;color:#d6d8dc}
+article pre code{background:none;border:0;padding:0;font-size:inherit}
+article table{width:100%;border-collapse:collapse;margin:12px 0 16px;font-size:14.5px}
+article th,article td{border:1px solid var(--sep);padding:8px 10px;text-align:left;vertical-align:top}
+article th{background:var(--panel);color:var(--text)}
+.note{border-left:3px solid var(--accent);background:var(--accent-soft);padding:10px 14px;border-radius:0 8px 8px 0;margin:14px 0}
+.note.ok{border-left-color:var(--green);background:rgba(35,165,90,.1)}
+.note.warn{border-left-color:var(--yellow);background:rgba(240,178,50,.08)}
+.cards3{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:16px 0}
+.cards3 a{display:block;background:var(--panel);border:1px solid var(--sep);border-radius:10px;padding:14px 16px;color:var(--text-normal)}
+.cards3 a:hover{border-color:var(--accent);text-decoration:none}
+.cards3 b{display:block;color:var(--text);margin-bottom:4px}
+.cards3 span{font-size:13.5px;color:var(--muted)}
+kbd{display:inline-block;background:var(--panel);border:1px solid var(--sep);border-bottom-width:2px;border-radius:4px;padding:0 6px;font-size:12.5px;font-family:inherit;color:var(--text)}
+.steps{counter-reset:s;list-style:none;padding-left:0}
+.steps>li{counter-increment:s;position:relative;padding-left:40px;margin:12px 0}
+.steps>li::before{content:counter(s);position:absolute;left:0;top:0;width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center}
+footer.doc-foot{max-width:1180px;margin:0 auto;padding:0 20px 40px;color:var(--muted);font-size:13px;display:flex;gap:16px;flex-wrap:wrap}
+@media (max-width:900px){
+  .doc-wrap{grid-template-columns:1fr}
+  .toc{position:static;max-height:none;background:var(--bg);border:1px solid var(--sep);border-radius:12px;padding:14px}
+  article{padding:22px 18px}
+  article h1{font-size:26px}
+  .doc-top nav a{padding:6px 8px;font-size:14px}
+}
+@media print{.doc-top,.toc{display:none}.doc-wrap{display:block}article{border:0}}

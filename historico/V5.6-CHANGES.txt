@@ -1,0 +1,71 @@
+VYRON v5.6 - Tela em 1080p 30 fps, relatorios de erro e voz que aguenta internet ruim
+=====================================================================================
+
+1) Qualidade do compartilhamento de tela (ate 1080p a 30 fps)
+   - Na janela "Compartilhar tela" agora tem "Qualidade":
+       540p 30 fps   (internet fraca)          1,2 Mbps
+       720p 15 fps   (textos e codigo)         1,5 Mbps
+       720p 30 fps   (padrao)                  2,5 Mbps
+       1080p 15 fps  (tela nitida)             3,0 Mbps
+       1080p 30 fps  (jogos e videos em Full HD) 4,5 Mbps
+   - Da para trocar com a transmissao no ar: botao direito no seu bloco da tela > Qualidade da transmissao.
+   - Nas chamadas de DM: setinha ao lado do botao de tela.
+   - A escolha fica salva (tambem em Configuracoes > Voz e video > Qualidade da transmissao).
+   - Obs.: no Tencent, quem assiste em 1080p e cobrado na faixa Full HD (mais cara que 720p).
+
+2) Relatorios de erro (app + paginas + servidor)
+   - O app nao fecha mais por causa de um erro inesperado: o erro e registrado, enviado ao servidor e o app continua.
+   - Log por dia em %LocalAppData%\VYRON\logs (7 dias), com o "rastro" das ultimas acoes
+     (entrou na sala, trocou de modo, caiu a conexao...).
+   - Erros das paginas de voz/chamada/chat (JavaScript) e do Tencent tambem vao para o relatorio.
+   - O servidor grava tudo na tabela ErrorReports: erros iguais viram uma linha com contador e quantas pessoas tiveram.
+     Tambem grava os erros do proprio servidor (rotas, tempo real, tarefas de fundo) e chamadas lentas (> 3 s).
+   - Configuracoes > Diagnostico:
+       * Enviar relatorios automaticamente (liga/desliga)
+       * Abrir pasta de logs / Enviar relatorio agora (com um comentario)
+       * Ver erros do servidor (so administrador): lista, detalhe com pilha e rastro, e o
+         "Estado do servidor" (pessoas online, salas e em que modo estao, memoria, erros da ultima hora)
+   - Administrador = conta n. 1 (a primeira criada). Para outras contas, no /etc/vyron.env:
+       Diagnostics__AdminUserIds__0=1
+       Diagnostics__AdminUserIds__1=7
+   - Nada de conteudo de mensagens, arquivos ou audio vai nos relatorios.
+
+3) Correcoes para quem tem internet ruim ou portas bloqueadas (o que aconteceu com o usuario novo)
+   - Tempo real nunca desiste de reconectar (antes desistia em ~40 s e o app ficava "surdo": nao recebia a troca
+     de modo da sala, nao via quem entrava - por isso a sala parecia partida e cheia de bugs).
+     Se nem conectar ao abrir o app, continua tentando em segundo plano.
+   - Queda de conexao de ate 20 s nao tira mais a pessoa da sala: antes cada queda virava "saiu/entrou"
+     (som de saida, telas assistidas zeradas, sala podendo voltar para so audio) em loop.
+   - Sala so de audio que nao conecta para alguem (UDP/portas bloqueadas): o app passa a usar o TURN do servidor;
+     se mesmo assim nao der, a SALA vai para o Tencent enquanto essa pessoa estiver nela (todo mundo continua
+     se ouvindo) em vez de derrubar a pessoa com uma mensagem de erro. O app lembra por 30 min.
+   - Conexao de voz que cai depois de conectada: entra de novo sozinho (3 quedas em 3 min = vai para o Tencent).
+   - Sala de video que recusa a entrada ou desconecta: tenta de novo (antes ficava uma sala "morta" na tela).
+   - "Saindo do servidor de video": a volta para so audio agora tem as protecoes acima; quem nao alcanca o
+     servidor proprio segura a sala no Tencent em vez de cair.
+   - Guarda das salas do servidor proprio: tolerancia de 30 s -> 45 s para quem conecta devagar.
+   - Versao minima opcional nas salas de voz (evita salas partidas com apps muito antigos). No /etc/vyron.env:
+       Clients__MinVersion=5.6.0
+     Apps mais antigos recebem "Seu VYRON esta desatualizado" ao entrar numa sala. Vazio = desligado (padrao).
+
+4) Testes de carga
+   - tools\VYRON.LoadTest: robos que entram numa sala, mexem no microfone, forcam a troca de modo, derrubam
+     a conexao de proposito (como internet caindo) e mandam mensagens. Mede p50/p95/max e confere:
+       * aviso de troca de modo chega para todos; a sala volta para so audio em ~20 s
+       * queda de 5 s nao gera "saiu da sala" falso; quem nao volta sai em ~20 s
+     Como usar: tools\VYRON.LoadTest\README.md
+   - Na VPS: sudo bash /opt/vyron/loadtest-livekit.sh  (ou "escada": 10, 25, 50, 100 pessoas)
+     mede quantas pessoas falando/ouvindo o servidor de midia aguenta (CPU, memoria, perda de pacotes).
+
+ATUALIZAR (servidor e app mudaram)
+   .\publish-release.ps1 -Version 5.6.0 -NoObfuscate
+   .\deploy-server.ps1 -Server root@177.153.68.22 -WithReleases -Domain vps71979.publiccloud.com.br
+
+   Na VPS, confira se o TURN esta liberado (ja vinha do v4.1): portas 3478 TCP/UDP e 49160-49400 UDP.
+   Se a VPS tem firewall no painel da hospedagem (alem do ufw), libere tambem la: 7881 TCP, 7882 UDP, 3478 TCP/UDP, 49160-49400 UDP.
+
+TESTADO AQUI
+   - Paginas: sala de voz (TURN passado ao LiveKit, queda -> reconexao, falha -> troca para o Tencent sem
+     tratamento duplo, "sair" nao vira queda, erros de JS enviados) e chamada de DM (1080p30 pede 1920x1080
+     a 30 fps com 4,5 Mbps; trocar para 540p no ar muda a captura e o limite para 1,2 Mbps). 20/20 ok.
+   - O app e o servidor nao puderam ser compilados aqui (sem .NET); revise o primeiro build.

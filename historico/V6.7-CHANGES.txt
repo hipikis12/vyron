@@ -1,0 +1,32 @@
+VYRON v6.7 — Som da tela sempre separado da voz e VYRON instalável no celular, Mac e Linux
+==========================================================================================
+
+SOM DA TELA SEPARADO DA VOZ (salas no Tencent)
+- O som do que você transmite vai por uma sala própria no servidor do VYRON, separado do microfone, e só quem
+  assiste a sua tela ouve (como era). Antes, se essa sala de som não conectasse (servidor de voz fora do ar, DNS
+  errado...), o app voltava ao jeito antigo e MISTURAVA o som da tela na sua voz — todo mundo ouvia.
+- Agora o som nunca vai misturado: a tela segue sem som e o app tenta conectar a sala de som de novo a cada 20 s;
+  quando conecta, o som volta sozinho, separado. Só um servidor sem servidor de voz próprio (que nem tem a sala
+  de som) usa o jeito antigo.
+- O som separado também vale com "Tudo no Tencent" no painel e em servidores com Tencent próprio (antes, nesses
+  casos, o som ia sempre misturado na voz).
+- Servidor: /api/voice/channels/{id}/screen-audio responde 503 (tente de novo) quando o servidor de voz está fora
+  do ar e 404 só quando ele não existe.
+
+INSTALAR NO CELULAR, MAC E LINUX (versão web instalável)
+- A versão web agora pode ser instalada como app: ícone próprio, tela cheia, sem a barra do navegador e sempre
+  atualizada (nada fica guardado em cache no aparelho). Sem internet, mostra "Sem conexão" em vez da página de erro.
+  - Android: Chrome → Instalar app. iPhone/iPad: Safari → Compartilhar → Adicionar à Tela de Início.
+  - Mac e Linux: Chrome/Edge → ícone de instalar na barra de endereço (Mac também pelo Safari → Adicionar ao Dock).
+  - Configurações › Ajuda e termos: botão "Instalar o VYRON neste aparelho" (quando o navegador permite).
+- Página /baixar: além do Windows, passo a passo para Android, iPhone/iPad, Mac e Linux; o aparelho de quem está
+  vendo fica destacado (no celular, vai para o topo).
+- Ícones novos de 512 px (inclusive o "maskable" do Android).
+
+VERSÕES
+- App 6.7.0 • servidor 6.7.0 • web 6.7.0-web.
+
+6.7.1 (só o servidor)
+- Comprar o Premium dava erro 502: o Mercado Pago recusava a data de validade do link de pagamento
+  ("error_parsing_date"). A data ia com "+00:00", e o "+" saía escapado no JSON (+). Agora vai no horário de
+  Brasília (-03:00), com início e fim da validade.

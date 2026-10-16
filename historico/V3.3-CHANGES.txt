@@ -1,0 +1,85 @@
+TRTCChat v3.3 — Recursos que mais aproximam do Discord
+=======================================================
+
+IMPORTANTE: este pacote NÃO foi compilado (o ambiente onde foi feito não tem o .NET SDK).
+O código foi revisado à mão e por uma segunda revisão independente, e a página do chat (Web/chat.html)
+foi testada no Chromium. Rode "dotnet build" no servidor e no cliente e, se aparecer algum erro,
+envie a mensagem completa que eu corrijo.
+
+NOTIFICAÇÕES
+- Aviso do Windows quando alguém menciona você (@usuario), responde a uma mensagem sua ou manda DM.
+  Clicar no aviso abre o canal/DM e pula direto para a mensagem.
+- Som curto de notificação (gerado pelo app, sem arquivos .wav).
+- Botão da barra de tarefas pisca e mostra o número de menções não lidas (selo vermelho);
+  o título da janela vira "(3) TRTCChat".
+- Ícone na bandeja (perto do relógio) com Abrir / Silenciar notificações / Configurações / Sair.
+  Fechar no X agora esconde a janela (configurável); o app continua recebendo mensagens e chamadas.
+  Uma chamada recebida traz a janela de volta.
+- Status "Não perturbe": nada aparece, toca ou pisca (o contador continua).
+- Servidor: novo evento "MentionNotification" e "DirectNotification" agora leva o nome de quem enviou.
+
+ARQUIVOS E MÍDIA
+- Ctrl+V com imagem na área de transferência (print, recorte) envia como PNG.
+- Ctrl+V com arquivos copiados no Explorer envia os arquivos.
+- Arrastar arquivos para a conversa (lista de mensagens ou campo de texto) mostra "Enviar para #canal".
+  Segurar Shift ao soltar envia direto, sem a janela de prévia.
+- Janela de prévia: imagem em tamanho grande ou lista de arquivos, com comentário opcional
+  (o texto que estava no campo de mensagem vira o comentário).
+- Até 10 arquivos por vez; o "+" agora permite selecionar vários.
+- Anexos nas mensagens diretas (antes só nos canais). Imagens/vídeos aparecem no chat da DM.
+- Progresso do upload também no botão da barra de tarefas.
+- Corrigido: uploads grandes caíam após 20 s (o HttpClient tinha timeout de 20 s); agora o envio
+  não tem limite de tempo. O limite de formulário multipart do ASP.NET (128 MB) foi elevado para 500 MB.
+
+MENSAGENS FIXADAS
+- Botão de alfinete no cabeçalho do canal/DM abre o painel "Mensagens fixadas".
+- Clique direito na mensagem > Fixar / Desafixar (Moderador ou acima nos servidores; qualquer um nas DMs).
+- Aviso no canal: "Fulano fixou uma mensagem neste canal. Veja todas as mensagens fixadas."
+- Até 50 fixadas por canal/conversa. Atualiza ao vivo para todos.
+
+BUSCA
+- Campo "Buscar" no canto direito do cabeçalho (Enter busca, Esc limpa).
+- Filtros como no Discord: from:usuario  in:canal  has:imagem  has:arquivo  has:video  has:link  has:fixada
+  e "frases entre aspas". Nas DMs busca só naquela conversa.
+- Resultados no painel à direita com o nome do canal, termos destacados e páginas de 25.
+- Clicar num resultado abre o canal e pula para a mensagem, mesmo que seja antiga.
+
+PULAR PARA A MENSAGEM
+- Busca, fixadas, notificações e respostas a mensagens antigas carregam o trecho do histórico ao redor
+  da mensagem e destacam. A barra "Você está vendo mensagens antigas — Ir para o presente" volta ao fim.
+- DMs agora também têm rolagem infinita (carregam 60 por vez em vez de só as 100 últimas).
+
+CONFIGURAÇÕES DE USUÁRIO (engrenagem no painel do usuário)
+- Minha conta: atalho para editar o perfil.
+- Voz e vídeo:
+  • Escolha de microfone e alto-falante/fone.
+  • Volume de entrada e de saída (0–150%).
+  • Teste de microfone com medidor e retorno da sua voz (fora de chamada).
+  • Detecção de voz ou Pressionar para falar (push-to-talk), com tecla gravável (aceita botões laterais
+    do mouse) e atraso para soltar. Funciona com o app em segundo plano.
+  • Supressão de ruído, cancelamento de eco e ganho automático (APIs experimentais do TRTC;
+    versões do SDK que não as tiverem simplesmente ignoram).
+- Notificações: aviso na área de trabalho, som, piscar na barra de tarefas, fechar para a bandeja.
+- Tudo salvo em %LocalAppData%\TRTCChat\settings.json. Mudanças valem na hora, inclusive dentro da chamada.
+
+SERVIDOR (atualização automática do banco, sem apagar dados)
+- Attachments.Scope ('c' canal / 'd' DM), Messages.PinnedAt / PinnedByUserId, DirectMessages.PinnedAt.
+- Novos endpoints:
+  GET  /api/channels/{id}/messages?around={msgId}
+  GET  /api/channels/{id}/pins            POST /api/messages/{id}/pin {pinned}
+  GET  /api/servers/{id}/search?q=&skip=&take=
+  GET  /api/social/dms/{id}/messages?before=&around=
+  POST /api/social/dms/{id}/files         POST /api/social/dms/messages/{id}/pin {pinned}
+  GET  /api/social/dms/{id}/pins          GET  /api/social/dms/{id}/search?q=
+- Eventos SignalR novos: MentionNotification, PinsChanged, DirectPinsChanged.
+- O cliente não consegue mais forjar tipos de mensagem (aviso de fixação, anexo falso) pelo envio de texto.
+
+ARQUIVOS NOVOS (cliente)
+- AppSettings.cs, NotifyHelpers.cs, SettingsDialog.cs,
+  ChatHomeForm.Notifications.cs, ChatHomeForm.Search.cs, ChatHomeForm.Uploads.cs
+
+LIMITES CONHECIDOS
+- O aviso do Windows usa o balão da bandeja (aparece como notificação no Windows 10/11, mas sem botões
+  de resposta rápida). Toast completo exigiria registrar o app (instalador) — fica para a fase do instalador.
+- Supressão de ruído depende da versão do SDK do TRTC instalada.
+- Busca usa LIKE do SQLite: bom para servidores pequenos/médios; para milhões de mensagens, trocar por FTS5.

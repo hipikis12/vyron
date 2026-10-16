@@ -1,0 +1,46 @@
+TRTCChat v3.8 - Correcoes de voz, icone e cartao de perfil
+===========================================================
+
+1) VOZ: pessoas em salas diferentes se ouvindo
+   - Causa: cada sala criava e destruia a instancia do TRTC. Ao trocar de sala rapido
+     (ou abrir uma chamada de DM com a sala aberta), a sala antiga as vezes nao era encerrada
+     e a pessoa continuava falando/ouvindo nela.
+   - Agora existe UMA instancia do TRTC para o app inteiro (TrtcEngine.cs):
+       * so uma sala por vez (abrir outra desconecta a anterior, como no Discord);
+       * a sala nova so entra depois que o TRTC confirma a saida da anterior;
+       * eventos atrasados da sala antiga nao chegam a sala nova.
+   - Protecao extra: se alguem aparece na sua sala do TRTC mas o servidor diz que a pessoa
+     esta em OUTRA sala (ex.: alguem ainda com a versao antiga), o audio e o video dela sao
+     bloqueados para voce automaticamente.
+   - IMPORTANTE: todo mundo precisa atualizar para a 3.8 (a protecao acima cobre quem ainda nao atualizou).
+
+2) "AO VIVO" que nao sumia
+   - Quando a captura parava sozinha (janela compartilhada fechada, etc.) o app nao percebia.
+     Agora trata o aviso do TRTC (onScreenCaptureStoped).
+   - Ao sair da sala/cair a conexao, camera e transmissao voltam a "desligadas" para todos.
+
+3) Icone
+   - app.ico (16 a 256 px) no .exe: aparece no atalho da Area de Trabalho/Menu Iniciar,
+     na barra de tarefas, no Alt+Tab, na bandeja e no Setup.exe (vpk --icon).
+   - Se o atalho antigo continuar com o icone velho: desinstale e instale de novo,
+     ou reinicie o Windows (cache de icones).
+
+4) Cartao de perfil (igual ao Discord)
+   - Clique no nome/avatar de alguem (lista de membros, autor da mensagem, mencao, pessoa na sala de voz).
+   - Mostra faixa colorida, avatar, nome, @usuario, Sobre mim, cargos, membro desde e servidores em comum.
+   - "Enviar mensagem" abre a DM mesmo SEM ser amigo.
+   - Campo "Mensagem para @fulano": digite e Enter envia direto no privado.
+   - "Adicionar amigo" / "Solicitacao enviada" / "Aceitar amizade" / "Amigos".
+   - Menus de botao direito (membro e pessoa na voz) ganharam "Perfil" e "Enviar mensagem".
+   - Servidor: GET /api/social/users/{id}/profile (so mostra para quem tem servidor, conversa
+     ou solicitacao em comum). Pedido de amizade recusado antes pode ser enviado de novo.
+
+5) Salas privadas
+   - Quem esta numa sala de voz PRIVADA nao aparece mais para quem nao tem acesso a ela
+     (antes a lista inicial ja escondia, mas as atualizacoes em tempo real vazavam).
+     Dono/Admin/Moderador e quem tem acesso continuam vendo.
+
+ATUALIZAR
+   - Servidor:  .\deploy-server.ps1 -Server root@177.153.68.22 -WithReleases -Domain vps71979.publiccloud.com.br
+   - Instalador: .\publish-release.ps1 -Version 3.8.0
+     (os apps 3.7 instalados recebem a atualizacao sozinhos se o -WithReleases foi usado)

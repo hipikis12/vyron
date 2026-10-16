@@ -1,0 +1,80 @@
+VYRON v5.9.2 — Som só da tela transmitida e salas de voz compatíveis entre versões
+=====================================================================================
+
+SOM DA TRANSMISSÃO (app para Windows)
+- Tela inteira: vai só o som dos programas que têm janela aberta (visível, não minimizada) naquele monitor.
+  Antes ia o som do PC todo. A lista é conferida a cada 2 s: abriu/arrastou um programa para a tela, o som
+  dele entra; minimizou ou levou para outro monitor, sai. Vários programas são misturados no app.
+- Janela: continua só o programa dela; apps da Loja (UWP) agora pegam o processo certo.
+- Processos filhos de um programa já incluído não entram de novo (som não dobra).
+- Sem o servidor de mídia próprio (modo antigo, som junto com a voz): um programa na tela = só ele;
+  vários = tudo menos o VYRON (limite do Tencent).
+
+COMPATIBILIDADE ENTRE VERSÕES NAS SALAS DE VOZ (servidor)
+- O modo de cada sala (só áudio/vídeo), quem estava nela e os silenciamentos de moderação ficam guardados
+  em Data/voice-state.json. Depois de atualizar/reiniciar o servidor, a sala continua no mesmo modo
+  (antes "esquecia": quem entrava depois ia para outro servidor de voz → sala partida).
+- Apps antigos que não avisam a sala ao reconectar voltam sozinhos para a lista da sala
+  (antes sumiam da lista e eram tirados do áudio depois de 2 min).
+- A cada 15 s o servidor confere, pelo servidor de mídia, se alguém ficou na sala errada:
+  • fora do áudio numa sala só de áudio → avisa o app de novo; se continuar fora (app que só conhece o
+    Tencent), a sala inteira vai para o Tencent enquanto essa pessoa estiver nela;
+  • ainda no áudio próprio numa sala em modo vídeo → avisa de novo; se não sair, é desconectado de lá
+    e o app reconecta no modo certo;
+  • conectado no áudio sem aparecer na lista → volta para a lista.
+- O app e a web informam a versão ao tempo real; o painel "Estado do servidor" mostra as versões em uso
+  (ClientVersions) — bom para saber quem ainda precisa atualizar.
+
+VYRON v5.9.1 — Selects no tema do app e botões que mostram quando estão trabalhando
+=================================================================================
+
+APP PARA WINDOWS
+- Caixas de seleção (microfone, saída, qualidade da tela, mensagens temporárias, sala AFK, convites,
+  relatórios...) com visual próprio: fundo escuro arredondado, borda que acende no foco, seta que vira
+  quando a lista abre, itens maiores com destaque vermelho e barra de rolagem escura (ModernCombo).
+- Botões de ações demoradas ficam bloqueados com um spinner animado enquanto executam (não dá para
+  clicar duas vezes): Procurar atualizações ("Procurando..."), Entrar/Criar conta, salvar e-mail,
+  enviar relatório, gerar convite, enviar pedido de amizade, salvar servidor, cargos (criar, salvar,
+  excluir, ordenar), emojis (enviar, remover), auditoria, relatórios de erro, baixar arquivo, chamada.
+- O spinner só aparece depois de 150 ms (ações rápidas não piscam).
+- "Procurar atualizações" do ícone da bandeja fica cinza com "Procurando atualizações..." até terminar.
+- Se a verificação automática já estiver rodando e você clicar em Procurar atualizações, o app espera
+  ela terminar e mostra o resultado (antes não acontecia nada).
+- Excluir servidor bloqueia a janela até concluir.
+
+VERSÃO WEB
+- Selects no mesmo tema (seta própria, borda no foco).
+- Qualquer botão que dispara uma requisição fica bloqueado com spinner até a resposta chegar.
+
+VYRON v5.9 — Versão web completa, Termos de uso e Central de ajuda
+===================================================================
+
+TERMOS DE USO
+- Nova página /termos/ com os Termos de uso (versão 11/10/2026): conta, idade mínima, conduta, conteúdo,
+  moderação, bots e webhooks, privacidade (LGPD), segurança, encerramento.
+- Cadastro exige marcar "Li e aceito os Termos de uso" no app para Windows e na versão web.
+- O servidor guarda a data e a versão aceitas (User.TermsAcceptedAt / TermsVersion).
+- appsettings: Security:RequireTerms (padrão true) e Legal:TermsVersion.
+- Apps antigos (sem a caixa de aceite) não conseguem criar conta; recebem aviso para atualizar. Login continua normal.
+
+CENTRAL DE AJUDA
+- Nova página /ajuda/: primeiros passos, servidores e cargos, mensagens e formatação, tópicos, busca,
+  emojis, arquivos, voz, amigos, conta e atalhos.
+- Guia completo de bots e webhooks: criar a integração, enviar avisos (curl, PowerShell, Python),
+  formatos aceitos, GitHub, bots que respondem comandos, assinatura, exemplos em Python (Flask) e
+  Node (Express), hospedagem, limites e solução de problemas.
+- Links para ajuda e termos no login, nas Configurações do app e da web.
+
+VERSÃO WEB — FUNÇÕES QUE FALTAVAM
+- Configurações do servidor: visão geral (nome, ícone, sala AFK), cargos (criar, editar cor e
+  permissões, ordenar, excluir), membros, emojis, registro de auditoria e excluir servidor.
+- Menus de botão direito em canais, categorias, membros e mensagens.
+- Criar/renomear/excluir categorias e canais, convites para canal.
+- Integrações do canal (webhooks e bots) com criação, edição, teste e nova URL.
+- Busca nas mensagens do servidor (from:, in:, has:) com painel lateral e "ir para a mensagem".
+- Mensagens fixadas: fixar/desafixar e painel de fixadas.
+- Menu da mensagem: responder, copiar, citar, tópico, fixar, perfil, copiar ID, editar, excluir.
+- Mensagens temporárias (canais e DMs) em Configurações › Mensagens.
+- Perfil: bloquear/desbloquear e remover amizade.
+- Salas de voz só de áudio pelo navegador (microfone, mudo, ensurdecer, volume por pessoa, quem está
+  falando, mover/expulsar/silenciar pela moderação). Câmera e tela continuam só no app para Windows.

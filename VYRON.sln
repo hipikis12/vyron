@@ -1,0 +1,24 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VYRON", "VYRON\VYRON.csproj", "{0E0D1671-2E98-4C4B-A7EE-49D132F14527}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VYRON.Server", "VYRON.Server\VYRON.Server.csproj", "{A15A3B1E-12C4-4D0A-A201-9EFB89C4B020}"
+EndProject
+Global
+ GlobalSection(SolutionConfigurationPlatforms) = preSolution
+  Debug|x64 = Debug|x64
+  Release|x64 = Release|x64
+ EndGlobalSection
+ GlobalSection(ProjectConfigurationPlatforms) = postSolution
+  {A15A3B1E-12C4-4D0A-A201-9EFB89C4B020}.Debug|x64.ActiveCfg = Debug|Any CPU
+  {A15A3B1E-12C4-4D0A-A201-9EFB89C4B020}.Debug|x64.Build.0 = Debug|Any CPU
+  {A15A3B1E-12C4-4D0A-A201-9EFB89C4B020}.Release|x64.ActiveCfg = Release|Any CPU
+  {A15A3B1E-12C4-4D0A-A201-9EFB89C4B020}.Release|x64.Build.0 = Release|Any CPU
+  {0E0D1671-2E98-4C4B-A7EE-49D132F14527}.Debug|x64.ActiveCfg = Debug|x64
+  {0E0D1671-2E98-4C4B-A7EE-49D132F14527}.Debug|x64.Build.0 = Debug|x64
+  {0E0D1671-2E98-4C4B-A7EE-49D132F14527}.Release|x64.ActiveCfg = Release|x64
+  {0E0D1671-2E98-4C4B-A7EE-49D132F14527}.Release|x64.Build.0 = Release|x64
+ EndGlobalSection
+EndGlobal

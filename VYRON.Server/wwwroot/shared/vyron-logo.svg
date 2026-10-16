@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><defs><linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff3a48"/><stop offset=".55" stop-color="#d8202d"/><stop offset="1" stop-color="#7a0f18"/></linearGradient>
+<linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e4e7ee"/><stop offset=".6" stop-color="#9da2ad"/><stop offset="1" stop-color="#484c56"/></linearGradient>
+<radialGradient id="bg" cx=".5" cy=".42" r=".7"><stop offset="0" stop-color="#3a1216"/><stop offset=".5" stop-color="#18181c"/><stop offset="1" stop-color="#0e0f12"/></radialGradient>
+<pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="#ff2a3a" stroke-opacity=".07" stroke-width="1"/></pattern>
+<filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="11" result="b"/><feColorMatrix in="b" type="matrix" values="1 0 0 0 0.2  0 0 0 0 0  0 0 0 0 0  0 0 0 1.4 0" result="c"/><feMerge><feMergeNode in="c"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+<rect width="256" height="256" rx="56" fill="url(#bg)"/><rect width="256" height="256" rx="56" fill="url(#grid)"/>
+<polygon filter="url(#glow)" fill="url(#r)" points="30.00,46.90 90.76,70.10 128.00,150.42 165.24,70.10 226.00,46.90 186.80,95.09 136.82,214.67 119.18,214.67 69.20,95.09"/><polygon fill="url(#s)" points="76.06,87.95 97.62,93.30 128.00,161.13 158.38,93.30 179.94,87.95 132.90,193.25 123.10,193.25"/></svg>

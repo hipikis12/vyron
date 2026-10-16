@@ -1,0 +1,27 @@
+TRTCChat v2.5 - Profiles, Friends, DM & Presence
+
+Servidor
+- Perfil: display name, bio, avatar URL e status.
+- Busca de usuários.
+- Solicitações de amizade, aceitar/recusar/remover.
+- Bloqueio impede novas DMs e remove amizade existente.
+- Conversas privadas persistentes e histórico no SQLite.
+- Estado de leitura e contador de não lidas.
+- SignalR: presença, digitação, mensagens e notificações privadas.
+- Sessão TRTC privada por conversa, com UserSig gerado no servidor.
+- Upgrade SQLite aditivo; não apaga o banco v2.4.
+
+Cliente WinForms
+- Janela Social / DMs.
+- Meu perfil e status Online/Away/Busy/Offline.
+- Busca/adicionar amigos e solicitações pendentes.
+- Lista de amigos e DMs.
+- Chat privado em tempo real, indicador de digitação e não lidas.
+- Chamada privada TRTC a partir da DM.
+
+Compatibilidade preservada
+- TargetFramework net8.0-windows
+- LangVersion 12.0
+- ApiClient: System.Net.Http + System.IO
+- ChatHomeForm: System.IO
+- TRTCVideoRender: aliases WPF Point e HorizontalAlignment

@@ -1,0 +1,27 @@
+TRTCChat v2.4 - Admin Permissions Invites
+
+Backend:
+- Owner/Admin/Moderator/Member role enforcement
+- Member list and role changes
+- Kick / ban / unban endpoints
+- Expiring / limited-use invite codes
+- Private channels + per-user access table
+- Channel deletion authorization
+- Private-channel checks in SignalR and TRTC
+- Additive SQLite schema upgrade from v2.3.x
+
+WinForms:
+- Server administration window
+- Member role, kick and ban actions
+- Invite creation and join-by-code
+- Private channel creation
+- Channel deletion from context menu
+- Preserves v2.3.1 embedded YouTube, Code Viewer, files and voice
+
+Build compatibility preserved:
+- net8.0-windows
+- C# 12
+- System.Net.Http + System.IO imports
+- WPF Point / HorizontalAlignment aliases in TRTCVideoRender
+
+Generation environment note: dotnet SDK was unavailable, so a real dotnet build could not be executed here.

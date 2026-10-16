@@ -1,0 +1,8 @@
+TRTCChat v2.6 - Modern Discord UI
+
+- Nova shell desktop em 4 áreas: server rail, canais, chat e membros.
+- Painel inferior do usuário com acesso rápido a Social/DM.
+- Tema escuro consistente, botões flat, tipografia Segoe UI e composer moderno.
+- Componentes separados: ModernTheme, ServerRail, ChannelSidebar, MemberSidebar e UserPanel.
+- Mantém APIs, SignalR, SQLite, rich chat, YouTube, Code Viewer, administração, DMs e TRTC da v2.5.
+- Mantém .NET 8 Windows / C# 12 e aliases de compatibilidade WPF/TRTC.

@@ -1,0 +1,39 @@
+TRTCChat v3.2 - Responder, editar, excluir, reações e não lidas
+
+MENSAGENS (canais e DMs)
+- Responder: botão "Responder" na barra da mensagem ou no menu. Aparece a faixa "Respondendo a Fulano"
+  acima do campo (Esc ou X cancela). A resposta mostra a linha curva com avatar, nome e trecho da original;
+  clicar no trecho rola até a mensagem e a destaca. Se a original foi excluída: "Mensagem original excluída".
+  Quem recebe uma resposta vê a mensagem destacada como menção.
+- Editar: lápis na barra da mensagem, "Editar mensagem" no menu, ou seta para cima com o campo vazio
+  (edita a sua última mensagem). Edição direto na mensagem: Enter salva, Esc cancela, apagar tudo exclui.
+  Mensagens editadas mostram "(editado)". Anexos não são editáveis.
+- Excluir: menu da mensagem → "Excluir mensagem" com confirmação e prévia. Você exclui as suas;
+  Moderadores e acima excluem qualquer mensagem do canal (os arquivos anexados também são apagados do servidor).
+- Reações: botão de emoji na barra da mensagem (seletor com 32 emojis) ou "Adicionar reação" no menu.
+  As reações aparecem como pílulas com contador; as suas ficam destacadas em azul; clicar alterna;
+  passar o mouse mostra quem reagiu. Até 20 emojis diferentes por mensagem.
+- Tudo atualiza em tempo real para quem está com o canal/DM aberto.
+
+NÃO LIDAS E MENÇÕES
+- Canais com mensagens novas ficam com o nome em branco/negrito e uma pílula à esquerda.
+- Menções (@seu-nome ou respostas a você) mostram um contador vermelho no canal.
+- Na barra de servidores: pílula pequena para servidores com canais não lidos e contador vermelho de menções.
+- Abrir o canal (ou voltar para a janela com ele aberto) marca como lido. O estado fica no servidor,
+  então vale entre computadores. Na primeira execução, os canais começam como lidos.
+
+BANCO DE DADOS (aditivo, feito automaticamente pelo SchemaUpgrade)
+- Messages e DirectMessages: colunas ReplyToId e EditedAt.
+- Novas tabelas MessageReactions e ChannelReadStates.
+- Faça backup da pasta Data antes de atualizar o servidor, como de costume.
+
+SERVIDOR
+- PATCH/DELETE /api/messages/{id}, POST /api/messages/{id}/reactions
+- PATCH/DELETE /api/social/dms/messages/{id}, POST /api/social/dms/messages/{id}/reactions
+- POST /api/channels/{id}/read, GET /api/unread
+- Envio de mensagem aceita ReplyToId. Histórico traz reply, editedAt e reactions.
+- Eventos: MessageUpdated, MessageDeleted, ReactionsChanged, DirectMessageUpdated, DirectMessageDeleted,
+  DirectReactionsChanged e ChannelActivity (avisa quem pode ver o canal, com a lista de mencionados).
+
+OBSERVAÇÃO
+- Pacote preparado sem o SDK .NET no ambiente de geração: rode `dotnet build` no Windows.

@@ -1,0 +1,31 @@
+VYRON v4.1 - Chamadas de DM em P2P e imagens animadas
+======================================================
+
+1) Chamadas de DM em P2P (WebRTC) - sem custo por minuto
+   - Audio, camera e tela vao direto entre os dois computadores. O servidor so repassa os
+     "sinais" para eles se encontrarem (SignalR: CallSignal) e o Tencent nao e mais usado nas DMs.
+   - Qualidade: Opus a 64 kbps com correcao de perda (FEC), cancelamento de eco, supressao de
+     ruido e controle automatico de ganho do WebRTC. Usa as Configuracoes de voz do app
+     (microfone, alto-falante, volumes, anti-ruido, anti-eco, ganho e pressionar para falar).
+   - Camera ate 720p (~1,2 Mbps) e compartilhamento de tela (~2,5 Mbps, prioriza nitidez).
+   - Mostra "P2P direto" ou "via servidor" no topo da chamada; reconecta sozinho se a rede cair;
+     se a pessoa sair e voltar, a chamada se refaz.
+   - Quando a conexao direta nao fecha (CGNAT, firewall), o audio passa pelo TURN (coturn) da VPS,
+     com senha temporaria gerada pelo servidor. O server-setup.sh instala e configura o coturn
+     sozinho e libera as portas no ufw (3478 udp/tcp e 49160-49400/udp).
+     >>> Se o painel da sua hospedagem tiver firewall proprio, libere essas portas la tambem.
+   - Salas de voz dos servidores continuam no Tencent (proximo passo: servidor de midia proprio).
+   - Os dois lados precisam estar na v4.1.
+
+2) Avatar e icone de servidor animados (GIF)
+   - Escolha um GIF animado (ate 8 MB) em Editar perfil ou em Configuracoes do servidor:
+     ele e enviado do jeito que esta e continua animado.
+   - Onde anima: cartao de perfil, chamada, previa ao escolher, e com o mouse em cima
+     (lista de membros, painel do usuario, icone do servidor - o servidor aberto sempre anima).
+   - Nas mensagens do chat o GIF anima direto.
+   - GIF acima de 8 MB: o app oferece usar so o primeiro quadro.
+
+ATUALIZAR
+   .\publish-release.ps1 -Version 4.1.0 -NoObfuscate
+   .\deploy-server.ps1 -Server root@177.153.68.22 -WithReleases -Domain vps71979.publiccloud.com.br
+   (o servidor mudou: rode o deploy para ganhar o CallSignal, o /api/rtc/ice e o coturn)

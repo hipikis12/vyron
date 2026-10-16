@@ -1,0 +1,26 @@
+VYRON v5.0.1 - Voz sem cortes e controles de volume
+====================================================
+
+1) Voz "cortando e voltando" nas salas (e nas DMs)
+   - Causa: o corte de sons de fundo era decidido por um relogio de 20 ms dentro da pagina da sala.
+     Quando a sala ficava escondida (voce no chat de texto, em outra tela ou em outro programa), o
+     navegador embutido economizava e desacelerava esse relogio para 1 vez por segundo: o microfone
+     fechava no meio da frase e so abria de novo 1 s depois. Alem disso, falando muito tempo seguido, o
+     limite automatico ia subindo e passava a cortar as silabas mais baixas.
+   - Correcao: o corte agora roda dentro do proprio processamento de audio (decide a cada 2,7 ms, sempre),
+     segura aberto 450 ms depois da ultima silaba e so reaprende o ruido do ambiente com o microfone fechado.
+     Testado com 28 s de fala continua: nenhum corte.
+   - O navegador embutido nao "economiza" mais a sala de voz quando ela esta escondida.
+
+2) Som das telas transmitidas (salas no modo video)
+   - Passe o mouse sobre a tela de alguem: aparece o botao de silenciar/ativar e a barra de volume (0-150%).
+   - Continua tambem no botao direito.
+
+3) Volume de cada pessoa com barra
+   - Botao direito em alguem (bloco da sala ou lista lateral): barra para aumentar ou diminuir, aplicada na hora.
+     Duplo clique na barra volta para 100%.
+   - Salas so de audio (servidor proprio): ate 200%. Salas no modo video (Tencent): ate 150%.
+
+ATUALIZAR (so o app mudou)
+   .\publish-release.ps1 -Version 5.0.1 -NoObfuscate
+   .\deploy-server.ps1 -Server root@177.153.68.22 -WithReleases -Domain vps71979.publiccloud.com.br

@@ -1,0 +1,33 @@
+VYRON v3.9 (antigo TRTCChat) - nova marca e temas
+==================================================
+
+1) Nome VYRON
+   - Janelas, bandeja, notificacoes, avisos e instalador agora dizem VYRON.
+   - Login novo: fundo escuro com brilho na cor do tema, logo V, "VYRON" e o slogan
+     "SUA COMUNIDADE. SUA CONEXAO." acima do cartao de entrada.
+   - O botao Home da barra de servidores virou o V da VYRON.
+   - Novo icone (app.ico): V vermelho com o V prateado por dentro, 16 a 256 px
+     (atalho, barra de tarefas, Alt+Tab, Setup.exe). Nos outros temas o icone da janela
+     e da bandeja e desenhado na cor do tema.
+   - O instalador sai tambem como VYRON-Setup.exe na pasta do projeto.
+   - O nome do pacote interno do instalador continua "TRTCChat" e o .exe continua
+     TRTCVideoChatWinForms.exe: assim quem ja instalou recebe a atualizacao normalmente.
+     As configuracoes continuam em %LocalAppData%\TRTCChat.
+
+2) Paleta VYRON
+   - Fundos quase pretos (#15161B chat, #111216 laterais, #0A0B0E barra de servidores).
+   - Cor de destaque vermelha (#E5222E) nos botoes, canal selecionado (fundo avermelhado
+     + barra a esquerda + "#" vermelho), indicador do servidor, mencoes, reacoes suas,
+     anel de quem esta falando e menus.
+   - A lista de mensagens (chat.html) e recolorida automaticamente com o tema.
+
+3) Temas (Configuracoes > Aparencia)
+   - Padrao Vermelho (Gamer), Azul (Tech), Roxo (Streamer), Ciano (Futurista),
+     Verde (Minimalista) e Dourado (Premium) - os mesmos da imagem de referencia.
+   - Nos temas claros (ciano, verde, dourado) o texto dos botoes fica escuro para dar leitura.
+   - O tema e aplicado ao reiniciar (o app pergunta ao salvar; e preciso entrar de novo).
+
+ATUALIZAR
+   .\publish-release.ps1 -Version 3.9.0 -NoObfuscate
+   .\deploy-server.ps1 -Server root@177.153.68.22 -WithReleases -Domain vps71979.publiccloud.com.br
+   (o servidor nao mudou nesta versao; o deploy e so para publicar a atualizacao do app)

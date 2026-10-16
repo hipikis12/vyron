@@ -1,0 +1,449 @@
+using System.Diagnostics;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
+using Vyron.Server.Data;
+using Vyron.Server.Hubs;
+using Vyron.Server.Models;
+using Vyron.Server.Services;
+
+namespace Vyron.Server.Controllers;
+
+/// <summary>
+/// v5.8 — API do painel de administração do site (/admin). Só para administradores do site:
+/// as contas de Diagnostics:AdminUserIds (padrão: conta nº 1) e as marcadas como administrador no painel.
+/// Tudo o que muda (desativar, promover, nova senha, excluir servidor) fica no log do servidor.
+/// </summary>
+/// v6.2: exige o painel desbloqueado (senha + código, 30 min por sessão), respeita a lista de IPs e registra cada mudança.
+[Authorize, ApiController, Route("api/admin"), EnableRateLimiting("admin"), TypeFilter(typeof(AdminAuditFilter))]
+public sealed class SiteAdminController(AppDbContext db, IConfiguration cfg, Membership membership, IHubContext<ChatHub> hub, LiveKitService livekit, ILogger<SiteAdminController> log, SiteConfig site, UsageMonitor usage,
+    PlanConfig plans, TrtcUsage trtc, Entitlements ents) : ControllerBase
+{
+    int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    ObjectResult? _deny;
+    async Task<bool> Allowed(params string[] areas) { _deny = await AdminGate.Deny(HttpContext, db, cfg, Uid, areas); return _deny == null; }   // v6.3: por função
+    ObjectResult Denied() => _deny ?? StatusCode(403, "Só administradores do site.");
+
+    public sealed record FlagRequest(bool Value);
+
+    // ── v5.10: configurações do site ──────────────────────────
+    [HttpGet("settings")]
+    public async Task<IActionResult> GetSettings()
+    {
+        if (!await Allowed(StaffRole.Tech)) return Denied();
+        return Ok(new
+        {
+            Values = site.Current,
+            MaxUploadLimitMB = SiteConfig.MaxUploadLimitMB,
+            LiveKit = livekit.Enabled ? (await livekit.Healthy() ? "no ar" : "fora do ar") : "não configurado",
+            Rooms = VoiceTracker.Channels().Count
+        });
+    }
+
+    // ── v6.0: planos ───────────────────────────────────────────
+    [HttpGet("plans")]
+    public async Task<IActionResult> GetPlans()
+    {
+        if (!await Allowed(StaffRole.Sales)) return Denied();
+        var now = DateTime.UtcNow;
+        var approved = await db.Payments.AsNoTracking().Where(p => p.Status == "approved" && p.GrantedByAdmin == null).Select(p => new { p.Amount, p.ApprovedAt }).ToListAsync();
+        var monthStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        return Ok(new
+        {
+            settings = plans.Current, qualities = PlanConfig.Qualities,
+            mercadoPago = (cfg["MercadoPago:AccessToken"] ?? "").Trim().Length > 20,
+            mercadoPagoTest = (cfg["MercadoPago:AccessToken"] ?? "").StartsWith("TEST-", StringComparison.OrdinalIgnoreCase),
+            webhookSecret = (cfg["MercadoPago:WebhookSecret"] ?? "").Trim().Length > 0,
+            webhookUrl = $"{Request.Scheme}://{Request.Host}/api/billing/mercadopago/webhook",
+            premiumUsers = await db.Users.CountAsync(u => u.PremiumUntil > now),
+            serversWithTencent = await db.Servers.CountAsync(s => s.TencentEnabled),
+            revenueMonth = approved.Where(p => p.ApprovedAt >= monthStart).Sum(p => p.Amount),
+            revenueTotal = approved.Sum(p => p.Amount)
+        });
+    }
+
+    [HttpPut("plans")]
+    public async Task<IActionResult> PutPlans([FromBody] PlanSettings body)
+    {
+        if (!await Allowed(StaffRole.Sales)) return Denied();
+        var before = plans.Current;
+        var saved = plans.Save(body);
+        log.LogInformation("Admin {Uid} alterou os planos: Premium {On}, mensal {M}, anual {A}, Tencent próprio {T}", Uid, saved.PremiumEnabled, saved.MonthlyPrice, saved.AnnualPrice, saved.ServerTencentEnabled);
+        if (before.ServerTencentEnabled != saved.ServerTencentEnabled) await TencentServers.Refresh(db, saved.ServerTencentEnabled);
+        await hub.Clients.All.SendAsync("PlansChanged");   // apps e web buscam o plano de novo
+        if (before.TrtcStrict != saved.TrtcStrict)
+        {
+            // v6.1: permissões protegidas no Tencent do VYRON ligadas/desligadas → quem está numa sala do Tencent entra de novo
+            log.LogInformation("Admin {Uid} {Acao} as permissões protegidas do TRTC", Uid, saved.TrtcStrict ? "ligou" : "desligou");
+            foreach (var (ch, _, _) in VoiceTracker.Channels())
+                if (VoiceModes.Get(ch, livekit.Enabled) == VoiceModes.Video && !TencentServers.IsForced(ch))
+                    await hub.Clients.Clients(VoiceTracker.ConnectionsIn(ch)).SendAsync("VoiceRefresh", ch);
+        }
+        return Ok(saved);
+    }
+
+    [HttpGet("subscribers")]
+    public async Task<IActionResult> Subscribers([FromQuery] string? q = null)
+    {
+        if (!await Allowed(StaffRole.Sales)) return Denied();
+        var now = DateTime.UtcNow;
+        var users = db.Users.AsNoTracking().Where(u => u.PremiumUntil != null);
+        if (!string.IsNullOrWhiteSpace(q)) { var t = q.Trim().ToLower(); users = users.Where(u => u.Username.ToLower().Contains(t) || (u.Email != null && u.Email.Contains(t))); }
+        var list = await users.OrderByDescending(u => u.PremiumUntil).Take(100)
+            .Select(u => new { u.Id, u.Username, u.Email, u.PremiumUntil, u.PremiumPlan, active = u.PremiumUntil > now }).ToListAsync();
+        var pays = await db.Payments.AsNoTracking().OrderByDescending(p => p.Id).Take(50)
+            .Join(db.Users.AsNoTracking(), p => p.UserId, u => u.Id, (p, u) => new { p.Id, p.UserId, u.Username, p.Plan, p.Amount, p.Days, p.Status, p.Method, p.ProviderPaymentId, p.CreatedAt, p.ApprovedAt, admin = p.GrantedByAdmin != null })
+            .ToListAsync();
+        return Ok(new { users = list, payments = pays });
+    }
+
+    public sealed record GrantRequest(int Days, string? Note);
+
+    /// <summary>Dá (ou tira, com dias negativos) dias de Premium para alguém — cortesia, teste, acerto de pagamento.</summary>
+    [HttpPost("users/{id:int}/premium")]
+    public async Task<IActionResult> GrantPremium(int id, [FromBody] GrantRequest req)
+    {
+        if (!await Allowed(StaffRole.Sales)) return Denied();
+        if (req.Days == 0 || Math.Abs(req.Days) > 3650) return BadRequest("Dias entre -3650 e 3650 (sem zero).");
+        var u = await db.Users.FindAsync(id); if (u == null) return NotFound();
+        var start = Entitlements.IsPremium(u.PremiumUntil) ? u.PremiumUntil!.Value : DateTime.UtcNow;
+        u.PremiumUntil = start.AddDays(req.Days);
+        if (u.PremiumUntil <= DateTime.UtcNow) u.PremiumUntil = null; else u.PremiumPlan ??= "cortesia";
+        db.Payments.Add(new Payment { UserId = id, Plan = "admin", Amount = 0, Days = req.Days, Status = "granted", ExternalRef = "adm-" + Guid.NewGuid().ToString("N"),
+            GrantedByAdmin = Uid, ApprovedAt = DateTime.UtcNow, Method = (req.Note ?? "").Length > 60 ? req.Note![..60] : req.Note });
+        await db.SaveChangesAsync();
+        log.LogInformation("Admin {Uid} deu {Days} dia(s) de Premium ao usuário {Target}", Uid, req.Days, id);
+        try { var e = await ents.For(id); await hub.Clients.User(id.ToString()).SendAsync("PremiumChanged", e.ToClient()); } catch { }
+        return Ok(new { u.PremiumUntil });
+    }
+
+    [HttpGet("tencent-usage")]
+    public async Task<IActionResult> TencentUsage([FromQuery] bool refresh = false)
+    {
+        if (!await Allowed(StaffRole.Sales, StaffRole.Tech)) return Denied();
+        object? official = null; string? officialError = null;
+        try { official = await trtc.OfficialMonth(refresh); } catch (Exception ex) { officialError = ex.Message; }
+        var p = plans.Current;
+        var month = await trtc.MonthMinutesVyron();
+        return Ok(new
+        {
+            own = await trtc.OwnCount(), official, officialError, officialConfigured = trtc.OfficialConfigured,
+            cap = p.TencentMonthlyCapMinutes, capBlocks = p.TencentCapBlocksVideo, monthMinutes = Math.Round(month),
+            capReached = p.TencentMonthlyCapMinutes > 0 && month >= p.TencentMonthlyCapMinutes,
+            prices = new { p.PriceAudio, p.PriceSD, p.PriceHD, p.PriceFHD, p.PriceCurrency }
+        });
+    }
+
+    // ── v5.11: uso das VPS ─────────────────────────────────────
+    [HttpGet("usage")]
+    public async Task<IActionResult> Usage([FromQuery] string? range = "1h")
+    {
+        if (!await Allowed(StaffRole.Tech)) return Denied();
+        bool day = range == "24h";
+        var v = site.Current;
+        var now = DateTime.UtcNow;
+        return Ok(new
+        {
+            Overloaded = usage.Overloaded, Reason = usage.OverloadReason, Since = usage.OverloadSince,
+            VideoOnOwnServer = site.VideoOnOwnServer, VideoNow = usage.VideoAllowedOnOwnServer,
+            Limits = new { v.CpuLimitPct, v.MemLimitPct, v.BandwidthLimitMbps, v.BandwidthLimitPct, v.AutoFallback },
+            Media = usage.Media,
+            Rooms = VoiceTracker.Channels().Select(c => new { c.ChannelId, c.Users, c.Video, Mode = VoiceModes.Get(c.ChannelId, livekit.Enabled) }).ToList(),
+            Online = PresenceTracker.Count,
+            AgentConfigured = (cfg["Usage:NodeToken"] ?? "").Length >= 16,
+            Voice = livekit.Status(),   // v6.5: cada VPS de voz (prioridade Premium)
+            Nodes = usage.Nodes.OrderByDescending(n => n.Local).ThenBy(n => n.Name).Select(n => new
+            {
+                n.Name, n.Role, n.Local, n.LastSeen,
+                Online = n.Local || now - n.LastSeen < TimeSpan.FromMinutes(2),
+                n.Latest,
+                Series = usage.Series(n, day)
+            })
+        });
+    }
+
+    /// <summary>v6.5: ajustes de uma VPS de voz pelo painel — não receber salas novas, só Premium, máximo de pessoas.</summary>
+    public sealed record MediaNodeBody(bool Draining, bool? PremiumOnly, int? MaxPeople);
+
+    [HttpPut("media-nodes/{name}")]
+    public async Task<IActionResult> PutMediaNode(string name, [FromBody] MediaNodeBody body)
+    {
+        if (!await Allowed(StaffRole.Tech)) return Denied();
+        if (body.Draining && livekit.Nodes.Count(n => n.Valid && !n.Draining && !n.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) == 0)
+            return BadRequest("Esta é a única VPS de voz recebendo salas. Sem ela, as salas novas iriam para o Tencent — adicione outra VPS de voz antes.");
+        var n = livekit.SetOptions(name, body.Draining, body.PremiumOnly, body.MaxPeople);
+        if (n == null) return NotFound("VPS de voz não encontrada.");
+        log.LogInformation("Admin {Uid} ajustou a VPS de voz {Node}: novas salas {Drain}, só Premium {Vip}, máximo {Max}", Uid, n.Name, n.Draining ? "não" : "sim", n.PremiumOnly, n.MaxPeople);
+        return Ok(livekit.Status());
+    }
+
+    [HttpPut("settings")]
+    public async Task<IActionResult> PutSettings([FromBody] SiteConfig.Values body)
+    {
+        if (!await Allowed(StaffRole.Tech)) return Denied();
+        if (body.VoiceBackend == SiteConfig.VoiceOwn && !livekit.Enabled)
+            return BadRequest("O servidor de mídia próprio (LiveKit) não está configurado neste servidor. Rode o server-setup.sh de novo.");
+        var before = site.VoiceBackend;
+        var saved = site.Save(body, Uid);
+        log.LogInformation("Admin {Uid} alterou as configurações do site: envio {Up} MB, imagens {Img} MB, emojis {Emo} KB, voz {Voice}", Uid, saved.MaxUploadMB, saved.MaxImageMB, saved.MaxEmojiKB, saved.VoiceBackend);
+        if (before != saved.VoiceBackend) await VoiceModes.PolicyChanged();   // salas com gente agora passam para o modo novo
+        await hub.Clients.All.SendAsync("SiteConfigChanged", new { saved.MaxUploadMB, saved.MaxImageMB, saved.MaxEmojiKB, saved.VoiceBackend, VideoOnOwnServer = site.VideoOnOwnServer });
+        return Ok(saved);
+    }
+
+    // ── visão geral ────────────────────────────────────────────
+    [HttpGet("stats")]
+    public async Task<IActionResult> Stats()
+    {
+        if (!await Allowed()) return Denied();
+        var now = DateTime.UtcNow; var day = now.AddDays(-1); var week = now.AddDays(-7);
+        var root = Path.GetFullPath(cfg["Storage:Root"] ?? "Uploads");
+        long storage = 0; int files = 0;
+        try { foreach (var f in new DirectoryInfo(root).EnumerateFiles("*", SearchOption.AllDirectories)) { storage += f.Length; files++; } } catch { }
+        long dbSize = 0;
+        try
+        {
+            var part = (cfg.GetConnectionString("Default") ?? "").Split(';').Select(x => x.Trim()).FirstOrDefault(x => x.StartsWith("Data Source=", StringComparison.OrdinalIgnoreCase));
+            var path = part == null ? null : part.Substring("Data Source=".Length);
+            if (path != null && System.IO.File.Exists(path)) dbSize = new FileInfo(path).Length;
+        }
+        catch { }
+        if (dbSize == 0 && HealthWatch.DatabaseBytes is long pgSize) dbSize = pgSize;   // v6.11: PostgreSQL (lido pelo monitoramento)
+        var p = Process.GetCurrentProcess();
+        // cadastros por dia nos últimos 14 dias
+        var since = now.Date.AddDays(-13);
+        var signups = (await db.Users.AsNoTracking().Where(u => u.CreatedAt >= since).Select(u => u.CreatedAt).ToListAsync())
+            .GroupBy(d => d.Date).ToDictionary(g => g.Key, g => g.Count());
+        var messages = (await db.Messages.AsNoTracking().Where(m => m.CreatedAt >= since).Select(m => m.CreatedAt).ToListAsync())
+            .Concat(await db.DirectMessages.AsNoTracking().Where(m => m.CreatedAt >= since).Select(m => m.CreatedAt).ToListAsync())
+            .GroupBy(d => d.Date).ToDictionary(g => g.Key, g => g.Count());
+        var days = Enumerable.Range(0, 14).Select(i => since.AddDays(i)).Select(d => new { Day = d.ToString("yyyy-MM-dd"), Signups = signups.GetValueOrDefault(d), Messages = messages.GetValueOrDefault(d) }).ToList();
+        return Ok(new
+        {
+            Users = await db.Users.CountAsync(),
+            UsersWithoutEmail = await db.Users.CountAsync(u => u.Email == null),
+            DisabledUsers = await db.Users.CountAsync(u => u.Disabled),
+            Active24h = await db.Users.CountAsync(u => u.LastLoginAt >= day),
+            Active7d = await db.Users.CountAsync(u => u.LastLoginAt >= week),
+            NewUsers7d = await db.Users.CountAsync(u => u.CreatedAt >= week),
+            Online = PresenceTracker.Count,
+            InVoice = VoiceTracker.Channels().Sum(c => c.Users),
+            Servers = await db.Servers.CountAsync(),
+            Channels = await db.Channels.CountAsync(),
+            Messages = await db.Messages.CountAsync() + await db.DirectMessages.CountAsync(),
+            Messages24h = await db.Messages.CountAsync(m => m.CreatedAt >= day) + await db.DirectMessages.CountAsync(m => m.CreatedAt >= day),
+            Webhooks = await db.Webhooks.CountAsync(),
+            Errors24h = await db.ErrorReports.Where(e => e.LastAt >= day).SumAsync(e => (int?)e.Count) ?? 0,
+            StorageBytes = storage, StorageFiles = files, DatabaseBytes = dbSize,
+            MemoryMb = p.WorkingSet64 / (1024 * 1024),
+            UptimeMinutes = (int)(now - ErrorSink.StartedAt).TotalMinutes,
+            Version = typeof(SiteAdminController).Assembly.GetName().Version?.ToString(),
+            LiveKit = livekit.Enabled ? (await livekit.Healthy() ? "no ar" : "fora do ar") : "não configurado",
+            RegistrationOpen = cfg.GetValue<bool?>("Security:AllowRegistration") ?? true,
+            RequireEmail = cfg.GetValue<bool?>("Security:RequireEmail") ?? true,
+            Days = days,
+            // v6.11: monitoramento
+            Alerts = HealthWatch.Current, HealthCheckedAt = HealthWatch.CheckedAt == default ? (DateTime?)null : HealthWatch.CheckedAt,
+            BackupDb = HealthWatch.BackupDb, BackupApp = HealthWatch.BackupApp, Cleanup = StorageJanitor.LastRun
+        });
+    }
+
+    // ── usuários ───────────────────────────────────────────────
+    [HttpGet("users")]
+    public async Task<IActionResult> Users([FromQuery] string? q = null, [FromQuery] string? filter = null, [FromQuery] int skip = 0, [FromQuery] int take = 50)
+    {
+        if (!await Allowed()) return Denied();
+        take = Math.Clamp(take, 1, 100); skip = Math.Max(0, skip);
+        var query = db.Users.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var t = q.Trim().ToLower();
+            if (int.TryParse(t, out var id)) query = query.Where(u => u.Id == id || u.Username.ToLower().Contains(t));
+            else query = query.Where(u => u.Username.ToLower().Contains(t) || (u.Email != null && u.Email.Contains(t)));
+        }
+        query = filter switch
+        {
+            "disabled" => query.Where(u => u.Disabled),
+            "admins" => query.Where(u => u.SiteAdmin || u.StaffRoles != ""),   // v6.3: equipe
+            "noemail" => query.Where(u => u.Email == null),
+            _ => query
+        };
+        var total = await query.CountAsync();
+        var rows = await query.OrderByDescending(u => u.Id).Skip(skip).Take(take)
+            .Select(u => new { u.Id, u.Username, u.Email, u.CreatedAt, u.LastLoginAt, u.Disabled, u.SiteAdmin, u.StaffRoles, u.LockoutUntil }).ToListAsync();
+        var myRoles = await SiteAdmins.RolesAsync(db, cfg, Uid);
+        bool seeEmail = myRoles.Contains(StaffRole.Owner) || myRoles.Contains(StaffRole.Sales) || myRoles.Contains(StaffRole.Tech);   // v6.3: moderação não precisa do e-mail
+        var ids = rows.Select(r => r.Id).ToList();
+        var names = await db.UserProfiles.AsNoTracking().Where(p => ids.Contains(p.UserId)).ToDictionaryAsync(p => p.UserId, p => new { p.DisplayName, p.AvatarUrl });
+        var servers = (await db.ServerMembers.AsNoTracking().Where(m => ids.Contains(m.UserId)).GroupBy(m => m.UserId).Select(g => new { g.Key, N = g.Count() }).ToListAsync()).ToDictionary(x => x.Key, x => x.N);
+        var owned = (await db.Servers.AsNoTracking().Where(s => ids.Contains(s.OwnerUserId)).GroupBy(s => s.OwnerUserId).Select(g => new { g.Key, N = g.Count() }).ToListAsync()).ToDictionary(x => x.Key, x => x.N);
+        return Ok(new
+        {
+            Total = total,
+            Users = rows.Select(r => new
+            {
+                r.Id, r.Username, Email = seeEmail ? r.Email ?? "" : (r.Email != null ? "(oculto)" : ""), r.CreatedAt, r.LastLoginAt, r.Disabled,
+                Admin = r.SiteAdmin || SiteAdmins.IsRoot(cfg, r.Id), Root = SiteAdmins.IsRoot(cfg, r.Id),
+                Roles = r.SiteAdmin || SiteAdmins.IsRoot(cfg, r.Id) ? new[] { StaffRole.Owner } : StaffRole.Parse(r.StaffRoles).ToArray(),
+                Locked = r.LockoutUntil is DateTime l && l > DateTime.UtcNow,
+                DisplayName = names.TryGetValue(r.Id, out var n) && !string.IsNullOrWhiteSpace(n.DisplayName) ? n.DisplayName : r.Username,
+                AvatarUrl = names.TryGetValue(r.Id, out var n2) ? n2.AvatarUrl ?? "" : "",
+                Online = PresenceTracker.IsOnline(r.Id),
+                Servers = servers.GetValueOrDefault(r.Id), Owns = owned.GetValueOrDefault(r.Id)
+            })
+        });
+    }
+
+    async Task Kick(int userId)
+    {
+        await Sessions.RevokeAll(db, userId);   // v6.2: encerra também as sessões (lista de aparelhos)
+        SecurityPolicy.Forget(userId);
+        await hub.Clients.Group($"user:{userId}").SendAsync("SessionRevoked");
+        ChatHub.AbortUser(userId);
+    }
+
+    [HttpPost("users/{id:int}/disabled")]
+    public async Task<IActionResult> SetDisabled(int id, FlagRequest r)
+    {
+        if (!await Allowed(StaffRole.Mod)) return Denied();
+        if (id == Uid) return BadRequest("Você não pode desativar a sua própria conta por aqui.");
+        if (SiteAdmins.IsRoot(cfg, id)) return BadRequest("Essa conta é o administrador principal (configuração do servidor).");
+        var u = await db.Users.FindAsync(id); if (u == null) return NotFound();
+        u.Disabled = r.Value;
+        if (r.Value) { u.TokenVersion++; u.SiteAdmin = false; u.StaffRoles = ""; }
+        await db.SaveChangesAsync();
+        if (r.Value) await Kick(id);
+        log.LogWarning("Admin {Admin} {Action} a conta {User}", Uid, r.Value ? "desativou" : "reativou", u.Username);
+        return NoContent();
+    }
+
+    [HttpPost("users/{id:int}/admin")]
+    public async Task<IActionResult> SetAdmin(int id, FlagRequest r)
+    {
+        if (!await Allowed(StaffRole.Owner)) return Denied();
+        if (id == Uid) return BadRequest("Você não pode mudar o seu próprio acesso de administrador.");
+        if (SiteAdmins.IsRoot(cfg, id)) return BadRequest("Essa conta é o administrador principal (configuração do servidor).");
+        var u = await db.Users.FindAsync(id); if (u == null) return NotFound();
+        if (u.Disabled && r.Value) return BadRequest("Reative a conta antes.");
+        u.SiteAdmin = r.Value; await db.SaveChangesAsync();
+        log.LogWarning("Admin {Admin} {Action} {User} como administrador do site", Uid, r.Value ? "marcou" : "desmarcou", u.Username);
+        return NoContent();
+    }
+
+    public sealed record RolesRequest(List<string>? Roles);
+
+    /// <summary>v6.3: funções na equipe (só o dono). Roles vazio = sai da equipe. Para tornar alguém dono, use users/{id}/admin.</summary>
+    [HttpPost("users/{id:int}/roles")]
+    public async Task<IActionResult> SetRoles(int id, RolesRequest r)
+    {
+        if (!await Allowed(StaffRole.Owner)) return Denied();
+        if (id == Uid) return BadRequest("Você não pode mudar as suas próprias funções.");
+        if (SiteAdmins.IsRoot(cfg, id)) return BadRequest("Essa conta é o administrador principal (configuração do servidor).");
+        var u = await db.Users.FindAsync(id); if (u == null) return NotFound();
+        var roles = StaffRole.Join(r.Roles);
+        if (u.Disabled && roles.Length > 0) return BadRequest("Reative a conta antes.");
+        u.StaffRoles = roles; await db.SaveChangesAsync();
+        log.LogWarning("Admin {Admin} deu as funções [{Roles}] para {User}", Uid, roles, u.Username);
+        return Ok(new { roles = StaffRole.Parse(roles) });
+    }
+
+    /// <summary>Encerra todas as sessões da pessoa (ela precisa entrar de novo).</summary>
+    [HttpPost("users/{id:int}/logout")]
+    public async Task<IActionResult> Logout(int id)
+    {
+        if (!await Allowed(StaffRole.Mod, StaffRole.Tech)) return Denied();
+        var u = await db.Users.FindAsync(id); if (u == null) return NotFound();
+        u.TokenVersion++; await db.SaveChangesAsync();
+        await Kick(id);
+        log.LogWarning("Admin {Admin} encerrou as sessões de {User}", Uid, u.Username);
+        return NoContent();
+    }
+
+    /// <summary>Gera uma senha temporária (para quem esqueceu a senha). Mostrada só uma vez para o administrador.</summary>
+    [HttpPost("users/{id:int}/reset-password")]
+    public async Task<IActionResult> ResetPassword(int id)
+    {
+        if (!await Allowed(StaffRole.Owner)) return Denied();
+        if (id == Uid) return BadRequest("Troque a sua senha em Configurações.");
+        var u = await db.Users.FindAsync(id); if (u == null) return NotFound();
+        if (SiteAdmins.IsRoot(cfg, id) && !SiteAdmins.IsRoot(cfg, Uid)) return BadRequest("Só o administrador principal pode trocar a senha dele.");
+        const string alphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        var temp = new string(Enumerable.Range(0, 12).Select(_ => alphabet[RandomNumberGenerator.GetInt32(alphabet.Length)]).ToArray());
+        u.PasswordHash = BCrypt.Net.BCrypt.HashPassword(temp, SecurityPolicy.BcryptWorkFactor);
+        u.PasswordChangedAt = DateTime.UtcNow; u.TokenVersion++; u.FailedLogins = 0; u.LockoutUntil = null;
+        await db.SaveChangesAsync();
+        await Kick(id);
+        log.LogWarning("Admin {Admin} gerou senha temporária para {User}", Uid, u.Username);
+        return Ok(new { Password = temp });
+    }
+
+    /// <summary>Corrige o e-mail de alguém (ex.: digitou errado no cadastro). Vazio = remove.</summary>
+    [HttpPost("users/{id:int}/email")]
+    public async Task<IActionResult> SetEmail(int id, [FromBody] Dictionary<string, string?> body)
+    {
+        if (!await Allowed(StaffRole.Owner)) return Denied();
+        var u = await db.Users.FindAsync(id); if (u == null) return NotFound();
+        var raw = body.TryGetValue("email", out var e) ? e : body.TryGetValue("Email", out var e2) ? e2 : null;
+        if (string.IsNullOrWhiteSpace(raw)) u.Email = null;
+        else
+        {
+            if (SecurityPolicy.EmailProblem(raw, out var email) is string ep) return BadRequest(ep);
+            if (await db.Users.AnyAsync(x => x.Email == email && x.Id != id)) return Conflict("Esse e-mail já está em outra conta.");
+            u.Email = email;
+        }
+        await db.SaveChangesAsync();
+        log.LogWarning("Admin {Admin} alterou o e-mail de {User}", Uid, u.Username);
+        return Ok(new { Email = u.Email ?? "" });
+    }
+
+    // ── servidores ─────────────────────────────────────────────
+    [HttpGet("servers")]
+    public async Task<IActionResult> Servers([FromQuery] string? q = null, [FromQuery] int skip = 0, [FromQuery] int take = 50)
+    {
+        if (!await Allowed()) return Denied();
+        take = Math.Clamp(take, 1, 100); skip = Math.Max(0, skip);
+        var query = db.Servers.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(q)) { var t = q.Trim().ToLower(); query = query.Where(s => s.Name.ToLower().Contains(t)); }
+        var total = await query.CountAsync();
+        var rows = await query.OrderByDescending(s => s.Id).Skip(skip).Take(take).Select(s => new { s.Id, s.Name, s.IconUrl, s.CreatedAt, s.OwnerUserId }).ToListAsync();
+        var ids = rows.Select(r => r.Id).ToList();
+        var owners = rows.Select(r => r.OwnerUserId).Distinct().ToList();
+        var ownerNames = await db.Users.AsNoTracking().Where(u => owners.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Username);
+        var members = (await db.ServerMembers.AsNoTracking().Where(m => ids.Contains(m.ServerId)).GroupBy(m => m.ServerId).Select(g => new { g.Key, N = g.Count() }).ToListAsync()).ToDictionary(x => x.Key, x => x.N);
+        var channels = await db.Channels.AsNoTracking().Where(c => ids.Contains(c.ServerId)).Select(c => new { c.Id, c.ServerId }).ToListAsync();
+        var chIds = channels.Select(c => c.Id).ToList();
+        var msgs = (await db.Messages.AsNoTracking().Where(m => chIds.Contains(m.ChannelId)).GroupBy(m => m.ChannelId).Select(g => new { g.Key, N = g.Count(), Last = g.Max(m => m.CreatedAt) }).ToListAsync());
+        var byServer = channels.GroupBy(c => c.ServerId).ToDictionary(g => g.Key, g => g.Select(c => c.Id).ToHashSet());
+        return Ok(new
+        {
+            Total = total,
+            Servers = rows.Select(r =>
+            {
+                var set = byServer.GetValueOrDefault(r.Id) ?? new HashSet<int>();
+                var mine = msgs.Where(m => set.Contains(m.Key)).ToList();
+                return new
+                {
+                    r.Id, r.Name, r.IconUrl, r.CreatedAt, Owner = ownerNames.GetValueOrDefault(r.OwnerUserId, $"#{r.OwnerUserId}"), r.OwnerUserId,
+                    Members = members.GetValueOrDefault(r.Id), Channels = set.Count, Messages = mine.Sum(m => m.N),
+                    LastMessageAt = mine.Count > 0 ? mine.Max(m => m.Last) : (DateTime?)null,
+                    InVoice = VoiceTracker.InServer(r.Id).Count()
+                };
+            })
+        });
+    }
+
+    [HttpDelete("servers/{id:int}")]
+    public async Task<IActionResult> DeleteServer(int id)
+    {
+        if (!await Allowed(StaffRole.Mod)) return Denied();
+        var s = await db.Servers.FirstOrDefaultAsync(x => x.Id == id); if (s == null) return NotFound();
+        var name = s.Name;
+        await membership.DeleteServer(s, "a administração do VYRON (o servidor foi excluído)");
+        log.LogWarning("Admin {Admin} excluiu o servidor {Server} (#{Id})", Uid, name, id);
+        return NoContent();
+    }
+}
