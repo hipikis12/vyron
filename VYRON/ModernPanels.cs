@@ -770,6 +770,7 @@ internal sealed class ChannelList : ScrollCanvas
                     var iconColor = sel ? ModernTheme.Accent : ModernTheme.Muted;   // v3.9: "#" na cor do tema
                     var iconRect = new Rectangle(r.X + 6, r.Y, 24, r.Height);
                     if (voice) ModernTheme.DrawCenter(g, c.Id == AfkChannelId ? "\uE708" : ModernTheme.Glyph.Volume, ModernTheme.Icon(13f), iconRect, iconColor);   // v5.2: lua = sala Ausente
+                    else if (c.Type.Equals("Tv", StringComparison.OrdinalIgnoreCase)) ModernTheme.DrawCenter(g, ModernTheme.Glyph.Tv, ModernTheme.Icon(12f), iconRect, iconColor);   // v6.23
                     else ModernTheme.DrawCenter(g, "#", ModernTheme.F(15f), iconRect, iconColor);
                     if (c.IsPrivate)
                     {

@@ -27,6 +27,7 @@ public sealed partial class ChatHomeForm
             if (here) _view.FileDownloaded(e.AttachmentId, e.UserId);
         }));
         _ = SoundBank.Refresh();
+        RegisterTvHandlers(hub);   // v6.23
     }
 
     void OnVoiceAlert(VoiceAlertEvent e)

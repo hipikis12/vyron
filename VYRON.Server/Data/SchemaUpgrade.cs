@@ -186,7 +186,10 @@ public static class SchemaUpgrade
    "CREATE UNIQUE INDEX IF NOT EXISTS IX_PushSubs_Endpoint ON PushSubs (Endpoint)",
    "CREATE INDEX IF NOT EXISTS IX_PushSubs_UserId ON PushSubs (UserId)",
    "CREATE TABLE IF NOT EXISTS FileDownloads (Id INTEGER NOT NULL CONSTRAINT PK_FileDownloads PRIMARY KEY AUTOINCREMENT, AttachmentId INTEGER NOT NULL, UserId INTEGER NOT NULL, At TEXT NOT NULL)",
-   "CREATE UNIQUE INDEX IF NOT EXISTS IX_FileDownloads_AttachmentId_UserId ON FileDownloads (AttachmentId, UserId)"})
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_FileDownloads_AttachmentId_UserId ON FileDownloads (AttachmentId, UserId)",
+   // v6.23: canal de TV
+   "CREATE TABLE IF NOT EXISTS TvConfigs (Id INTEGER NOT NULL CONSTRAINT PK_TvConfigs PRIMARY KEY AUTOINCREMENT, ChannelId INTEGER NOT NULL, Lists TEXT NOT NULL DEFAULT '[]', HideAdult INTEGER NOT NULL DEFAULT 1, UpdatedAt TEXT NOT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_TvConfigs_ChannelId ON TvConfigs (ChannelId)"})
    await db.Database.ExecuteSqlRawAsync(create);
   // v6.21: mensagem de áudio
   foreach(var alter in new[]{"ALTER TABLE Attachments ADD COLUMN DurationMs INTEGER NOT NULL DEFAULT 0","ALTER TABLE Attachments ADD COLUMN Waveform TEXT NOT NULL DEFAULT ''","ALTER TABLE Attachments ADD COLUMN Once INTEGER NOT NULL DEFAULT 0","ALTER TABLE Attachments ADD COLUMN Gone INTEGER NOT NULL DEFAULT 0",

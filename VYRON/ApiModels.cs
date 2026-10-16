@@ -34,6 +34,10 @@ public record VoiceConnectInfo(string Mode,int ChannelId,string ChannelName,stri
 public record AttachmentItem(long Id,long MessageId,string OriginalName,string StoredName,string ContentType,long Size,int DurationMs=0,string Waveform="",bool Once=false,bool Gone=false,List<int>? HeardBy=null,string DeleteMode="",List<int>? DownloadedBy=null);   // v6.21: áudio • v6.22: apagar depois de baixado
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record UploadResult(ChatMessage Message,AttachmentItem Attachment);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record TvListInfo(string Name="",string Url="");   // v6.23: lista pública do canal de TV
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record TvConfigInfo(bool HideAdult=true,List<TvListInfo>? Lists=null,bool CanManage=false);
 /// <summary>v6.22: o que o dono ligou no servidor e como você quer o aviso de sala.</summary>
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record ServerAlertsInfo(bool Enabled=false,List<int>? ChannelIds=null,string Mode="open",int RetentionDays=0,List<int>? RetentionChoices=null);

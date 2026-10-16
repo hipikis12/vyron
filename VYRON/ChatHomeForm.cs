@@ -328,6 +328,7 @@ public sealed partial class ChatHomeForm : Form
         {
             var items = _sidebar.Channels.Items;
             var target = (_resumeChannel != null ? items.FirstOrDefault(c => c.Id == _resumeChannel.Id) : null)
+                ?? items.FirstOrDefault(c => c.Type.Equals("Text", StringComparison.OrdinalIgnoreCase))   // v6.23: texto antes da TV
                 ?? items.FirstOrDefault(c => !c.Type.Equals("Voice", StringComparison.OrdinalIgnoreCase));
             _resumeChannel = null;
             if (target != null) await OpenText(target);
@@ -353,7 +354,8 @@ public sealed partial class ChatHomeForm : Form
             { _textChannel = fresh; if (!_homeMode && _surface == Surface.Chat) _header.SetChannel(fresh.Name, false); }
             if (openFirst || (_textChannel != null && channels.All(c => c.Id != _textChannel.Id)))
             {
-                var first = channels.FirstOrDefault(c => !c.Type.Equals("Voice", StringComparison.OrdinalIgnoreCase));
+                var first = channels.FirstOrDefault(c => c.Type.Equals("Text", StringComparison.OrdinalIgnoreCase))
+                            ?? channels.FirstOrDefault(c => !c.Type.Equals("Voice", StringComparison.OrdinalIgnoreCase));
                 if (first != null) await OpenText(first);
                 else { await LeaveTextChannel(); _view.ShowNotice("Nenhum canal de texto", "Este servidor ainda não tem canais de texto."); }
             }
@@ -374,7 +376,7 @@ public sealed partial class ChatHomeForm : Form
     async Task OpenChannel(ChannelItem c)
     {
         if (c.Type.Equals("Voice", StringComparison.OrdinalIgnoreCase)) await OpenVoice(c);
-        else await OpenText(c);
+        else { bool again = _channelId == c.Id; await OpenText(c); if (IsTv(c)) OpenTv(c, activate: again); }   // v6.23: canal de TV = chat + janela da TV (clicar de novo traz a TV para a frente)
     }
 
     async Task LeaveTextChannel()
@@ -798,6 +800,7 @@ public sealed partial class ChatHomeForm : Form
             var inv = ModernTheme.Item(m, c.Type.Equals("Voice", StringComparison.OrdinalIgnoreCase) ? "Convidar para a sala" : "Convidar para o canal", (_, __) => ShowInvite(_server, c));
             inv.ForeColor = ModernTheme.AccentLight;
         }
+        if (IsTv(c)) ModernTheme.Item(m, "Abrir a TV", (_, __) => OpenTv(c));   // v6.23
         ModernTheme.Item(m, "Copiar nome do canal", (_, __) => { try { Clipboard.SetText(c.Name); } catch { } });
         if (_server != null && Can(Perm.ManageChannels))
         {
@@ -918,7 +921,7 @@ public sealed partial class ChatHomeForm : Form
         {
             var c = await _api.CreateChannel(s.Id, d.ChannelName, d.ChannelType, d.IsPrivate, categoryId);
             await LoadChannels(s.Id, false);
-            if (c != null && d.ChannelType == "Text") await OpenText(c);
+            if (c != null && d.ChannelType != "Voice") await OpenChannel(c);
         }
         catch (Exception ex) { ModernDialog.ShowError(this, "Criar canal", ex.Message); }
     }
@@ -926,7 +929,7 @@ public sealed partial class ChatHomeForm : Form
     async Task DeleteChannel(ChannelItem c)
     {
         if (_server is not ServerItem s) return;
-        if (!ModernDialog.Confirm(this, "Excluir canal", $"Tem certeza de que deseja excluir {(c.Type == "Voice" ? "" : "#")}{c.Name}? Isso não pode ser desfeito.", "Excluir canal", danger: true)) return;
+        if (!ModernDialog.Confirm(this, "Excluir canal", $"Tem certeza de que deseja excluir {(c.Type == "Voice" || IsTv(c) ? "" : "#")}{c.Name}? Isso não pode ser desfeito.", "Excluir canal", danger: true)) return;
         try
         {
             if (_voiceChannel?.Id == c.Id) LeaveVoice();

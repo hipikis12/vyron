@@ -333,6 +333,8 @@ public sealed class ApiClient
     public async Task<ServerAlertsInfo> GetServerAlerts(int sid){Auth();return await _http.GetFromJsonAsync<ServerAlertsInfo>(Url($"/api/servers/{sid}/alerts"))??new ServerAlertsInfo();}
     public async Task SetServerAlerts(int sid,bool enabled,List<int> channelIds){Auth();var r=await _http.PutAsJsonAsync(Url($"/api/servers/{sid}/alerts"),new{Enabled=enabled,ChannelIds=channelIds});await EnsureOk(r);}
     public async Task SetMyAlertMode(int sid,string mode){Auth();var r=await _http.PutAsJsonAsync(Url($"/api/servers/{sid}/alerts/me"),new{Mode=mode});await EnsureOk(r);}
+    public async Task<TvConfigInfo> GetTvConfig(int sid,int cid){Auth();return await _http.GetFromJsonAsync<TvConfigInfo>(Url($"/api/servers/{sid}/channels/{cid}/tv"))??new TvConfigInfo();}   // v6.23
+    public async Task<TvConfigInfo> SetTvConfig(int sid,int cid,bool hideAdult,List<TvListInfo> lists){Auth();var r=await _http.PutAsJsonAsync(Url($"/api/servers/{sid}/channels/{cid}/tv"),new{HideAdult=hideAdult,Lists=lists});await EnsureOk(r);return await r.Content.ReadFromJsonAsync<TvConfigInfo>()??new TvConfigInfo();}
     public async Task SetFileRetention(int sid,int days){Auth();var r=await _http.PutAsJsonAsync(Url($"/api/servers/{sid}/files"),new{RetentionDays=days});await EnsureOk(r);}
     public async Task UpdateServer(int sid,string name){Auth();var r=await _http.PatchAsJsonAsync(Url($"/api/servers/{sid}"),new{Name=name});await EnsureOk(r);}
     public async Task DeleteServer(int sid){Auth();var r=await _http.DeleteAsync(Url($"/api/servers/{sid}"));await EnsureOk(r);}

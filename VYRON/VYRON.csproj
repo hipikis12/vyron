@@ -53,6 +53,18 @@
     <PackageReference Include="Velopack" Version="0.0.*" />
     <!-- v4.0: "manter conectado" — token salvo criptografado com o DPAPI do Windows -->
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <!-- v6.23: tocador do canal de TV (IPTV) — LibVLC toca TS/HLS/MP4/MKV, áudio AC3/MP2 e HEVC direto, inclusive http -->
+    <PackageReference Include="LibVLCSharp.WinForms" Version="3.9.*" />
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.*" />
+  </ItemGroup>
+  <!-- v6.23: só o LibVLC de 64 bits (o app é x64) e sem os módulos que o VYRON não usa (interface, scripts, visualizações,
+       retransmissão), para o pacote ficar menor e o player abrir mais rápido. Vai para libvlc\win-x64 ao lado do VYRON.exe. -->
+  <PropertyGroup>
+    <VlcWindowsX64Enabled>true</VlcWindowsX64Enabled>
+    <VlcWindowsX86Enabled>false</VlcWindowsX86Enabled>
+  </PropertyGroup>
+  <ItemGroup>
+    <VlcWindowsX64ExcludeFiles Include="lua\%2A%2A;plugins\lua\%2A;plugins\gui\%2A;plugins\visualization\%2A;plugins\services_discovery\%2A;plugins\control\%2A;plugins\stream_out\%2A;plugins\access_output\%2A;plugins\mux\%2A;plugins\video_splitter\%2A" />
   </ItemGroup>
   <!--
     v3.6 — Ofuscação com Obfuscar (ferramenta "obfuscar.console", instalada pelo publish-release.ps1).

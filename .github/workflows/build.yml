@@ -24,6 +24,18 @@ jobs:
         run: dotnet build VYRON.Server/VYRON.Server.csproj -c Release -nologo
       - name: App para Windows
         run: dotnet build VYRON/VYRON.csproj -c Release -p:Platform=x64 -nologo
+      # v6.23: o tocador do canal de TV precisa do LibVLC de 64 bits ao lado do VYRON.exe (e só dele)
+      - name: TV (LibVLC) junto do app
+        shell: pwsh
+        run: |
+          $d = Get-ChildItem VYRON/bin -Recurse -Directory | Where-Object { $_.FullName -match 'libvlc[\\/]win-x64$' } | Select-Object -First 1
+          if (-not $d) { echo "::error::a pasta libvlc\win-x64 não foi copiada para o app"; exit 1 }
+          if (-not (Test-Path "$($d.FullName)\libvlc.dll")) { echo "::error::libvlc.dll não está em $($d.FullName)"; exit 1 }
+          if (Get-ChildItem VYRON/bin -Recurse -Directory | Where-Object { $_.FullName -match 'libvlc[\\/]win-x86$' }) { echo "::error::a versão x86 do LibVLC também foi copiada"; exit 1 }
+          $mb = [math]::Round((Get-ChildItem $d.FullName -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
+          $n = (Get-ChildItem "$($d.FullName)\plugins" -Recurse -File).Count
+          $pk = (Get-ChildItem "$env:USERPROFILE\.nuget\packages\videolan.libvlc.windows","$env:USERPROFILE\.nuget\packages\libvlcsharp.winforms" -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Parent.Name + " " + $_.Name }) -join ", "
+          echo "::notice::LibVLC x64 no app: $mb MB, $n plugins ($pk)"
 
   web:
     runs-on: ubuntu-24.04

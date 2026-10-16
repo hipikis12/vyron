@@ -95,7 +95,8 @@ public sealed class Membership(AppDbContext db, IHubContext<ChatHub> hub, LiveKi
         await db.ChannelAccesses.Where(a => ids.Contains(a.ChannelId)).ExecuteDeleteAsync();
         PermCache.Bump();   // v6.18
         await db.ServerInvites.Where(i => i.ChannelId != null && ids.Contains(i.ChannelId.Value)).ExecuteDeleteAsync();
-        await db.Webhooks.Where(w => ids.Contains(w.ChannelId)).ExecuteDeleteAsync();   // v5.7: integrações do canal
+        await db.Webhooks.Where(w => ids.Contains(w.ChannelId)).ExecuteDeleteAsync();
+        await db.TvConfigs.Where(t => ids.Contains(t.ChannelId)).ExecuteDeleteAsync();   // v6.23   // v5.7: integrações do canal
         foreach (var id in ids) OutgoingBots.SetChannel(id, false);
         DeleteFiles(stored);
     }

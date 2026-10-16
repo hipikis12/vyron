@@ -36,12 +36,12 @@ namespace Vyron.Server.Controllers;
   if(!await perms.CanManageChannels(serverId,Uid))return Forbid();
   var name=(r.Name??"").Trim();if(name.Length==0)return BadRequest("Dê um nome ao canal.");if(name.Length>100)name=name[..100];
   if(await this.Filter().NameProblem(name,serverId) is string np)return BadRequest(np);   // v6.3
-  var type=string.Equals(r.Type,"Voice",StringComparison.OrdinalIgnoreCase)?"Voice":"Text";
+  var type=string.Equals(r.Type,"Voice",StringComparison.OrdinalIgnoreCase)?"Voice":string.Equals(r.Type,"Tv",StringComparison.OrdinalIgnoreCase)?"Tv":"Text";   // v6.23: canal de TV
   int? cat=r.CategoryId is int cid&&await db.ChannelCategories.AnyAsync(x=>x.Id==cid&&x.ServerId==serverId)?cid:null;
   var pos=(await db.Channels.Where(x=>x.ServerId==serverId&&x.CategoryId==cat).MaxAsync(x=>(int?)x.Position)??-1)+1;
   var c=new Channel{ServerId=serverId,Name=name,Type=type,IsPrivate=r.IsPrivate,CategoryId=cat,Position=pos};
   db.Channels.Add(c);await db.SaveChangesAsync();
-  await audit.Add(serverId,Uid,"Criou canal",null,(type=="Voice"?"🔊 ":"#")+c.Name);
+  await audit.Add(serverId,Uid,"Criou canal",null,(type=="Voice"?"🔊 ":type=="Tv"?"📺 ":"#")+c.Name);
   await events.ChannelsChanged(serverId);
   return Ok(c);
  }

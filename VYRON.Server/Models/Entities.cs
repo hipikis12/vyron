@@ -72,6 +72,8 @@ public class VoiceAlertPref { public long Id {get;set;} public int UserId {get;s
 public class PushSub { public long Id {get;set;} public int UserId {get;set;} public string Endpoint {get;set;}=""; public string P256dh {get;set;}=""; public string Auth {get;set;}=""; public DateTime CreatedAt {get;set;}=DateTime.UtcNow; public DateTime? LastOkAt {get;set;} public string Agent {get;set;}=""; }
 /// <summary>v6.22: quem já baixou um arquivo "apagar depois de baixado".</summary>
 public class FileDownload { public long Id {get;set;} public long AttachmentId {get;set;} public int UserId {get;set;} public DateTime At {get;set;}=DateTime.UtcNow; }
+/// <summary>v6.23: canal de TV — listas públicas que os admins deixam para todos (só https e sem login: cada pessoa usa a própria assinatura no app) e se esconde categorias +18.</summary>
+public class TvConfig { public int Id {get;set;} public int ChannelId {get;set;} public string Lists {get;set;}="[]"; public bool HideAdult {get;set;}=true; public DateTime UpdatedAt {get;set;}=DateTime.UtcNow; }
 public class VoiceListen { public long Id {get;set;} public string Scope {get;set;}="c"; public long MessageId {get;set;} public int UserId {get;set;} public DateTime At {get;set;}=DateTime.UtcNow; }
 
 public class UserProfile { public int Id {get;set;} public int UserId {get;set;} public string DisplayName {get;set;}=""; public string Bio {get;set;}=""; public string AvatarUrl {get;set;}=""; public string Status {get;set;}="Online"; public DateTime UpdatedAt {get;set;}=DateTime.UtcNow; }
