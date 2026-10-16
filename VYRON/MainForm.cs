@@ -607,6 +607,7 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
             _screenQuality = picker.Quality;
             var enc = _screenQuality.TrtcParams();
             _trtc.setSubStreamEncoderParam(ref enc);
+            ApplyScreenQos(_screenQuality);   // v6.20
             _localScreenTile = NewTile(_localId, true, true);
             if (ParseUserId(_localId) is int myUid && _viewerNames.TryGetValue(myUid, out var mine)) _localScreenTile.SetViewers(mine);
             _stage.Add(_localScreenTile);
@@ -701,12 +702,74 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
 
     ScreenQuality _screenQuality = ScreenQuality.Get(null);
 
+    /// <summary>v6.20: 60 fps prefere fluidez; o resto (e sem transmissão) prefere nitidez.</summary>
+    void ApplyScreenQos(ScreenQuality? q)
+    {
+        try { var qos = (q ?? ScreenQuality.Get("720p30")).TrtcQos(); _trtc?.setNetworkQosParam(ref qos); } catch (Exception ex) { Log("Preferência de rede: " + ex.Message); }
+    }
+
+    /// <summary>
+    /// v6.20 — o que está chegando de cada tela que você assiste (e saindo da sua), a cada 2 s, com o motivo quando piora:
+    /// perda na internet de quem transmite, na sua, ou imagem travando. Vem do Tencent (onStatistics, em outra thread).
+    /// </summary>
+    public void Statistics(TRTCStatistics st)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        var remote = st.remoteStatisticsArray ?? Array.Empty<TRTCRemoteStatistics>();
+        var local = st.localStatisticsArray ?? Array.Empty<TRTCLocalStatistics>();
+        uint downLoss = st.downLoss;
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (IsDisposed) return;
+                foreach (var r in remote)
+                {
+                    if (r.streamType != TRTCVideoStreamType.TRTCVideoStreamTypeSub || r.userId == null) continue;
+                    if (!_screenTiles.TryGetValue(r.userId, out var tile) || !tile.Watching) continue;
+                    var (text, tip) = RecvText(r, downLoss);
+                    tile.SetQualityText(text, tip);
+                }
+                foreach (var l in local)
+                {
+                    if (l.streamType != TRTCVideoStreamType.TRTCVideoStreamTypeSub || _localScreenTile == null) continue;
+                    _localScreenTile.SetQualityText(l.width == 0 ? "" : $"Saindo: {l.width}×{l.height} • {l.frameRate} fps • {Mbps(l.videoBitrate)}",
+                        $"Pedido: {_screenQuality.Label} (até {Mbps((uint)_screenQuality.Kbps)})");
+                }
+            });
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    static string Mbps(uint kbps) => (kbps / 1000.0).ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) + " Mbps";
+
+    internal static (string Text, string Tip) RecvText(TRTCRemoteStatistics r, uint downLoss)
+    {
+        if (r.width == 0) return ("", "");
+        var text = $"Chegando: {r.width}×{r.height} • {r.frameRate} fps • {Mbps(r.videoBitrate)}";
+        string why = r.remoteNetworkUplinkLoss >= 5 ? "a internet de quem transmite está perdendo pacotes"
+                   : Math.Max(downLoss, r.finalLoss) >= 5 ? "a sua internet está perdendo pacotes"
+                   : r.videoBlockRate >= 5 ? "a imagem está travando"
+                   : "";
+        var tip = (why.Length > 0 ? "⚠ " + char.ToUpper(why[0]) + why[1..] + "\n\n" : "") + "O que está chegando de verdade para você." +
+                  $"\nPerda: sua {downLoss}% • de quem transmite {r.remoteNetworkUplinkLoss}% • final {r.finalLoss}%" +
+                  $"\nAtraso: {r.point2PointDelay} ms • travadas: {r.videoBlockRate}%" +
+                  (why.Length > 0 ? "\n\n" + WhyHint(why) : "");
+        return (why.Length > 0 ? text + " • " + why : text, tip);
+    }
+
+    static string WhyHint(string why) => why.StartsWith("a internet de quem")
+        ? "Quem transmite deve usar cabo no lugar do Wi-Fi ou escolher uma qualidade menor."
+        : why.StartsWith("a sua")
+            ? "Use cabo no lugar do Wi-Fi, pause downloads e rode Configurações › Diagnóstico › Testar conexão."
+            : "Pode ser o PC ou a internet de quem transmite. Peça para a pessoa escolher uma qualidade menor.";
+
     /// <summary>v5.6: muda a qualidade com a transmissão no ar (menu do seu bloco de tela).</summary>
     void SetScreenQuality(ScreenQuality q)
     {
         if (_trtc == null || !_screenOn) return;
         _screenQuality = q;
-        try { var enc = q.TrtcParams(); _trtc.setSubStreamEncoderParam(ref enc); } catch (Exception ex) { Log("Qualidade da tela: " + ex.Message); return; }
+        try { var enc = q.TrtcParams(); _trtc.setSubStreamEncoderParam(ref enc); ApplyScreenQos(q); } catch (Exception ex) { Log("Qualidade da tela: " + ex.Message); return; }
         if (AppSettings.Current.ScreenQuality != q.Id) { var s = AppSettings.Current.Clone(); s.ScreenQuality = q.Id; AppSettings.Save(s); }
         _stage.SetStatus($"Transmitindo em {q.Label}", ModernTheme.Green);
         Log($"Qualidade da transmissão: {q.Label}");
@@ -716,6 +779,7 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
     {
         StopSystemAudio();
         try { _trtc?.stopScreenCapture(); } catch { }
+        ApplyScreenQos(null);   // v6.20: de volta para "nitidez" (o padrão do Tencent)
         _screenOn = false; btnScreen.Active = false; btnScreen.SetTooltip("Compartilhar tela");
         if (_localScreenTile != null) { _stage.Remove(_localScreenTile); _localScreenTile = null; }
         MediaStateChanged?.Invoke(_cameraOn, _screenOn);

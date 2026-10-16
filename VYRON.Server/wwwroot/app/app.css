@@ -274,6 +274,8 @@
 .vtile.screen{width:min(560px,90%);height:auto;aspect-ratio:16/9;background:#000}
 .vtile.screen video{object-fit:contain}
 .vtile .outq{position:absolute;left:84px;top:10px;z-index:1;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:2px 7px;border-radius:4px}.vtile .outq:empty{display:none}.voice-view.focus .vstrip .vtile .outq{display:none}   /* v6.15 */
+.vtile .inq{position:absolute;left:84px;top:10px;z-index:1;max-width:calc(100% - 250px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:2px 7px;border-radius:4px}.vtile .inq:empty{display:none}.vtile .inq.bad{color:#faa81a}.voice-view.focus .vstrip .vtile .inq{display:none}   /* v6.20 */
+@media (max-width:640px){.vtile .inq{max-width:calc(100% - 110px);font-size:10px}}
 .vtile .live{position:absolute;left:10px;top:10px;z-index:1;background:#da373c;color:#fff;font-size:11px;font-weight:700;padding:2px 7px;border-radius:4px}
 .vtile .watch{position:absolute;inset:0;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(0,0,0,.55);border-radius:9px;color:#fff;font-size:14px}
 .vtile .vx{position:absolute;right:10px;top:10px;z-index:1;border:0;border-radius:6px;padding:5px 10px;font-size:12px;background:rgba(0,0,0,.65);color:#fff;cursor:pointer;display:none}

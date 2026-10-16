@@ -39,6 +39,7 @@ public sealed class VideoTile : Panel
     // v5.4: sair da transmissão sem sair da sala, e quantos estão assistindo
     readonly ModernButton _leave = new("Sair da transmissão", ButtonKind.Secondary) { AutoSize = true, Height = 32, Visible = false };
     readonly ViewerBadge _viewersBadge = new() { Visible = false };
+    readonly QualityBadge _quality = new() { Visible = false };   // v6.20: "Chegando: 1920×1080 • 30 fps • 6,1 Mbps"
     public event EventHandler? StopWatchRequested;
     // v5.8.1: parar a SUA transmissão sem sair da sala (botão no próprio bloco da sua tela)
     readonly ModernButton _stopShare = new("Parar transmissão", ButtonKind.Danger) { AutoSize = true, Height = 32, Visible = false };
@@ -53,8 +54,8 @@ public sealed class VideoTile : Panel
         BackColor = Color.Black; Padding = new Padding(Ring); Margin = Padding.Empty;
         MinimumSize = new Size(120, 68); Size = new Size(360, 202);
         Surface = new Panel { Dock = DockStyle.Fill, BackColor = Color.Black, Visible = false, Cursor = Cursors.Hand };
-        Controls.Add(Surface); Controls.Add(_badge); Controls.Add(_watch); Controls.Add(_leave); Controls.Add(_viewersBadge); Controls.Add(_stopShare);
-        _badge.BringToFront(); _watch.BringToFront(); _leave.BringToFront(); _viewersBadge.BringToFront();
+        Controls.Add(Surface); Controls.Add(_badge); Controls.Add(_watch); Controls.Add(_leave); Controls.Add(_viewersBadge); Controls.Add(_stopShare); Controls.Add(_quality);
+        _badge.BringToFront(); _watch.BringToFront(); _leave.BringToFront(); _viewersBadge.BringToFront(); _quality.BringToFront();
         _stopShare.Visible = local && screenShare; _stopShare.BringToFront();
         _stopShare.Click += (_, _) => StopShareRequested?.Invoke(this, EventArgs.Empty);
         _leave.Click += (_, _) => StopWatchRequested?.Invoke(this, EventArgs.Empty);
@@ -76,11 +77,20 @@ public sealed class VideoTile : Panel
     public bool Deafened { get => _deafened; set { if (_deafened == value) return; _deafened = value; UpdateBadge(); } }
 
     /// <summary>true quando há vídeo sendo desenhado no Surface.</summary>
-    public bool VideoOn { get => _videoOn; set { _videoOn = value; Surface.Visible = value; UpdateWatch(); Invalidate(); } }
+    public bool VideoOn { get => _videoOn; set { _videoOn = value; Surface.Visible = value; _quality.Visible = value && _quality.HasText; UpdateWatch(); Invalidate(); } }
 
     /// <summary>Tela compartilhada disponível, mas você ainda não está assistindo.</summary>
     public bool Live { get => _live; set { _live = value; UpdateWatch(); Invalidate(); } }
-    public bool Watching { get => _watching; set { _watching = value; UpdateWatch(); Invalidate(); } }
+    public bool Watching { get => _watching; set { _watching = value; if (!value && !IsLocal) SetQualityText("", ""); UpdateWatch(); Invalidate(); } }
+
+    /// <summary>v6.20: o que está chegando (ou saindo, na sua tela) de verdade; vazio esconde.</summary>
+    public void SetQualityText(string text, string tip)
+    {
+        _quality.Set(text, tip);
+        bool show = text.Length > 0 && _videoOn;
+        if (_quality.Visible != show) _quality.Visible = show;
+        PositionChildren();
+    }
 
     /// <summary>v5.0.1: mostra os controles de som quando o mouse passa sobre a tela (só telas de outras pessoas).</summary>
     public void EnableAudioControls(bool muted, int volume, int max)
@@ -150,6 +160,8 @@ public sealed class VideoTile : Panel
         _leave.Location = new Point(Width - Ring - 8 - _leave.Width, Ring + 8);
         _stopShare.Location = new Point(Width - Ring - 8 - _stopShare.Width, Ring + 8);
         _viewersBadge.Location = new Point(Ring + 8, Ring + 8);
+        _quality.Location = new Point(Ring + 8 + (_viewersBadge.Visible ? _viewersBadge.Width + 6 : 0), Ring + 8);
+        _quality.MaxWidth = Math.Max(80, Width - Ring * 2 - 16 - (_viewersBadge.Visible ? _viewersBadge.Width + 6 : 0) - (_leave.Visible ? _leave.Width + 8 : 0) - (_stopShare.Visible ? _stopShare.Width + 8 : 0));
         if (_audio != null)
         {
             _audio.Width = Math.Clamp(Width / 3, 170, 260);
@@ -458,6 +470,49 @@ internal sealed class ViewerBadge : Control
         g.Clear(BackColor);
         ModernTheme.DrawCenter(g, ModernTheme.Glyph.Eye, ModernTheme.Icon(10f), new Rectangle(6, 0, 18, Height), ModernTheme.Red);
         ModernTheme.DrawText(g, _count.ToString(), ModernTheme.Semibold(9.5f), new Rectangle(26, 0, Width - 28, Height), Color.White);
+    }
+
+    protected override void Dispose(bool disposing) { if (disposing) _tip.Dispose(); base.Dispose(disposing); }
+}
+
+/// <summary>v6.20 — selo com o que está chegando/saindo de verdade (resolução, quadros, Mbps) e o motivo quando piora.</summary>
+internal sealed class QualityBadge : Control
+{
+    readonly ToolTip _tip = new() { AutoPopDelay = 20000 };
+    string _text = "";
+    int _maxWidth = 400;
+
+    public QualityBadge()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        Size = new Size(120, 24); BackColor = ModernTheme.MenuBg; Cursor = Cursors.Default;
+    }
+
+    public bool HasText => _text.Length > 0;
+    public int MaxWidth { get => _maxWidth; set { if (_maxWidth == value) return; _maxWidth = value; Fit(); } }
+
+    public void Set(string text, string tip)
+    {
+        if (text == _text && _tip.GetToolTip(this) == tip) return;
+        _text = text; _tip.SetToolTip(this, tip);
+        Fit(); Invalidate();
+    }
+
+    void Fit()
+    {
+        int w = Math.Min(_maxWidth, TextRenderer.MeasureText(_text, ModernTheme.F(9f)).Width + 16);
+        if (w != Width) Width = Math.Max(40, w);
+        using var path = ModernTheme.RoundRect(new RectangleF(0, 0, Width, Height), 6);
+        Region?.Dispose(); Region = new Region(path);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(BackColor);
+        bool bad = _text.Contains(" • a ");
+        TextRenderer.DrawText(g, _text, ModernTheme.F(9f), new Rectangle(8, 0, Width - 12, Height), bad ? Color.FromArgb(250, 168, 26) : Color.White,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
     }
 
     protected override void Dispose(bool disposing) { if (disposing) _tip.Dispose(); base.Dispose(disposing); }

@@ -42,7 +42,7 @@ internal sealed class TrtcCallback : ITRTCCloudCallback
     public void onSendFirstLocalVideoFrame(TRTCVideoStreamType streamType) { }
     public void onSendFirstLocalAudioFrame() { }
     public void onNetworkQuality(TRTCQualityInfo localQuality, TRTCQualityInfo[] remoteQuality, uint remoteQualityCount) { }
-    public void onStatistics(TRTCStatistics statis) { }
+    public void onStatistics(TRTCStatistics statis) => f?.Statistics(statis);   // v6.20: o que chega/sai de cada tela
     public void onSpeedTestResult(TRTCSpeedTestResult result) { }
     public void onAudioRouteChanged(TRTCAudioRoute newRoute, TRTCAudioRoute oldRoute) { }
     public void onUserVoiceVolume(TRTCVolumeInfo[] userVolumes, uint userVolumesCount, uint totalVolume) { if (userVolumes != null) f?.VoiceVolumes(userVolumes, userVolumesCount); }

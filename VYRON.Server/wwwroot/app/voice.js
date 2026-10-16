@@ -7,18 +7,18 @@
   const MY_VER = (document.currentScript && (String(document.currentScript.src).split("?v=")[1] || "")) || "";   // v6.18: mesma versão para o módulo do Tencent
   const $ = (s, r) => (r || document).querySelector(s);
   const A = () => window.VyApp;
-  const V = { channel: null, serverId: 0, room: null, LK: null, muted: false, deaf: false, joining: false, leaving: false, speaking: new Set(), audios: new Map(), volumes: new Map(), viewing: false,
+  const V = { inq: new Map(), inPrev: new Map(), channel: null, serverId: 0, room: null, LK: null, muted: false, deaf: false, joining: false, leaving: false, speaking: new Set(), audios: new Map(), volumes: new Map(), viewing: false,
     video: false, camPub: null, screenPub: null, screenAudioPub: null, cams: new Map(), screens: new Map(), screenAudios: new Map(), watching: new Set(), focus: null,   // v5.10
     screenVol: new Map(), quality: "720p30", shareAudio: true,   // v5.11
     facing: "user", fill: false, camCount: 0,   // v6.8: câmera da frente/traseira, vídeo preenchendo a tela
     mode: "text", screenPaused: false };         // v6.9: tipo da transmissão (texto nítido / jogo fluido) e sua tela sem imagem nova
-  const QUALITIES = [   // v5.11: igual às opções do app
-    { id: "540p30", label: "540p • 30 fps", hint: "internet fraca", w: 960, h: 540, fps: 30, kbps: 1200 },
-    { id: "720p30", label: "720p • 30 fps", hint: "padrão", w: 1280, h: 720, fps: 30, kbps: 2500 },
-    { id: "1080p15", label: "1080p • 15 fps", hint: "texto e código nítidos", w: 1920, h: 1080, fps: 15, kbps: 3000 },
-    { id: "1080p30", label: "1080p • 30 fps", hint: "jogos e vídeos (internet boa)", w: 1920, h: 1080, fps: 30, kbps: 4500 },
-    { id: "720p60", label: "720p • 60 fps", hint: "jogos rápidos bem fluidos", w: 1280, h: 720, fps: 60, kbps: 4000 },          // v6.9: 60 fps (Premium)
-    { id: "1080p60", label: "1080p • 60 fps", hint: "jogos em Full HD bem fluidos (internet muito boa)", w: 1920, h: 1080, fps: 60, kbps: 7000 }];
+  const QUALITIES = [   // v5.11: igual às opções do app • v6.20: tetos de envio maiores (o navegador baixa sozinho se a internet não aguentar)
+    { id: "540p30", label: "540p • 30 fps", hint: "internet fraca", w: 960, h: 540, fps: 30, kbps: 1500 },
+    { id: "720p30", label: "720p • 30 fps", hint: "padrão", w: 1280, h: 720, fps: 30, kbps: 3500 },
+    { id: "1080p15", label: "1080p • 15 fps", hint: "texto e código nítidos", w: 1920, h: 1080, fps: 15, kbps: 4000 },
+    { id: "1080p30", label: "1080p • 30 fps", hint: "jogos e vídeos (internet boa)", w: 1920, h: 1080, fps: 30, kbps: 7000 },
+    { id: "720p60", label: "720p • 60 fps", hint: "jogos rápidos bem fluidos", w: 1280, h: 720, fps: 60, kbps: 6000 },          // v6.9: 60 fps (Premium)
+    { id: "1080p60", label: "1080p • 60 fps", hint: "jogos em Full HD bem fluidos (internet muito boa)", w: 1920, h: 1080, fps: 60, kbps: 11000 }];
   try { const p = JSON.parse(localStorage.getItem("vyron.screenPrefs") || "{}"); if (p.quality) V.quality = p.quality; if (p.shareAudio === false) V.shareAudio = false; if (p.mode === "game") V.mode = "game";
         const sv = JSON.parse(localStorage.getItem("vyron.screenVol") || "{}"); for (const k in sv) V.screenVol.set(k, sv[k]); } catch (e) {}
   function savePrefs() { try { localStorage.setItem("vyron.screenPrefs", JSON.stringify({ quality: V.quality, shareAudio: V.shareAudio, mode: V.mode })); localStorage.setItem("vyron.screenVol", JSON.stringify(Object.fromEntries(V.screenVol))); } catch (e) {} }
@@ -599,8 +599,10 @@
     for (const [p, pub] of vids) {
       const screen = pub.source === S.ScreenShare;
       let q = VQ.HIGH;
-      if (V.ent && V.ent.watchHQ === false) q = VQ.LOW;
+      const svc = screen && isVp9(pub), free = !!(V.ent && V.ent.watchHQ === false);
+      if (free) q = svc ? VQ.HIGH : VQ.LOW;   // v6.20: VP9 (modo Texto) — ver isVp9()
       else if (!screen && mini) q = VQ.LOW;
+      if (svc && typeof pub.setVideoFPS === "function" && vfps.get(pub) !== (free ? 15 : 60)) { vfps.set(pub, free ? 15 : 60); try { pub.setVideoFPS(free ? 15 : 60); } catch (e) {} }
       else if (!screen && focusKey !== "p:" + p.identity && cams > 2) q = VQ.MEDIUM;
       // v6.10: câmera que não aparece (sala em miniatura, aba escondida) não é recebida nem desenhada — continua assinada e volta na hora.
       // A tela que você assiste nunca para por isso.
@@ -611,6 +613,66 @@
     }
   }
   document.addEventListener("visibilitychange", () => syncVideoQuality(V.focus === "grid" ? "" : V.focus || ""));
+  const vfps = new WeakMap();
+  /**
+   * v6.20: a tela em VP9 (modo "Texto e código") vai em camadas de resolução inteira, 1/2 e 1/4 — sem "assistir em alta",
+   * a camada baixa de uma tela 1080p chegava em ~270p (ilegível). Agora vem a resolução inteira limitada a 15 quadros por
+   * segundo (o mesmo combinado da camada baixa das outras telas: 720p a 15 fps).
+   */
+  function isVp9(pub) { const m = String((pub && (pub.mimeType || (pub.trackInfo && pub.trackInfo.mimeType))) || "").toLowerCase(); return m.includes("vp9") || m.includes("av1"); }
+
+  // ── v6.20: o que está chegando de verdade de cada tela que você assiste (a cada 2 s), com o motivo quando piora ──
+  const nf = n => n.toFixed(1).replace(".", ",");
+  function inqHtml(id) {
+    const i = V.inq.get(id) || { text: "", tip: "", bad: false };
+    return '<span class="inq' + (i.bad ? " bad" : "") + '" title="' + esc(i.tip) + '">' + esc(i.text) + "</span>";
+  }
+  function inqText(w, h, fps, mbps, why) { return "Chegando: " + w + "×" + h + " • " + fps + " fps • " + nf(Math.max(0, mbps)) + " Mbps" + (why ? " • " + why : ""); }
+  function inqHint(why) {
+    return why.startsWith("a sua") ? "\n\nUse cabo no lugar do Wi-Fi e pause downloads em outros aparelhos."
+      : why.startsWith("reduzido") ? "\n\nO servidor mandou uma qualidade menor porque a sua internet (ou a de quem transmite) não aguentou a maior." : "";
+  }
+  async function recvLk(id) {
+    const S = V.LK && V.LK.Track.Source, rp = V.room && V.room.remoteParticipants.get(id);
+    const pub = rp && S && rp.getTrackPublication ? rp.getTrackPublication(S.ScreenShare) : null;
+    const rc = pub && pub.track && pub.track.receiver;
+    if (!rc || typeof rc.getStats !== "function") return null;
+    let r = null; const codecs = new Map();
+    try { (await rc.getStats()).forEach(x => { if (x.type === "inbound-rtp" && (x.kind === "video" || x.mediaType === "video")) r = x; else if (x.type === "codec") codecs.set(x.id, x); }); } catch (e) { return null; }
+    if (!r || !r.frameWidth) return null;
+    const now = performance.now(), last = V.inPrev.get(id);
+    V.inPrev.set(id, { t: now, b: r.bytesReceived || 0, lost: r.packetsLost || 0, got: r.packetsReceived || 0 });
+    if (!last || now <= last.t) return null;
+    const mbps = ((r.bytesReceived || 0) - last.b) * 8 / ((now - last.t) * 1000);
+    const dl = Math.max(0, (r.packetsLost || 0) - last.lost), dg = Math.max(0, (r.packetsReceived || 0) - last.got);
+    const loss = dl + dg > 0 ? dl * 100 / (dl + dg) : 0;
+    const dim = pub.dimensions || {}, sentW = dim.width || 0, sentH = dim.height || 0;
+    const free = !!(V.ent && V.ent.watchHQ === false), smaller = sentW > 0 && r.frameWidth < sentW * 0.9;
+    const why = loss >= 3 ? "a sua internet está perdendo " + Math.round(loss) + "% dos pacotes"
+      : free && (smaller || isVp9(pub)) ? "plano grátis (💎 Premium assiste em alta)"
+      : smaller ? "reduzido para caber na internet (a sua ou a de quem transmite)" : "";
+    const c = codecs.get(r.codecId), codec = c && c.mimeType ? c.mimeType.split("/")[1] : "";
+    return { text: inqText(r.frameWidth, r.frameHeight, Math.round(r.framesPerSecond || 0), mbps, why), bad: !!why,
+      tip: (why ? "⚠ " + why[0].toUpperCase() + why.slice(1) + "\n\n" : "") + "O que está chegando de verdade para você" + (sentW ? "\nEnviado: " + sentW + "×" + sentH : "") + (codec ? " • " + codec.toUpperCase() : "") +
+        "\nPerda: " + nf(loss) + "% • variação: " + Math.round((r.jitter || 0) * 1000) + " ms" + inqHint(why) };
+  }
+  function recvTrtc(id) {
+    const st = V.trtc && V.trtc.recvStats ? V.trtc.recvStats(id) : null;
+    if (!st) return null;
+    const why = st.downLoss >= 5 ? "a sua internet está perdendo " + Math.round(st.downLoss) + "% dos pacotes" : "";
+    return { text: inqText(st.w, st.h, st.fps, st.kbps / 1000, why), bad: !!why, tip: (why ? "⚠ " + why[0].toUpperCase() + why.slice(1) + "\n\n" : "") + "O que está chegando de verdade para você (Tencent)\nPerda: " + st.downLoss + "%" + inqHint(why) };
+  }
+  setInterval(async () => {
+    if ((!V.room && !V.trtc) || !V.watching.size) { if (V.inq.size) { V.inq.clear(); V.inPrev.clear(); } return; }
+    for (const id of [...V.inq.keys()]) if (!V.watching.has(id)) { V.inq.delete(id); V.inPrev.delete(id); }
+    for (const id of V.watching) {
+      const info = V.trtc ? recvTrtc(id) : await recvLk(id);
+      if (!info) continue;
+      V.inq.set(id, info);
+      const el = document.querySelector('.vtile[data-screen="' + CSS.escape(id) + '"] .inq');
+      if (el) { el.textContent = info.text; el.title = info.tip; el.classList.toggle("bad", info.bad); }
+    }
+  }, 2000);
   /** v5.11: VPS no limite → câmera e tela não rodam no servidor próprio agora (no app, a sala vai para o Tencent). */
   async function videoOk(kind) {
     try {
@@ -760,7 +822,7 @@
       const w = V.watching.has(id);
       const rp = V.room && V.room.remoteParticipants.get(id), spub = rp && S && rp.getTrackPublication ? rp.getTrackPublication(S.ScreenShare) : null;
       const paused = w && spub && spub.isMuted ? '<div class="paused"><b>⏸ Tela pausada</b><small>' + esc(nameOf(id)) + ' minimizou a janela transmitida ou ela parou de desenhar. A imagem volta sozinha.</small></div>' : "";
-      tiles.push({ key: "s:" + id, video: w && !!track, remote: true, screen: true, html: '<div class="vtile screen" data-screen="' + esc(id) + '"><span class="live">AO VIVO</span><span class="vn">Tela de ' + esc(nameOf(id)) + '</span>' +
+      tiles.push({ key: "s:" + id, video: w && !!track, remote: true, screen: true, html: '<div class="vtile screen" data-screen="' + esc(id) + '"><span class="live">AO VIVO</span>' + (w ? inqHtml(id) : "") + '<span class="vn">Tela de ' + esc(nameOf(id)) + '</span>' +
         (w ? paused + '<button class="vx" data-unwatch="' + esc(id) + '">Parar de assistir</button>' + screenCtl(id) : '<div class="watch"><span>' + esc(nameOf(id)) + ' está transmitindo</span><button class="btn primary" data-watch="' + esc(id) + '">Assistir</button></div>') + "</div>" });
     }
     for (const p of list) {

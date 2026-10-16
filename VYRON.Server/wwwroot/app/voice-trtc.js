@@ -94,6 +94,8 @@
     trtc.on(E.KICKED_OUT, e => { if (!S.left) hooks.kicked(e && e.reason); });
     trtc.on(E.AUTOPLAY_FAILED, e => hooks.autoplay(e));
     trtc.on(E.SCREEN_SHARE_STOPPED, () => hooks.screenStopped());
+    // v6.20: estatísticas a cada 2 s (o que chega de cada tela que você assiste)
+    if (E.STATISTICS) trtc.on(E.STATISTICS, e => { S.stats = e; S.statsAt = Date.now(); });
     trtc.on(E.ERROR, err => { if (!S.left) hooks.error(err && (err.message || err.code) ? String(err.message || err.code) : "erro do Tencent"); });
 
     S.enter = async function () {
@@ -140,6 +142,13 @@
       return remoteTrack(trtc, userId, t === "sub" ? STREAM_SUB : STREAM_MAIN, host);
     };
     S.isPlaying = (userId, t) => S.playing.has(key(userId, t));
+    /** v6.20: o que está chegando da tela de alguém { w, h, fps, kbps, downLoss } (null = sem dado ainda). */
+    S.recvStats = function (userId) {
+      const st = S.stats; if (!st || Date.now() - (S.statsAt || 0) > 6000) return null;
+      const r = (st.remoteStatistics || []).find(x => x.userId === userId); if (!r) return null;
+      const v = (r.video || []).find(x => x.videoType === "sub" || x.streamType === "sub"); if (!v || !v.frameWidth) return null;
+      return { w: v.frameWidth, h: v.frameHeight, fps: Math.round(v.frameRate || 0), kbps: v.bitrate || 0, downLoss: st.downLoss || 0 };
+    };
     /** Câmera: a captura é nossa (dá para trocar frente/traseira); o Tencent só envia. */
     S.startCamera = async function (mst) {
       await trtc.startLocalVideo({ view: null, publish: true, option: { videoTrack: mst, profile: "720p" } });

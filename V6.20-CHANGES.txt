@@ -1,0 +1,29 @@
+VYRON v6.20 — Quem assiste vê o que está chegando (e chega melhor)
+
+"CHEGANDO:" EM CADA TELA QUE VOCÊ ASSISTE (app para Windows e web)
+- No alto da tela que você assiste: "Chegando: 1920×1080 • 30 fps • 6,1 Mbps" — o que chega de verdade, medido a cada 2 s.
+- Quando chega pior, aparece o motivo (em laranja) e, passando o mouse, o que fazer:
+  • "a sua internet está perdendo X% dos pacotes"
+  • "a internet de quem transmite está perdendo pacotes" (salas no Tencent)
+  • "reduzido para caber na internet (a sua ou a de quem transmite)" (servidor próprio)
+  • "plano grátis (💎 Premium assiste em alta)"
+  • "a imagem está travando" (salas no Tencent)
+- Passando o mouse: o que foi enviado, o formato (VP8/VP9/H.264), perda, variação e atraso.
+- Nas salas no Tencent do app, a sua tela também mostra "Saindo: ..." (antes só no servidor próprio).
+- Assim dá para saber na hora se a reclamação é do plano, da internet de quem assiste ou de quem transmite.
+
+CORREÇÃO: TELA EM "TEXTO E CÓDIGO" PARA QUEM NÃO TEM "ASSISTIR EM ALTA"
+- A tela no modo Texto vai em VP9, em camadas de resolução inteira, 1/2 e 1/4. Quem não tem "assistir em alta" recebia
+  a camada de 1/4 — uma tela 1080p chegava em ~270p (ilegível). Agora recebe a resolução inteira a até 15 fps (o mesmo
+  combinado das outras telas: a camada menor é 720p a 15 fps).
+
+MAIS QUALIDADE PARA QUEM TEM INTERNET BOA
+- Teto de envio maior em todas as qualidades (o navegador/Tencent baixam sozinhos quando a internet não aguenta):
+  540p30 1,5 • 720p15 2 • 720p30 3,5 • 1080p15 4 • 1080p30 7 • 720p60 6 • 1080p60 11 Mbps
+  (antes 1,2 • 1,5 • 2,5 • 3 • 4,5 • 4 • 7). Movimento de jogo com bem menos borrão.
+- Atenção: a VPS de voz manda isso para cada pessoa que assiste. Ex.: 1080p30 para 10 pessoas ≈ 70 Mbps de saída.
+  Confira em painel › Uso das VPS.
+- Salas no Tencent (app): 60 fps prefere fluidez (perde nitidez antes de travar); o resto prefere nitidez.
+
+VERSÕES
+- App para Windows 6.20.0 • servidor 6.20.0 (só a versão web mudou) • web 6.20.0-web.

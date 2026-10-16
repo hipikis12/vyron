@@ -57,6 +57,7 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
 .tile.screen{width:clamp(280px,42vw,720px);aspect-ratio:16/9;background:#000}
 .tile.screen video{object-fit:contain}
 .tile .outq{position:absolute;left:84px;top:10px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:2px 7px;border-radius:4px;pointer-events:auto}.tile .outq:empty{display:none}   /* v6.15 */
+.tile .inq{position:absolute;left:84px;top:10px;max-width:calc(100% - 260px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:2px 7px;border-radius:4px;pointer-events:auto}.tile .inq:empty{display:none}.tile .inq.bad{color:#faa81a}.tile:not(.has-video) .inq{display:none}   /* v6.20 */
 .tile .live{position:absolute;left:10px;top:10px;background:var(--red);color:#fff;font-size:11px;font-weight:700;padding:2px 7px;border-radius:4px;letter-spacing:.03em}
 .tile .watch{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(0,0,0,.6);border-radius:10px;color:#fff;font-size:14px}
 .tile .watch button,.tile .stopx{border:0;border-radius:6px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer;color:#fff;background:var(--accent);font-family:inherit}
@@ -407,7 +408,7 @@ function participantsChanged() {
 
 // ── v5.10: câmera e tela no servidor próprio (quando o administrador escolhe "tudo no servidor próprio") ──
 let videoMode = false, camPub = null, screenPub = null, screenAudioPub = null, shareAudio = true, screenInfo = null;
-let quality = { id: "720p30", w: 1280, h: 720, fps: 30, kbps: 2500 };
+let quality = { id: "720p30", w: 1280, h: 720, fps: 30, kbps: 3500 };
 let pcmNode = null, screenAudioTrack = null;
 let qualities = [], audioCapable = true;   // v5.11: opções de qualidade (do app) e se dá para mandar o som
 let ent = null;                            // v6.0: o que o plano libera { camera, screen, maxQuality, watchHQ, plansOn }
@@ -450,7 +451,7 @@ function ensureScreenTile(identity, name, mine) {
   if (!t) {
     t = document.createElement("div");
     t.className = "tile screen" + (mine ? " mine" : ""); t.dataset.sid = identity;
-    t.innerHTML = '<span class="live">AO VIVO</span>' + (mine ? '<span class="outq"></span>' : "") + '<div class="paused"><b>⏸ Tela pausada</b><small></small></div><button class="stopx"></button><div class="name"><span class="nm"></span></div><span class="hint">2 cliques: tela grande</span>' +
+    t.innerHTML = '<span class="live">AO VIVO</span>' + (mine ? '<span class="outq"></span>' : '<span class="inq"></span>') + '<div class="paused"><b>⏸ Tela pausada</b><small></small></div><button class="stopx"></button><div class="name"><span class="nm"></span></div><span class="hint">2 cliques: tela grande</span>' +
       (mine ? "" : '<div class="watch"><span class="wt"></span><button>Assistir</button></div>');
     t.querySelector(".stopx").textContent = mine ? "Parar transmissão" : "Parar de assistir";
     t.querySelector(".stopx").onclick = ev => { ev.stopPropagation(); if (mine) stopScreen(); else setWatching(identity, false); };
@@ -634,7 +635,7 @@ function setWatching(identity, on) {
   if (p) for (const pub of p.trackPublications.values())
     if (pub.source === LK.Track.Source.ScreenShare || pub.source === LK.Track.Source.ScreenShareAudio) { try { pub.setSubscribed(on); } catch (e) {} }
   const t = screenTileOf(identity);
-  if (t) { const w = t.querySelector(".watch"); if (w) w.style.display = on ? "none" : "flex"; if (!on) setTileVideo(t, null); }
+  if (t) { const w = t.querySelector(".watch"); if (w) w.style.display = on ? "none" : "flex"; if (!on) { setTileVideo(t, null); const q = t.querySelector(".inq"); if (q) q.textContent = ""; inPrev.delete(identity); } }
   post({ type: "watch", identity, on });
   if (pipOn) pipRefresh();
 }
@@ -826,8 +827,10 @@ function syncVideoQuality() {
   for (const [p, pub] of vids) {
     const screen = pub.source === LK.Track.Source.ScreenShare;
     let q = VQ.HIGH;
-    if (ent && ent.watchHQ === false) q = VQ.LOW;
+    const svc = screen && isVp9(pub);
+    if (ent && ent.watchHQ === false) q = svc ? VQ.HIGH : VQ.LOW;   // v6.20: VP9 (modo Texto) — ver isVp9()
     else if (!screen && pipOn) q = VQ.LOW;
+    if (svc && typeof pub.setVideoFPS === "function") { try { pub.setVideoFPS(ent && ent.watchHQ === false ? 15 : 60); } catch (e) {} }
     else if (!screen && fkey !== "p:" + p.identity && cams > 2) q = VQ.MEDIUM;
     try { pub.setVideoQuality(q); } catch (e) {}
     // v6.10: câmera que não aparece (sala em miniatura ou escondida) não é recebida nem desenhada — continua assinada e volta na hora.
@@ -836,6 +839,54 @@ function syncVideoQuality() {
   }
 }
 document.addEventListener("visibilitychange", () => syncVideoQuality());
+
+/**
+ * v6.20: a tela em VP9 (modo "Texto e código") vai em camadas de resolução inteira, 1/2 e 1/4 — sem "assistir em alta",
+ * a camada baixa de uma tela 1080p chegava em ~270p (ilegível). Agora quem não tem "assistir em alta" recebe a resolução
+ * inteira limitada a 15 quadros por segundo (o mesmo combinado da camada baixa das outras telas: 720p a 15 fps).
+ */
+function isVp9(pub) { const m = String((pub && (pub.mimeType || (pub.trackInfo && pub.trackInfo.mimeType))) || "").toLowerCase(); return m.includes("vp9") || m.includes("av1"); }
+
+/** v6.20: o que está chegando de verdade para você em cada tela que você assiste (a cada 2 s), com o motivo quando piora. */
+const inPrev = new Map();
+const nf = n => n.toFixed(1).replace(".", ",");
+async function recvScreenInfo(pub, key) {
+  const tr = pub && pub.track, rc = tr && tr.receiver;
+  if (!rc || typeof rc.getStats !== "function") return null;
+  let r = null, codecs = new Map();
+  try { (await rc.getStats()).forEach(x => { if (x.type === "inbound-rtp" && (x.kind === "video" || x.mediaType === "video")) r = x; else if (x.type === "codec") codecs.set(x.id, x); }); } catch (e) { return null; }
+  if (!r || !r.frameWidth) return null;
+  const now = performance.now(), last = inPrev.get(key);
+  inPrev.set(key, { t: now, b: r.bytesReceived || 0, lost: r.packetsLost || 0, got: r.packetsReceived || 0 });
+  if (!last || now <= last.t) return null;
+  const mbps = ((r.bytesReceived || 0) - last.b) * 8 / ((now - last.t) * 1000);
+  const dl = Math.max(0, (r.packetsLost || 0) - last.lost), dg = Math.max(0, (r.packetsReceived || 0) - last.got);
+  const loss = dl + dg > 0 ? dl * 100 / (dl + dg) : 0;
+  const fps = Math.round(r.framesPerSecond || 0);
+  const dim = pub.dimensions || {}, sentW = dim.width || 0, sentH = dim.height || 0;
+  const free = !!(ent && ent.watchHQ === false), smaller = sentW > 0 && r.frameWidth < sentW * 0.9;
+  const why = loss >= 3 ? "a sua internet está perdendo " + Math.round(loss) + "% dos pacotes"
+    : free && (smaller || isVp9(pub)) ? "plano grátis (💎 Premium assiste em alta)"
+    : smaller ? "reduzido para caber na internet (a sua ou a de quem transmite)" : "";
+  const c = codecs.get(r.codecId), codec = c && c.mimeType ? c.mimeType.split("/")[1] : "";
+  const text = "Chegando: " + r.frameWidth + "×" + r.frameHeight + " • " + fps + " fps • " + nf(Math.max(0, mbps)) + " Mbps" + (why ? " • " + why : "");
+  const tip = (why ? "⚠ " + why[0].toUpperCase() + why.slice(1) + "\n\n" : "") + "O que está chegando de verdade para você" + (sentW ? "\nEnviado: " + sentW + "×" + sentH : "") + (codec ? " • " + codec.toUpperCase() : "") +
+    "\nPerda: " + nf(loss) + "% • variação: " + Math.round((r.jitter || 0) * 1000) + " ms" +
+    (why.startsWith("a sua") ? "\n\nUse cabo no lugar do Wi-Fi, pause downloads e rode Configurações › Diagnóstico › Testar conexão."
+      : why.startsWith("reduzido") ? "\n\nO servidor mandou uma qualidade menor porque a sua internet (ou a de quem transmite) não aguentou a maior. Rode Configurações › Diagnóstico › Testar conexão." : "");
+  return { text, tip, bad: !!why };
+}
+setInterval(async () => {
+  if (!room || !videoMode || !watching.size) return;
+  for (const id of watching) {
+    const p = room.remoteParticipants.get(id), pub = p && p.getTrackPublication ? p.getTrackPublication(LK.Track.Source.ScreenShare) : null;
+    const t = screenTileOf(id), el = t && t.querySelector(".inq");
+    if (!el) continue;
+    const info = pub && pub.isSubscribed ? await recvScreenInfo(pub, id) : null;
+    if (info) { el.textContent = info.text; el.title = info.tip; el.classList.toggle("bad", info.bad); }
+    else if (!pub || !pub.isSubscribed) { el.textContent = ""; inPrev.delete(id); }
+  }
+}, 2000);
 
 async function stopScreen() {
   const pub = screenPub; screenPub = null;
