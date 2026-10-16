@@ -405,6 +405,7 @@
     });
     on("MentionNotification", n => notifyDesktop((n.authorName || "Alguém") + " em #" + (n.channelName || ""), n.preview || ""));
     on("ChannelTyping", (cid, uid, name, typing) => { if (cid !== S.channelId || uid === S.me.id) return; setTyper(uid, name, typing); });
+    on("VoiceHeard", ev => { if (ev) voiceHeard(ev); });   // v6.21: alguém ouviu um áudio temporário
     on("DirectMessageCreated", dto => { if (dto.conversationId === S.dmId) appendMessage(normDm(dto)); loadDms(); });
     on("DirectMessageUpdated", dto => { if (dto.conversationId !== S.dmId) return; const old = S.byId.get(dto.id); const n = normDm(dto); if (old && !n.attachment) n.attachment = old.attachment; replaceMessage(n); });
     on("DirectMessageDeleted", (conv, id) => { if (conv === S.dmId) removeMessage(id); });
@@ -745,6 +746,7 @@
     if (rt && S.channelId) rt.invoke("LeaveChannel", S.channelId).catch(() => {});
     if (rt && S.dmId) rt.invoke("LeaveDirect", S.dmId).catch(() => {});
     S.channelId = null; S.typers.clear(); S.replyTo = null; S.editing = null; closePicker();
+    if (window.VyAudioMsg) { VyAudioMsg.cancel(); VyAudioMsg.stopAll(); }   // v6.21: trocou de conversa
     $("#app") && $("#app").classList.remove("show-side");
   }
 
@@ -874,8 +876,42 @@
     return b - a > GROUP_MS || !sameDay(a, b);
   }
 
+  // ── v6.21: mensagem de áudio (gravar e tocar; o código fica em /shared/voicemsg.js, o mesmo do app para Windows) ──
+  const voiceMsgs = new Map();   // id do anexo → mensagem (para os botões do áudio acharem a mensagem depois de redesenhar)
+  function voiceCtx(m) {
+    return { att: m.attachment, me: S.me.id, mine: m.userId === S.me.id, dm: !!m.dm,
+      fetch: (att, once) => once ? Api.post("/api/files/" + att.id + "/listen", null, { blob: true }) : Api.blob("/api/files/" + att.id),
+      toast: t => toast(t), changed: () => refreshMessage(m) };
+  }
+  if (window.VyAudioMsg) new MutationObserver(() => VyAudioMsg.hydrate(document.body, id => { const m = voiceMsgs.get(id); return m ? voiceCtx(m) : null; }))
+    .observe(document.body, { childList: true, subtree: true });
+  async function recordVoice() {
+    if (!window.VyAudioMsg || !VyAudioMsg.supported()) { toast("Este navegador não grava áudio."); return; }
+    if (VyAudioMsg.busy()) return;
+    const el = $("#composer"), box = el && $(".box", el); if (!box) return;
+    const path = S.channelId ? "/api/channels/" + S.channelId + "/files" : S.dmId ? "/api/social/dms/" + S.dmId + "/files" : null;
+    if (!path) return;
+    const exp = S.channelId ? prefs.expireChannel : prefs.expireDm;
+    box.style.display = "none";
+    const r = await VyAudioMsg.record(el, { toast });
+    box.style.display = "";
+    if (!r) return;
+    const name = "audio-" + new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "") + "." + r.ext;
+    const bar = $("#upl");
+    try {
+      await Api.uploadFile(path, new File([r.blob], name, { type: r.mime }), { voiceMs: r.ms, waveform: r.wave, once: r.once ? "true" : "false", expiresInMinutes: exp || "" }, p => { if (bar) bar.style.width = p + "%"; });
+    } catch (e) { toast("Áudio não enviado: " + e.message); }
+    finally { if (bar) bar.style.width = "0"; }
+  }
+  function voiceHeard(ev) {
+    const m = voiceMsgs.get(ev.attachmentId); if (!m || !m.attachment) return;
+    const a = m.attachment; a.heardBy = (a.heardBy || []).filter(x => x !== ev.userId).concat([ev.userId]); if (ev.gone) a.gone = true;
+    refreshMessage(m);
+  }
+
   function bodyHtml(m) {
     const a = m.attachment;
+    if (a && (m.type || "") === "Voice" && window.VyAudioMsg) { voiceMsgs.set(a.id, m); return VyAudioMsg.html(a, voiceCtx(m)); }   // v6.21
     const isFile = a || ["file", "image", "video"].includes((m.type || "").toLowerCase());
     if (isFile && a) {
       const ct = (a.contentType || "").toLowerCase();
@@ -1039,6 +1075,7 @@
     const target = S.channelId ? "#" + ((S.channels.find(c => c.id === S.channelId) || {}).name || "") : S.dm ? "@" + (S.dm.displayName || S.dm.username) : "";
     el.innerHTML = '<div class="upload-progress" id="upl"></div>' + (S.replyTo ? '<div class="reply-bar"><span>Respondendo a <b>' + esc(S.replyTo.authorName) + '</b></span><button class="icon-btn" data-act="cancelReply" style="width:22px;height:22px;font-size:12px">✕</button></div>' : "") +
       '<div class="box"><button class="icon-btn" data-act="attach" title="Enviar arquivo">➕</button><textarea id="input" rows="1" maxlength="4000" placeholder="Conversar em ' + esc(target) + '"></textarea>' +
+      (window.VyAudioMsg && VyAudioMsg.supported() ? '<button class="icon-btn" data-act="voiceRec" title="Mensagem de áudio (dá para escolher &quot;temporário&quot; antes de enviar)">🎙</button>' : "") +
       '<button class="icon-btn" data-act="emoji" title="Emojis">😊</button></div><input type="file" id="file" multiple class="hidden">';
     const ta = $("#input");
     ta.addEventListener("input", () => { fit(ta); sendTyping(); });
@@ -1579,6 +1616,7 @@
       case "toggleSide": $("#app").classList.toggle("show-side"); break;
       case "closeSide": $("#app").classList.remove("show-side"); break;
       case "attach": $("#file").click(); break;
+      case "voiceRec": recordVoice(); break;   // v6.21
       case "emoji": if (picker) closePicker(); else openPicker(a, e2 => insertAtCaret(e2), !!S.dmId); break;
       case "cancelReply": S.replyTo = null; renderComposer(); break;
       case "cancelThreadReply": if (S.thread) { S.thread.replyTo = null; renderThread(); } break;

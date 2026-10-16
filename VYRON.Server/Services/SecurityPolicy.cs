@@ -90,7 +90,7 @@ public static class SecurityPolicy
     static readonly HashSet<string> SafeInline = new(StringComparer.OrdinalIgnoreCase)
     {
         "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp",
-        "video/mp4", "video/webm", "video/quicktime", "audio/mpeg", "audio/ogg", "audio/wav", "audio/webm", "application/pdf", "text/plain"
+        "video/mp4", "video/webm", "video/quicktime", "audio/mpeg", "audio/ogg", "audio/wav", "audio/webm", "audio/mp4", "audio/aac", "application/pdf", "text/plain"
     };
 
     /// <summary>Só tipos que o navegador mostra sem rodar código; o resto vira download (SVG/HTML podem ter script).</summary>

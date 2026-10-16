@@ -114,6 +114,11 @@ internal sealed class MessageView : UserControl
     public event Action<long>? ThreadClosed;
     /// <summary>v5.7.2: emoji escolhido no seletor aberto pelo botão do campo de mensagem.</summary>
     public event Action<string>? EmojiInsertRequested;
+    /// <summary>v6.21: áudio gravado na página (bytes, tipo, extensão, duração em ms, ondas, temporário).</summary>
+    public event Action<byte[], string, string, int, string, bool>? VoiceRecorded;
+    public event Action? VoiceCancelled;
+    /// <summary>v6.21: aviso curto vindo da página (ex.: "você já ouviu este áudio temporário").</summary>
+    public event Action<string>? NoticeRequested;
     /// <summary>Nome a mostrar no "quem reagiu" das reações.</summary>
     public Func<int, string>? NameOf { get; set; }
 
@@ -155,7 +160,11 @@ internal sealed class MessageView : UserControl
         using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("chat.html")
             ?? throw new InvalidOperationException("Recurso chat.html não encontrado no executável.");
         using var r = new StreamReader(s, Encoding.UTF8);
-        var html = Themed(r.ReadToEnd());
+        var raw = r.ReadToEnd();
+        // v6.21: mensagem de áudio — o mesmo voicemsg.js da versão web, dentro da página (o CSP dela só aceita script embutido)
+        using (var vs = Assembly.GetExecutingAssembly().GetManifestResourceStream("voicemsg.js"))
+            if (vs != null) { using var vr = new StreamReader(vs, Encoding.UTF8); raw = raw.Replace("<script>/*VYVOICE*/</script>", "<script>\n" + vr.ReadToEnd().Replace("</script", "<\\/script") + "\n</script>"); }
+        var html = Themed(raw);
         var path = Path.Combine(dir, "chat.html");
         try { if (!File.Exists(path) || File.ReadAllText(path, Encoding.UTF8) != html) File.WriteAllText(path, html, Encoding.UTF8); }
         catch (IOException) { /* outra janela acabou de gravar o mesmo arquivo */ }
@@ -219,6 +228,12 @@ internal sealed class MessageView : UserControl
             core.AddWebResourceRequestedFilter($"https://{MediaHost}/*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += OnMediaRequested;
             core.WebMessageReceived += OnWebMessage;
+            // v6.21: mensagem de áudio — a página do chat grava pelo microfone (só a nossa página; o resto continua recusado)
+            core.PermissionRequested += (_, e) =>
+            {
+                bool ours = e.Uri.StartsWith($"https://{PageHost}/", StringComparison.OrdinalIgnoreCase);
+                e.State = ours && e.PermissionKind == CoreWebView2PermissionKind.Microphone ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
+            };
             core.NewWindowRequested += (_, e) => { e.Handled = true; OpenExternal(e.Uri); };
             core.NavigationStarting += (_, e) =>
             {
@@ -264,6 +279,7 @@ internal sealed class MessageView : UserControl
         {
             var uri = new Uri(e.Request.Uri);
             HttpRequestMessage req;
+            bool once = false;
             if (uri.AbsolutePath.StartsWith("/file/", StringComparison.OrdinalIgnoreCase) && long.TryParse(uri.AbsolutePath[6..], out var id))
             {
                 req = new HttpRequestMessage(HttpMethod.Get, ClientSession.ServerUrl.TrimEnd('/') + "/api/files/" + id);
@@ -274,6 +290,13 @@ internal sealed class MessageView : UserControl
                 // v6.11: miniatura leve da imagem (a original só ao abrir)
                 req = new HttpRequestMessage(HttpMethod.Get, ClientSession.ServerUrl.TrimEnd('/') + "/api/files/" + tid + "/thumb");
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ClientSession.Token);
+            }
+            else if (uri.AbsolutePath.StartsWith("/voice/", StringComparison.OrdinalIgnoreCase) && long.TryParse(uri.AbsolutePath[7..], out var vid))
+            {
+                // v6.21: áudio temporário — o servidor entrega uma vez só (e marca como ouvido): sem Range e sem guardar em cache
+                req = new HttpRequestMessage(HttpMethod.Post, ClientSession.ServerUrl.TrimEnd('/') + "/api/files/" + vid + "/listen");
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ClientSession.Token);
+                once = true;
             }
             else if (uri.AbsolutePath.Equals("/proxy", StringComparison.OrdinalIgnoreCase))
             {
@@ -286,7 +309,7 @@ internal sealed class MessageView : UserControl
             }
             else throw new InvalidOperationException();
 
-            if (e.Request.Headers.Contains("Range")) req.Headers.TryAddWithoutValidation("Range", e.Request.Headers.GetHeader("Range"));
+            if (!once && e.Request.Headers.Contains("Range")) req.Headers.TryAddWithoutValidation("Range", e.Request.Headers.GetHeader("Range"));
             var resp = await Media.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
             Stream stream = await resp.Content.ReadAsStreamAsync();
             // arquivos pequenos (imagens) são lidos de forma assíncrona antes de entregar ao WebView2,
@@ -300,7 +323,8 @@ internal sealed class MessageView : UserControl
             if (resp.Content.Headers.ContentType != null) h.Append("Content-Type: ").Append(resp.Content.Headers.ContentType).Append("\r\n");
             if (resp.Content.Headers.ContentLength is long len) h.Append("Content-Length: ").Append(len).Append("\r\n");
             if (resp.Content.Headers.ContentRange != null) h.Append("Content-Range: ").Append(resp.Content.Headers.ContentRange).Append("\r\n");
-            h.Append("Accept-Ranges: bytes\r\nCache-Control: private, max-age=3600\r\n");
+            h.Append(once ? "Cache-Control: no-store\r\n" : "Accept-Ranges: bytes\r\nCache-Control: private, max-age=3600\r\n");
+            h.Append($"Access-Control-Allow-Origin: https://{PageHost}\r\n");   // v6.21: a página lê o áudio com fetch()
             e.Response = core.Environment.CreateWebResourceResponse(stream, (int)resp.StatusCode, resp.ReasonPhrase ?? "OK", h.ToString());
         }
         catch
@@ -326,6 +350,16 @@ internal sealed class MessageView : UserControl
                     _pageReady.TrySetResult();
                     break;
                 case "loadOlder": LoadOlderRequested?.Invoke(d.GetProperty("beforeId").GetInt64()); break;
+                case "voiceRecorded":   // v6.21
+                {
+                    byte[] bytes;
+                    try { bytes = Convert.FromBase64String(d.GetProperty("data").GetString() ?? ""); } catch { break; }
+                    VoiceRecorded?.Invoke(bytes, d.GetProperty("mime").GetString() ?? "audio/webm", d.GetProperty("ext").GetString() ?? "webm",
+                        d.GetProperty("ms").GetInt32(), d.GetProperty("wave").GetString() ?? "", d.GetProperty("once").GetBoolean());
+                    break;
+                }
+                case "voiceCancelled": VoiceCancelled?.Invoke(); break;
+                case "toast": NoticeRequested?.Invoke(d.GetProperty("text").GetString() ?? ""); break;
                 case "download": if (_attachments.TryGetValue(d.GetProperty("attachmentId").GetInt64(), out var a1)) DownloadRequested?.Invoke(a1); break;
                 case "openCode": if (_attachments.TryGetValue(d.GetProperty("attachmentId").GetInt64(), out var a2)) OpenCodeRequested?.Invoke(a2); break;
                 case "codePreview": await SendCodePreview(d.GetProperty("attachmentId").GetInt64()); break;
@@ -467,6 +501,21 @@ internal sealed class MessageView : UserControl
     /// <summary>Esquece a prévia de um convite (ex.: depois de entrar, para o botão virar "Abrir").</summary>
     public void RefreshInvite(string code) { _inviteCache.Remove(code); _ = SendInvitePreview(code); }
 
+    // ── v6.21: mensagem de áudio ────────────────────────────────
+    /// <summary>Mostra a barra de gravação na página (o áudio volta por VoiceRecorded).</summary>
+    public void StartVoiceRecording() => Post(new { type = "recStart" });
+    public void CancelVoiceRecording() => Post(new { type = "recCancel" });
+    /// <summary>Alguém ouviu um áudio temporário: atualiza o "ouvido" (e "apagado" na DM).</summary>
+    public void VoiceHeard(long attachmentId, int userId, bool gone)
+    {
+        if (_attachments.TryGetValue(attachmentId, out var a))
+            _attachments[attachmentId] = a with { HeardBy = (a.HeardBy ?? new List<int>()).Where(x => x != userId).Append(userId).ToList(), Gone = a.Gone || gone };
+        foreach (var dict in new[] { _messages, _thread, _side })
+            foreach (var m in dict.Values.Where(x => x.Attachment?.Id == attachmentId).ToList())
+                dict[m.Id] = m with { Attachment = _attachments.GetValueOrDefault(attachmentId, m.Attachment!) };
+        Post(new { type = "voiceHeard", attachmentId, userId, gone });
+    }
+
     // ── API para as janelas ─────────────────────────────────────
     /// <summary>v5.5: janela em primeiro plano? (a menção só conta como vista com a janela ativa)</summary>
     public void SetWindowActive(bool on) => Post(new { type = "active", on });
@@ -491,7 +540,8 @@ internal sealed class MessageView : UserControl
         {
             _attachments[a.Id] = a;
             att = new { id = a.Id, name = a.OriginalName, size = a.Size, contentType = CodeFiles.ContentType(a), isCode = CodeFiles.IsCode(a.OriginalName),
-                lang = CodeFiles.Language(a.OriginalName), ext = Path.GetExtension(a.OriginalName).TrimStart('.') };
+                lang = CodeFiles.Language(a.OriginalName), ext = Path.GetExtension(a.OriginalName).TrimStart('.'),
+                durationMs = a.DurationMs, waveform = a.Waveform ?? "", once = a.Once, gone = a.Gone, heardBy = a.HeardBy ?? new List<int>() };   // v6.21: áudio
         }
         var utc = m.CreatedAt.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(m.CreatedAt, DateTimeKind.Utc) : m.CreatedAt.ToUniversalTime();
         return new { id = m.Id, userId = m.UserId, authorName = m.AuthorName, username = m.Username, avatarUrl = ClientSession.MediaUrl(m.AvatarUrl), color = m.Color,

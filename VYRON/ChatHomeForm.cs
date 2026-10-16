@@ -137,6 +137,7 @@ public sealed partial class ChatHomeForm : Form
         InitAccountReminder();   // v5.8: contas sem e-mail
         InitSearch();
         InitUploads();
+        InitVoiceMessages();   // v6.21: mensagem de áudio
         InitNotifications();
         InitServerFeatures();
         InitSecurity();
@@ -193,6 +194,7 @@ public sealed partial class ChatHomeForm : Form
             _hub.On<ProfileUpdate>("ProfileUpdated", p => BeginInvoke(() => { _myName = p.DisplayName; _myStatus = p.Status; _myAvatar = p.AvatarUrl; _sidebar.User.SetUser(_myName, _myStatus, _myAvatar); _members.SetStatus(p.UserId, p.Status); _ = PushMyActivity(); }));
             RegisterHomeHandlers(_hub);
             RegisterMessageHandlers(_hub);
+            RegisterVoiceMessageHandlers(_hub);   // v6.21
             RegisterModerationHandlers(_hub);
             RegisterVoiceModeHandlers(_hub);
             RegisterActivityHandlers(_hub);

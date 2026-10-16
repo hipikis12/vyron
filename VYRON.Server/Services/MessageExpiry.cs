@@ -60,6 +60,7 @@ public sealed class MessageExpiry(IServiceProvider services, ILogger<MessageExpi
             var files = await db.Attachments.Where(a => a.Scope == "c" && ids.Contains(a.MessageId)).ToListAsync();
             db.Attachments.RemoveRange(files);
             db.MessageReactions.RemoveRange(db.MessageReactions.Where(x => x.Scope == "c" && ids.Contains(x.MessageId)));
+            db.VoiceListens.RemoveRange(db.VoiceListens.Where(x => x.Scope == "c" && ids.Contains(x.MessageId)));   // v6.21
             db.Messages.RemoveRange(channel);
             if (!await TrySave(db)) return;   // alguém excluiu/editou ao mesmo tempo: tenta de novo na próxima volta
             foreach (var f in files) extras.DeleteStored(f.StoredName);   // arquivos só depois de apagar do banco
@@ -84,6 +85,7 @@ public sealed class MessageExpiry(IServiceProvider services, ILogger<MessageExpi
             var files = await db.Attachments.Where(a => a.Scope == "d" && ids.Contains(a.MessageId)).ToListAsync();
             db.Attachments.RemoveRange(files);
             db.MessageReactions.RemoveRange(db.MessageReactions.Where(x => x.Scope == "d" && ids.Contains(x.MessageId)));
+            db.VoiceListens.RemoveRange(db.VoiceListens.Where(x => x.Scope == "d" && ids.Contains(x.MessageId)));   // v6.21
             db.DirectMessages.RemoveRange(direct);
             if (!await TrySave(db)) return;
             foreach (var f in files) extras.DeleteStored(f.StoredName);

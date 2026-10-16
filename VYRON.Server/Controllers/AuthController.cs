@@ -331,6 +331,7 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
         await db.Friendships.Where(f => f.RequesterUserId == uid || f.AddresseeUserId == uid).ExecuteDeleteAsync();
         await db.FeedbackMessages.Where(f => f.UserId == uid).ExecuteDeleteAsync();   // v6.18: conversa com a equipe
         await db.FeedbackThreads.Where(f => f.UserId == uid).ExecuteDeleteAsync();
+        await db.VoiceListens.Where(v => v.UserId == uid).ExecuteDeleteAsync();   // v6.21
         await db.UserBlocks.Where(b => b.BlockerUserId == uid || b.BlockedUserId == uid).ExecuteDeleteAsync();
         await db.ChannelReadStates.Where(x => x.UserId == uid).ExecuteDeleteAsync();
         await db.DirectReadStates.Where(x => x.UserId == uid).ExecuteDeleteAsync();

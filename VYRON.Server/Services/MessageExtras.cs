@@ -74,7 +74,13 @@ public sealed class MessageExtras(AppDbContext db, IConfiguration cfg, SiteConfi
         var ids = messageIds.Distinct().ToList();
         if (ids.Count == 0) return new();
         var rows = await db.Attachments.AsNoTracking().Where(a => a.Scope == scope && ids.Contains(a.MessageId)).ToListAsync();
-        return rows.GroupBy(a => a.MessageId).ToDictionary(g => g.Key, g => { var a = g.First(); return new AttachmentDto(a.Id, a.MessageId, a.OriginalName, a.StoredName, a.ContentType, a.Size); });
+        // v6.21: áudio temporário — quem já ouviu (o app/web mostra "ouvido" e não deixa ouvir de novo)
+        var onceIds = rows.Where(a => a.Once).Select(a => a.MessageId).ToList();
+        var heard = onceIds.Count == 0 ? new Dictionary<long, List<int>>()
+            : (await db.VoiceListens.AsNoTracking().Where(v => v.Scope == scope && onceIds.Contains(v.MessageId)).Select(v => new { v.MessageId, v.UserId }).ToListAsync())
+                .GroupBy(v => v.MessageId).ToDictionary(g => g.Key, g => g.Select(v => v.UserId).ToList());
+        return rows.GroupBy(a => a.MessageId).ToDictionary(g => g.Key, g => { var a = g.First(); return new AttachmentDto(a.Id, a.MessageId, a.OriginalName, a.StoredName, a.ContentType, a.Size,
+            a.DurationMs, a.Waveform, a.Once, a.Gone, a.Once ? heard.GetValueOrDefault(a.MessageId) ?? new List<int>() : null); });
     }
 
     public string StorageRoot => Path.GetFullPath(cfg["Storage:Root"] ?? "Uploads");
@@ -97,6 +103,27 @@ public sealed class MessageExtras(AppDbContext db, IConfiguration cfg, SiteConfi
 
     /// <summary>Mensagens de texto só podem ter tipos de texto (o cliente não cria avisos de fixação nem anexos falsos).</summary>
     public static string TextType(string? t) => t is "Text" or "Link" or "YouTube" or "Code" ? t : "Text";
+
+    // ── v6.21: mensagem de áudio ───────────────────────────────
+    public const int VoiceMaxMs = 15 * 60 * 1000;            // 15 minutos
+    public const long VoiceMaxBytes = 25L * 1024 * 1024;     // 25 MB (Opus a 32 kbps: ~4 MB em 15 min)
+    static readonly System.Text.RegularExpressions.Regex WaveRx = new("^[0-9a-v]{0,64}$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>Áudio gravado no app/web: confere duração, tipo e tamanho. Devolve o erro para a pessoa (ou null).</summary>
+    public static string? VoiceCheck(IFormFile file, int voiceMs, string? waveform, string contentType)
+    {
+        if (voiceMs < 300 || voiceMs > VoiceMaxMs) return "O áudio precisa ter de 1 segundo a 15 minutos.";
+        if (!contentType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)) return "Mensagem de áudio precisa ser um arquivo de áudio.";
+        if (file.Length > VoiceMaxBytes) return "Áudio grande demais (máximo 25 MB).";
+        if (waveform != null && !WaveRx.IsMatch(waveform)) return "Áudio inválido.";
+        return null;
+    }
+
+    /// <summary>Texto da mensagem de áudio (aparece em avisos, buscas e versões antigas do app).</summary>
+    public static string VoiceText(bool once) => once ? "🎙 Áudio temporário (ouvir uma vez)" : "🎙 Mensagem de áudio";
+
+    /// <summary>Áudio temporário que ninguém ouviu some em 14 dias (se não tiver um prazo menor).</summary>
+    public static DateTime? VoiceExpiry(DateTime? chosen, bool once) => once ? (chosen is DateTime c && c < DateTime.UtcNow.AddDays(14) ? c : DateTime.UtcNow.AddDays(14)) : chosen;
 
     public static string TypeOf(string contentType) => contentType.StartsWith("video/") ? "Video" : contentType.StartsWith("image/") ? "Image" : "File";
 

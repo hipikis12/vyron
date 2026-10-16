@@ -175,8 +175,14 @@ public static class SchemaUpgrade
    "CREATE TABLE IF NOT EXISTS FeedbackMessages (Id INTEGER NOT NULL CONSTRAINT PK_FeedbackMessages PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, FromStaff INTEGER NOT NULL DEFAULT 0, StaffUserId INTEGER NULL, Kind TEXT NOT NULL DEFAULT 'opiniao', Text TEXT NOT NULL DEFAULT '', ServerId INTEGER NULL, Client TEXT NOT NULL DEFAULT '', CreatedAt TEXT NOT NULL)",
    "CREATE INDEX IF NOT EXISTS IX_FeedbackMessages_UserId_Id ON FeedbackMessages (UserId, Id)",
    "CREATE TABLE IF NOT EXISTS FeedbackThreads (UserId INTEGER NOT NULL CONSTRAINT PK_FeedbackThreads PRIMARY KEY, Status TEXT NOT NULL DEFAULT 'aberta', LastAt TEXT NOT NULL, LastKind TEXT NOT NULL DEFAULT 'opiniao', LastFromStaff INTEGER NOT NULL DEFAULT 0, StaffReadId INTEGER NOT NULL DEFAULT 0, UserReadId INTEGER NOT NULL DEFAULT 0, Count INTEGER NOT NULL DEFAULT 0)",
-   "CREATE INDEX IF NOT EXISTS IX_FeedbackThreads_LastAt ON FeedbackThreads (LastAt)"})
+   "CREATE INDEX IF NOT EXISTS IX_FeedbackThreads_LastAt ON FeedbackThreads (LastAt)",
+   // v6.21: áudio temporário (quem já ouviu)
+   "CREATE TABLE IF NOT EXISTS VoiceListens (Id INTEGER NOT NULL CONSTRAINT PK_VoiceListens PRIMARY KEY AUTOINCREMENT, Scope TEXT NOT NULL DEFAULT 'c', MessageId INTEGER NOT NULL, UserId INTEGER NOT NULL, At TEXT NOT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_VoiceListens_Scope_MessageId_UserId ON VoiceListens (Scope, MessageId, UserId)"})
    await db.Database.ExecuteSqlRawAsync(create);
+  // v6.21: mensagem de áudio
+  foreach(var alter in new[]{"ALTER TABLE Attachments ADD COLUMN DurationMs INTEGER NOT NULL DEFAULT 0","ALTER TABLE Attachments ADD COLUMN Waveform TEXT NOT NULL DEFAULT ''","ALTER TABLE Attachments ADD COLUMN Once INTEGER NOT NULL DEFAULT 0","ALTER TABLE Attachments ADD COLUMN Gone INTEGER NOT NULL DEFAULT 0"})
+   try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ }
   foreach(var alter in new[]{"ALTER TABLE Reports ADD COLUMN PointsApplied INTEGER NOT NULL DEFAULT 0","ALTER TABLE Servers ADD COLUMN ModerationJson TEXT NULL","ALTER TABLE Reports ADD COLUMN AiJson TEXT NULL"})   // v6.3 passo 3 (+ passo 5: parecer da IA)
    try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ }
  }

@@ -39,6 +39,8 @@ jobs:
           set -e
           for f in $(git ls-files 'VYRON.Server/wwwroot/**/*.js'); do node --check "$f"; done
           echo "scripts ok"
+          # v6.21: o áudio do chat é o mesmo arquivo na web e no app para Windows
+          cmp VYRON.Server/wwwroot/shared/voicemsg.js VYRON/Web/voicemsg.js || { echo "::error::VYRON/Web/voicemsg.js ficou diferente de VYRON.Server/wwwroot/shared/voicemsg.js (copie um sobre o outro)"; exit 1; }
       - name: Scripts de instalação (bash)
         shell: bash
         run: for f in $(git ls-files 'deploy/*.sh' 'VYRON.Server/deploy/*.sh' '*.sh'); do bash -n "$f"; done

@@ -116,7 +116,7 @@ public sealed class SocialController(AppDbContext db, IHubContext<ChatHub> hub, 
         if(m.SenderUserId!=Uid)return StatusCode(403,"Você só pode editar as suas mensagens.");
         if(string.IsNullOrWhiteSpace(r.Content))return BadRequest("A mensagem não pode ficar vazia.");
         if(r.Content.Length>SecurityPolicy.MaxMessageLength)return BadRequest($"A mensagem pode ter no máximo {SecurityPolicy.MaxMessageLength} caracteres.");
-        if(m.Type is "File" or "Image" or "Video" or "Pin")return BadRequest("Esta mensagem não pode ser editada.");
+        if(m.Type is "File" or "Image" or "Video" or "Voice" or "Pin")return BadRequest("Esta mensagem não pode ser editada.");
         if(await Discipline.WriteBlock(db,Uid,null) is string wb)return StatusCode(403,wb);
         var fr=await this.Filter().Check(r.Content.Trim(),null);await this.Disc().FromFilter(fr,Uid,null);if(fr.Blocked)return BadRequest(fr.BlockMessage);   // v6.3
         m.Content=fr.Text;m.EditedAt=DateTime.UtcNow;await db.SaveChangesAsync();
@@ -133,6 +133,7 @@ public sealed class SocialController(AppDbContext db, IHubContext<ChatHub> hub, 
         foreach(var a in await db.Attachments.Where(a=>a.Scope=="d"&&a.MessageId==mid).ToListAsync()){files.Add(a.StoredName);db.Attachments.Remove(a);}
         bool wasPinned=m.PinnedAt!=null;
         db.MessageReactions.RemoveRange(db.MessageReactions.Where(x=>x.Scope=="d"&&x.MessageId==mid));
+        db.VoiceListens.RemoveRange(db.VoiceListens.Where(x=>x.Scope=="d"&&x.MessageId==mid));   // v6.21
         db.DirectMessages.Remove(m);await db.SaveChangesAsync();
         foreach(var f in files)extras.DeleteStored(f);   // v5.6.1: o arquivo só sai do disco depois que o banco confirmou
         await hub.Clients.Group($"dm:{m.ConversationId}").SendAsync("DirectMessageDeleted",m.ConversationId,mid);
@@ -165,7 +166,7 @@ public sealed class SocialController(AppDbContext db, IHubContext<ChatHub> hub, 
     }
 
     [HttpPost("dms/{id:long}/files"),EnableRateLimiting("upload")] [RequestSizeLimit(2100L*1024*1024)] [RequestFormLimits(MultipartBodyLengthLimit=2100L*1024*1024)]
-    public async Task<IActionResult> UploadDm(long id,IFormFile? file,[FromForm] int expiresInMinutes=0,[FromForm] string? staged=null)
+    public async Task<IActionResult> UploadDm(long id,IFormFile? file,[FromForm] int expiresInMinutes=0,[FromForm] string? staged=null,[FromForm] int voiceMs=0,[FromForm] string? waveform=null,[FromForm] bool once=false)
     {
         var c=await Conversation(id);if(c==null)return Forbid();
         if(file==null&&!string.IsNullOrEmpty(staged)){file=StagedUploads.Take(extras.StorageRoot,staged,Uid);if(file==null)return BadRequest("O envio em partes não terminou ou expirou. Envie o arquivo de novo.");}   // v6.18
@@ -178,10 +179,14 @@ public sealed class SocialController(AppDbContext db, IHubContext<ChatHub> hub, 
         var name=SecurityPolicy.CleanFileName(file.FileName);
         if(SecurityPolicy.BlockedExtension(cfg,name))return BadRequest("Esse tipo de arquivo não é permitido por segurança.");
         var ct=SecurityPolicy.SafeContentType(file.ContentType);
+        bool voice=voiceMs>0;   // v6.21: mensagem de áudio
+        if(voice&&Vyron.Server.Services.MessageExtras.VoiceCheck(file,voiceMs,waveform,ct) is string verr)return BadRequest(verr);
         var stored=await extras.SaveUpload(file);
-        var m=new DirectMessage{ConversationId=id,SenderUserId=Uid,Type=Vyron.Server.Services.MessageExtras.TypeOf(ct),Content=name,ExpiresAt=Vyron.Server.Services.MessageExtras.ExpiryFrom(expiresInMinutes)};
+        var exp=Vyron.Server.Services.MessageExtras.ExpiryFrom(expiresInMinutes);
+        var m=new DirectMessage{ConversationId=id,SenderUserId=Uid,Type=voice?"Voice":Vyron.Server.Services.MessageExtras.TypeOf(ct),Content=voice?Vyron.Server.Services.MessageExtras.VoiceText(once):name,
+            ExpiresAt=voice?Vyron.Server.Services.MessageExtras.VoiceExpiry(exp,once):exp};
         db.DirectMessages.Add(m);await db.SaveChangesAsync();
-        db.Attachments.Add(new Attachment{MessageId=m.Id,OriginalName=name,StoredName=stored,ContentType=ct,Size=file.Length,Scope="d"});
+        db.Attachments.Add(new Attachment{MessageId=m.Id,OriginalName=name,StoredName=stored,ContentType=ct,Size=file.Length,Scope="d",DurationMs=voice?voiceMs:0,Waveform=voice?waveform??"":"",Once=voice&&once});
         await db.SaveChangesAsync();
         var dto=(await extras.DirectDtos([m]))[0];
         await hub.Clients.Group($"dm:{id}").SendAsync("DirectMessageCreated",dto);

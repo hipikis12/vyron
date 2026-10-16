@@ -31,9 +31,12 @@ public record VoiceConnectInfo(string Mode,int ChannelId,string ChannelName,stri
 }
 
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
-public record AttachmentItem(long Id,long MessageId,string OriginalName,string StoredName,string ContentType,long Size);
+public record AttachmentItem(long Id,long MessageId,string OriginalName,string StoredName,string ContentType,long Size,int DurationMs=0,string Waveform="",bool Once=false,bool Gone=false,List<int>? HeardBy=null);   // v6.21: áudio
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record UploadResult(ChatMessage Message,AttachmentItem Attachment);
+/// <summary>v6.21: alguém ouviu um áudio temporário (Scope "c" canal / "d" DM; RoomId = canal ou conversa).</summary>
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record VoiceHeardEvent(string Scope,long RoomId,long MessageId,long AttachmentId,int UserId,bool Gone);
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record RichMessage(long Id,int ChannelId,int UserId,string Type,string Content,DateTime CreatedAt,AttachmentItem? Attachment,string Username="",string DisplayName="",string AvatarUrl="",
     long? ReplyToId=null,ReplyItem? Reply=null,DateTime? EditedAt=null,List<ReactionItem>? Reactions=null,DateTime? PinnedAt=null,DateTime? ExpiresAt=null,

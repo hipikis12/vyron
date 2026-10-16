@@ -1300,6 +1300,11 @@ internal sealed class Composer : Panel
     readonly Panel _box = new();
     readonly IconButton _attach = new(ModernTheme.Glyph.Add, "Enviar arquivo", 28) { GlyphSize = 11f };
     readonly IconButton _emoji = new("\uE76E", "Emojis", 28) { GlyphSize = 13f };   // v5.7: emojis (inclui os do servidor)
+    readonly IconButton _mic = new(ModernTheme.Glyph.Mic, "Mensagem de áudio (dá para escolher \"temporário\" antes de enviar)", 28) { GlyphSize = 12f, Visible = false };   // v6.21
+    /// <summary>v6.21: clicou no 🎙 (gravar mensagem de áudio).</summary>
+    public event Action? VoiceRequested;
+    /// <summary>v6.21: mostra o botão de áudio (só onde o envio de áudio está ligado).</summary>
+    public bool VoiceButton { get => _mic.Visible; set { _mic.Visible = value; LayoutBox(); } }
     public TextBox Input { get; } = new() { BorderStyle = BorderStyle.None, Multiline = true, AcceptsReturn = true, WordWrap = true };
     /// <summary>v5.7: clicou no botão de emojis (o controle serve de âncora para o menu).</summary>
     public event Action<Control>? EmojiRequested;
@@ -1328,7 +1333,9 @@ internal sealed class Composer : Panel
         Input.BackColor = ModernTheme.Input; Input.ForeColor = ModernTheme.TextNormal; Input.Font = ModernTheme.F(11f);
         _attach.Back = ModernTheme.Input; _attach.HoverBack = ModernTheme.Selected; _attach.GlyphColor = ModernTheme.Interactive;
         _emoji.Back = ModernTheme.Input; _emoji.HoverBack = ModernTheme.Selected; _emoji.GlyphColor = ModernTheme.Interactive;
-        _box.Controls.Add(Input); _box.Controls.Add(_attach); _box.Controls.Add(_emoji);
+        _mic.Back = ModernTheme.Input; _mic.HoverBack = ModernTheme.Selected; _mic.GlyphColor = ModernTheme.Interactive;
+        _box.Controls.Add(Input); _box.Controls.Add(_attach); _box.Controls.Add(_emoji); _box.Controls.Add(_mic);
+        _mic.Click += (_, _) => { if (!Input.ReadOnly) VoiceRequested?.Invoke(); };
         _emoji.Click += (_, _) => { if (!Input.ReadOnly) EmojiRequested?.Invoke(_emoji); };
         Controls.Add(_box); Controls.Add(_reply);
         _reply.Closed += () => { HideReply(); ReplyCancelled?.Invoke(); };
@@ -1360,6 +1367,7 @@ internal sealed class Composer : Panel
     public void SetPlaceholder(string text, bool enabled, bool attach = true)
     {
         Input.PlaceholderText = text; Input.ReadOnly = !enabled; Input.TabStop = enabled; _attach.Enabled = enabled && attach; _attach.Visible = attach; Input.BackColor = ModernTheme.Input;
+        _mic.Enabled = enabled && attach;   // v6.21: onde não dá para mandar arquivo, também não dá para mandar áudio
     }
 
     public void Clear() { Input.Clear(); Grow(); }
@@ -1392,8 +1400,9 @@ internal sealed class Composer : Panel
     {
         _attach.Location = new Point(10, Math.Min(8, (_box.Height - 28) / 2));
         _emoji.Location = new Point(_box.Width - 38, Math.Min(8, (_box.Height - 28) / 2));
+        _mic.Location = new Point(_box.Width - 70, Math.Min(8, (_box.Height - 28) / 2));
         int textH = Math.Max(LineHeight, _box.Height - 22);
-        Input.SetBounds(50, 11, _box.Width - 66 - 34, textH);
+        Input.SetBounds(50, 11, _box.Width - 66 - 34 - (_mic.Visible ? 32 : 0), textH);
     }
 }
 

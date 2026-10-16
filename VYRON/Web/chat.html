@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- v3.5: só carrega imagens/vídeos pelo proxy do app (media.trtc.example) e miniaturas do YouTube; nada de scripts externos -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https://media.trtc.example https://i.ytimg.com data:; media-src https://media.trtc.example; frame-src https://www.youtube.com https://www.youtube-nocookie.com; font-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https://media.trtc.example https://i.ytimg.com data:; media-src https://media.trtc.example blob:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; font-src 'none'; connect-src https://media.trtc.example; base-uri 'none'; form-action 'none'">
 <title>VYRON</title>
 <!-- v2.9 — lista de mensagens no estilo Discord. Hospedada num WebView2 pelo MessageView.cs.
      C# -> JS: chrome.webview.postMessage / PostWebMessageAsJson   JS -> C#: chrome.webview.postMessage({type,...}) -->
@@ -312,6 +312,7 @@ body.thread-open #jump{right:calc(min(420px,60%) + 32px)}
 <div id="lightbox"><img alt=""><a>Abrir original</a></div>
 <div id="picker"><div class="title">Reagir</div><div class="grid"></div></div>
 <div id="drop"><div class="box"><div class="inner"><div class="ico">&#xE898;</div><h3></h3><p>Você pode adicionar comentários antes de enviar. Segure Shift para enviar direto.</p></div></div></div>
+<script>/*VYVOICE*/</script>
 <script>
 // v5.6: erros desta página vão para os relatórios de erro do app (no máximo 20 por abertura)
 (function () {
@@ -533,6 +534,7 @@ function inviteHtml(code) {
 }
 
 function bodyHtml(m) {
+  if ((m.type || "") === "Voice" && m.attachment && window.VyAudioMsg) return VyAudioMsg.html(m.attachment, voiceCtx(m)) + (m._head ? "" : expiryHtml(m));   // v6.21
   if (m.attachment || ["file","image","video"].includes((m.type || "").toLowerCase())) return attachmentHtml(m);
   return '<div class="content' + (jumbo(m.content) ? " jumbo" : "") + '">' + markdown(m.content) + (m.edited ? '<span class="edited" title="Editada">(editado)</span>' : "") + (m._head ? "" : expiryHtml(m)) + "</div>" + embedsHtml(m);
 }
@@ -935,11 +937,54 @@ function markSeen(node) {
 
 function setMessages(msgs) { S.messages = msgs.map(normalize); S.byId = new Map(S.messages.map(m => [m.id, m])); }
 
+/* ── v6.21: mensagem de áudio (gravar e tocar; o código fica em voicemsg.js, o mesmo da versão web) ── */
+function voiceMsgOf(attId) {
+  const all = [S.messages, S.thread ? S.thread.messages : [], S.thread ? [S.thread.root] : [], [...S.rById.values()]];
+  for (const arr of all) for (const m of arr || []) if (m && m.attachment && m.attachment.id === attId) return m;
+  return null;
+}
+function voiceCtx(m) {
+  return { att: m.attachment, me: S.me.id, mine: m.userId === S.me.id, dm: S.kind === "dm",
+    fetch: async (att, once) => {
+      const r = await fetch(MEDIA + (once ? "/voice/" : "/file/") + att.id, { cache: "no-store" });
+      if (!r.ok) { const t = (await r.text().catch(() => "")).trim().replace(/^"|"$/g, ""); const e = new Error(t || "Não foi possível tocar o áudio."); e.status = r.status; throw e; }
+      return await r.blob();
+    },
+    toast: t => post({ type: "toast", text: t }),
+    changed: () => rerender() };
+}
+if (window.VyAudioMsg) new MutationObserver(() => VyAudioMsg.hydrate(document.body, id => { const m = voiceMsgOf(id); return m ? voiceCtx(m) : null; }))
+  .observe(document.body, { childList: true, subtree: true });
+function voiceHost() {
+  let h = document.getElementById("vyRecHost");
+  if (!h) { h = document.createElement("div"); h.id = "vyRecHost"; h.style.cssText = "position:fixed;left:12px;right:12px;bottom:8px;z-index:60"; document.body.appendChild(h); }
+  return h;
+}
+async function startVoice(d) {
+  if (!window.VyAudioMsg || VyAudioMsg.busy()) return;
+  if (!VyAudioMsg.supported()) { post({ type: "toast", text: "Este computador não consegue gravar áudio." }); post({ type: "voiceCancelled" }); return; }
+  const r = await VyAudioMsg.record(voiceHost(), { once: !!d.once, toast: t => post({ type: "toast", text: t }) });
+  if (!r) { post({ type: "voiceCancelled" }); return; }
+  const data = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1] || ""); fr.readAsDataURL(r.blob); });
+  post({ type: "voiceRecorded", data, mime: r.mime, ext: r.ext, ms: r.ms, wave: r.wave, once: r.once });
+}
+function voiceHeard(d) {
+  for (const arr of [S.messages, S.thread ? S.thread.messages : [], S.thread ? [S.thread.root] : [], [...S.rById.values()]])
+    for (const m of arr || []) if (m && m.attachment && m.attachment.id === d.attachmentId) {
+      const a = m.attachment; a.heardBy = (a.heardBy || []).filter(x => x !== d.userId).concat([d.userId]); if (d.gone) a.gone = true;
+    }
+  rerender();
+}
+
 /* ── mensagens vindas do C# ──────────────────────────────────────── */
 function handle(d) {
   switch (d.type) {
     case "active": windowActive = !!d.on; break;   // v5.5: janela do app em primeiro plano
+    case "recStart": startVoice(d); break;            // v6.21: gravar áudio (botão 🎙 do campo de mensagem)
+    case "recCancel": if (window.VyAudioMsg) VyAudioMsg.cancel(); break;
+    case "voiceHeard": voiceHeard(d); break;
     case "reset":
+      if (window.VyAudioMsg) { VyAudioMsg.cancel(); VyAudioMsg.stopAll(); }   // v6.21: trocou de conversa
       S.me = d.me || S.me; S.kind = d.kind || "text"; S.channel = d.channel || ""; S.lastRead = d.lastRead || 0; S.dmPeer = d.dmPeer || null;
       S.hasMore = false; S.loadingOlder = false; S.editing = null; S.replying = null; setMessages([]); closePicker();
       S.detached = false; S.canUpload = !!d.canUpload; S.target = d.target || "";

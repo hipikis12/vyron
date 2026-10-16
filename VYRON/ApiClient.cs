@@ -176,6 +176,26 @@ public sealed class ApiClient
     public async Task UploadDmFile(long conversationId,string filePath,IProgress<int>? progress=null,CancellationToken ct=default)
         => await PostFile($"/api/social/dms/{conversationId}/files",filePath,progress,ct,AppSettings.Current.ExpireDmMinutes);
 
+    /// <summary>v6.21: mensagem de áudio gravada (canal ou DM). once = temporário (cada pessoa ouve uma vez).</summary>
+    public async Task UploadVoice(string route,string filePath,string mime,int durationMs,string waveform,bool once,int expiresInMinutes,IProgress<int>? progress=null,CancellationToken ct=default)
+    {
+        Auth();
+        await using var fs=File.OpenRead(filePath);
+        using var content=new MultipartFormDataContent();
+        using var streamContent=new ProgressStreamContent(fs,81920,progress);
+        streamContent.Headers.ContentType=new MediaTypeHeaderValue(string.IsNullOrWhiteSpace(mime)?"audio/webm":mime);
+        content.Add(streamContent,"file",Path.GetFileName(filePath));
+        content.Add(new StringContent(durationMs.ToString()),"voiceMs");
+        content.Add(new StringContent(waveform??""),"waveform");
+        content.Add(new StringContent(once?"true":"false"),"once");
+        if(expiresInMinutes>0)content.Add(new StringContent(expiresInMinutes.ToString()),"expiresInMinutes");
+        using var http=NetFix.Client(TimeSpan.FromMinutes(5),false);
+        http.DefaultRequestHeaders.Authorization=_http.DefaultRequestHeaders.Authorization;
+        using var r=await http.PostAsync(Url(route),content,ct);
+        var body=await r.Content.ReadAsStringAsync(ct);
+        if(!r.IsSuccessStatusCode)throw new Exception(string.IsNullOrWhiteSpace(body)?$"Falha no envio do áudio: HTTP {(int)r.StatusCode}":body.Trim().Trim('"'));
+    }
+
     async Task<string> PostFile(string path,string filePath,IProgress<int>? progress,CancellationToken ct,int expiresInMinutes=0,int? channelId=null)
     {
         Auth();
