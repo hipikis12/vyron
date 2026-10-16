@@ -1,0 +1,28 @@
+VYRON v6.17 — O servidor não "trava" mais quando o banco pisca
+
+O QUE ACONTECIA (15/10, 18:18–18:23 no horário da VPS)
+- A rede da VPS do servidor oscilou: caíram juntos o túnel da Cloudflare e o túnel até o banco.
+- Cada pedido esperava até 10 s para abrir a conexão com o banco e tentava 4 vezes com espera crescente: ~30–40 s
+  pendurado. Para quem usava, o servidor parecia fora do ar e as pessoas eram desconectadas (a conferência da sessão
+  falhava e virava "sessão encerrada").
+
+AGORA
+- Falha rápida: até 4 s para abrir a conexão e 2 novas tentativas rápidas. Percebe a queda em ~2 s (uma conexão que
+  demora mais que isso para abrir — o normal é instantâneo — já marca o banco como fora) e passa a responder NA HORA
+  "O VYRON está com uma instabilidade de conexão agora. Tente de novo em alguns segundos." (503) — sem pedidos pendurados. 1 pedido por segundo testa o banco; o primeiro que funcionar libera tudo.
+- Quem já está conectado continua conectado: a conferência da sessão usa a última situação conhecida da conta (ou o
+  próprio token assinado) enquanto o banco não responde; o tempo real entra mesmo assim (presença "Online").
+- Conexões paradas que morreram são descobertas em ~15 s (keepalive), em vez de só no próximo uso.
+- Relatórios: em vez de dezenas de erros iguais, UM relatório quando o banco volta: "O banco ficou sem responder por
+  N s (desde dd/MM HH:mm:ss); X pedidos recusados na hora". O painel mostra o aviso por 24 h (vermelho com 5 ou mais
+  quedas ou uma de mais de 1 min).
+- INFRA-3VPS.md › "Quedas rápidas": como achar a causa (fuso da VPS, cloudflared, ping/mtr, http2 no túnel).
+
+SEGURANÇA
+- Durante a queda, uma sessão encerrada há menos de ~30 s (ou ainda não conferida desde que o servidor ligou) pode
+  continuar até o banco voltar — mas nada que precise do banco funciona nesse meio-tempo. Quando o banco volta, a
+  conferência completa volta sozinha.
+
+VERSÕES
+- Servidor 6.17.0 • web 6.17.0-web (sem mudanças além do número) • app 6.17.0 (sem mudanças além do número).
+- Só o servidor precisa ser publicado para valer; o app pode ficar na 6.16.

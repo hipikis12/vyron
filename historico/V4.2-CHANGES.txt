@@ -1,0 +1,32 @@
+VYRON v4.2 - Som da transmissao de tela
+========================================
+
+1) Som do PC junto com a tela (salas dos servidores e DMs)
+   - Quem transmite pode mandar o som do computador (jogo, video, musica) junto com a tela.
+     Liga/desliga no seletor de tela (salas) ou no botao sobre a propria tela (DM), e o padrao
+     fica em Configuracoes > Voz e video > "Enviar o som do computador junto com a tela".
+   - O som do proprio VYRON fica de fora da captura: a voz dos outros da chamada NAO volta para a sala
+     (era o "som que vazava" ao transmitir).
+       * Salas (Tencent): tela inteira = tudo menos o VYRON; janela = so o som daquele programa.
+       * DMs (P2P): captura por processo do Windows (WASAPI), tudo menos o VYRON e o WebView2 dele;
+         vai numa trilha de audio separada, em estereo 128 kbps.
+   - Silenciar o microfone nao corta o som da transmissao. Moderador que silencia corta tudo.
+   - Precisa do Windows 10 versao 20H2 ou mais novo (o app avisa se nao der).
+
+2) Controles para quem assiste
+   - DMs: passe o mouse sobre a tela transmitida -> silenciar e volume (0-100%) so do som da transmissao.
+   - Salas: botao direito na tela transmitida -> "Silenciar som da transmissao" e "Volume da transmissao".
+     Nas salas o som da transmissao chega misturado com a voz de quem transmite (limite do Tencent);
+     o controle separado de verdade chega junto com o servidor de voz proprio.
+
+3) Corte de sons de fundo (DMs)
+   - Configuracoes > Voz e video > "Sons de fundo": o microfone so abre quando voce fala, com
+     sensibilidade automatica (ruido do ambiente + 12 dB) ou manual.
+
+Testado em dois Chromium: o som chega do outro lado em estereo, silenciar/volume/ligar/desligar
+funcionam, e a chamada, a camera e a reconexao continuam iguais. A captura do Windows (WASAPI) e o
+som nas salas do Tencent nao puderam ser testados aqui (precisam de Windows).
+
+ATUALIZAR (so o app mudou)
+   .\publish-release.ps1 -Version 4.2.0 -NoObfuscate
+   .\deploy-server.ps1 -Server root@177.153.68.22 -WithReleases -Domain vps71979.publiccloud.com.br

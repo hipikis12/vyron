@@ -1,0 +1,129 @@
+/* VYRON — tema da versão web e do painel (mesmas cores do app para Windows) */
+:root{
+  --bg:#15161b;--panel:#111216;--rail:#0a0b0e;--userbar:#0e0f12;--input:#1e1f25;--input-dark:#0b0c0f;
+  --hover:#1f2027;--selected:#282931;--msg-hover:#1a1b21;--menu:#0b0c0f;--sep:#26272e;--divider:#090a0c;
+  --text:#f2f3f5;--text-normal:#dbdee1;--int:#b5bac1;--muted:#8e939e;--link:#00a8fc;
+  --accent:#e5222e;--accent-hover:#b81822;--accent-light:#ffa0a5;--accent-soft:rgba(229,34,46,.14);
+  --green:#23a55a;--yellow:#f0b232;--red:#f23f43;--offline:#80848e;
+  /* v6.1: tokens derivados (o visual Premium recalcula todos em app.js) */
+  --secondary:#282931;--secondary-hover:#353640;--on-secondary:#fff;--accent-text:#fff;
+  --radius:8px;
+  --icons:"Segoe Fluent Icons","Segoe MDL2 Assets";
+  font-family:"gg sans","Segoe UI","Noto Sans",system-ui,-apple-system,Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text-normal);font-size:15px;line-height:1.375;-webkit-font-smoothing:antialiased}
+button,input,textarea,select{font:inherit;color:inherit}
+a{color:var(--link);text-decoration:none;cursor:pointer}
+a:hover{text-decoration:underline}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--secondary);border-radius:5px;border:2px solid transparent;background-clip:padding-box}
+.hidden{display:none!important}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+
+/* botões */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 16px;border:0;border-radius:4px;background:var(--secondary);color:var(--on-secondary);font-weight:500;cursor:pointer;white-space:nowrap;transition:background .12s}
+.btn:hover{background:var(--secondary-hover)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.primary{background:var(--accent);color:var(--accent-text)}.btn.primary:hover{background:var(--accent-hover)}
+.btn.danger{background:#da373c;color:#fff}.btn.danger:hover{background:#a12828}
+.btn.success{background:#248046;color:#fff}.btn.success:hover{background:#1a6334}
+.btn.link{background:none;color:var(--text-normal);padding:0 8px}.btn.link:hover{text-decoration:underline;background:none}
+.btn.sm{height:28px;padding:0 10px;font-size:13px}
+/* v5.9.1: botão executando — spinner no lugar do clique */
+.btn.busy{position:relative;color:transparent!important;opacity:.85;cursor:progress;pointer-events:none}
+.btn.busy::after{content:"";position:absolute;left:50%;top:50%;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;animation:vy-spin .7s linear infinite}
+.btn.link.busy::after{border-color:rgba(219,222,225,.25);border-top-color:var(--text-normal)}
+@keyframes vy-spin{to{transform:rotate(360deg)}}
+/* v5.9.1: selects no tema do app */
+select{appearance:none;-webkit-appearance:none;height:38px;padding:0 36px 0 12px;background-color:var(--input-dark);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5' fill='none' stroke='%23b5bac1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;border:1px solid var(--sep);border-radius:6px;color:var(--text-normal);cursor:pointer;outline:none;transition:border-color .12s,background-color .12s;max-width:100%}
+select:hover{border-color:var(--secondary-hover);background-color:var(--hover)}
+select:focus{border-color:var(--accent)}
+select:disabled{opacity:.5;cursor:default}
+select option{background:var(--menu);color:var(--text-normal)}
+select option:checked{background:var(--accent);color:var(--accent-text)}
+.icon-btn{width:32px;height:32px;border:0;border-radius:4px;background:none;color:var(--int);cursor:pointer;font-size:18px;display:inline-flex;align-items:center;justify-content:center}
+.icon-btn:hover{background:var(--hover);color:var(--text)}
+
+/* formulários */
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:16px}
+.field label{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.02em;color:var(--int)}
+.field label .req{color:var(--red)}
+.input{height:40px;padding:0 12px;background:var(--input-dark);border:1px solid transparent;border-radius:4px;outline:none;color:var(--text-normal)}
+.input:focus{border-color:var(--accent)}
+textarea.input{height:auto;min-height:80px;padding:10px 12px;resize:vertical}
+.input.error{border-color:var(--red)}
+.check{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--int);cursor:pointer;user-select:none}
+.error-text{color:var(--red);font-size:13px;min-height:18px}
+.hint{font-size:12px;color:var(--muted);margin-top:-8px;margin-bottom:14px}
+
+/* modal */
+.modal-back{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:100;padding:16px}
+.modal{background:var(--bg);border-radius:var(--radius);width:460px;max-width:100%;max-height:calc(100vh - 32px);display:flex;flex-direction:column;box-shadow:0 8px 32px rgba(0,0,0,.5);overflow:hidden}
+.modal.wide{width:760px}
+.modal-head{padding:20px 20px 8px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.modal-head h2{margin:0;font-size:20px;color:var(--text)}
+.modal-head p{margin:6px 0 0;color:var(--muted);font-size:14px}
+.modal-body{padding:12px 20px;overflow-y:auto}
+.modal-foot{padding:16px 20px;background:var(--panel);display:flex;justify-content:flex-end;gap:8px}
+
+/* aviso flutuante */
+#toasts{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:200;pointer-events:none}
+.toast{background:var(--menu);color:var(--text);padding:10px 16px;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.5);font-size:14px;max-width:min(520px,90vw);border-left:3px solid var(--accent);animation:toastin .15s ease-out}
+.toast.ok{border-left-color:var(--green)}
+@keyframes toastin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+/* avatar */
+.av{position:relative;width:32px;height:32px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;font-size:13px;overflow:hidden;user-select:none}
+.av img{width:100%;height:100%;object-fit:cover}
+.av-wrap{position:relative;flex:none}
+.status-dot{position:absolute;right:-2px;bottom:-2px;width:12px;height:12px;border-radius:50%;border:3px solid var(--panel);background:var(--offline)}
+.status-dot.Online{background:var(--green)}.status-dot.Away{background:var(--yellow)}.status-dot.Busy{background:var(--red)}
+
+/* tela de entrar/cadastrar */
+.auth{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(1200px 600px at 20% 0%,rgba(229,34,46,.18),transparent 60%),radial-gradient(900px 500px at 100% 100%,rgba(229,34,46,.10),transparent 60%),var(--rail)}
+.auth-card{width:480px;max-width:100%;background:var(--bg);border-radius:var(--radius);padding:32px;box-shadow:0 8px 40px rgba(0,0,0,.6)}
+.brand{display:flex;align-items:center;gap:10px;justify-content:center;margin-bottom:6px}
+.brand .logo{width:40px;height:40px;border-radius:12px;background:var(--accent);display:flex;align-items:center;justify-content:center;color:var(--accent-text);font-weight:800;font-size:22px;letter-spacing:-.04em}
+.brand b{font-size:24px;color:var(--text);letter-spacing:.08em}
+.auth h1{margin:8px 0 4px;text-align:center;font-size:22px;color:var(--text)}
+.auth .sub{margin:0 0 20px;text-align:center;color:var(--muted)}
+.auth .switch{margin-top:12px;font-size:14px;color:var(--muted)}
+.auth .btn.primary{width:100%;height:44px;font-size:16px}
+
+/* v6.3: denúncias e moderação */
+.reasons{display:flex;flex-direction:column;gap:4px;margin:8px 0 12px}
+.check.reason{padding:6px 8px;border-radius:6px}
+.check.reason:hover{background:var(--hover)}
+.mod-list{display:flex;flex-direction:column;gap:10px}
+.rep{border:1px solid var(--sep);border-radius:10px;background:var(--bg);padding:10px 12px}
+.rep.grave{border-color:rgba(242,63,67,.6)}
+.rep .rh{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rep .rh .who{color:var(--text);font-weight:600}
+.rep .rh .tag{font-size:11px;padding:1px 7px;border-radius:4px;background:var(--accent-soft);color:var(--text)}
+.rep .rh .tag.bad{background:rgba(242,63,67,.2);color:#ff9a9d}
+.rep.care{border-color:rgba(250,190,60,.55)}
+.rep .rh .tag.care{background:rgba(250,190,60,.18);color:#ffd27a}
+.note.care-tip{margin-top:8px;border-left:3px solid #f5b83d;background:rgba(250,190,60,.08);padding:8px 10px;border-radius:6px}
+.support-list{display:flex;flex-direction:column;gap:10px}
+.support-list .sup-row a{color:var(--accent,#7c8cff)}
+.rep .rh .when{margin-left:auto;color:var(--muted);font-size:12px}
+.rep .ev{margin:8px 0;padding:8px 10px;border-left:3px solid var(--secondary-hover);background:var(--msg-hover);border-radius:0 6px 6px 0;font-size:14px;white-space:pre-wrap;word-break:break-word}
+.rep .ev .me{color:var(--text);font-weight:600}
+.rep .ev .hit{background:rgba(242,63,67,.12)}
+.rep .ra{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.rep .ra input{flex:1;min-width:160px;height:30px}
+.flt-row{display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--sep)}
+.flt-row:first-child{border-top:0}
+.flt-row .t{flex:1;min-width:0;font-family:Consolas,"Cascadia Mono",monospace;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flt-add{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.flt-add input{flex:1;min-width:160px}
+.ai-verdict{margin-top:6px;padding:6px 8px;border-radius:6px;background:rgba(88,101,242,.12);border-left:3px solid #5865f2}
+.ai-verdict.hi{background:rgba(242,63,67,.12);border-left-color:#f23f43}
+.ai-verdict.ok{background:rgba(35,165,90,.10);border-left-color:#23a55a}
+
+/* v6.3.1: a logo de verdade (o V vermelho com o V prateado) no lugar da letra */
+.logo{background:url(/shared/vyron-logo.svg) center/cover no-repeat!important;color:transparent!important;font-size:0!important;overflow:hidden}
+.ok-text{color:var(--green,#23a55a);font-size:13px;min-height:0;margin-bottom:6px}

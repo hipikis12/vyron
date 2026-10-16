@@ -1,0 +1,115 @@
+VYRON v6.3 — Moderação em dois níveis, acolhimento, IA, equipe no admin, manutenção e mensagens do VYRON
+==========================================================================================
+
+PASSO 1 — DENÚNCIAS
+- Denunciar mensagem (canal, tópico ou DM) e perfil: app (menu da mensagem e cartão de perfil) e web.
+  Motivos: ofensa/assédio, ódio, spam/golpe, sexual, ameaça, risco de se machucar, menor, dados pessoais, outro.
+  "Risco"/"ameaça" mostram na hora 190/192 e o CVV 188. Quem é denunciado não sabe quem denunciou. 10 denúncias/hora por pessoa.
+- A denúncia guarda uma CÓPIA da mensagem (nas DMs, com as 5 anteriores de contexto) — vale como prova mesmo se apagarem.
+- Fila do servidor (quem tem "Gerenciar mensagens"): versão web › Configurações do servidor › ⚑ Denúncias.
+  Ações: arquivar, marcar resolvida, apagar a mensagem, avisar a pessoa, expulsar, banir, repassar ao VYRON.
+  Mostra quantas denúncias a pessoa já teve (reincidência). Tudo vai para o registro de auditoria do servidor.
+- Fila do VYRON (painel /admin › 🛡️ Moderação): motivos graves (ameaça, risco, menor, dados pessoais, incentivo a se machucar),
+  mensagens diretas, perfis e o que os servidores repassarem. Ações: arquivar, resolvida, apagar, avisar, desativar a conta.
+  Menores: a mensagem sai do chat, mas o arquivo NÃO sai do disco (prova — ECA); o painel lembra de denunciar na SaferNet/PF.
+- Quem denunciou recebe "sua denúncia foi analisada"; quem foi avisado recebe o aviso da moderação; moderadores recebem aviso de nova denúncia.
+
+PASSO 2 — FILTRO DE PALAVRAS EM DOIS NÍVEIS
+- Lista global (painel /admin › Moderação › Lista global): vale em todos os servidores e nas DMs; ninguém desliga. Aceita regex.
+  Vem com uma lista inicial sugerida (ofensas pesadas, ódio, incentivo a se machucar, ameaças, CPF) para revisar.
+- Lista do servidor (web › Configurações do servidor › 🛡️ Filtro de palavras, quem tem "Gerenciar servidor"): soma com a global
+  (o servidor pode ser mais rígido, nunca mais solto). Até 500 termos.
+- Ações por termo: não envia / esconde (vira spoiler "⚠️ Ocultada pelo filtro" e vai para a fila) / só avisa a moderação.
+- Pega disfarces: maiúsculas, acentos, números no lugar de letras (p0rr4), letras separadas (p.o.r.r.a), repetidas (viadooo),
+  expressões grudadas (filhodaputa). "Palavra inteira" não pega dentro de outras palavras (bônus ≠ ânus).
+- Vale também para editar mensagens, tópicos, nome de exibição, bio, nome de servidor e de canal.
+- "Testar uma frase" nas duas telas.
+
+PASSO 3 — SILENCIAR + PONTOS COM ESCADA AUTOMÁTICA
+- Silenciar (timeout) por servidor: 10 min, 1 h, 24 h, 3 dias, 7 dias. Quem está silenciado lê, mas não envia mensagem,
+  não reage, não manda arquivo e não entra na voz daquele servidor (se estiver na voz, é desconectado).
+  App: menu do membro › ⏱ Silenciar. Web: menu do membro › ⏱ Silenciar… Precisa de "Expulsar membros" e cargo acima do alvo.
+- Suspensão (nível VYRON, painel /admin › Usuários › Suspender): a conta fica só-leitura em todo o VYRON (servidores e DMs).
+- Pontos: cada infração vira pontos que vencem em 30 dias. Origem: filtro (não envia / esconde) e denúncias resolvidas com ação.
+  Pesos padrão: palavrão/ofensa/spam/outro 1 · sexual/dados 2 · ódio/incentivo a se machucar 3 · ameaça 4 · menor 5.
+  "Risco de se machucar" vale SEMPRE 0 — pedir ajuda nunca pune.
+- Escada do servidor (padrão, editável em ⏱ Punições, pode desligar): 3 pts → 10 min · 6 pts → 24 h · 10 pts → expulsar.
+- Escada do VYRON (padrão, editável no painel): 10 pts → suspende 24 h · 20 pts → 7 dias · 30 pts → vai para revisão manual.
+  Dono do servidor e administradores do VYRON nunca são expulsos automaticamente.
+- Ficha de moderação (servidor e painel): pontos ativos, infrações, punições ativas e histórico; dá para retirar uma punição.
+- Ações novas nas filas de denúncia: "Silenciar" (servidor) e "Suspender" (VYRON).
+- Infrações e punições com mais de 1 ano são apagadas automaticamente.
+
+PASSO 4 — ACOLHIMENTO (RISCO DE SUICÍDIO OU DE SE MACHUCAR)
+- Regra de ouro: quem pede ajuda NUNCA é punido. Frases como "quero morrer", "vou me matar", "não aguento mais viver",
+  "vou me cortar" (≈40 frases padrão, com os mesmos disfarces do filtro) fazem a mensagem sair NORMAL — sem esconder, sem pontos.
+- Só a própria pessoa recebe, em particular, um recado gentil ("Você não está sozinho 💛") com CVV 188 (24 h, grátis, chat em
+  cvv.org.br), SAMU 192 e 190. Se a gente entendeu errado, é só ignorar. No máximo 1 recado a cada 6 h. Menores de 18 recebem
+  também "converse com um adulto de confiança".
+- Moderação: alerta discreto (💛 "Alguém pode precisar de apoio") na fila de denúncias, no máximo 1 a cada 12 h por pessoa.
+  Adulto num servidor → moderação do servidor. Menor de 18 (pela data de nascimento) → equipe do VYRON. DM de adulto → ninguém (privacidade).
+- Com risada junto (kkk, rsrs, 😂) só vai o recado particular. "Quero morrer de rir/vergonha/fome…" é ignorado.
+- "Vou se matar" (falando de si) não cai mais no filtro de "incentivo a se machucar"; "vai se matar"/"se mata" (incentivo) continua sendo punido.
+- Denúncia de "risco" nunca leva a punição: as únicas ações são enviar mensagem de apoio, resolver, arquivar, apagar e repassar ao VYRON.
+  O cartão aparece em amarelo com a dica "isto não é para punir".
+- Botão "💛 Estou preocupado com essa pessoa" (menu da mensagem e perfil, app e web): manda o recado de apoio sem dizer quem pediu.
+  Não é denúncia. Só para quem tem servidor em comum ou conversa com a pessoa; 1 vez por dia por pessoa.
+  Denunciar com o motivo "risco" também manda o recado.
+- Painel /admin › Moderação › Punições: ligar/desligar o acolhimento e acrescentar frases. "Testar uma frase" mostra quando parece pedido de ajuda.
+- Contatos públicos em /api/wellbeing/resources.
+
+PASSO 5 — MODERAÇÃO POR IA (SEGUNDA CAMADA) — desligada por padrão
+- Só olha DENÚNCIAS (de pessoas ou do filtro). Conversas que ninguém denunciou nunca vão para a IA.
+- 1ª etapa: OpenAI Moderation (gratuita) dá nota por categoria. Claramente ok (<15%) ou claramente grave (≥85%) → já vira o parecer.
+- 2ª etapa: Claude Haiku (Anthropic) só nos casos duvidosos — entende gíria, ironia e contexto e escreve um resumo para o moderador.
+  Sem a chave da OpenAI, o Claude faz tudo; sem a do Claude, fica só a OpenAI.
+- Vai só o texto denunciado + contexto da denúncia, com os nomes trocados por "Pessoa A/B" (LGPD). Sabe separar "risco" (pedido de ajuda) de "incentivo".
+- O parecer aparece no cartão da denúncia (servidor e VYRON): "🤖 IA (Claude): discurso de ódio — 82% · resumo… (sugestão — decida você)".
+- Painel /admin › Moderação › Punições e pontos › 🤖 Moderação por IA: ligar/desligar, limite de análises por dia (custo), e se as chaves existem.
+- Chaves só no servidor (/etc/vyron.env): Ai__OpenAiKey, Ai__AnthropicKey (opcional: Ai__AnthropicModel, padrão claude-haiku-5-5).
+
+FUNÇÕES DA EQUIPE NO PAINEL /admin
+- Dono (vê e muda tudo, inclusive as funções), Moderação de conteúdo (denúncias, filtro, punições, desativar contas, apagar servidores),
+  Planos e promoções (planos, assinantes, Premium manual, mensagens/promoções, avisos), Suporte técnico (uso das VPS, erros, configurações, manutenção, avisos).
+- Usuários › Ações › 👥 Função na equipe (só o dono). Uma pessoa pode ter mais de uma função. Cada função só vê o seu menu.
+- O servidor confere a função em CADA ação (não basta esconder o menu). Moderação não vê o e-mail das pessoas. O registro do painel é só do dono.
+- A fila de denúncias do VYRON avisa o dono e quem é da moderação.
+
+MANUTENÇÃO E AVISOS GERAIS
+- Painel › 🛠️ Manutenção (suporte técnico): mensagem + previsão de volta. Ligada: a API e o tempo real respondem 503 para quem não é da equipe;
+  a web mostra a tela "Estamos em manutenção" e o app também (ao abrir, a tela de carregamento avisa e espera). Voltam sozinhos quando desligar.
+  A equipe continua usando (vê uma faixa "Manutenção ligada"). O aviso de pagamento do Mercado Pago continua sendo recebido.
+- Painel › 📣 Mensagens e avisos › Avisos: faixa no topo da web e do app (informação, atenção, urgente), com link e prazo para sumir; cada pessoa pode fechar.
+
+MENSAGENS DO VYRON (CAIXA 📣 NA BARRA DE SERVIDORES)
+- Item 📣 logo abaixo das mensagens diretas, como um servidor, com contador de não lidas (web e app).
+- Painel › 📣 Mensagens e avisos (planos e promoções): enviar para todos, para os membros de um servidor, para quem vê um canal ou para uma pessoa.
+  Mensagem simples ou promoção (cartão com imagem, texto e botão com link), com prazo para sumir. Mostra quantas pessoas já viram. Dá para apagar.
+- A imagem é enviada pelo painel e fica no próprio VYRON (nada de imagem de site de fora rastreando quem abre). Links só https.
+
+OCULTAR MEU IP NAS CHAMADAS DE DM — RECURSO DE PLANO, CONFERIDO NO SERVIDOR
+- Novo item na matriz de planos do painel: "Ocultar o IP nas chamadas de DM" (padrão: Premium sim, Grátis não).
+- A opção fica salva na CONTA (antes era só no PC). Quem já usava e tem o plano: passa sozinho para a conta.
+- Plano grátis tentando ligar: aparece ANTES o aviso explicando o recurso e o botão "Conhecer o Premium".
+- Proteção no servidor: quando o IP de alguém deve ficar oculto, o servidor tira dos sinais da chamada todo endereço que não seja do TURN
+  (candidatos host/srflx, linhas c= e a=rtcp do SDP) antes de repassar — o IP não vaza nem com app modificado.
+- Com quem não é amigo, continua oculto para TODOS, de graça.
+
+TRANSMISSÃO DE TELA (APP)
+- A janela do navegador embutido que escolhe a tela agora vem em português, mostra só telas e janelas (sem abas, sem trocar no meio)
+  e o app vem para a frente antes de ela abrir. Se a caixa continuar estranha, mande um print para a próxima versão.
+
+AJUDA, TERMOS E README
+- Central de ajuda: passo a passo da API da Tencent (conta, criar o app, SDKAppID/SDKSecretKey, colocar no VYRON, permissões protegidas,
+  custos), moderação e segurança, "Precisa de apoio?" e novidades/manutenção.
+- Termos (revisão 3): regra contra incentivo a se machucar, moderação em dois níveis, provas das denúncias, filtro, pontos e punições,
+  moderação por IA (OpenAI e Anthropic, só denúncias, sem nomes), acolhimento, IP nas chamadas de DM e manutenção.
+- Versão 6.3.0 (app, servidor e web).
+
+v6.3.1 — CORREÇÕES VISUAIS
+- Caixa "bugada" ao transmitir a tela na sala do app: as opções de qualidade usavam a mesma classe do indicador de conexão dos
+  blocos de vídeo (ficavam empilhadas no canto, com texto embaralhado). Agora aparecem em lista normal, no meio da tela.
+- Barra de servidores: o fundo atrás do ícone do servidor agora é a cor da borda do próprio ícone (antes ficava vermelho), no app e na web.
+- 📣 Novidades e promoções do VYRON foi para o fim da barra de servidores (app e web).
+- Web: logo de verdade (o V vermelho com o V prateado, igual ao app) no login, painel, ajuda, termos, manutenção e no botão das mensagens diretas;
+  ícone do site (favicon) com a logo, inclusive para salvar na tela inicial do celular.

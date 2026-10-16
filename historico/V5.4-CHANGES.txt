@@ -1,0 +1,22 @@
+VYRON v5.4 - Sair da transmissao, quem esta assistindo e atualizacao sempre na ultima
+=====================================================================================
+
+1) Sair da transmissao sem sair da sala
+   - Assistindo a tela de alguem, passe o mouse sobre ela: botao "Sair da transmissao" no canto de cima.
+     A tela volta para o cartao "AO VIVO" (pode assistir de novo quando quiser) e voce continua na sala.
+   - Tambem no botao direito sobre a tela: "Sair da transmissao".
+
+2) Quantos estao assistindo
+   - Cada tela transmitida mostra no canto de cima o olho com o numero de pessoas assistindo.
+     Passe o mouse no numero para ver os nomes.
+   - Quem transmite tambem ve, na propria tela, quantos estao assistindo.
+
+3) Atualizacao sempre na ultima versao
+   - Ao abrir o app, se ha versao nova, ela e baixada e instalada na tela de carregamento
+     ("Baixando a versao X... 45%") e o app ja abre atualizado. Sem internet ou servidor lento, abre normal.
+   - Com o app aberto: o icone verde continua aparecendo; ao clicar, ele confere antes se saiu uma versao
+     ainda mais nova e instala a ultima. A procura de hora em hora tambem troca por uma mais nova se aparecer.
+
+ATUALIZAR (servidor e app mudaram)
+   .\publish-release.ps1 -Version 5.4.0 -NoObfuscate
+   .\deploy-server.ps1 -Server root@177.153.68.22 -WithReleases -Domain vps71979.publiccloud.com.br

@@ -1,0 +1,101 @@
+namespace Vyron.Server.Models;
+public class User { public int Id {get;set;} public string Username {get;set;}=""; public string PasswordHash {get;set;}=""; public DateTime CreatedAt {get;set;}=DateTime.UtcNow;
+ /* v3.5: segurança — versão do token (sobe ao trocar senha / sair de todos), bloqueio por tentativas, conta desativada */
+ public int TokenVersion {get;set;} public int FailedLogins {get;set;} public DateTime? LockoutUntil {get;set;} public DateTime? PasswordChangedAt {get;set;} public DateTime? LastLoginAt {get;set;} public bool Disabled {get;set;}
+ /* v5.8: e-mail (minúsculo; obrigatório no cadastro novo) e administrador do site (painel /admin) */
+ public string? Email {get;set;} public bool SiteAdmin {get;set;}
+ /* v5.9: aceite dos Termos de uso no cadastro (data e versão do texto aceito) */
+ public DateTime? TermsAcceptedAt {get;set;} public string? TermsVersion {get;set;}
+ /* v6.0: plano Premium (pago pelo Mercado Pago ou dado pelo admin) — vale até PremiumUntil */
+ public DateTime? PremiumUntil {get;set;} public string? PremiumPlan {get;set;}
+  /// <summary>v6.1: visual Premium (JSON validado; só vale com o plano).</summary>
+  public string? ThemeJson {get;set;}
+  /* v6.2: data de nascimento (idade mínima no cadastro — LGPD/ECA) e verificação em duas etapas (TOTP, cifrada) do painel admin */
+  public DateTime? BirthDate {get;set;} public string? TotpSecretEnc {get;set;} public bool TotpEnabled {get;set;}
+  public int FailedAdminUnlocks {get;set;} public DateTime? AdminLockoutUntil {get;set;}
+  /* v6.3: função na equipe do VYRON (sem ser dono): "mod", "sales", "tech" separados por vírgula. SiteAdmin = dono (vê tudo). */
+  public string StaffRoles {get;set;}="";
+  /* v6.3: ocultar o IP nas chamadas de DM (recurso de plano; o servidor também filtra os endereços) */
+  public bool HideIp {get;set;} }
+/// <summary>v6.2: sessão de login (cada aparelho/navegador). O token leva o Id ("sid"); revogar derruba só ela. IP guardado só pela metade (LGPD).</summary>
+public class UserSession { public string Id {get;set;}=""; public int UserId {get;set;} public DateTime CreatedAt {get;set;}=DateTime.UtcNow; public DateTime LastSeenAt {get;set;}=DateTime.UtcNow;
+ public DateTime ExpiresAt {get;set;} public DateTime? RevokedAt {get;set;} public string Client {get;set;}=""; public string Device {get;set;}=""; public string IpPrefix {get;set;}="";
+ /* painel admin desbloqueado (senha + código) até esta hora, só nesta sessão */ public DateTime? AdminUntil {get;set;} }
+/// <summary>v6.2: registro de acesso exigido pelo Marco Civil da Internet (art. 15): IP completo + data/hora de login e cadastro, por 6 meses. Só sai por ordem judicial.</summary>
+public class AccessLogEntry { public long Id {get;set;} public int UserId {get;set;} public DateTime At {get;set;}=DateTime.UtcNow; public string Ip {get;set;}=""; public int Port {get;set;} public string Event {get;set;}="login"; }
+/// <summary>
+/// v6.3: denúncia (mensagem de canal, mensagem direta ou perfil). Level "server" = fila do servidor; "site" = fila do VYRON
+/// (motivos graves, DMs, perfis e o que o servidor repassar). Evidence guarda a cópia da mensagem na hora (vale mesmo se ela for apagada).
+/// ReporterUserId 0 = criada pelo filtro automático.
+/// </summary>
+public class Report { /* v6.3 passo 5: parecer da IA (JSON) */ public string? AiJson {get;set;} public long Id {get;set;} public DateTime CreatedAt {get;set;}=DateTime.UtcNow; public int ReporterUserId {get;set;} public int TargetUserId {get;set;}
+ public string Scope {get;set;}="message"; public int? ServerId {get;set;} public int? ChannelId {get;set;} public long? MessageId {get;set;} public long? ConversationId {get;set;}
+ public string Reason {get;set;}="outro"; public string Note {get;set;}=""; public string Evidence {get;set;}=""; public string Level {get;set;}="server"; public string Status {get;set;}="open";
+ public int? HandledByUserId {get;set;} public DateTime? HandledAt {get;set;} public string Action {get;set;}=""; public string Resolution {get;set;}="";
+ /* v6.3 passo 3: os pontos desta denúncia já foram contados (o filtro conta na hora em que esconde) */ public bool PointsApplied {get;set;} }
+/// <summary>v6.3 passo 3: infração = pontos que vencem (padrão 30 dias). ServerId null = conta para o VYRON inteiro.</summary>
+public class Infraction { public long Id {get;set;} public DateTime CreatedAt {get;set;}=DateTime.UtcNow; public int UserId {get;set;} public int? ServerId {get;set;} public int Points {get;set;}
+ public string Category {get;set;}="outro"; public string Source {get;set;}="filtro"; public long? ReportId {get;set;} public int ByUserId {get;set;} public DateTime ExpiresAt {get;set;} public string Note {get;set;}=""; }
+/// <summary>v6.3 passo 3: punição com prazo. "timeout" = silenciado num servidor; "suspension" = silenciado no VYRON inteiro (lê, não escreve).</summary>
+public class Sanction { public long Id {get;set;} public int UserId {get;set;} public int? ServerId {get;set;} public string Kind {get;set;}="timeout"; public DateTime Until {get;set;}
+ public string Reason {get;set;}=""; public int ByUserId {get;set;} public bool Automatic {get;set;} public DateTime CreatedAt {get;set;}=DateTime.UtcNow; public DateTime? LiftedAt {get;set;} public int? LiftedByUserId {get;set;} }
+/// <summary>v6.3: palavra/expressão do filtro. ServerId null = lista global do VYRON (vale em todo lugar, inclusive DMs).</summary>
+public class FilterRule { public int Id {get;set;} public int? ServerId {get;set;} public string Term {get;set;}=""; public string Match {get;set;}="word"; public string Action {get;set;}="hide";
+ public string Category {get;set;}="ofensa"; public int CreatedByUserId {get;set;} public DateTime CreatedAt {get;set;}=DateTime.UtcNow; }
+/// <summary>v6.2: registro das ações feitas no painel /admin (quem, o quê, quando).</summary>
+public class AdminAuditEntry { public long Id {get;set;} public DateTime At {get;set;}=DateTime.UtcNow; public int AdminUserId {get;set;} public string Action {get;set;}=""; public string Detail {get;set;}=""; public string IpPrefix {get;set;}=""; }
+public class ChatServer { public int Id {get;set;} public string Name {get;set;}=""; public int OwnerUserId {get;set;} public DateTime CreatedAt {get;set;}=DateTime.UtcNow; /* v3.4 */ public string IconUrl {get;set;}=""; /* v5.2: sala "Ausente" (AFK) e minutos silenciado até ser movido para ela (0 = nunca) */ public int? AfkChannelId {get;set;} public int AfkTimeoutMinutes {get;set;}=10;
+ /* v6.3: escada de punição automática do servidor (JSON; vazio = padrão do VYRON) */ public string? ModerationJson {get;set;}
+ /* v6.0: servidor com o Tencent (TRTC) do próprio dono — salas de voz 100% Tencent pagas por ele. A chave fica cifrada. */
+ public bool TencentEnabled {get;set;} public long? TencentAppId {get;set;} public string? TencentKeyEnc {get;set;} public DateTime? TencentUpdatedAt {get;set;}
+  /// <summary>v6.1: o dono ligou o controle avançado de permissões no console do TRTC (cada entrada leva o PrivateMapKey).</summary>
+  public bool TencentStrict {get;set;} }
+/// <summary>v6.0: pagamento do Premium pelo Mercado Pago (um por compra; aprovado = dias somados ao Premium).</summary>
+public class Payment { public int Id {get;set;} public int UserId {get;set;} public string Plan {get;set;}="monthly"; public decimal Amount {get;set;} public int Days {get;set;}
+ public string Status {get;set;}="pending"; public string ExternalRef {get;set;}=""; public string? PreferenceId {get;set;} public string? ProviderPaymentId {get;set;} public string? Method {get;set;}
+ public DateTime CreatedAt {get;set;}=DateTime.UtcNow; public DateTime? ApprovedAt {get;set;} public DateTime? UpdatedAt {get;set;} public int? GrantedByAdmin {get;set;} }
+/// <summary>v6.0: minutos usados no Tencent por dia, contados pelo próprio servidor (Scope "vyron" ou "server:{id}").</summary>
+public class TrtcUsageDay { public int Id {get;set;} public string Day {get;set;}=""; public string Scope {get;set;}="vyron"; public double AudioMinutes {get;set;} public double VideoMinutes {get;set;} }
+public class ServerMember { public int Id {get;set;} public int ServerId {get;set;} public int UserId {get;set;} public string Role {get;set;}="Member"; }
+public class ServerBan { public int Id {get;set;} public int ServerId {get;set;} public int UserId {get;set;} public int BannedByUserId {get;set;} public string Reason {get;set;}=""; public DateTime CreatedAt {get;set;}=DateTime.UtcNow; }
+public class ServerInvite { public int Id {get;set;} public int ServerId {get;set;} public string Code {get;set;}=""; public int CreatedByUserId {get;set;} public DateTime CreatedAt {get;set;}=DateTime.UtcNow; public DateTime? ExpiresAt {get;set;} public int MaxUses {get;set;}=0; public int Uses {get;set;}=0; public bool Revoked {get;set;}=false; /* v2.9: convite direto para um canal/sala */ public int? ChannelId {get;set;} }
+public class Channel { public int Id {get;set;} public int ServerId {get;set;} public string Name {get;set;}="geral"; public string Type {get;set;}="Text"; public bool IsPrivate {get;set;}=false; /* v3.4: categoria e ordem */ public int? CategoryId {get;set;} public int Position {get;set;} }
+public class ChannelAccess { public int Id {get;set;} public int ChannelId {get;set;} public int UserId {get;set;} }
+public class Message { public long Id {get;set;} public int ChannelId {get;set;} public int UserId {get;set;} public string Type {get;set;}="Text"; public string Content {get;set;}=""; public DateTime CreatedAt {get;set;}=DateTime.UtcNow; /* v3.2 */ public long? ReplyToId {get;set;} public DateTime? EditedAt {get;set;} /* v3.3 */ public DateTime? PinnedAt {get;set;} public int? PinnedByUserId {get;set;} /* v5.5: mensagem temporária (some sozinha) */ public DateTime? ExpiresAt {get;set;} /* v5.7: resposta dentro de um tópico (id da mensagem que abriu o tópico) */ public long? ThreadId {get;set;} /* v5.7: enviada por um webhook/bot (UserId = 0) */ public int? WebhookId {get;set;} public string? BotName {get;set;} }
+public class Attachment { public long Id {get;set;} public long MessageId {get;set;} public string OriginalName {get;set;}=""; public string StoredName {get;set;}=""; public string ContentType {get;set;}="application/octet-stream"; public long Size {get;set;} /* v3.3: "c" = mensagem de canal, "d" = mensagem direta */ public string Scope {get;set;}="c"; }
+
+public class UserProfile { public int Id {get;set;} public int UserId {get;set;} public string DisplayName {get;set;}=""; public string Bio {get;set;}=""; public string AvatarUrl {get;set;}=""; public string Status {get;set;}="Online"; public DateTime UpdatedAt {get;set;}=DateTime.UtcNow; }
+public class Friendship { public long Id {get;set;} public int RequesterUserId {get;set;} public int AddresseeUserId {get;set;} public string Status {get;set;}="Pending"; public DateTime CreatedAt {get;set;}=DateTime.UtcNow; public DateTime UpdatedAt {get;set;}=DateTime.UtcNow; }
+public class UserBlock { public long Id {get;set;} public int BlockerUserId {get;set;} public int BlockedUserId {get;set;} public DateTime CreatedAt {get;set;}=DateTime.UtcNow; }
+public class DirectConversation { public long Id {get;set;} public int User1Id {get;set;} public int User2Id {get;set;} public DateTime CreatedAt {get;set;}=DateTime.UtcNow; }
+public class DirectMessage { public long Id {get;set;} public long ConversationId {get;set;} public int SenderUserId {get;set;} public string Type {get;set;}="Text"; public string Content {get;set;}=""; public DateTime CreatedAt {get;set;}=DateTime.UtcNow; /* v3.2 */ public long? ReplyToId {get;set;} public DateTime? EditedAt {get;set;} /* v3.3 */ public DateTime? PinnedAt {get;set;} /* v5.5 */ public DateTime? ExpiresAt {get;set;} }
+// v3.2: reações (Scope "c" = mensagem de canal, "d" = mensagem direta) e última mensagem lida por canal
+public class MessageReaction { public long Id {get;set;} public string Scope {get;set;}="c"; public long MessageId {get;set;} public int UserId {get;set;} public string Emoji {get;set;}=""; public DateTime CreatedAt {get;set;}=DateTime.UtcNow; }
+public class ChannelReadState { public long Id {get;set;} public int ChannelId {get;set;} public int UserId {get;set;} public long LastReadMessageId {get;set;} public DateTime UpdatedAt {get;set;}=DateTime.UtcNow; }
+public class DirectReadState { public long Id {get;set;} public long ConversationId {get;set;} public int UserId {get;set;} public long LastReadMessageId {get;set;} public DateTime UpdatedAt {get;set;}=DateTime.UtcNow; }
+// v3.4: categorias de canais e cargos personalizados (cor, exibir separado, permissões)
+public class ChannelCategory { public int Id {get;set;} public int ServerId {get;set;} public string Name {get;set;}=""; public int Position {get;set;} }
+public class ServerRole { public int Id {get;set;} public int ServerId {get;set;} public string Name {get;set;}="novo cargo"; public string Color {get;set;}=""; public int Position {get;set;} public bool Hoist {get;set;} public long Permissions {get;set;} public DateTime CreatedAt {get;set;}=DateTime.UtcNow; }
+public class MemberRole { public long Id {get;set;} public int ServerId {get;set;} public int UserId {get;set;} public int RoleId {get;set;} }
+// v3.5: registro de auditoria do servidor (quem fez o quê), como no Discord
+public class AuditEntry { public long Id {get;set;} public int ServerId {get;set;} public int ActorUserId {get;set;} public string Action {get;set;}=""; public int? TargetUserId {get;set;} public string Detail {get;set;}=""; public DateTime CreatedAt {get;set;}=DateTime.UtcNow; }
+/// <summary>v5.6: erro capturado (no app de alguém, numa página de voz/chamada ou no próprio servidor). Erros iguais no mesmo dia viram uma linha com contador.</summary>
+public class ErrorReport { public long Id {get;set;} public DateTime CreatedAt {get;set;}=DateTime.UtcNow; public DateTime LastAt {get;set;}=DateTime.UtcNow; public int Count {get;set;}=1; public string Source {get;set;}="app"; public string Kind {get;set;}=""; public string Area {get;set;}=""; public string Message {get;set;}=""; public string Stack {get;set;}=""; public string Context {get;set;}=""; public string Crumbs {get;set;}=""; public string AppVersion {get;set;}=""; public string Os {get;set;}=""; public int? UserId {get;set;} public string Session {get;set;}=""; public string Fingerprint {get;set;}=""; public int Users {get;set;}=1; }
+/// <summary>v5.7: emoji personalizado do servidor (usado como :nome: nas mensagens e nas reações).</summary>
+public class ServerEmoji { public int Id {get;set;} public int ServerId {get;set;} public string Name {get;set;}=""; public string Url {get;set;}=""; public int CreatedByUserId {get;set;} public DateTime CreatedAt {get;set;}=DateTime.UtcNow; }
+/// <summary>v5.7: webhook de um canal — outros sistemas postam avisos; com OutgoingUrl vira um bot que recebe comandos.</summary>
+public class Webhook { public int Id {get;set;} public int ServerId {get;set;} public int ChannelId {get;set;} public string Name {get;set;}=""; public string TokenHash {get;set;}=""; public int CreatedByUserId {get;set;} public DateTime CreatedAt {get;set;}=DateTime.UtcNow; public DateTime? LastUsedAt {get;set;} public string OutgoingUrl {get;set;}=""; public string CommandPrefix {get;set;}="!"; public string OutgoingSecret {get;set;}=""; }
+
+/// <summary>v6.3: mensagem do VYRON (caixa "VYRON" na barra de servidores). Target: all, server, channel, user. Kind: text ou promo (cartão com imagem e botão).</summary>
+public class Broadcast { public long Id {get;set;} public DateTime CreatedAt {get;set;}=DateTime.UtcNow; public int ByUserId {get;set;} public string Target {get;set;}="all";
+ public int? ServerId {get;set;} public int? ChannelId {get;set;} public int? UserId {get;set;} public string Kind {get;set;}="text"; public string Title {get;set;}=""; public string Body {get;set;}="";
+ public string? ImageUrl {get;set;} public string? ButtonText {get;set;} public string? ButtonUrl {get;set;} public DateTime? ExpiresAt {get;set;} public bool Deleted {get;set;} }
+/// <summary>v6.3: até qual mensagem do VYRON a pessoa já leu (contador de não lidas).</summary>
+public class BroadcastRead { public int UserId {get;set;} public long LastReadId {get;set;} }
+
+/// <summary>v6.4: pedido de "esqueci a senha". Só o hash (SHA-256) do código fica no banco; vale 30 minutos e uma vez só.</summary>
+public class PasswordReset { public long Id {get;set;} public int UserId {get;set;} public string TokenHash {get;set;}=""; public DateTime CreatedAt {get;set;}=DateTime.UtcNow;
+ public DateTime ExpiresAt {get;set;} public DateTime? UsedAt {get;set;} public string IpPrefix {get;set;}=""; }
+// v6.18: "fale com o VYRON" — perguntas, reclamações e opiniões; uma conversa por pessoa com a equipe (só a equipe vê)
+public class FeedbackMessage { public long Id {get;set;} public int UserId {get;set;} public bool FromStaff {get;set;} public int? StaffUserId {get;set;} public string Kind {get;set;}="opiniao"; public string Text {get;set;}=""; public int? ServerId {get;set;} public string Client {get;set;}=""; public DateTime CreatedAt {get;set;}=DateTime.UtcNow; }
+public class FeedbackThread { public int UserId {get;set;} public string Status {get;set;}="aberta"; public DateTime LastAt {get;set;}=DateTime.UtcNow; public string LastKind {get;set;}="opiniao"; public bool LastFromStaff {get;set;} public long StaffReadId {get;set;} public long UserReadId {get;set;} public int Count {get;set;} }

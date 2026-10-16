@@ -1,0 +1,67 @@
+VYRON v5.7.1 - Ajustes visuais
+==============================
+   - Seletor de emojis (reacoes no chat): os emojis ficam numa area com fundo proprio, mais escuro, cada um num
+     quadradinho arredondado que cresce ao passar o mouse. O mesmo nos menus "Adicionar reacao" e no botao de
+     emojis do campo de mensagem (grade com fundo diferente do resto do menu).
+   - Compartilhar tela no modo video (Tencent): sem a moldura amarela que aparecia em volta da tela/janela capturada.
+   - So o app mudou (o servidor da v5.7 continua igual):
+       .\publish-release.ps1 -Version 5.7.1 -NoObfuscate
+       .\deploy-server.ps1 -Server root@177.153.68.22 -WithReleases -Domain vps71979.publiccloud.com.br
+
+VYRON v5.7 - Topicos, emojis do servidor, webhooks e bots
+==========================================================
+
+TOPICOS (THREADS) NOS CANAIS
+   - Passe o mouse numa mensagem e clique no icone de topico (ou botao direito > "Criar topico"):
+     abre uma gaveta a direita com a mensagem e as respostas, com campo proprio (Enter envia, Shift+Enter quebra a linha).
+   - As respostas nao lotam o canal: embaixo da mensagem aparece "N respostas - ultima hoje as 14:32"; clique para abrir.
+   - Responder, editar, reagir, citar e excluir funcionam dentro do topico. "Carregar respostas anteriores" para topicos longos.
+   - Quem abriu o topico recebe notificacao a cada resposta (como uma mencao); @mencoes dentro do topico tambem avisam.
+     Respostas no topico nao marcam o canal como nao lido.
+   - Busca e notificacao de uma resposta de topico abrem o canal na mensagem e o topico junto.
+   - Excluir a mensagem que abriu o topico apaga as respostas (e os anexos/reacoes delas).
+     Mensagens temporarias: quando a mensagem do topico some, as respostas somem junto.
+   - Abrir a busca ou as fixadas fecha o topico (uma gaveta por vez); Esc fecha.
+
+EMOJIS PERSONALIZADOS DO SERVIDOR
+   - Configuracoes do servidor > Emojis (precisa de "Gerenciar servidor"): ate 50 por servidor, nome com letras
+     minusculas/numeros/_ (ex.: festa_boa), PNG/JPG/GIF animado/WEBP de ate 512 KB.
+   - Use :festa_boa: nas mensagens (so emojis = aparecem grandes) e nas reacoes (secao "Servidor" no seletor).
+   - Botao de emojis no campo de mensagem (ao lado direito) com os emojis comuns e os do servidor.
+   - Remover um emoji remove as reacoes feitas com ele. Excluir o servidor apaga os arquivos dos emojis.
+   - Imagem conferida pelos primeiros bytes (nao pela extensao) e servida em /media/emojis/ (o app so busca imagens do proprio servidor).
+
+WEBHOOKS (AVISOS AUTOMATICOS DE OUTROS SISTEMAS)
+   - Botao direito num canal de texto > "Integracoes (webhooks e bots)" (precisa de "Gerenciar canais"). Ate 10 por canal.
+   - Cada webhook tem uma URL secreta: qualquer sistema faz POST nela e a mensagem aparece no canal com o nome do
+     webhook e a etiqueta BOT. Aceita:
+       * JSON do Discord  {"content":"...", "username":"...", "embeds":[...]}  (titulo, descricao, campos, rodape)
+       * JSON do Slack    {"text":"..."}
+       * GitHub (cabecalho X-GitHub-Event): push, pull request, issues, comentarios, release, workflow, estrela, ping
+       * JSON generico    {"message":"..."} ou {"title":"...","body":"..."}
+       * texto puro       curl -d "deploy terminou"
+     ?wait=true devolve a mensagem criada (como no Discord).
+   - Seguranca: a URL so aparece ao criar (o servidor guarda so o hash SHA-256 do segredo, comparado em tempo constante);
+     "Gerar nova URL" invalida a antiga na hora; limite de 30 avisos por minuto por webhook e corpo de ate 64 KB;
+     texto limitado a 4000 caracteres. Tudo vai para o registro de auditoria.
+   - "Testar" manda uma mensagem de teste. Mencoes (@nome) feitas por um webhook notificam normalmente.
+   - Exemplos prontos (curl, PowerShell, GitHub, Python) em WEBHOOKS.md.
+
+BOTS (COMANDOS NO CANAL)
+   - No webhook, preencha "Endereco do bot" (https) e o prefixo (padrao "!"). Quando alguem escreve "!clima Recife",
+     o servidor envia um POST JSON para o bot com o comando, os argumentos, o autor e o canal.
+   - O bot responde na hora com {"content":"..."} (aparece no canal) ou depois, pela URL do webhook.
+   - Seguranca: so https, sem seguir redirecionamentos, nunca para a rede interna da VPS (127.0.0.1, 10.x, 192.168.x,
+     169.254.x...: conferido depois de resolver o nome, contra DNS que aponta para dentro), 8 s de tempo maximo,
+     resposta lida ate 16 KB, fila limitada (bot lento nao trava o servidor) e assinatura HMAC-SHA256 do corpo no
+     cabecalho X-Vyron-Signature (chave visivel em "Editar"). Mensagens de bots nao disparam outros bots.
+
+SERVIDOR
+   - Banco atualizado sozinho ao iniciar (colunas ThreadId/WebhookId/BotName e tabelas ServerEmojis/Webhooks).
+   - Excluir canal apaga as integracoes dele; excluir servidor apaga os emojis.
+   - Apps antigos continuam funcionando: respostas de topico nao aparecem soltas no canal e mensagens de webhook
+     aparecem com o nome do bot.
+
+ATUALIZAR
+   .\publish-release.ps1 -Version 5.7.0 -NoObfuscate
+   .\deploy-server.ps1 -Server root@177.153.68.22 -WithReleases -Domain vps71979.publiccloud.com.br

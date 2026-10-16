@@ -1,0 +1,27 @@
+VYRON v6.15 — Transmissão de tela na qualidade escolhida (modo Jogo corrigido) e "Saindo: ..."
+==========================================================================================
+
+O PROBLEMA (testado no mesmo motor do app e da web, 20 s por caso, pedindo 1080p e 3 Mbps)
+- Texto e código (VP9): saía 1920×1080. OK.
+- Jogo e vídeo (VP8 ou VP9, 30 ou 60 fps): saía 960×540 o tempo todo, com o navegador dizendo "limitado pela
+  internet" mesmo com a internet sobrando. Causa: no Jogo o VYRON pedia "prioridade para os quadros"; nesse modo o
+  navegador começa baixo enquanto mede a internet e praticamente não sobe mais.
+- Mesmo VP8 de jogo, só que pedindo para segurar a resolução: 1920×1080.
+
+CORREÇÃO
+- Jogo e vídeo continua com o movimento fluido (dica "movimento" para o codificador e a placa de vídeo quando dá),
+  mas agora segura a resolução escolhida. Se a internet ou o PC apertarem de verdade, o que cai são os quadros por
+  segundo — e o aviso "seu PC não está dando conta" (60 → 30 fps) continua valendo.
+- Vale no app (salas no servidor próprio) e na web.
+
+"SAINDO: ..."
+- No bloco da sua tela aparece o que está indo de verdade para quem assiste, medido a cada 3 s:
+  "Saindo: 1920×1080 • 58 fps", com "limitado pela internet" ou "limitado pelo PC" quando algo segura.
+  No app, passando o mouse: a qualidade pedida e o codec (VP9, VP8 ou H264).
+
+LEMBRETES (não são defeito)
+- Quem assiste no plano Grátis recebe a versão menor da tela (sem "assistir em alta qualidade" no painel › Planos).
+- Salas no Tencent (modo vídeo pelo app) usam o sistema do Tencent: a qualidade escolhida vai direto para ele.
+
+VERSÕES
+- App para Windows 6.15.0 • servidor 6.15.0 • web 6.15.0-web.

@@ -1,0 +1,23 @@
+VYRON v6.6 — Miniatura da tela em todas as salas, janela flutuante e voltar para a sala pelo servidor
+=====================================================================================================
+
+MINIATURA (app e web)
+- A miniatura da transmissão (desde a 5.8.1) só existia nas salas do Tencent. Com "Tudo no servidor próprio" no painel,
+  as salas ficam no servidor do VYRON e ela não aparecia. Agora aparece também nas salas do servidor próprio:
+  assistindo uma tela e indo para um canal de texto, DM ou amigos, a sala vira uma janelinha no canto (só a tela).
+  - Arrasta pela barrinha (a posição fica lembrada); duplo clique ou ⤢ volta para a sala; ✕ fecha (continua assistindo;
+    volta na próxima vez que sair da sala). Some sozinha se a transmissão acabar ou você parar de assistir.
+  - No app é a mesma sala (não reconecta): o som e a conexão continuam; em janelas pequenas ela fica menor.
+- Versão web: a mesma miniatura (antes não tinha), por cima da página, acima da caixa de mensagem.
+
+JANELA FLUTUANTE (Picture-in-Picture)
+- Botão "⧉ Janela flutuante" sobre a tela de quem você assiste (e ⧉ na miniatura): a transmissão abre numa janelinha
+  que fica por cima de tudo, até de outros programas. Com ela aberta, a miniatura do app não aparece junto.
+- No navegador/WebView2 sem suporte, o botão não aparece.
+
+VOLTAR PARA A SALA
+- Numa sala de voz e foi ver mensagens em outro servidor, numa DM ou nos amigos: clicar no ícone do servidor da sala
+  (barra da esquerda) volta direto para a sala de voz — no app e na web. O canal de texto continua onde estava.
+
+VERSÕES
+- App 6.6.0 • servidor 6.6.0 • web 6.6.0-web.

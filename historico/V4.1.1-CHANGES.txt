@@ -1,0 +1,13 @@
+VYRON v4.1.1 - correcao da tela compartilhada na chamada P2P
+=============================================================
+
+- Tela compartilhada aparecia preta para os dois: o video da tela ficava escondido por uma
+  regra de estilo da pagina da chamada (Web/call.html). Agora aparece em destaque para quem
+  transmite e para quem assiste, com "AO VIVO" e o nome de quem transmite.
+- Testado em duas instancias do Chromium com captura de tela simulada: conexao P2P direta,
+  1280x720 chegando do outro lado e o destaque sumindo ao parar a transmissao.
+- So o app mudou (o servidor continua o da 4.1).
+
+ATUALIZAR
+   .\publish-release.ps1 -Version 4.1.1 -NoObfuscate
+   .\deploy-server.ps1 -Server root@177.153.68.22 -WithReleases -Domain vps71979.publiccloud.com.br

@@ -1,0 +1,1102 @@
+// VYRON web (v5.9) — salas de voz pelo navegador (no servidor de voz próprio do VYRON / LiveKit).
+// v5.10: com "tudo no servidor próprio" no painel de administração, câmera e transmissão de tela funcionam aqui também
+// (cada um clica em "Assistir" para ver uma tela). No modo automático, câmera/tela levam a sala para o Tencent (só no app).
+"use strict";
+(function () {
+  const { Api, esc } = window.Vy;
+  const MY_VER = (document.currentScript && (String(document.currentScript.src).split("?v=")[1] || "")) || "";   // v6.18: mesma versão para o módulo do Tencent
+  const $ = (s, r) => (r || document).querySelector(s);
+  const A = () => window.VyApp;
+  const V = { inq: new Map(), inPrev: new Map(), channel: null, serverId: 0, room: null, LK: null, muted: false, deaf: false, joining: false, leaving: false, speaking: new Set(), audios: new Map(), volumes: new Map(), viewing: false,
+    video: false, camPub: null, screenPub: null, screenAudioPub: null, cams: new Map(), screens: new Map(), screenAudios: new Map(), watching: new Set(), focus: null,   // v5.10
+    screenVol: new Map(), quality: "720p30", shareAudio: true,   // v5.11
+    facing: "user", fill: false, camCount: 0,   // v6.8: câmera da frente/traseira, vídeo preenchendo a tela
+    mode: "text", screenPaused: false };         // v6.9: tipo da transmissão (texto nítido / jogo fluido) e sua tela sem imagem nova
+  const QUALITIES = [   // v5.11: igual às opções do app • v6.20: tetos de envio maiores (o navegador baixa sozinho se a internet não aguentar)
+    { id: "540p30", label: "540p • 30 fps", hint: "internet fraca", w: 960, h: 540, fps: 30, kbps: 1500 },
+    { id: "720p30", label: "720p • 30 fps", hint: "padrão", w: 1280, h: 720, fps: 30, kbps: 3500 },
+    { id: "1080p15", label: "1080p • 15 fps", hint: "texto e código nítidos", w: 1920, h: 1080, fps: 15, kbps: 4000 },
+    { id: "1080p30", label: "1080p • 30 fps", hint: "jogos e vídeos (internet boa)", w: 1920, h: 1080, fps: 30, kbps: 7000 },
+    { id: "720p60", label: "720p • 60 fps", hint: "jogos rápidos bem fluidos", w: 1280, h: 720, fps: 60, kbps: 6000 },          // v6.9: 60 fps (Premium)
+    { id: "1080p60", label: "1080p • 60 fps", hint: "jogos em Full HD bem fluidos (internet muito boa)", w: 1920, h: 1080, fps: 60, kbps: 11000 }];
+  try { const p = JSON.parse(localStorage.getItem("vyron.screenPrefs") || "{}"); if (p.quality) V.quality = p.quality; if (p.shareAudio === false) V.shareAudio = false; if (p.mode === "game") V.mode = "game";
+        const sv = JSON.parse(localStorage.getItem("vyron.screenVol") || "{}"); for (const k in sv) V.screenVol.set(k, sv[k]); } catch (e) {}
+  function savePrefs() { try { localStorage.setItem("vyron.screenPrefs", JSON.stringify({ quality: V.quality, shareAudio: V.shareAudio, mode: V.mode })); localStorage.setItem("vyron.screenVol", JSON.stringify(Object.fromEntries(V.screenVol))); } catch (e) {} }
+  const qOf = id => QUALITIES.find(q => q.id === id) || QUALITIES[1];
+  /** v6.10: acima do que o plano libera (o menu da sua tela durante a transmissão mostrava todas). */
+  const qLocked = q => { const mi = V.ent ? QUALITIES.findIndex(x => x.id === V.ent.maxQuality) : -1; return mi >= 0 && QUALITIES.indexOf(q) > mi; };
+  try { const v = JSON.parse(localStorage.getItem("vyron.voiceVolumes") || "{}"); for (const k in v) V.volumes.set(k, +v[k]); } catch (e) {}
+
+  function loadLib() {
+    if (window.LivekitClient) return Promise.resolve(window.LivekitClient);
+    return new Promise((res, rej) => {
+      const s = document.createElement("script"); s.src = "/vendor/livekit-client.umd.js";
+      s.onload = () => window.LivekitClient ? res(window.LivekitClient) : rej(new Error("A biblioteca de voz não carregou."));
+      s.onerror = () => rej(new Error("O servidor de voz deste VYRON não está configurado (biblioteca de voz indisponível)."));
+      document.head.appendChild(s);
+    });
+  }
+
+  /** clicou num canal de voz: entra (se ainda não está) e mostra a sala */
+  async function open(c) {
+    if (V.channel && V.channel.id === c.id) { show(); return; }
+    if (V.joining) return;
+    if (V.channel) await leave(true);
+    await join(c);
+  }
+
+  async function join(c) {
+    const app = A();
+    V.joining = true; V.channel = c; V.serverId = app.S.serverId; V.leaving = false;
+    show("Conectando...");
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("Este navegador não libera o microfone (use um navegador atualizado e o endereço com https).");
+      V.modMute = V.modDeaf = false;   // v6.16: o servidor manda de novo ao entrar, se houver
+      { const afkId = ((app.S.servers || []).find(x => x.id === V.serverId) || {}).afkChannelId; V.afk = !!afkId && afkId === c.id; }
+      // na Ausente ninguém fala: entra no mudo; saindo dela, o microfone volta como estava
+      if (V.afkForced && !V.afk) V.muted = false;
+      V.afkForced = false;
+      if (V.afk && !V.muted) { V.muted = true; V.afkForced = true; }
+      const info = await Api.get("/api/voice/channels/" + c.id + "/connect");
+      // v6.16: sala no modo vídeo (Tencent) também entra pela web
+      if (info.mode === "trtc" && info.trtc) { await joinTrtc(c, info); return; }
+      if (!info.url || !info.token) throw new Error("O servidor de voz não respondeu direito. Tente de novo em instantes.");
+      const LK = V.LK = await loadLib();
+      let ice = [];
+      try { ice = (await Api.get("/api/rtc/ice")).iceServers || []; } catch (e) {}
+      if (!app.rt) throw new Error("Sem conexão de tempo real. Espere reconectar e tente de novo.");
+      await app.rt.invoke("VoiceJoin", c.id);   // o servidor só deixa ficar na sala de voz quem está registrado nela
+      V.video = !!info.video;   // v5.10: câmera e tela no servidor próprio
+      V.ent = info.ent || { camera: true, screen: true, maxQuality: "1080p30", watchHQ: true };   // v6.0: o que o plano libera
+      { const mi = QUALITIES.findIndex(q => q.id === V.ent.maxQuality); if (mi >= 0 && QUALITIES.findIndex(q => q.id === V.quality) > mi) V.quality = QUALITIES[mi].id; }
+      // v6.9: sem adaptiveStream — ele PAUSAVA o vídeo com a aba escondida/coberta; a qualidade é escolhida em syncVideoQuality()
+      const room = V.room = new LK.Room({ adaptiveStream: false, dynacast: V.video, disconnectOnPageLeave: true,
+        audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        publishDefaults: { dtx: true, red: true, audioPreset: { maxBitrate: 40000 } } });
+      const E = LK.RoomEvent;
+      room.on(E.ParticipantConnected, () => render())
+        .on(E.ParticipantDisconnected, p => {
+          const el = V.audios.get(p.identity); if (el) { el.remove(); V.audios.delete(p.identity); }
+          V.cams.delete(p.identity); V.screens.delete(p.identity); V.watching.delete(p.identity);
+          const sa = V.screenAudios.get(p.identity); if (sa) { sa.el.remove(); V.screenAudios.delete(p.identity); }
+          render();
+        })
+        .on(E.TrackPublished, (pub, p) => { if (V.video) onRemotePub(pub, p); })
+        .on(E.TrackUnpublished, (pub, p) => {
+          const S = LK.Track.Source;
+          if (pub.source === S.ScreenShare) { V.screens.delete(p.identity); if (V.watching.delete(p.identity)) notifyWatch(p.identity, false); if (V.focus === "s:" + p.identity) V.focus = null; }
+          if (pub.source === S.Camera) V.cams.delete(p.identity);
+          render();
+        })
+        .on(E.TrackSubscribed, (track, pub, p) => {
+          const S = LK.Track.Source;
+          if (track.kind === "video") {
+            vq.delete(pub);   // v6.9: assinatura nova → manda a qualidade de novo
+            if (pub.source === S.ScreenShare) V.screens.set(p.identity, track); else V.cams.set(p.identity, track);
+            render(); return;
+          }
+          if (track.kind !== "audio") return;
+          if (pub.source === S.ScreenShareAudio) {
+            const el = track.attach(); el.autoplay = true; document.body.appendChild(el);
+            V.screenAudios.set(p.identity, { el, track }); applyPlayback(); render(); return;
+          }
+          const el = track.attach(); el.autoplay = true; el.dataset.id = p.identity;
+          document.body.appendChild(el);
+          const old = V.audios.get(p.identity); if (old && old !== el) old.remove();
+          V.audios.set(p.identity, el); applyPlayback(); render();
+        })
+        .on(E.TrackUnsubscribed, (track, pub, p) => {
+          const S = LK.Track.Source;
+          if (track.kind === "video") { track.detach().forEach(x => x.remove()); if (pub.source === S.ScreenShare) { if (V.screens.get(p.identity) === track) V.screens.set(p.identity, null); } else V.cams.delete(p.identity); render(); return; }
+          if (pub.source === S.ScreenShareAudio) { track.detach().forEach(x => x.remove()); V.screenAudios.delete(p.identity); return; }
+          if (track.kind === "audio") { track.detach().forEach(x => x.remove()); V.audios.delete(p.identity); }
+        })
+        .on(E.TrackMuted, () => render()).on(E.TrackUnmuted, () => render())
+        .on(E.ActiveSpeakersChanged, sp => { V.speaking = new Set(sp.map(x => x.identity)); paintSpeaking(); })
+        .on(E.Reconnecting, () => status("Reconectando..."))
+        .on(E.Reconnected, () => { status(""); render(); })
+        .on(E.Disconnected, async reason => {
+          if (V.leaving || V.room !== room) return;
+          const kicked = reason === LK.DisconnectReason.PARTICIPANT_REMOVED;
+          // v6.18: motivo 2 = a mesma conta entrou nesta sala em outro aparelho (app, outra aba): sai sem voltar sozinho
+          if (reason === 2 || (LK.DisconnectReason.DUPLICATE_IDENTITY !== undefined && reason === LK.DisconnectReason.DUPLICATE_IDENTITY)) { await elsewhere(); return; }
+          // v6.5: caiu (ex.: a VPS de voz da sala parou) → entra de novo uma vez sozinho; o servidor manda para outra VPS
+          const retry = !kicked && Date.now() - (V.lastAutoRejoin || 0) > 60000;
+          A().toast(kicked ? "Você foi desconectado da sala por um moderador." : retry ? "A conexão de voz caiu. Entrando de novo..." : "A conexão de voz caiu.");
+          const ch = V.channel;
+          await cleanup(true);
+          if (retry && ch) { V.lastAutoRejoin = Date.now(); setTimeout(() => { if (!V.channel && !V.joining) join(ch); }, 1500); }
+        });
+      const opts = { autoSubscribe: !V.video, peerConnectionTimeout: 20000, websocketTimeout: 20000 };   // v5.10: com vídeo, tela só para quem assiste
+      if (ice.length) opts.rtcConfig = { iceServers: ice };
+      await room.connect(info.url, info.token, opts);
+      try { await room.startAudio(); } catch (e) {}
+      if (V.video) for (const p of room.remoteParticipants.values()) for (const pub of p.trackPublications.values()) onRemotePub(pub, p);
+      try { await room.localParticipant.setMicrophoneEnabled(!V.muted && !V.deaf); }
+      catch (e) { V.muted = true; A().toast("Não foi possível usar o microfone: " + (e.message || e) + ". Você entrou só ouvindo."); }
+      await pushState();
+      V.joining = false;
+      saveResume();   // v6.14: lembra a sala (recarregou a página ou a internet caiu → oferece voltar)
+      if (window.VyMedia) VyMedia.keepAwake("voice", true);   // v6.8: a tela do celular não apaga na sala
+      status(""); render(); dock();
+    } catch (e) {
+      V.joining = false;
+      A().toast(e.message || String(e));
+      await cleanup(true);
+    }
+  }
+
+  // ── v6.16: sala no modo vídeo (Tencent) ─────────────────────
+  const cspSeen = new Set();
+  document.addEventListener("securitypolicyviolation", e => {
+    if (!V.trtc || !/^(connect|script|worker|media)-src/.test(e.effectiveDirective || e.violatedDirective || "")) return;
+    let host = ""; try { host = new URL(e.blockedURI).host; } catch (x) { host = String(e.blockedURI || ""); }
+    console.warn("VYRON: o navegador bloqueou", e.violatedDirective, e.blockedURI);
+    if (host && !cspSeen.has(host)) { cspSeen.add(host); A().toast("O navegador bloqueou um endereço do Tencent (" + host + "). Avise o administrador do VYRON."); }
+  });
+  /** v6.18: o código das salas do Tencent só é baixado quando alguém entra numa (abrir a web fica mais leve). */
+  function loadTrtcModule() {
+    if (window.VyTrtc) return Promise.resolve(window.VyTrtc);
+    return new Promise((res, rej) => {
+      const s = document.createElement("script"); s.src = "/app/voice-trtc.js" + (MY_VER ? "?v=" + MY_VER : "");
+      s.onload = () => window.VyTrtc ? res(window.VyTrtc) : rej(new Error("O módulo de vídeo não carregou."));
+      s.onerror = () => rej(new Error("Não foi possível carregar o módulo de vídeo. Confira a internet e tente de novo."));
+      document.head.appendChild(s);
+    });
+  }
+  async function joinTrtc(c, info) {
+    const app = A();
+    await loadTrtcModule();
+    const TRTC = await VyTrtc.load();
+    if (TRTC.isSupported) {
+      let ok = true; try { const r = await TRTC.isSupported(); ok = !(r && r.result === false); } catch (e) {}
+      if (!ok) throw new Error("Este navegador não funciona nas salas com vídeo (Tencent). Use o Chrome, Edge, Firefox ou Safari atualizados — ou o app para Windows.");
+    }
+    if (!app.rt) throw new Error("Sem conexão de tempo real. Espere reconectar e tente de novo.");
+    await app.rt.invoke("VoiceJoin", c.id);
+    V.video = true;
+    V.ent = info.ent || { camera: true, screen: true, maxQuality: "1080p30", watchHQ: true, canUseVyronTencent: true };
+    V.ownTencent = !!info.ownTencent;
+    { const mi = QUALITIES.findIndex(q => q.id === V.ent.maxQuality); if (mi >= 0 && QUALITIES.findIndex(q => q.id === V.quality) > mi) V.quality = QUALITIES[mi].id; }
+    let T = null;
+    T = V.trtc = VyTrtc.create(TRTC, info.trtc, {
+      users: () => { if (V.trtc === T) { applyPlayback(); render(); } },
+      audio: () => { if (V.trtc === T) { applyPlayback(); render(); } },
+      video: (id, t, on) => {
+        if (V.trtc !== T) return;
+        if (t === "sub") {
+          if (on) { if (!V.screens.has(id)) V.screens.set(id, null); if (V.watching.has(id)) watchTrtcScreen(id); }
+          else { V.screens.delete(id); if (V.watching.delete(id)) { notifyWatch(id, false); if (V.sa) V.sa.watch(id, false); } if (V.focus === "s:" + id) V.focus = null; }
+        } else if (!on) V.cams.delete(id);
+        render();
+      },
+      volume: list => {
+        if (V.trtc !== T) return;
+        const me = T.identity;
+        V.speaking = new Set(list.filter(x => x.volume >= 8 && !(x.id === me && (V.muted || V.deaf))).map(x => x.id));
+        paintSpeaking();
+      },
+      state: async (s, reconnecting) => {
+        if (V.trtc !== T || T.left) return;
+        if (s === "CONNECTING" && reconnecting) status("Reconectando...");
+        else if (s === "CONNECTED") { status(""); render(); }
+        else if (s === "DISCONNECTED" && !V.joining && !V.leaving) await dropped(false);
+      },
+      kicked: async reason => {
+        if (V.trtc !== T || V.leaving) return;
+        if (reason === "kick" || reason === "banned") { clearResume(); A().toast("Você foi desconectado da sala."); V.leaving = true; await cleanup(true); return; }
+        await dropped(false);
+      },
+      error: msg => { if (V.trtc === T) A().toast("Vídeo (Tencent): " + msg); },
+      autoplay: () => { if (V.trtc === T && !V.autoplayWarned) { V.autoplayWarned = true; A().toast("Clique em qualquer lugar da página para ouvir a sala (o navegador pediu)."); } },
+      screenStopped: () => { if (V.trtc !== T || !V.screenPub) return; stopScreen(); notice("A transmissão da sua tela parou.", "Transmitir de novo", toggleScreen); }
+    });
+    async function dropped(kicked) {   // caiu: entra de novo uma vez sozinho (como no servidor próprio)
+      const retry = !kicked && Date.now() - (V.lastAutoRejoin || 0) > 60000;
+      A().toast(retry ? "A conexão de vídeo caiu. Entrando de novo..." : "A conexão de vídeo caiu.");
+      const ch = V.channel;
+      await cleanup(true);
+      if (retry && ch) { V.lastAutoRejoin = Date.now(); setTimeout(() => { if (!V.channel && !V.joining) join(ch); }, 1500); }
+    }
+    await T.enter();
+    if (V.trtc !== T) return;
+    if (!V.muted && !V.deaf) {
+      try { await T.setMic(true); }
+      catch (e) { V.muted = true; A().toast("Não foi possível usar o microfone: " + (e.message || e) + ". Você entrou só ouvindo."); }
+    }
+    applyPlayback();
+    startScreenAudio(T, c);   // som das telas: sala paralela (não segura a entrada)
+    await pushState();
+    V.joining = false;
+    saveResume();
+    if (window.VyMedia) VyMedia.keepAwake("voice", true);
+    if (V.viewing) show(); else render();   // a barra da sala é refeita: câmera e tela liberadas no modo vídeo
+    status(""); dock();
+  }
+  /** Som das telas nas salas do Tencent: igual ao app (sala paralela no servidor de voz próprio). Sem ela, o som vai pelo Tencent. */
+  async function startScreenAudio(T, ch) {
+    try {
+      const LK = await loadLib();
+      const sa = await VyTrtc.screenAudio(LK, ch.id, Api, {
+        changed: () => { if (V.sa !== sa) return; V.screenAudios = new Map(sa.tracks); applyPlayback(); render(); },
+        lost: () => { if (V.sa !== sa) return; V.sa = null; V.screenAudios = new Map(); render(); setTimeout(() => { if (V.trtc === T && !V.sa) startScreenAudio(T, ch); }, 5000); }
+      });
+      if (V.trtc !== T) { sa.close(); return; }
+      V.sa = sa;
+      for (const id of V.watching) sa.watch(id, true);
+    } catch (e) {
+      if (e && e.status === 503 && V.trtc === T) setTimeout(() => { if (V.trtc === T && !V.sa) startScreenAudio(T, ch); }, 30000);
+    }
+  }
+  async function watchTrtcScreen(id) {
+    const T = V.trtc; if (!T) return;
+    try {
+      const t = await T.watch(id, "sub", true, false);
+      if (V.trtc === T && V.watching.has(id)) { V.screens.set(id, t); render(); }
+    } catch (e) { A().toast("Não foi possível abrir a tela: " + (e.message || e)); V.watching.delete(id); notifyWatch(id, false); render(); }
+  }
+  /** Câmeras recebidas: só enquanto a sala está na tela e a aba visível (igual ao modo do servidor próprio). */
+  function syncTrtcVideo() {
+    const T = V.trtc; if (!T) return;
+    const want = V.viewing && document.visibilityState !== "hidden";
+    const small = V.ent && V.ent.watchHQ === false;
+    for (const [id, u] of T.users) {
+      const on = want && u.main, playing = T.isPlaying(id, "main");
+      if (on && !playing) T.watch(id, "main", true, small).then(t => { if (V.trtc === T && t && T.isPlaying(id, "main")) { V.cams.set(id, t); render(); } }).catch(() => {});
+      else if (!on && playing) { T.watch(id, "main", false); if (V.cams.delete(id)) render(); }
+      else if (!u.main && V.cams.has(id)) V.cams.delete(id);
+    }
+  }
+  /** Câmera e tela no Tencent: o que o plano e a sala liberam (o Tencent recusaria do mesmo jeito). */
+  function trtcMediaOk(kind) {
+    const e = V.ent || {};
+    const why = V.afk ? (kind === "camera" ? "Na sala Ausente não dá para ligar a câmera." : "Na sala Ausente não dá para compartilhar a tela.")
+      : kind === "camera" && e.camera === false ? "A câmera não está liberada no seu plano."
+      : kind === "screen" && e.screen === false ? "Transmitir a tela não está liberado no seu plano."
+      : !V.ownTencent && e.canUseVyronTencent === false ? "Câmera e tela nesta sala usam o Tencent do VYRON, que é do Premium. No servidor do VYRON elas funcionam quando houver capacidade."
+      : "";
+    if (!why) return true;
+    A().toast(why);
+    if (e.plansOn && !V.afk && A().openPremium) setTimeout(() => A().openPremium(), 600);
+    return false;
+  }
+  function setMic(on) { return V.trtc ? V.trtc.setMic(on) : V.room.localParticipant.setMicrophoneEnabled(on); }
+  /** v6.16: o plano mudou no meio da sala do Tencent → passe novo; se câmera/tela mudaram, entra de novo (1–2 s). */
+  async function planChanged() {
+    if (!V.trtc || !V.channel || V.joining) return;
+    const ch = V.channel;
+    let r = null; try { r = await Api.get("/api/voice/channels/" + ch.id + "/trtc-key"); } catch (e) { return; }
+    if (!r || !r.ent || V.channel !== ch || !V.trtc) return;
+    const old = V.ent || {};
+    const changed = r.ent.camera !== old.camera || r.ent.screen !== old.screen || r.ent.canUseVyronTencent !== old.canUseVyronTencent;
+    V.ent = r.ent;
+    if (changed) { A().toast("Seu plano mudou: atualizando a sala...", true); await leave(true); await join(ch); }
+  }
+
+  async function leave(silent) {
+    if (!silent) clearResume();   // v6.14: saiu de propósito
+    V.leaving = true;
+    try { if (V.room) await V.room.disconnect(); } catch (e) {}
+    await cleanup(true);
+    if (!silent) A().toast("Você saiu da sala de voz.", true);
+  }
+
+  async function cleanup(notifyServer) {
+    const wasIn = !!V.channel;
+    // v6.16: sala do Tencent e a sala do som das telas
+    const T = V.trtc, sa = V.sa; V.trtc = null; V.sa = null; V.ownTencent = false; V.autoplayWarned = false;
+    if (sa) { try { await sa.close(); } catch (e) {} }
+    if (T) { try { await T.leave(); } catch (e) {} }
+    try { if (V.camPub && V.camPub.track) V.camPub.track.stop(); if (V.screenPub && V.screenPub.track) V.screenPub.track.stop(); if (V.screenAudioPub && V.screenAudioPub.track) V.screenAudioPub.track.stop(); } catch (e) {}
+    for (const sa of V.screenAudios.values()) sa.el.remove();
+    removePip(); closeNativePip(); PIP.closed = false;   // v6.6
+    if (window.VyMedia) VyMedia.keepAwake("voice", false);   // v6.8
+    if (idle) { idle.stop(); idle = null; }
+    V.camPub = V.screenPub = V.screenAudioPub = null; V.cams.clear(); V.screens.clear(); V.screenAudios.clear(); V.watching.clear(); V.focus = null; V.video = false;
+    try { if (V.room) V.room.disconnect(); } catch (e) {}
+    for (const el of V.audios.values()) el.remove();
+    V.audios.clear(); V.room = null; V.speaking.clear();
+    if (notifyServer && wasIn && A().rt) { try { await A().rt.invoke("VoiceLeave"); } catch (e) {} }
+    V.channel = null; V.joining = false;
+    dock();
+    if (V.viewing) { V.viewing = false; const S = A().S; const first = S.channels.find(c => c.type !== "Voice"); if (first && S.serverId) A().openChannel(first.id); }
+    A().loadVoice && A().loadVoice();
+  }
+
+  function pushState() {
+    if (!A().rt || !V.channel) return Promise.resolve();
+    return A().rt.invoke("VoiceUpdate", V.muted || V.deaf, V.deaf, !!V.camPub, !!V.screenPub).catch(() => {});
+  }
+
+  async function toggleMute() {
+    if (!V.room && !V.trtc) return;
+    if (V.muted && (V.afk || V.modMute)) { A().toast(V.afk ? "Na sala Ausente ninguém fala." : "Um moderador silenciou você nesta sala."); return; }   // v6.16
+    if (V.deaf) { if (V.modDeaf) { A().toast("Um moderador ensurdeceu você nesta sala."); return; } V.deaf = false; applyPlayback(); }
+    V.muted = !V.muted;
+    try { await setMic(!V.muted); } catch (e) { A().toast("Microfone: " + (e.message || e)); V.muted = true; }
+    await pushState(); render(); dock();
+  }
+  async function toggleDeaf() {
+    if (!V.room && !V.trtc) return;
+    if (V.deaf && V.modDeaf) { A().toast("Um moderador ensurdeceu você nesta sala."); return; }   // v6.16
+    V.deaf = !V.deaf;
+    applyPlayback();
+    try { await setMic(!V.deaf && !V.muted); } catch (e) {}
+    await pushState(); render(); dock();
+  }
+  function applyPlayback() {
+    if (V.trtc) for (const id of V.trtc.users.keys()) V.trtc.setVolume(id, V.deaf ? 0 : (V.volumes.get(id) ?? 100));   // v6.16
+    for (const [id, el] of V.audios) { el.muted = V.deaf; el.volume = Math.max(0, Math.min(1, (V.volumes.get(id) ?? 100) / 100)); }
+    for (const [id, sa] of V.screenAudios) { const s = V.screenVol.get(id) || { muted: false, v: 100 }; sa.el.muted = V.deaf || s.muted; sa.el.volume = Math.max(0, Math.min(1, s.v / 100)); }   // v5.11
+  }
+
+  // ── v5.10: câmera e tela no servidor próprio ────────────────
+  function onRemotePub(pub, p) {
+    const S = V.LK.Track.Source;
+    if (pub.source === S.ScreenShare) { if (!V.screens.has(p.identity)) V.screens.set(p.identity, null); try { pub.setSubscribed(V.watching.has(p.identity)); } catch (e) {} render(); }
+    else if (pub.source === S.ScreenShareAudio) { try { pub.setSubscribed(V.watching.has(p.identity)); } catch (e) {} }
+    else { try { if (!pub.isSubscribed) pub.setSubscribed(true); } catch (e) {} }
+  }
+  function notifyWatch(identity, on) {
+    const m = /^u(\d+)_/.exec(identity); if (!m || !A().rt) return;
+    A().rt.invoke("WatchScreen", +m[1], on).catch(() => {});
+  }
+  function setWatching(identity, on) {
+    if (on) V.watching.add(identity); else { V.watching.delete(identity); if (V.focus === "s:" + identity) V.focus = null; }
+    if (V.trtc) {   // v6.16: tela pelo Tencent; o som dela pela sala do som das telas
+      if (V.sa) V.sa.watch(identity, on);
+      if (on) watchTrtcScreen(identity);
+      else { V.trtc.watch(identity, "sub", false); if (V.screens.has(identity)) V.screens.set(identity, null); }
+      notifyWatch(identity, on); render(); return;
+    }
+    const p = V.room && V.room.remoteParticipants.get(identity);
+    const S = V.LK.Track.Source;
+    if (p) for (const pub of p.trackPublications.values()) if (pub.source === S.ScreenShare || pub.source === S.ScreenShareAudio) { try { pub.setSubscribed(on); } catch (e) {} }
+    if (!on && V.screens.has(identity)) V.screens.set(identity, null);
+    notifyWatch(identity, on); render();
+  }
+  async function toggleCamera() {
+    if (V.trtc) return toggleTrtcCamera();   // v6.16
+    const LK = V.LK; if (!V.room) return;
+    if (V.camPub) { const t = V.camPub.track; V.camPub = null; try { await V.room.localParticipant.unpublishTrack(t, true); } catch (e) {} }
+    else {
+      if (!(await videoOk("camera"))) return;
+      try {
+        const track = await LK.createLocalVideoTrack({ resolution: LK.VideoPresets.h720.resolution, facingMode: V.facing });   // v6.8
+        V.facing = VyMedia.facingOf(track.mediaStreamTrack) || V.facing;
+        V.camCount = (await VyMedia.cameras()).length;
+        V.camPub = await V.room.localParticipant.publishTrack(track, { source: LK.Track.Source.Camera, name: "camera", simulcast: true });
+      } catch (e) { V.camPub = null; if (e && e.name !== "NotAllowedError") A().toast("Não foi possível ligar a câmera: " + e.message); }
+    }
+    await pushState(); render();
+  }
+  /** v6.16: câmera no Tencent — a captura é nossa (720p, frente/traseira), o Tencent envia. */
+  function camConstraints(extra) { return { video: Object.assign({ width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, extra) }; }
+  async function toggleTrtcCamera() {
+    const T = V.trtc;
+    if (V.camPub) { V.camPub = null; await T.stopCamera(); }
+    else {
+      if (!trtcMediaOk("camera")) return;
+      let mst = null;
+      try {
+        mst = (await navigator.mediaDevices.getUserMedia(camConstraints({ facingMode: V.facing }))).getVideoTracks()[0];
+        V.facing = VyMedia.facingOf(mst) || V.facing;
+        V.camCount = (await VyMedia.cameras()).length;
+        const track = await T.startCamera(mst);
+        if (V.trtc !== T) { mst.stop(); return; }
+        V.camPub = { track };
+      } catch (e) { try { if (mst) mst.stop(); } catch (x) {} V.camPub = null; if (e && e.name !== "NotAllowedError") A().toast("Não foi possível ligar a câmera: " + (e.message || e)); }
+    }
+    await pushState(); render();
+  }
+  /** v6.8: troca a câmera (frente ↔ traseira no celular; a próxima webcam no PC) sem sair da sala. */
+  async function switchCamera() {
+    const t = V.camPub && V.camPub.track; if (!t) return;
+    if (V.trtc) {   // v6.16
+      try {
+        const cams = await VyMedia.cameras(), old = t.mediaStreamTrack;
+        let extra;
+        if (VyMedia.touch() || cams.length < 2) extra = { facingMode: V.facing === "environment" ? "user" : "environment" };
+        else { const cur = old.getSettings().deviceId; const i = cams.findIndex(c => c.deviceId === cur); extra = { deviceId: { exact: cams[(i + 1) % cams.length].deviceId } }; }
+        old.stop();   // no celular, duas câmeras ao mesmo tempo costumam falhar
+        const mst = (await navigator.mediaDevices.getUserMedia(camConstraints(extra))).getVideoTracks()[0];
+        V.camPub = { track: await V.trtc.replaceCamera(mst) };
+        V.facing = VyMedia.facingOf(mst) || (extra.facingMode || "user");
+        A().toast(V.facing === "environment" ? "Câmera traseira" : "Câmera da frente", true);
+      } catch (e) {
+        A().toast("Não foi possível trocar a câmera: " + (e.message || e));
+        if (V.trtc && t.mediaStreamTrack.readyState === "ended") { V.camPub = null; await V.trtc.stopCamera(); await pushState(); }
+      }
+      render(); return;
+    }
+    const res = V.LK.VideoPresets.h720.resolution;
+    try {
+      const cams = await VyMedia.cameras();
+      if (VyMedia.touch() || cams.length < 2) {
+        const next = V.facing === "environment" ? "user" : "environment";
+        await t.restartTrack({ facingMode: next, resolution: res });
+        V.facing = VyMedia.facingOf(t.mediaStreamTrack) || next;
+      } else {
+        const cur = t.mediaStreamTrack.getSettings().deviceId;
+        const i = cams.findIndex(c => c.deviceId === cur);
+        await t.restartTrack({ deviceId: cams[(i + 1) % cams.length].deviceId, resolution: res });
+        V.facing = VyMedia.facingOf(t.mediaStreamTrack) || "user";
+      }
+      A().toast(V.facing === "environment" ? "Câmera traseira" : "Câmera da frente", true);
+    } catch (e) { A().toast("Não foi possível trocar a câmera: " + (e.message || e)); }
+    render();
+  }
+  async function toggleScreen() {
+    const LK = V.LK; if (!V.room && !V.trtc) return;
+    if (V.screenPub) { await stopScreen(); return; }
+    if (!navigator.mediaDevices.getDisplayMedia) { A().toast("Este navegador não transmite a tela."); return; }
+    notice(null);
+    if (V.trtc && !trtcMediaOk("screen")) return;   // v6.16
+    if (!(await shareDialog())) return;   // v5.11: qualidade e som antes de começar
+    if (!V.trtc && !(await videoOk("screen"))) return;
+    const q = qOf(V.quality);
+    let media;
+    try { media = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: q.w, max: q.w }, height: { ideal: q.h, max: q.h }, frameRate: { ideal: q.fps, max: q.fps } }, audio: V.shareAudio, selfBrowserSurface: "exclude", surfaceSwitching: "include" }); }
+    catch (e) { if (e && e.name !== "NotAllowedError") A().toast("Não foi possível compartilhar a tela: " + e.message); return; }
+    const vt = media.getVideoTracks()[0], at = media.getAudioTracks()[0];
+    const game = V.mode === "game";   // v6.9: jogo = fluido; texto = nítido
+    const hint = game ? "motion" : "detail";
+    try { vt.contentHint = hint; } catch (e) {}
+    if (V.trtc) return startTrtcScreen(media, vt, at, q, game);   // v6.16
+    const sp =LK.ScreenSharePresets && LK.ScreenSharePresets.h720fps15;   // v6.0: camada menor para quem não tem "assistir em HD"
+    const base = { source: LK.Track.Source.ScreenShare, name: "screen", videoEncoding: { maxBitrate: q.kbps * 1000, maxFramerate: q.fps },
+                   degradationPreference: "maintain-resolution" };   // v6.15: Jogo também segura a resolução (com "manter quadros" o navegador ficava em 540p ou menos)
+    const simul = { simulcast: !!sp, screenShareSimulcastLayers: sp ? [sp] : undefined };
+    const vp8 = Object.assign({}, base, simul, { videoCodec: "vp8" });
+    const h264 = Object.assign({}, base, simul, { videoCodec: "h264" });   // v6.10: jogo em H.264 quando a placa de vídeo codifica
+    const vp9 = Object.assign({}, base, { videoCodec: "vp9", backupCodec: { codec: "vp8" } });   // v6.9: texto em VP9; sem VP9 → cópia em VP8
+    const tries = game ? ((await hwH264(q)) ? [h264, vp8] : [vp8]) : [vp9, vp8];
+    try {
+      V.screenPub = null; V.screenCodec = "";
+      let err = null;
+      for (const o of tries) { try { V.screenPub = await V.room.localParticipant.publishTrack(vt, o); V.screenCodec = o.videoCodec; break; } catch (e) { err = e; } }
+      if (!V.screenPub) throw err || new Error("codec indisponível");
+      V.liveQ = q.id;
+      try { vt.contentHint = hint; } catch (e) {}   // a biblioteca troca para "motion" com VP9; texto volta a "detail"
+      // som da aba/janela/tela (o navegador pergunta "compartilhar áudio")
+      if (at) V.screenAudioPub = await V.room.localParticipant.publishTrack(at, { source: LK.Track.Source.ScreenShareAudio, name: "screen-audio", dtx: false, red: false, forceStereo: true, audioPreset: { maxBitrate: 96000 } });
+    } catch (e) { media.getTracks().forEach(t => t.stop()); V.screenPub = null; A().toast("Não foi possível transmitir a tela: " + e.message); await pushState(); render(); return; }
+    const pub = V.screenPub;
+    V.screenPaused = false;
+    // v6.9: a captura acabou sem você clicar em "Parar" (janela fechada, aba fechada...) → oferece transmitir de novo
+    vt.onended = () => { const was = V.screenPub === pub; stopScreen(); if (was) notice("A transmissão da sua tela parou.", "Transmitir de novo", toggleScreen); };
+    watchStall(vt, pub);
+    watchLoad(pub);   // v6.10
+    let surface = ""; try { surface = vt.getSettings().displaySurface || ""; } catch (e) {}
+    if (surface === "window") A().toast("Dica: se minimizar a janela transmitida, a imagem pausa para todos. Para nunca pausar, transmita a tela inteira ou uma aba.");
+    await pushState(); render();
+  }
+  /** v6.16: sua tela no Tencent (como a "segunda imagem", igual ao app); o som vai pela sala do som das telas. */
+  async function startTrtcScreen(media, vt, at, q, game) {
+    const T = V.trtc;
+    try {
+      const track = await T.startScreen(vt, q, game, at && !V.sa ? at : null);
+      if (V.trtc !== T) { media.getTracks().forEach(t => t.stop()); return; }
+      V.screenPub = { track }; V.screenAudioPub = null; V.liveQ = q.id; V.screenCodec = "";
+      if (at && V.sa) {
+        try { V.screenAudioPub = await V.sa.publish(at); }
+        catch (e) { A().toast("O som da tela não pôde ser enviado: " + (e.message || e)); }
+      } else if (at) {
+        // sem a sala do som das telas: o som foi junto pelo Tencent (liga/desliga pelo próprio Tencent)
+        const st = { isMuted: false, track: { stop: () => at.stop() } };
+        st.mute = async () => { await T.trtc.updateScreenShare({ muteSystemAudio: true }); st.isMuted = true; };
+        st.unmute = async () => { await T.trtc.updateScreenShare({ muteSystemAudio: false }); st.isMuted = false; };
+        V.screenAudioPub = st;
+      }
+    } catch (e) { media.getTracks().forEach(t => t.stop()); V.screenPub = null; A().toast("Não foi possível transmitir a tela: " + (e.message || e)); await pushState(); render(); return; }
+    const pub = V.screenPub;
+    V.screenPaused = false;
+    vt.onended = () => { const was = V.screenPub === pub; stopScreen(); if (was) notice("A transmissão da sua tela parou.", "Transmitir de novo", toggleScreen); };
+    let surface = ""; try { surface = vt.getSettings().displaySurface || ""; } catch (e) {}
+    if (surface === "window") A().toast("Dica: se minimizar a janela transmitida, a imagem pausa para todos. Para nunca pausar, transmita a tela inteira ou uma aba.");
+    await pushState(); render();
+  }
+  /** v6.10: a placa de vídeo codifica H.264 nesse tamanho? ("powerEfficient" = hardware: NVENC, AMF, Quick Sync). Na dúvida, não. */
+  async function hwH264(q) {
+    try {
+      const caps = window.RTCRtpSender && RTCRtpSender.getCapabilities && RTCRtpSender.getCapabilities("video");
+      if (!caps || !caps.codecs.some(c => /h264/i.test(c.mimeType))) return false;
+      if (!navigator.mediaCapabilities || !navigator.mediaCapabilities.encodingInfo) return false;
+      const r = await navigator.mediaCapabilities.encodingInfo({ type: "webrtc", video: { contentType: "video/H264", width: q.w, height: q.h, bitrate: q.kbps * 1000, framerate: q.fps } });
+      return !!(r && r.supported && r.powerEfficient);
+    } catch (e) { return false; }
+  }
+  /**
+   * v6.10: o PC não dá conta de codificar ("limitado pelo processador" e os quadros caem) por ~9 s seguidos:
+   * em 60 fps desce para 30 fps sozinho (só nesta transmissão) e avisa; em 30 fps só avisa uma vez.
+   */
+  /** v6.15: o que está saindo de verdade (resolução e quadros medidos), com o motivo quando algo segura. */
+  function outText(top) {
+    if (!top || !top.frameWidth) return "";
+    const why = top.qualityLimitationReason === "bandwidth" ? " • limitado pela internet" : top.qualityLimitationReason === "cpu" ? " • limitado pelo PC" : "";
+    return "Saindo: " + top.frameWidth + "×" + top.frameHeight + " • " + Math.round(top.framesPerSecond || 0) + " fps" + why;
+  }
+  function watchLoad(pub) {
+    let bad = 0, warned = false;
+    const iv = setInterval(async () => {
+      if (V.screenPub !== pub) { clearInterval(iv); return; }
+      const s = pub.track && pub.track.sender; if (!s || V.screenPaused) return;
+      let top = null;
+      try { (await s.getStats()).forEach(r => { if (r.type === "outbound-rtp" && (r.kind === "video" || r.mediaType === "video") && (!top || (r.frameWidth || 0) > (top.frameWidth || 0))) top = r; }); } catch (e) { return; }
+      if (!top) return;
+      V.outq = outText(top);   // v6.15: mostrado no bloco da sua tela
+      { const o = document.querySelector('.vtile[data-screen="me"] .outq'); if (o) o.textContent = V.outq; }
+      const cur = qOf(V.liveQ || V.quality), fps = top.framesPerSecond || 0;
+      if (top.qualityLimitationReason === "cpu" && fps < cur.fps * 0.75) bad++; else bad = Math.max(0, bad - 1);
+      if (bad < 3) return;
+      bad = 0;
+      const down = cur.fps >= 60 && QUALITIES.find(x => x.id === cur.id.replace("60", "30"));
+      if (down) { await setQuality(down.id, true); A().toast("Seu PC não está dando conta de " + cur.label + ": a transmissão foi para " + down.label + "."); render(); return; }
+      if (!warned) { warned = true; A().toast("Seu PC está no limite para transmitir (" + Math.round(fps) + " fps). Feche programas pesados ou escolha uma qualidade menor."); }
+    }, 3000);
+  }
+  /** v6.9: a captura parou de mandar imagem (janela minimizada, programa travado) → quem assiste vê "tela pausada". */
+  function watchStall(vt, pub) {
+    let timer = 0;
+    vt.onmute = () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        if (!vt.muted || V.screenPub !== pub) return;
+        try { await pub.mute(); } catch (e) {}
+        V.screenPaused = true; render();
+      }, 1500);
+    };
+    vt.onunmute = async () => {
+      clearTimeout(timer);
+      if (V.screenPub !== pub || !V.screenPaused) return;
+      try { await pub.unmute(); } catch (e) {}
+      V.screenPaused = false; render();
+    };
+  }
+  /** v6.9: aviso com botão no topo da sala (o clique libera escolher a tela de novo). null = esconde. */
+  let noticeTimer = 0;
+  function notice(text, btn, fn) {
+    clearTimeout(noticeTimer);
+    const el = $("#vStatus"); if (!el) return;
+    if (!text) { if (el.querySelector(".vnotice")) el.textContent = ""; return; }
+    el.innerHTML = '<span class="vnotice"><span>' + esc(text) + '</span><button>' + esc(btn) + '</button><button class="x" title="Fechar">✕</button></span>';
+    el.querySelector(".vnotice button:not(.x)").onclick = () => { notice(null); fn(); };
+    el.querySelector(".vnotice .x").onclick = () => notice(null);
+    noticeTimer = setTimeout(() => notice(null), 20000);
+  }
+  /**
+   * v6.9: qualidade de cada vídeo que você recebe. Tela: a melhor (a menor sem "assistir em HD").
+   * Câmeras: a melhor em tela grande ou com poucas; média com muitas; baixa na miniatura.
+   */
+  const vq = new WeakMap();
+  function syncVideoQuality(focusKey) {
+    if (V.trtc) { syncTrtcVideo(); return; }   // v6.16
+    if (!V.room || !V.video || !V.LK.VideoQuality) return;
+    const VQ = V.LK.VideoQuality, S = V.LK.Track.Source, vids = [];
+    for (const p of V.room.remoteParticipants.values()) for (const pub of (p.videoTrackPublications ? p.videoTrackPublications.values() : [])) if (pub.isSubscribed) vids.push([p, pub]);
+    const cams = vids.filter(([, pub]) => pub.source !== S.ScreenShare).length;
+    const mini = !V.viewing;
+    for (const [p, pub] of vids) {
+      const screen = pub.source === S.ScreenShare;
+      let q = VQ.HIGH;
+      const svc = screen && isVp9(pub), free = !!(V.ent && V.ent.watchHQ === false);
+      if (free) q = svc ? VQ.HIGH : VQ.LOW;   // v6.20: VP9 (modo Texto) — ver isVp9()
+      else if (!screen && mini) q = VQ.LOW;
+      if (svc && typeof pub.setVideoFPS === "function" && vfps.get(pub) !== (free ? 15 : 60)) { vfps.set(pub, free ? 15 : 60); try { pub.setVideoFPS(free ? 15 : 60); } catch (e) {} }
+      else if (!screen && focusKey !== "p:" + p.identity && cams > 2) q = VQ.MEDIUM;
+      // v6.10: câmera que não aparece (sala em miniatura, aba escondida) não é recebida nem desenhada — continua assinada e volta na hora.
+      // A tela que você assiste nunca para por isso.
+      if (!screen && pub.setEnabled) { const on = !mini && document.visibilityState !== "hidden"; if (pub.isEnabled !== on) { try { pub.setEnabled(on); } catch (e) {} } }
+      if (vq.get(pub) === q) continue;
+      vq.set(pub, q);
+      try { pub.setVideoQuality(q); } catch (e) {}
+    }
+  }
+  document.addEventListener("visibilitychange", () => syncVideoQuality(V.focus === "grid" ? "" : V.focus || ""));
+  const vfps = new WeakMap();
+  /**
+   * v6.20: a tela em VP9 (modo "Texto e código") vai em camadas de resolução inteira, 1/2 e 1/4 — sem "assistir em alta",
+   * a camada baixa de uma tela 1080p chegava em ~270p (ilegível). Agora vem a resolução inteira limitada a 15 quadros por
+   * segundo (o mesmo combinado da camada baixa das outras telas: 720p a 15 fps).
+   */
+  function isVp9(pub) { const m = String((pub && (pub.mimeType || (pub.trackInfo && pub.trackInfo.mimeType))) || "").toLowerCase(); return m.includes("vp9") || m.includes("av1"); }
+
+  // ── v6.20: o que está chegando de verdade de cada tela que você assiste (a cada 2 s), com o motivo quando piora ──
+  const nf = n => n.toFixed(1).replace(".", ",");
+  function inqHtml(id) {
+    const i = V.inq.get(id) || { text: "", tip: "", bad: false };
+    return '<span class="inq' + (i.bad ? " bad" : "") + '" title="' + esc(i.tip) + '">' + esc(i.text) + "</span>";
+  }
+  function inqText(w, h, fps, mbps, why) { return "Chegando: " + w + "×" + h + " • " + fps + " fps • " + nf(Math.max(0, mbps)) + " Mbps" + (why ? " • " + why : ""); }
+  function inqHint(why) {
+    return why.startsWith("a sua") ? "\n\nUse cabo no lugar do Wi-Fi e pause downloads em outros aparelhos."
+      : why.startsWith("reduzido") ? "\n\nO servidor mandou uma qualidade menor porque a sua internet (ou a de quem transmite) não aguentou a maior." : "";
+  }
+  async function recvLk(id) {
+    const S = V.LK && V.LK.Track.Source, rp = V.room && V.room.remoteParticipants.get(id);
+    const pub = rp && S && rp.getTrackPublication ? rp.getTrackPublication(S.ScreenShare) : null;
+    const rc = pub && pub.track && pub.track.receiver;
+    if (!rc || typeof rc.getStats !== "function") return null;
+    let r = null; const codecs = new Map();
+    try { (await rc.getStats()).forEach(x => { if (x.type === "inbound-rtp" && (x.kind === "video" || x.mediaType === "video")) r = x; else if (x.type === "codec") codecs.set(x.id, x); }); } catch (e) { return null; }
+    if (!r || !r.frameWidth) return null;
+    const now = performance.now(), last = V.inPrev.get(id);
+    V.inPrev.set(id, { t: now, b: r.bytesReceived || 0, lost: r.packetsLost || 0, got: r.packetsReceived || 0 });
+    if (!last || now <= last.t) return null;
+    const mbps = ((r.bytesReceived || 0) - last.b) * 8 / ((now - last.t) * 1000);
+    const dl = Math.max(0, (r.packetsLost || 0) - last.lost), dg = Math.max(0, (r.packetsReceived || 0) - last.got);
+    const loss = dl + dg > 0 ? dl * 100 / (dl + dg) : 0;
+    const dim = pub.dimensions || {}, sentW = dim.width || 0, sentH = dim.height || 0;
+    const free = !!(V.ent && V.ent.watchHQ === false), smaller = sentW > 0 && r.frameWidth < sentW * 0.9;
+    const why = loss >= 3 ? "a sua internet está perdendo " + Math.round(loss) + "% dos pacotes"
+      : free && (smaller || isVp9(pub)) ? "plano grátis (💎 Premium assiste em alta)"
+      : smaller ? "reduzido para caber na internet (a sua ou a de quem transmite)" : "";
+    const c = codecs.get(r.codecId), codec = c && c.mimeType ? c.mimeType.split("/")[1] : "";
+    return { text: inqText(r.frameWidth, r.frameHeight, Math.round(r.framesPerSecond || 0), mbps, why), bad: !!why,
+      tip: (why ? "⚠ " + why[0].toUpperCase() + why.slice(1) + "\n\n" : "") + "O que está chegando de verdade para você" + (sentW ? "\nEnviado: " + sentW + "×" + sentH : "") + (codec ? " • " + codec.toUpperCase() : "") +
+        "\nPerda: " + nf(loss) + "% • variação: " + Math.round((r.jitter || 0) * 1000) + " ms" + inqHint(why) };
+  }
+  function recvTrtc(id) {
+    const st = V.trtc && V.trtc.recvStats ? V.trtc.recvStats(id) : null;
+    if (!st) return null;
+    const why = st.downLoss >= 5 ? "a sua internet está perdendo " + Math.round(st.downLoss) + "% dos pacotes" : "";
+    return { text: inqText(st.w, st.h, st.fps, st.kbps / 1000, why), bad: !!why, tip: (why ? "⚠ " + why[0].toUpperCase() + why.slice(1) + "\n\n" : "") + "O que está chegando de verdade para você (Tencent)\nPerda: " + st.downLoss + "%" + inqHint(why) };
+  }
+  setInterval(async () => {
+    if ((!V.room && !V.trtc) || !V.watching.size) { if (V.inq.size) { V.inq.clear(); V.inPrev.clear(); } return; }
+    for (const id of [...V.inq.keys()]) if (!V.watching.has(id)) { V.inq.delete(id); V.inPrev.delete(id); }
+    for (const id of V.watching) {
+      const info = V.trtc ? recvTrtc(id) : await recvLk(id);
+      if (!info) continue;
+      V.inq.set(id, info);
+      const el = document.querySelector('.vtile[data-screen="' + CSS.escape(id) + '"] .inq');
+      if (el) { el.textContent = info.text; el.title = info.tip; el.classList.toggle("bad", info.bad); }
+    }
+  }, 2000);
+  /** v5.11: VPS no limite → câmera e tela não rodam no servidor próprio agora (no app, a sala vai para o Tencent). */
+  async function videoOk(kind) {
+    try {
+      const r = await Api.get("/api/voice/channels/" + V.channel.id + "/video-ok" + (kind ? "?kind=" + kind : ""));
+      if (r && r.ok === false) {
+        A().toast((r.reason || "O servidor de vídeo está cheio agora") + (r.upgrade ? ". Com o 💎 Premium dá para transmitir mesmo assim (pelo app)." : ". Tente de novo em alguns minutos ou use o app para Windows."));
+        if (r.upgrade && A().openPremium) setTimeout(() => A().openPremium(), 600);
+        return false;
+      }
+    } catch (e) {}
+    return true;
+  }
+  function shareDialog() {
+    return new Promise(res => {
+      const html = '<p class="muted">Depois o navegador pergunta qual tela, janela ou aba.</p><div class="qlist">' +
+        QUALITIES.map(q => { const lock = V.ent && QUALITIES.findIndex(x => x.id === V.ent.maxQuality) >= 0 && QUALITIES.indexOf(q) > QUALITIES.findIndex(x => x.id === V.ent.maxQuality);
+          return '<label class="qopt' + (lock ? " locked" : "") + '"><input type="radio" name="sq" value="' + q.id + '"' + (q.id === V.quality ? " checked" : "") + (lock ? " disabled" : "") + '><span><b>' + esc(q.label) + (lock ? " 💎" : "") + "</b><small>" + esc(lock ? "no Premium" : q.hint) + "</small></span></label>"; }).join("") + "</div>" +
+        '<div class="smode"><label><input type="radio" name="smode" value="text"' + (V.mode !== "game" ? " checked" : "") + '><span><b>Texto e código</b><small>imagem sempre nítida</small></span></label>' +
+        '<label><input type="radio" name="smode" value="game"' + (V.mode === "game" ? " checked" : "") + '><span><b>Jogo e vídeo</b><small>movimento mais fluido</small></span></label></div>' +
+        '<label class="check" style="margin-top:10px"><input type="checkbox" id="sqAudio"' + (V.shareAudio ? " checked" : "") + '> Transmitir o som (o navegador mostra a opção "compartilhar áudio")</label>';
+      A().modal("Transmitir a tela", html, [{ text: "Cancelar", cls: "link", onClick: () => res(false) },
+        { text: "Transmitir", cls: "primary", onClick: back => { const s = back.querySelector("input[name=sq]:checked"); if (s) V.quality = s.value; V.shareAudio = back.querySelector("#sqAudio").checked; const m = back.querySelector("input[name=smode]:checked"); if (m) V.mode = m.value; savePrefs(); res(true); } }]);
+    });
+  }
+  /** v6.10: limite de envio e de quadros na camada mais alta; as menores só não passam dos quadros escolhidos. */
+  async function setTopEncoding(sender, q) {
+    if (!sender) return;
+    const p = sender.getParameters(); const e = p.encodings || [];
+    if (!e.length) return;
+    e[e.length - 1].maxBitrate = q.kbps * 1000;
+    e.forEach((x, i) => { x.maxFramerate = i === e.length - 1 ? q.fps : Math.min(x.maxFramerate || q.fps, q.fps); });
+    await sender.setParameters(p);
+  }
+  async function setQuality(id, temp) {   // v6.10: temp = só nesta transmissão (o PC não deu conta), não vira a sua qualidade padrão
+    if (!temp) { V.quality = id; savePrefs(); }
+    V.liveQ = id;
+    const q = qOf(id), pub = V.screenPub;
+    if (!pub || !pub.track) return;
+    try { await pub.track.mediaStreamTrack.applyConstraints({ width: { ideal: q.w, max: q.w }, height: { ideal: q.h, max: q.h }, frameRate: { ideal: q.fps, max: q.fps } }); } catch (e) {}
+    try { await setTopEncoding(pub.track.sender, q); } catch (e) {}   // v6.10: com várias camadas, a [0] é a MENOR — o limite vai na maior
+    if (V.trtc) await V.trtc.updateScreen(q);   // v6.16
+    if (!temp) A().toast("Qualidade: " + q.label, true);
+  }
+  async function toggleMyScreenAudio() {
+    const pub = V.screenAudioPub;
+    if (!pub) { A().toast("Para mandar o som, pare e transmita de novo marcando \"compartilhar áudio\" no navegador."); return; }
+    try { if (pub.isMuted) await pub.unmute(); else await pub.mute(); } catch (e) {}
+    render();
+  }
+
+  async function stopScreen() {
+    const pub = V.screenPub, apub = V.screenAudioPub; V.screenPub = V.screenAudioPub = null; V.screenPaused = false; V.liveQ = null; V.outq = "";
+    try { if (pub && pub.track) { const m = pub.track.mediaStreamTrack; m.onended = m.onmute = m.onunmute = null; } } catch (e) {}
+    if (V.focus === "me") V.focus = null;
+    if (V.trtc) {   // v6.16
+      if (V.sa && apub && V.sa.pub === apub) await V.sa.unpublish();
+      try { if (apub && apub.track) apub.track.stop(); } catch (e) {}
+      await V.trtc.stopScreen();
+      await pushState(); render(); return;
+    }
+    try { if (pub && pub.track) await V.room.localParticipant.unpublishTrack(pub.track, true); } catch (e) {}
+    try { if (apub && apub.track) await V.room.localParticipant.unpublishTrack(apub.track, true); } catch (e) {}
+    await pushState(); render();
+  }
+
+  // ── tela da sala ───────────────────────────────────────────
+  function show(msg) {
+    const app = A(), main = $("#main"); if (!main || !V.channel) return;
+    V.viewing = true; removePip();   // v6.6
+    if (app.S.channelId && app.rt) app.rt.invoke("LeaveChannel", app.S.channelId).catch(() => {});
+    app.S.channelId = null; app.renderSidebar();
+    const vid = V.video || A().S.limits.videoOnOwnServer;
+    main.innerHTML = '<div class="main-head"><button class="icon-btn menu-toggle" data-act="toggleSide">☰</button><span class="ico">🔊</span><span class="t">' + esc(V.channel.name) + '</span><span class="sp"></span><span class="muted small">' + (V.trtc ? "Voz e vídeo (Tencent)" : vid ? "Voz e vídeo" : "Sala só de áudio") + '</span></div>' +
+      '<div class="voice-view" id="vView"><div class="voice-status" id="vStatus">' + esc(msg || "") + '</div><div class="voice-grid" id="vGrid"></div><div class="voice-bar">' +
+      '<button class="vbtn" id="vMic" title="Silenciar">🎙️</button><button class="vbtn" id="vDeaf" title="Ensurdecer">🎧</button>' +
+      (vid ? '<button class="vbtn" id="vCam" title="Ligar câmera"' + (V.ent && V.ent.camera === false ? ' disabled title="Câmera no Premium 💎"' : "") + '>📷</button>' +
+             (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && !VyMedia.touch() ? '<button class="vbtn" id="vScr" title="Compartilhar tela"' + (V.ent && V.ent.screen === false ? ' disabled title="Tela no Premium 💎"' : "") + '>🖥️</button>' : "")   // v6.8: celular não transmite a tela
+           : '<button class="vbtn" disabled title="Câmera e tela: use o app para Windows">📷</button><button class="vbtn" disabled title="Câmera e tela: use o app para Windows">🖥️</button>') +
+      '<button class="vbtn" id="vFlip" title="Trocar câmera (frente/traseira)" hidden>🔄</button>' +
+      '<button class="vbtn" id="vGridBtn" title="Ver todos (grade)" hidden>⊞</button>' +
+      (VyMedia.canFullscreen() ? '<button class="vbtn" id="vFull" title="Tela cheia">⛶</button>' : "") +
+      '<button class="vbtn hang" id="vLeave" title="Sair da sala">📞</button></div></div>';
+    $("#vMic").onclick = toggleMute; $("#vDeaf").onclick = toggleDeaf; $("#vLeave").onclick = () => leave(false);
+    if ($("#vCam")) $("#vCam").onclick = toggleCamera;
+    if ($("#vScr")) $("#vScr").onclick = toggleScreen;
+    // v6.8: trocar câmera, voltar à grade, tela cheia e controles que somem sozinhos no celular
+    $("#vFlip").onclick = switchCamera;
+    $("#vGridBtn").onclick = () => { V.focus = "grid"; V.fill = false; render(); };
+    if ($("#vFull")) $("#vFull").onclick = async () => { const on = await VyMedia.toggleFullscreen($("#vView")); $("#vFull").classList.toggle("on", on); };
+    idle = VyMedia.autoHide($("#vView"), 3500);
+    $("#vView").addEventListener("pointerdown", e => { if ($("#vView").classList.contains("immersive") && !e.target.closest(".vmain")) idle.poke(); });
+    $("#vView").addEventListener("pointermove", e => { if (e.pointerType === "mouse" && $("#vView").classList.contains("immersive")) idle.poke(); });
+    render();
+  }
+  function status(t) { const el = $("#vStatus"); if (el) el.textContent = t || ""; }
+  function people() {
+    const list = [];
+    const me = A().S.me;
+    if (V.trtc) {   // v6.16: quem está na sala do Tencent (identidade "u{id}_nome", igual no app)
+      list.push({ id: V.trtc.identity, name: me.displayName + " (você)", uid: me.id, avatar: me.avatarUrl, muted: V.muted || V.deaf, local: true });
+      for (const [id, u] of V.trtc.users) {
+        const m = /^u(\d+)_(.*)$/.exec(id); if (!m) continue;   // gravação/robôs do Tencent não aparecem
+        const uid = +m[1], mem = A().S.members.find(x => x.userId === uid);
+        list.push({ id, name: (mem && mem.displayName) || m[2] || id, uid, avatar: mem ? mem.avatarUrl : "", muted: !u.audio, local: false });
+      }
+      return list;
+    }
+    if (!V.room) return list;
+    list.push({ id: V.room.localParticipant.identity, name: me.displayName + " (você)", uid: me.id, avatar: me.avatarUrl, muted: V.muted || V.deaf, local: true });
+    for (const p of V.room.remoteParticipants.values()) {
+      const m = /^u(\d+)_/.exec(p.identity); const uid = m ? +m[1] : 0;
+      const mem = A().S.members.find(x => x.userId === uid);
+      let muted = true;
+      for (const pub of p.audioTrackPublications.values()) if (!pub.isMuted) muted = false;
+      list.push({ id: p.identity, name: p.name || (mem && mem.displayName) || p.identity, uid, avatar: mem ? mem.avatarUrl : "", muted, local: false });
+    }
+    return list;
+  }
+  function render() {
+    const grid = $("#vGrid");
+    const mic = $("#vMic"), deaf = $("#vDeaf");
+    if (mic) { mic.classList.toggle("off", V.muted || V.deaf); mic.title = V.muted ? "Ativar microfone" : "Silenciar"; }
+    if (deaf) { deaf.classList.toggle("off", V.deaf); deaf.title = V.deaf ? "Voltar a ouvir" : "Ensurdecer"; }
+    const cam = $("#vCam"), scr = $("#vScr");
+    if (cam) { cam.classList.toggle("on", !!V.camPub); cam.title = V.camPub ? "Desligar câmera" : "Ligar câmera"; }
+    if (scr) { scr.classList.toggle("on", !!V.screenPub); scr.title = V.screenPub ? "Parar transmissão" : "Compartilhar tela"; }
+    updatePip();   // v6.6: miniatura da tela quando você não está olhando a sala
+    if (!grid) { syncVideoQuality(""); return; }
+    // v5.10: solta os vídeos antes de redesenhar (cada desenho cria os elementos de novo).
+    // v6.6: só os da grade — a miniatura e a janela flutuante têm os seus.
+    const old = [...grid.querySelectorAll("video")];
+    const tracks = [...V.cams.values(), ...V.screens.values(), V.camPub && V.camPub.track, V.screenPub && V.screenPub.track].filter(Boolean);
+    for (const t of tracks) for (const el of old) { try { t.detach(el); } catch (e) {} }
+    const list = people();
+    const nameOf = id => { const x = list.find(p => p.id === id); return x ? x.name : id; };
+    // v6.8: cada bloco tem uma chave ("me", "s:ID" tela, "p:ID" pessoa) — o que está em foco ocupa a tela, o resto vira uma faixa
+    const tiles = [];
+    if (V.screenPub) {
+      const aon = V.screenAudioPub && !V.screenAudioPub.isMuted;
+      tiles.push({ key: "me", video: true, remote: false, html: '<div class="vtile screen" data-screen="me"><span class="live">AO VIVO</span><span class="outq" title="O que está saindo de verdade">' + esc(V.outq || "") + '</span><span class="vn">Sua tela</span><button class="vx" data-stop="1">Parar transmissão</button>' +
+        (V.screenPaused ? '<div class="paused"><b>⏸ Tela pausada</b><small>Ninguém está vendo imagem nova: a janela transmitida foi minimizada ou parou de desenhar.</small></div>' : "") +
+        '<div class="vctl"><button class="' + (aon ? "" : "off") + '" data-myaudio="1" title="' + (aon ? "Parar de mandar o som" : "Mandar o som") + '">' + (V.screenAudioPub ? (aon ? "🔊 Som ligado" : "🔇 Som desligado") : "🔇 Sem som") + "</button>" +
+        '<select data-q="1" title="Qualidade">' + QUALITIES.filter(q => !qLocked(q)).map(q => '<option value="' + q.id + '"' + (q.id === (V.liveQ || V.quality) ? " selected" : "") + ">" + esc(q.label) + "</option>").join("") + "</select></div></div>" });
+    }
+    const S = V.LK && V.LK.Track.Source;
+    for (const [id, track] of V.screens) {
+      const w = V.watching.has(id);
+      const rp = V.room && V.room.remoteParticipants.get(id), spub = rp && S && rp.getTrackPublication ? rp.getTrackPublication(S.ScreenShare) : null;
+      const paused = w && spub && spub.isMuted ? '<div class="paused"><b>⏸ Tela pausada</b><small>' + esc(nameOf(id)) + ' minimizou a janela transmitida ou ela parou de desenhar. A imagem volta sozinha.</small></div>' : "";
+      tiles.push({ key: "s:" + id, video: w && !!track, remote: true, screen: true, html: '<div class="vtile screen" data-screen="' + esc(id) + '"><span class="live">AO VIVO</span>' + (w ? inqHtml(id) : "") + '<span class="vn">Tela de ' + esc(nameOf(id)) + '</span>' +
+        (w ? paused + '<button class="vx" data-unwatch="' + esc(id) + '">Parar de assistir</button>' + screenCtl(id) : '<div class="watch"><span>' + esc(nameOf(id)) + ' está transmitindo</span><button class="btn primary" data-watch="' + esc(id) + '">Assistir</button></div>') + "</div>" });
+    }
+    for (const p of list) {
+      const hasVid = p.local ? !!(V.camPub && V.camPub.track) : !!V.cams.get(p.id);
+      tiles.push({ key: "p:" + p.id, video: hasVid, remote: !p.local, html: '<div class="vtile' + (V.speaking.has(p.id) ? " speaking" : "") + '" data-id="' + esc(p.id) + '">' + A().avatar(p.uid, p.name, p.avatar) +
+        '<span class="vn">' + esc(p.name) + '</span>' + (p.muted ? '<span class="vm" title="Microfone desligado">🔇</span>' : "") +
+        (p.local ? "" : '<input type="range" min="0" max="100" value="' + (V.volumes.get(p.id) ?? 100) + '" title="Volume de ' + esc(p.name) + '">') + "</div>" });
+    }
+    const mobile = VyMedia.mobile();
+    let fk = V.focus === "grid" ? null : V.focus;
+    if (fk && !tiles.some(t => t.key === fk)) { fk = null; if (V.focus !== "grid") V.focus = null; }
+    // no celular, o primeiro vídeo de outra pessoa (tela antes de câmera) ocupa a tela sozinho
+    if (!fk && mobile && V.focus !== "grid") { const auto = tiles.find(t => t.video && t.remote && t.screen) || tiles.find(t => t.video && t.remote); if (auto) fk = auto.key; }
+    const mark = (t, focused) => t.html.replace('<div class="vtile', '<div data-key="' + esc(t.key) + '" class="vtile' + (focused ? " focused" + (V.fill ? " fill" : "") : ""));
+    const html = fk ? '<div class="vmain">' + mark(tiles.find(t => t.key === fk), true) + '</div><div class="vstrip">' + tiles.filter(t => t.key !== fk).map(t => mark(t, false)).join("") + "</div>"
+                    : tiles.map(t => mark(t, false)).join("");
+    if (V.trtc) V.trtc.park();   // v6.16: os quadros do Tencent não somem com o desenho
+    grid.innerHTML = html;
+    const vv = $("#vView");
+    if (vv) {
+      vv.classList.toggle("focus", !!fk);
+      const imm = !!fk && mobile;
+      if (imm && !vv.classList.contains("immersive") && idle) idle.poke();
+      if (!imm && idle) idle.stop();
+      vv.classList.toggle("immersive", imm);
+    }
+    syncVideoQuality(fk);   // v6.9
+    const flip = $("#vFlip"); if (flip) flip.hidden = !(V.camPub && (V.camCount > 1 || VyMedia.touch()));
+    const gb = $("#vGridBtn"); if (gb) gb.hidden = !fk;
+    const putVideo = (tile, track, mirror) => { if (!tile || !track) return; const el = track.attach(); el.muted = true; el.playsInline = true; el.autoplay = true; if (mirror) el.style.transform = "scaleX(-1)"; tile.insertBefore(el, tile.firstChild); tile.classList.add("has-video"); };
+    const me = V.trtc ? V.trtc.identity : V.room && V.room.localParticipant.identity;
+    if (V.camPub && V.camPub.track) putVideo(grid.querySelector('.vtile[data-id="' + CSS.escape(me) + '"]'), V.camPub.track, V.facing !== "environment");   // v6.8: traseira não espelha
+    for (const [id, t] of V.cams) putVideo(grid.querySelector('.vtile[data-id="' + CSS.escape(id) + '"]'), t);
+    if (V.screenPub && V.screenPub.track) putVideo(grid.querySelector('.vtile[data-screen="me"]'), V.screenPub.track);
+    for (const [id, t] of V.screens) if (V.watching.has(id)) putVideo(grid.querySelector('.vtile[data-screen="' + CSS.escape(id) + '"]'), t);
+    grid.querySelectorAll("[data-watch]").forEach(b => b.onclick = e => { e.stopPropagation(); setWatching(b.dataset.watch, true); });
+    grid.querySelectorAll("[data-npip]").forEach(b => b.onclick = e => { e.stopPropagation(); nativePip(b.dataset.npip); });   // v6.6
+    grid.querySelectorAll("[data-unwatch]").forEach(b => b.onclick = e => { e.stopPropagation(); setWatching(b.dataset.unwatch, false); });
+    grid.querySelectorAll("[data-stop]").forEach(b => b.onclick = e => { e.stopPropagation(); stopScreen(); });
+    // v5.11: som e qualidade da sua tela; silenciar/volume do som da tela de quem você assiste
+    grid.querySelectorAll("[data-myaudio]").forEach(b => b.onclick = e => { e.stopPropagation(); toggleMyScreenAudio(); });
+    grid.querySelectorAll("select[data-q]").forEach(s => { s.onchange = () => setQuality(s.value); s.ondblclick = e => e.stopPropagation(); s.onclick = e => e.stopPropagation(); });
+    grid.querySelectorAll("[data-samute]").forEach(b => b.onclick = e => { e.stopPropagation(); const id = b.dataset.samute; const s = V.screenVol.get(id) || { muted: false, v: 100 }; s.muted = !s.muted; V.screenVol.set(id, s); savePrefs(); applyPlayback(); render(); });
+    grid.querySelectorAll("[data-savol]").forEach(r => { r.ondblclick = e => e.stopPropagation(); r.oninput = () => { const id = r.dataset.savol; const s = V.screenVol.get(id) || { muted: false, v: 100 }; s.v = +r.value; s.muted = false; V.screenVol.set(id, s); savePrefs(); applyPlayback(); const b = r.parentNode.querySelector("[data-samute]"); if (b) { b.textContent = "🔊 " + s.v + "%"; b.classList.remove("off"); } }; });
+    // v6.8: toque num bloco da faixa = ele vai para a tela grande; no grande: toque mostra/esconde os controles (celular),
+    // dois toques = preencher a tela ↔ ver inteiro (celular) ou voltar para a grade (PC)
+    grid.querySelectorAll(".vtile[data-key]").forEach(t => {
+      const key = t.dataset.key, focused = t.classList.contains("focused");
+      if (!focused && !t.classList.contains("has-video") && !t.dataset.screen) return;   // sem vídeo: nada para ampliar
+      VyMedia.onTaps(t,
+        e => { if (!focused) { V.focus = key; V.fill = false; render(); } else if (idle && $("#vView").classList.contains("immersive")) { if (e.pointerType === "mouse") idle.poke(); else idle.toggle(); } },
+        () => { if (!focused) { V.focus = key; V.fill = false; render(); return; }
+                if (VyMedia.mobile()) { V.fill = !V.fill; render(); } else { V.focus = "grid"; render(); } });
+    });
+    grid.querySelectorAll("input[type=range]").forEach(r => r.oninput = () => {
+      const id = r.closest(".vtile").dataset.id; V.volumes.set(id, +r.value); applyPlayback();
+      try { localStorage.setItem("vyron.voiceVolumes", JSON.stringify(Object.fromEntries(V.volumes))); } catch (e) {}
+    });
+  }
+  function screenCtl(id) {
+    const s = V.screenVol.get(id) || { muted: false, v: 100 }, has = V.screenAudios.has(id);
+    return '<div class="vctl"><button class="' + (has && s.muted ? "off" : "") + '" data-samute="' + esc(id) + '"' + (has ? "" : " disabled") + ' title="Silenciar o som da tela (só para você)">' + (!has ? "Sem som" : s.muted ? "🔇 Mudo" : "🔊 " + s.v + "%") + "</button>" +
+      '<input type="range" min="0" max="100" step="5" value="' + s.v + '" data-savol="' + esc(id) + '"' + (has ? "" : " disabled") + ' title="Volume do som da tela">' +
+      (nativePipOk() ? '<button data-npip="' + esc(id) + '" title="Janela flutuante: a tela fica por cima de tudo, até de outros programas">⧉ Flutuante</button>' : "") + "</div>";
+  }
+
+  // ── v6.6: miniatura (foi para outro canal assistindo uma tela) e janela flutuante do navegador ──
+  let idle = null;   // v6.8: controles que somem sozinhos (celular, vídeo em tela cheia)
+  const PIP = { id: null, el: null, track: null, closed: false, native: null, nativeEl: null, nativeTrack: null };
+  function nativePipOk() { return !!(document.pictureInPictureEnabled && HTMLVideoElement.prototype.requestPictureInPicture); }
+  /** Tela que a miniatura mostra: a que está em tela grande, senão a primeira que você assiste e já chegou. */
+  function pipTarget() {
+    const f = V.focus && V.focus.startsWith("s:") ? V.focus.slice(2) : null;
+    if (f && V.watching.has(f) && V.screens.get(f)) return f;
+    for (const id of V.watching) if (V.screens.get(id)) return id;
+    return null;
+  }
+  function removePip() {
+    const box = $("#vpip"); if (box) box.remove();
+    if (PIP.el && PIP.track) { try { PIP.track.detach(PIP.el); } catch (e) {} }
+    PIP.id = null; PIP.el = null; PIP.track = null;
+  }
+  function updatePip() {
+    // janela flutuante do navegador: some se a tela parou ou você parou de assistir
+    if (PIP.native && (!V.channel || !V.watching.has(PIP.native) || V.screens.get(PIP.native) !== PIP.nativeTrack)) closeNativePip();
+    if (V.viewing || !V.channel) PIP.closed = false;
+    const id = !V.viewing && V.channel && !PIP.closed && !PIP.native ? pipTarget() : null;
+    if (!id) { removePip(); return; }
+    let box = $("#vpip");
+    if (box && PIP.id === id && PIP.track === V.screens.get(id)) return;
+    removePip();
+    const track = V.screens.get(id);
+    box = document.createElement("div"); box.id = "vpip"; box.className = "vpip";
+    const nameOf = () => { const p = people().find(x => x.id === id); return p ? p.name : id; };
+    box.innerHTML = '<div class="vpip-bar" title="Arraste para mover • 2 cliques: voltar para a sala"><span>🔴 Tela de ' + esc(nameOf()) + '</span>' +
+      (nativePipOk() ? '<button data-p="native" title="Janela flutuante (por cima de tudo)">⧉</button>' : "") +
+      '<button data-p="back" title="Voltar para a sala">⤢</button><button data-p="x" title="Fechar a miniatura (continua assistindo na sala)">✕</button></div>';
+    const el = track.attach(); el.muted = true; el.playsInline = true; el.autoplay = true;
+    box.appendChild(el);
+    document.body.appendChild(box);
+    PIP.id = id; PIP.el = el; PIP.track = track;
+    try { const p = JSON.parse(localStorage.getItem("vyron.pipPos") || "null"); if (p) { box.style.right = Math.max(0, p.r) + "px"; box.style.bottom = Math.max(0, p.b) + "px"; } } catch (e) {}
+    const back = () => { if (A().S.serverId !== V.serverId) A().openServer(V.serverId).then(show); else show(); };
+    box.querySelector('[data-p="back"]').onclick = back;
+    box.querySelector('[data-p="x"]').onclick = () => { PIP.closed = true; removePip(); };
+    const nb = box.querySelector('[data-p="native"]'); if (nb) nb.onclick = () => nativePip(id);
+    el.ondblclick = back;
+    const bar = box.querySelector(".vpip-bar");
+    bar.ondblclick = e => { if (!e.target.closest("button")) back(); };
+    bar.onpointerdown = e => {   // arrastar pela barrinha
+      if (e.button !== 0 || e.target.closest("button")) return;
+      e.preventDefault(); bar.setPointerCapture(e.pointerId);
+      const r0 = box.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+      bar.onpointermove = ev => {
+        const left = Math.min(Math.max(0, r0.left + ev.clientX - x0), innerWidth - r0.width), top = Math.min(Math.max(0, r0.top + ev.clientY - y0), innerHeight - r0.height);
+        box.style.right = (innerWidth - left - r0.width) + "px"; box.style.bottom = (innerHeight - top - r0.height) + "px";
+      };
+      bar.onpointerup = () => { bar.onpointermove = null; bar.onpointerup = null;
+        try { localStorage.setItem("vyron.pipPos", JSON.stringify({ r: parseFloat(box.style.right) || 16, b: parseFloat(box.style.bottom) || 16 })); } catch (e) {} };
+    };
+  }
+  /** Janela flutuante do navegador (Picture-in-Picture): fica por cima de tudo, até fora do navegador. */
+  async function nativePip(id) {
+    const track = V.screens.get(id);
+    if (!track) { A().toast("A tela ainda está carregando."); return; }
+    if (PIP.native === id) { closeNativePip(); return; }
+    closeNativePip();
+    // um vídeo só dela (fora da página): redesenhar a sala não fecha a janela flutuante
+    const el = track.attach(); el.muted = true; el.playsInline = true; el.autoplay = true;
+    el.style.cssText = "position:fixed;left:-10000px;top:0;width:320px;height:180px";
+    document.body.appendChild(el);
+    PIP.native = id; PIP.nativeEl = el; PIP.nativeTrack = track;
+    el.addEventListener("leavepictureinpicture", () => { if (PIP.nativeEl === el) { PIP.native = null; PIP.nativeTrack = null; try { track.detach(el); } catch (e) {} el.remove(); PIP.nativeEl = null; updatePip(); } });
+    try {
+      if (el.readyState < 1) await new Promise(r => { el.onloadedmetadata = r; setTimeout(r, 3000); });
+      await el.requestPictureInPicture();
+      removePip();
+    } catch (e) { A().toast("Não deu para abrir a janela flutuante: " + (e.message || e)); PIP.native = null; PIP.nativeTrack = null; try { track.detach(el); } catch (x) {} el.remove(); PIP.nativeEl = null; }
+  }
+  function closeNativePip() {
+    const el = PIP.nativeEl, t = PIP.nativeTrack;
+    PIP.native = null; PIP.nativeEl = null; PIP.nativeTrack = null;
+    if (!el) return;
+    try { if (document.pictureInPictureElement === el) document.exitPictureInPicture().catch(() => {}); } catch (e) {}
+    try { if (t) t.detach(el); } catch (e) {}
+    el.remove();
+  }
+  function paintSpeaking() { document.querySelectorAll(".vtile").forEach(t => t.classList.toggle("speaking", V.speaking.has(t.dataset.id))); }
+
+  // painel "Voz conectada" acima do usuário
+  function dock() {
+    let d = $("#voiceDock");
+    if (!V.channel || (!V.room && !V.trtc)) { if (d) d.remove(); return; }
+    if (!d) { d = document.createElement("div"); d.id = "voiceDock"; d.className = "voice-dock"; const ub = $("#userbar"); if (!ub) return; ub.parentNode.insertBefore(d, ub); }
+    d.innerHTML = '<div class="row"><div class="sp"><div class="vt">● Voz conectada</div><div class="vs" id="vdGo" title="Abrir a sala">🔊 ' + esc(V.channel.name) + '</div></div>' +
+      '<button class="icon-btn" id="vdMic" title="' + (V.muted ? "Ativar microfone" : "Silenciar") + '">' + (V.muted || V.deaf ? "🔇" : "🎙️") + '</button>' +
+      '<button class="icon-btn" id="vdDeaf" title="' + (V.deaf ? "Voltar a ouvir" : "Ensurdecer") + '">' + (V.deaf ? "🔕" : "🎧") + '</button>' +
+      '<button class="icon-btn" id="vdLeave" title="Sair da sala">📞</button></div>';
+    $("#vdGo").onclick = () => { if (A().S.serverId !== V.serverId) A().openServer(V.serverId).then(show); else show(); };
+    $("#vdMic").onclick = toggleMute; $("#vdDeaf").onclick = toggleDeaf; $("#vdLeave").onclick = () => leave(false);
+  }
+
+  // ── avisos do servidor ─────────────────────────────────────
+  async function hubEvent(name, args) {
+    if (!V.channel) return;
+    switch (name) {
+      case "VoiceModeChanged": {
+        const [cid, mode] = args;
+        // v6.16: a web também entra no modo vídeo (Tencent) — troca de sala sozinha, como o app
+        const cur = V.trtc ? "trtc" : "livekit";
+        if (cid === V.channel.id && mode && mode !== cur && !V.joining) {
+          const ch = V.channel;
+          A().toast(mode === "trtc" ? "A sala passou para o modo vídeo (Tencent). Reconectando..." : "A sala voltou para o servidor do VYRON. Reconectando...", true);
+          await leave(true); await join(ch);
+        }
+        break;
+      }
+      case "VoiceRefresh": {   // v6.5: a sala mudou de VPS de voz (a anterior caiu): reconecta na nova
+        const [cid] = args;
+        if (cid === V.channel.id && !V.joining) { const ch = V.channel; A().toast("Reconectando a sala de voz em outro servidor..."); await leave(true); await join(ch); }
+        break;
+      }
+      case "VoiceElsewhere": { const [cid] = args; if (cid === V.channel.id && !V.joining) await elsewhere(); break; }   // v6.18
+      case "VoiceKicked": { const [cid, by] = args; if (cid === V.channel.id) { clearResume(); A().toast("Você foi desconectado da sala por " + (by || "um moderador") + "."); V.leaving = true; await cleanup(false); } break; }
+      case "VoiceMoveTo": {   // (servidor, canal, nome do canal, quem moveu)
+        const [, cid, cname, by] = args;
+        if (cid === V.channel.id) break;
+        const c = A().S.channels.find(x => x.id === cid) || { id: cid, name: cname || "sala", type: "Voice" };
+        A().toast("Você foi movido para 🔊 " + c.name + (by ? " por " + by : "") + ".");
+        await leave(true); await join(c);
+        break;
+      }
+      case "VoiceModerated": {
+        const [sid, mute, deaf, by] = args;
+        if (sid && sid !== V.serverId) break;
+        if ((mute && !V.modMute) || (deaf && !V.modDeaf)) A().toast("Um moderador " + (deaf ? "ensurdeceu" : "silenciou") + " você" + (by ? " (" + by + ")" : "") + ".");
+        // v6.16: no Tencent quem segura é o próprio VYRON (no servidor próprio o servidor de voz também segura)
+        V.modMute = !!mute; V.modDeaf = !!deaf;
+        if ((mute && !V.muted) || (deaf && !V.deaf)) {
+          if (mute) V.muted = true;
+          if (deaf) { V.deaf = true; applyPlayback(); }
+          try { if (V.room || V.trtc) await setMic(false); } catch (e) {}
+          await pushState(); render(); dock();
+        }
+        break;
+      }
+      case "VoiceMediaDenied": {   // v6.16: o servidor recusou câmera/tela (fora do plano) → desliga
+        const [cid] = args;
+        if (cid !== V.channel.id) break;
+        if (V.camPub) await toggleCamera();
+        if (V.screenPub) await stopScreen();
+        break;
+      }
+    }
+  }
+  /** v6.18: a conta entrou numa sala em outro aparelho (app, outra aba, outro PC): aqui sai — sem tentar voltar. */
+  async function elsewhere() {
+    if (!V.channel || V.leaving) return;
+    clearResume();
+    V.leaving = true;
+    A().toast("Você entrou numa sala de voz com esta conta em outro lugar (no app ou em outra aba). Aqui a voz foi desligada.");
+    await cleanup(false);
+  }
+  async function onReconnected() {
+    if (V.channel && A().rt) { try { await A().rt.invoke("VoiceJoin", V.channel.id); await pushState(); } catch (e) {} return; }
+    // v6.14: a sala caiu enquanto a internet estava fora → entra de novo sozinho (nesta página você já tinha clicado: o som é liberado)
+    const r = !V.joining && navigator.userActivation && navigator.userActivation.hasBeenActive ? readResume() : null;
+    if (r && r.serverId === A().S.serverId) {
+      const c = (A().S.channels || []).find(x => x.id === r.channelId);
+      if (c) { A().toast("Voltando para " + c.name + "...", true); try { await open(c); } catch (e) {} return; }
+    }
+    offerResume();
+  }
+
+  window.addEventListener("beforeunload", () => { try { if (V.room) V.room.disconnect(); if (V.trtc) V.trtc.leave(); if (V.sa) V.sa.close(); } catch (e) {} });
+  // saiu da tela da sala (abriu outro canal): a sala continua tocando
+  document.addEventListener("click", e => { if (e.target.closest('[data-act="channel"],[data-act="dm"],[data-act="friends"],[data-act="home"],[data-act="server"],[data-act="inbox"],[data-act="feedback"]')) { V.viewing = false; setTimeout(() => { updatePip(); syncVideoQuality(""); }, 0); } }, true);
+
+  // ── v6.14: voltar para a sala depois de recarregar a página ou de uma queda ──
+  const RESUME_KEY = "vyron.voiceResume", RESUME_MS = 15 * 60 * 1000;
+  let resumeTimer = 0;
+  function saveResume() {
+    if (!V.channel || !A().S.me) return;
+    const put = () => { if (!V.channel) return; try { localStorage.setItem(RESUME_KEY, JSON.stringify({ uid: A().S.me.id, serverId: V.serverId, channelId: V.channel.id, name: V.channel.name, at: Date.now() })); } catch (e) {} };
+    put(); clearInterval(resumeTimer); resumeTimer = setInterval(put, 60000);
+  }
+  function clearResume() { clearInterval(resumeTimer); resumeTimer = 0; try { localStorage.removeItem(RESUME_KEY); } catch (e) {} }
+  function readResume() {
+    try {
+      const r = JSON.parse(localStorage.getItem(RESUME_KEY) || "null");
+      if (!r || !A().S.me || r.uid !== A().S.me.id || Date.now() - r.at > RESUME_MS) { if (r) clearResume(); return null; }
+      return r;
+    } catch (e) { return null; }
+  }
+  /** Ao abrir/recarregar: estava numa sala há pouco → aviso com "Voltar para a sala" (o navegador exige um clique para liberar o som). */
+  function offerResume() {
+    if (V.channel || V.joining || document.getElementById("vResume")) return;
+    const r = readResume(); if (!r) return;
+    const srv = (A().S.servers || []).find(x => x.id === r.serverId);
+    if (!srv) { clearResume(); return; }
+    const el = document.createElement("div"); el.id = "vResume"; el.className = "vresume";
+    el.innerHTML = '<span>Você estava em <b>🔊 ' + esc(r.name) + "</b> (" + esc(srv.name) + ')</span><button class="btn primary sm">Voltar para a sala</button><button class="icon-btn" title="Não voltar">✕</button>';
+    el.querySelector(".btn").onclick = async () => {
+      el.remove();
+      try {
+        if (A().S.serverId !== r.serverId) await A().openServer(r.serverId);
+        const c = (A().S.channels || []).find(x => x.id === r.channelId) || { id: r.channelId, name: r.name, type: "Voice" };
+        await open(c);
+      } catch (e) { A().toast(e.message || String(e)); }
+    };
+    el.querySelector(".icon-btn").onclick = () => { clearResume(); el.remove(); };
+    document.body.appendChild(el);
+    setTimeout(() => { if (el.isConnected) el.remove(); }, RESUME_MS);
+  }
+
+  window.VyVoice = { open, leave, offerResume, hubEvent, onReconnected, planChanged, show: () => { if (V.channel) show(); }, get channelId() { return V.channel ? V.channel.id : 0; }, get serverId() { return V.channel ? V.serverId : 0; } };
+})();

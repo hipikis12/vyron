@@ -1,0 +1,26 @@
+VYRON v6.19 — iPhone sem nada escondido, DNS mais rápido e teste da rota da voz
+
+IPHONE / IPAD (versão web e app da Tela de Início)
+- O ☰ e o topo da tela ficavam embaixo do relógio/ilha do iPhone: o toque caía no iOS (puxava a central de
+  notificações) e não abria a lista de canais. Agora tudo respeita a área segura do aparelho (em cima, embaixo e
+  dos lados, inclusive deitado) e a altura real da tela (sem a barra do Safari cobrindo o campo de escrever).
+- ☰ maior (44 px, o tamanho certo para o dedo).
+- Arrastar da borda esquerda para a direita abre a lista de canais; arrastar para a esquerda ou tocar no fundo
+  escurecido fecha. Arrastar do meio da tela continua rolando normal.
+- Lista de canais, barra do usuário, avisos, janelas, retomar sala e miniatura do vídeo também ficam fora do
+  relógio e da barra de gestos.
+
+DNS MAIS RÁPIDO (app para Windows)
+- Corrida de DNS: o app pergunta ao DNS do Windows; se ele não responder em 0,4 s, pergunta também ao Cloudflare
+  (1.1.1.1) e ao Google (8.8.8.8) — os dois juntos — e fica com a primeira resposta. Antes esperava até 4 s.
+- "Testar conexão" agora compara o DNS do Windows com o Cloudflare e o Google (5 perguntas novas cada, sem cache),
+  mostra o mais rápido e, se o da internet da pessoa for bem mais lento, ensina a trocar.
+
+QUALIDADE DA ROTA ATÉ A VOZ (app para Windows › Testar conexão)
+- 40 pings pelo mesmo caminho do áudio e da tela (UDP 3478): ida e volta, variação (jitter) e perda, com nota
+  (ótima/boa/regular/ruim) e o que fazer. É isso que decide se a tela trava e o áudio picota — o DNS só é usado uma
+  vez, na entrada; depois a tela e o áudio vão direto para o IP do servidor de voz.
+
+VERSÕES
+- App para Windows 6.19.0 • servidor 6.19.0 (só a versão web mudou) • web 6.19.0-web.
+- .github/workflows: ações na v5 (Node 24) e correção da compilação do app da 6.18.

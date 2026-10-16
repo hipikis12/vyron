@@ -1,0 +1,34 @@
+TRTCChat v3.0 - Sala de voz e vídeo no estilo Discord
+
+PALCO DA CHAMADA (VideoTile.cs: VideoTile, RoundButton, VoiceStage)
+- Fundo preto com grade automática 16:9 (1, 2, 2x2, 3x3...) que se ajusta ao tamanho da janela.
+- Um bloco por participante, com cantos arredondados. Câmera desligada = avatar grande no centro (foto do perfil ou iniciais).
+- Câmeras remotas aparecem sozinhas no bloco da pessoa (antes era preciso aceitar uma "transmissão" em outra janela).
+- Tela compartilhada vira um cartão "AO VIVO" com o botão "Assistir transmissão"; ao assistir, o bloco é ampliado.
+- Modo foco: duplo clique (ou menu) amplia um bloco e os demais vão para uma faixa de miniaturas embaixo.
+- Crachá no canto do bloco com nome e ícones de microfone/fone desligados.
+- Controles redondos centralizados: câmera, compartilhar tela, microfone, convidar e desligar (vermelho).
+  Câmera/tela ligadas ficam com o botão branco; microfone mutado fica com traço vermelho.
+- Status da conexão no canto (Conectando / Voz conectada / Reconectando).
+
+QUEM ESTÁ FALANDO
+- Medição de volume do TRTC (enableAudioVolumeEvaluation + detecção de voz).
+- Anel verde no bloco de quem fala (e em volta do avatar quando a câmera está desligada).
+- O mesmo anel aparece no avatar da pessoa embaixo da sala na barra de canais.
+
+MENU DO PARTICIPANTE (clique direito no bloco)
+- Silenciar para você / Reativar áudio, Volume do usuário (25%-100%), Ocultar vídeo,
+  Abrir câmera ou transmissão em outra janela, Assistir / Parar de assistir, Focar.
+
+QUEM ESTÁ EM CADA SALA (para todos do servidor)
+- Servidor: VoiceTracker + métodos do hub VoiceJoin / VoiceUpdate / VoiceLeave e evento VoiceStateChanged;
+  GET /api/servers/{id}/voice devolve quem está em cada sala visível para você.
+- Embaixo de cada canal de voz aparecem todos os conectados, com microfone/fone desligados, câmera e "AO VIVO".
+- Ao cair a conexão, a pessoa sai da lista; ao reconectar, o app volta a se registrar na sala.
+
+OUTROS
+- A lista de participantes lateral e o log saíram do modo integrado (os blocos mostram tudo).
+- O modo de teste (SDKAppID + SecretKey) e a chamada de DM usam o mesmo palco.
+
+OBSERVAÇÃO
+- Pacote preparado sem o SDK .NET no ambiente de geração: rode `dotnet build` no Windows.

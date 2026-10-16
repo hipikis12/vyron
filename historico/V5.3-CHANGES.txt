@@ -1,0 +1,22 @@
+VYRON v5.3 - Sons das salas e salas de voz blindadas
+=====================================================
+
+1) Sons das salas de voz
+   - Som de "entrou" quando alguem entra na sua sala e de "saiu" quando alguem sai (dois tons subindo /
+     descendo). Tambem toca quando voce conecta ou desconecta, e quando atendem a sua chamada de DM.
+   - Funciona mesmo se voce estiver olhando outro servidor. Trocar a sala entre so audio e video nao toca nada.
+   - Com o fone desligado (ensurdecido) nao toca.
+   - Configuracoes > Notificacoes > "Sons de entrada e saida nas salas" (ligado por padrao).
+
+2) Correcao de seguranca (o ponto que tinha ficado da v5.2)
+   - Novo "guarda das salas" no servidor: a cada 30 s confere quem esta conectado nas salas do servidor de voz
+     (voz e som das telas) e tira quem nao esta mais naquela sala no VYRON (saiu, foi desconectado pelo
+     moderador, perdeu acesso a uma sala privada...). Um app modificado nao consegue mais ficar ouvindo escondido.
+   - Tolerancia para nao derrubar ninguem por engano: 30 s depois de entrar, precisa faltar em duas conferencias
+     seguidas, e espera 2 minutos depois que o servidor reinicia (tempo dos apps reconectarem).
+   - Os passes de entrada no servidor de voz agora valem 1 hora (som das telas: 10 minutos) so para entrar;
+     conectado, o proprio servidor de voz renova.
+
+ATUALIZAR (servidor e app mudaram)
+   .\publish-release.ps1 -Version 5.3.0 -NoObfuscate
+   .\deploy-server.ps1 -Server root@177.153.68.22 -WithReleases -Domain vps71979.publiccloud.com.br

@@ -1,0 +1,142 @@
+using Microsoft.EntityFrameworkCore;
+using Vyron.Server.Data;
+using Vyron.Server.Dtos;
+using Vyron.Server.Models;
+
+namespace Vyron.Server.Services;
+
+/// <summary>v3.2: reações, prévia da mensagem respondida e nomes de autores (canais e DMs).</summary>
+public sealed class MessageExtras(AppDbContext db, IConfiguration cfg, SiteConfig site)
+{
+    public async Task<Dictionary<long, List<ReactionDto>>> Reactions(string scope, IEnumerable<long> messageIds)
+    {
+        var ids = messageIds.Distinct().ToList();
+        if (ids.Count == 0) return new();
+        var rows = await db.MessageReactions.AsNoTracking().Where(r => r.Scope == scope && ids.Contains(r.MessageId)).OrderBy(r => r.Id).ToListAsync();
+        return rows.GroupBy(r => r.MessageId).ToDictionary(g => g.Key,
+            g => g.GroupBy(r => r.Emoji).Select(e => new ReactionDto(e.Key, e.Count(), e.Select(x => x.UserId).ToList())).ToList());
+    }
+
+    public async Task<List<ReactionDto>> ReactionsOf(string scope, long messageId) =>
+        (await Reactions(scope, [messageId])).TryGetValue(messageId, out var l) ? l : new();
+
+    public async Task<Dictionary<int, string>> Names(IEnumerable<int> userIds)
+    {
+        var ids = userIds.Distinct().ToList();
+        var users = await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id)).Select(u => new { u.Id, u.Username }).ToListAsync();
+        var profiles = await db.UserProfiles.AsNoTracking().Where(p => ids.Contains(p.UserId)).ToDictionaryAsync(p => p.UserId, p => p.DisplayName);
+        return users.ToDictionary(u => u.Id, u => profiles.TryGetValue(u.Id, out var d) && !string.IsNullOrWhiteSpace(d) ? d : u.Username);
+    }
+
+    static string Snippet(string s) { s = s.Replace("\r", "").Replace('\n', ' '); return s.Length > 120 ? s[..120] + "…" : s; }
+
+    /// <summary>Prévia das mensagens respondidas; mensagem apagada vira "Mensagem original excluída".</summary>
+    public async Task<Dictionary<long, ReplyDto>> ChannelReplies(IEnumerable<long?> replyIds)
+    {
+        var ids = replyIds.Where(x => x != null).Select(x => x!.Value).Distinct().ToList();
+        if (ids.Count == 0) return new();
+        var rows = await db.Messages.AsNoTracking().Where(m => ids.Contains(m.Id)).Select(m => new { m.Id, m.UserId, m.Content, m.BotName, m.WebhookId }).ToListAsync();
+        var names = await Names(rows.Select(r => r.UserId));
+        // v5.7: resposta a uma mensagem de bot mostra o nome do bot
+        var map = rows.ToDictionary(r => r.Id, r => new ReplyDto(r.Id, r.WebhookId != null ? -1 : r.UserId, r.WebhookId != null ? (r.BotName ?? "Bot") : names.TryGetValue(r.UserId, out var n) ? n : "Usuário", Snippet(r.Content)));
+        foreach (var id in ids) if (!map.ContainsKey(id)) map[id] = new ReplyDto(id, 0, "", "Mensagem original excluída");
+        return map;
+    }
+
+    public async Task<Dictionary<long, ReplyDto>> DirectReplies(IEnumerable<long?> replyIds)
+    {
+        var ids = replyIds.Where(x => x != null).Select(x => x!.Value).Distinct().ToList();
+        if (ids.Count == 0) return new();
+        var rows = await db.DirectMessages.AsNoTracking().Where(m => ids.Contains(m.Id)).Select(m => new { m.Id, m.SenderUserId, m.Content }).ToListAsync();
+        var names = await Names(rows.Select(r => r.SenderUserId));
+        var map = rows.ToDictionary(r => r.Id, r => new ReplyDto(r.Id, r.SenderUserId, names.TryGetValue(r.SenderUserId, out var n) ? n : "Usuário", Snippet(r.Content)));
+        foreach (var id in ids) if (!map.ContainsKey(id)) map[id] = new ReplyDto(id, 0, "", "Mensagem original excluída");
+        return map;
+    }
+
+    /// <summary>v5.5: mensagens temporárias — só estes prazos (minutos): 1 hora, 1 dia, 1 semana. 0 = não some.</summary>
+    public static DateTime? ExpiryFrom(int minutes) => minutes is 60 or 1440 or 10080 ? DateTime.UtcNow.AddMinutes(minutes) : null;
+
+    public async Task<List<DirectMessageDto>> DirectDtos(IReadOnlyList<DirectMessage> rows)
+    {
+        var reactions = await Reactions("d", rows.Select(r => r.Id));
+        var replies = await DirectReplies(rows.Select(r => r.ReplyToId));
+        var atts = await AttachmentsOf("d", rows.Select(r => r.Id));
+        return rows.Select(m => new DirectMessageDto(m.Id, m.ConversationId, m.SenderUserId, m.Type, m.Content, m.CreatedAt, m.ReplyToId,
+            m.ReplyToId is long rid && replies.TryGetValue(rid, out var rp) ? rp : null, m.EditedAt,
+            reactions.TryGetValue(m.Id, out var rs) ? rs : new(),
+            atts.TryGetValue(m.Id, out var a) ? a : null, m.PinnedAt, m.ExpiresAt)).ToList();
+    }
+
+    // ── v3.3: anexos (canal "c" e DM "d") ──────────────────────
+    public async Task<Dictionary<long, AttachmentDto>> AttachmentsOf(string scope, IEnumerable<long> messageIds)
+    {
+        var ids = messageIds.Distinct().ToList();
+        if (ids.Count == 0) return new();
+        var rows = await db.Attachments.AsNoTracking().Where(a => a.Scope == scope && ids.Contains(a.MessageId)).ToListAsync();
+        return rows.GroupBy(a => a.MessageId).ToDictionary(g => g.Key, g => { var a = g.First(); return new AttachmentDto(a.Id, a.MessageId, a.OriginalName, a.StoredName, a.ContentType, a.Size); });
+    }
+
+    public string StorageRoot => Path.GetFullPath(cfg["Storage:Root"] ?? "Uploads");
+    public long MaxUploadBytes => site.MaxUploadBytes;   // v5.10: definido no painel de administração
+
+    /// <summary>Grava o arquivo enviado na pasta de uploads e devolve o nome interno.</summary>
+    public async Task<string> SaveUpload(IFormFile file)
+    {
+        var root = StorageRoot; Directory.CreateDirectory(root);
+        // v5.6.1: extensão limpa (só letras/números, até 10) — o nome interno nunca leva nada estranho do nome original
+        var ext = Path.GetExtension(SecurityPolicy.CleanFileName(file.FileName)).TrimStart('.').ToLowerInvariant();
+        ext = new string(ext.Where(char.IsAsciiLetterOrDigit).Take(10).ToArray());
+        var stored = $"{Guid.NewGuid():N}{(ext.Length > 0 ? "." + ext : "")}";
+        if (file is StagedFile staged) { staged.MoveTo(Path.Combine(root, stored)); return stored; }   // v6.18: chegou em pedaços — só move
+        await using (var fs = File.Create(Path.Combine(root, stored))) await file.CopyToAsync(fs);
+        return stored;
+    }
+
+    public void DeleteStored(string storedName) { try { File.Delete(Path.Combine(StorageRoot, storedName)); } catch { } }
+
+    /// <summary>Mensagens de texto só podem ter tipos de texto (o cliente não cria avisos de fixação nem anexos falsos).</summary>
+    public static string TextType(string? t) => t is "Text" or "Link" or "YouTube" or "Code" ? t : "Text";
+
+    public static string TypeOf(string contentType) => contentType.StartsWith("video/") ? "Video" : contentType.StartsWith("image/") ? "Image" : "File";
+
+    /// <summary>Filtros da busca no estilo do Discord: from:usuario, in:canal, has:file|image|video|link|pin e palavras soltas.</summary>
+    public sealed record SearchQuery(List<string> Terms, string? From, string? In, HashSet<string> Has);
+
+    public static SearchQuery ParseSearch(string? q)
+    {
+        var terms = new List<string>(); string? from = null, inCh = null; var has = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(q ?? "", "\"([^\"]+)\"|(\\S+)"))
+        {
+            var t = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value;
+            var i = t.IndexOf(':');
+            var key = i > 0 ? t[..i].ToLowerInvariant() : "";
+            var val = i > 0 ? t[(i + 1)..].TrimStart('@', '#') : "";
+            if (key == "from" && val.Length > 0) from = val;
+            else if (key == "in" && val.Length > 0) inCh = val;
+            else if (key == "has" && val.Length > 0) has.Add(val);
+            else if (t.Length > 0 && terms.Count < 8) terms.Add(t);
+        }
+        return new SearchQuery(terms, from, inCh, has);
+    }
+
+    public static string LikePattern(string term) => "%" + term.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+
+    /// <summary>Alterna a reação do usuário (adiciona se não tem, remove se tem). Limite de 20 emojis diferentes por mensagem.</summary>
+    public async Task<List<ReactionDto>> Toggle(string scope, long messageId, int userId, string emoji)
+    {
+        var existing = await db.MessageReactions.FirstOrDefaultAsync(r => r.Scope == scope && r.MessageId == messageId && r.UserId == userId && r.Emoji == emoji);
+        if (existing != null) db.MessageReactions.Remove(existing);
+        else
+        {
+            var distinct = await db.MessageReactions.Where(r => r.Scope == scope && r.MessageId == messageId).Select(r => r.Emoji).Distinct().CountAsync();
+            var already = await db.MessageReactions.AnyAsync(r => r.Scope == scope && r.MessageId == messageId && r.Emoji == emoji);
+            if (distinct >= 20 && !already) throw new InvalidOperationException("Limite de reações diferentes nesta mensagem.");
+            db.MessageReactions.Add(new MessageReaction { Scope = scope, MessageId = messageId, UserId = userId, Emoji = emoji });
+        }
+        await db.SaveChangesAsync();
+        return await ReactionsOf(scope, messageId);
+    }
+
+    public static bool ValidEmoji(string? e) => !string.IsNullOrWhiteSpace(e) && e.Length <= 16 && !e.Any(char.IsLetterOrDigit);
+}

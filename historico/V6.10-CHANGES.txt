@@ -1,0 +1,30 @@
+VYRON v6.10 — Transmitir gastando menos do PC: placa de vídeo no modo Jogo, 60→30 fps automático e câmeras escondidas pausadas
+==============================================================================================================
+
+MODO "JOGO E VÍDEO" NA PLACA DE VÍDEO (H.264)
+- Antes de transmitir, o VYRON pergunta ao navegador se a placa de vídeo codifica H.264 naquele tamanho e fps
+  (NVIDIA NVENC, AMD AMF, Intel Quick Sync). Se sim, a transmissão sai em H.264 pela placa e o processador fica
+  livre para o jogo. Se não (ou se o navegador não souber dizer), continua em VP8, que funciona em qualquer PC.
+- O modo "Texto e código" continua em VP9 (nítido, poucos quadros, pesa pouco).
+- Vale no app (salas no servidor próprio) e na web. Nas salas no Tencent, o app já usava a placa de vídeo.
+
+PC NO LIMITE → 60 VIRA 30 FPS SOZINHO
+- Durante a transmissão, a cada 3 s o VYRON olha se o navegador está "limitado pelo processador" e os quadros caíram
+  abaixo de 75% do escolhido. Se isso durar ~9 s:
+  • em 60 fps: desce para 30 fps (mesma resolução) e avisa "Seu PC não está dando conta de...". Só nesta
+    transmissão — a sua qualidade padrão não muda;
+  • em 30 fps ou menos: avisa uma vez para fechar programas pesados ou escolher uma qualidade menor.
+- Correção junto: trocar a qualidade no meio da transmissão mexia na camada MENOR (com 1080p há duas camadas);
+  agora o limite vai na camada maior.
+- Web: o menu de qualidade no bloco da sua tela não mostra mais qualidades acima do plano.
+
+CÂMERAS QUE NINGUÉM ESTÁ VENDO NÃO SÃO RECEBIDAS
+- Sala em miniatura, você no chat/DM, aba do navegador escondida ou o VYRON minimizado: as câmeras dos outros param
+  de chegar e de ser desenhadas (economiza placa de vídeo, processador e internet). Você continua na sala e elas
+  voltam na hora quando a sala aparece de novo.
+- Salas no Tencent (app): o mesmo, e de quebra o Tencent não cobra esses minutos de vídeo.
+- A tela que você assiste NUNCA para por isso (bloco, miniatura, janela flutuante ou janela separada), nem câmeras
+  abertas em "outra janela".
+
+VERSÕES
+- Servidor 6.10.0 • web 6.10.0-web • app para Windows 6.10.0.

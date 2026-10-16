@@ -1,0 +1,1172 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src blob: mediastream:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; connect-src 'self' wss: https:; worker-src 'self' blob:">
+<title>VYRON - sala de voz</title>
+<!--
+  v5.0 — Sala de voz "só áudio" no servidor de mídia próprio (LiveKit).
+  Microfone: cancelamento de eco + supressão de ruído + ganho automático (WebRTC) → supressão de ruído com IA (RNNoise)
+  → corte de sons de fundo → volume de entrada → Opus 40 kbps com DTX (quem está calado quase não gasta) e RED
+  (cópia do pacote anterior, a voz não "picota" com perda de pacotes).
+  As cores abaixo são trocadas pelas do tema VYRON quando o app grava a página.
+-->
+<style>
+:root{
+  --bg:#313338;--panel:#2b2d31;--rail:#1e1f22;--hover:#35373c;--text:#dbdee1;--head:#f2f3f5;--muted:#949ba4;
+  --accent:#5865f2;--accent2:#4752c4;--red:#f23f43;--green:#23a55a;--sec:#4e5058;
+  --icons:"Segoe Fluent Icons","Segoe MDL2 Assets";
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden;user-select:none;
+  font-family:"Segoe UI","Noto Sans",Arial,sans-serif;font-size:15px}
+#app{position:absolute;inset:0;display:flex;flex-direction:column;background:radial-gradient(ellipse at 50% -20%,rgba(88,101,242,.18),transparent 60%),#0b0c0f}
+#status{height:34px;display:flex;align-items:center;justify-content:center;gap:8px;color:var(--muted);font-size:13px}
+#status .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+#status.ok .dot{background:var(--green)} #status.warn .dot{background:#f0b232} #status.err .dot{background:var(--red)}
+.badge{padding:2px 8px;border-radius:10px;background:var(--panel);color:var(--text);font-size:11px;font-weight:600}
+#grid{flex:1;display:flex;flex-wrap:wrap;gap:12px;padding:10px 18px;align-content:center;justify-content:center;overflow:auto;min-height:0}
+.tile{position:relative;width:clamp(180px,24vw,300px);aspect-ratio:16/10;background:var(--panel);border-radius:10px;
+  display:flex;align-items:center;justify-content:center;outline:3px solid transparent;outline-offset:-3px;transition:outline-color .12s;cursor:default}
+.tile.speaking{outline-color:var(--accent)}
+.av{width:38%;max-width:96px;aspect-ratio:1;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:30px;font-weight:600;color:#fff;background:var(--accent);overflow:hidden;transition:box-shadow .12s}
+.av img{width:100%;height:100%;object-fit:cover}
+.tile.speaking .av{box-shadow:0 0 0 4px var(--accent)}
+.name{position:absolute;left:10px;bottom:10px;display:flex;align-items:center;gap:6px;padding:3px 8px;border-radius:6px;
+  background:rgba(0,0,0,.6);color:#fff;font-size:13px;font-weight:600;max-width:85%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.name .ic{font-family:var(--icons);font-size:12px;color:var(--red);display:none}
+.tile.muted .name .mic,.tile.deaf .name .deaf{display:inline}
+.q{position:absolute;right:10px;top:10px;font-family:var(--icons);font-size:13px;color:var(--green);display:none}
+.tile.poor .q{display:block;color:#f0b232} .tile.lost .q{display:block;color:var(--red)}
+#bar{height:84px;display:flex;align-items:center;justify-content:center;gap:14px}
+.btn{width:52px;height:52px;border-radius:50%;border:none;background:var(--sec);color:#fefefe;cursor:pointer;
+  font-family:var(--icons);font-size:20px;display:flex;align-items:center;justify-content:center;position:relative}
+.btn:hover{filter:brightness(1.15)}
+.btn:disabled{opacity:.35;cursor:not-allowed;filter:none}
+.btn.off::after{content:"";position:absolute;width:30px;height:3px;background:var(--red);transform:rotate(-45deg);border-radius:2px}
+.btn.hang{background:var(--red);width:64px;color:#fff}
+.tip{position:fixed;padding:5px 9px;background:#111214;color:var(--text);border-radius:5px;font-size:12px;pointer-events:none;display:none;white-space:nowrap}
+#toast{position:fixed;left:50%;top:44px;transform:translateX(-50%);background:var(--panel);color:var(--text);padding:8px 14px;border-radius:8px;
+  font-size:13px;display:none;box-shadow:0 6px 20px rgba(0,0,0,.4);max-width:80%;text-align:center}
+#audios{display:none}
+/* v5.10: câmera e tela no servidor próprio */
+.tile video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:10px;background:#000}
+.tile.mine-cam video{transform:scaleX(-1)}
+.tile.has-video .av{display:none}
+.tile.screen{width:clamp(280px,42vw,720px);aspect-ratio:16/9;background:#000}
+.tile.screen video{object-fit:contain}
+.tile .outq{position:absolute;left:84px;top:10px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:2px 7px;border-radius:4px;pointer-events:auto}.tile .outq:empty{display:none}   /* v6.15 */
+.tile .inq{position:absolute;left:84px;top:10px;max-width:calc(100% - 260px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:2px 7px;border-radius:4px;pointer-events:auto}.tile .inq:empty{display:none}.tile .inq.bad{color:#faa81a}.tile:not(.has-video) .inq{display:none}   /* v6.20 */
+.tile .live{position:absolute;left:10px;top:10px;background:var(--red);color:#fff;font-size:11px;font-weight:700;padding:2px 7px;border-radius:4px;letter-spacing:.03em}
+.tile .watch{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(0,0,0,.6);border-radius:10px;color:#fff;font-size:14px}
+.tile .watch button,.tile .stopx{border:0;border-radius:6px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer;color:#fff;background:var(--accent);font-family:inherit}
+.tile .watch button:hover,.tile .stopx:hover{filter:brightness(1.12)}
+.tile .stopx{position:absolute;right:10px;top:10px;padding:5px 10px;font-size:12px;background:rgba(0,0,0,.65);display:none}
+.tile.screen:hover .stopx{display:block}
+.tile.screen.mine .stopx{background:var(--red)}
+.btn.on{background:#fff;color:#000}
+.btn.locked{opacity:.45}
+#app.focus #grid{padding:6px}
+#app.focus #grid .tile{display:none}
+#app.focus #grid .tile.focused{display:flex;width:100%;height:100%;max-width:none;aspect-ratio:auto}
+.tile .ctl{position:absolute;right:10px;bottom:38px;display:none;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;background:rgba(0,0,0,.7);color:#fff;font-size:12px;z-index:2}
+.tile.screen:hover .ctl,.tile .ctl.keep{display:flex}
+.tile .ctl button{border:0;border-radius:6px;padding:5px 9px;background:rgba(255,255,255,.14);color:#fff;font-size:12px;cursor:pointer;font-family:inherit;white-space:nowrap}
+.tile .ctl button:hover{background:rgba(255,255,255,.25)}
+.tile .ctl button.off{background:var(--red)}
+.tile .ctl button:disabled{opacity:.5;cursor:default}
+.tile .ctl input[type=range]{width:110px;accent-color:var(--accent)}
+.qmenu{position:absolute;right:0;bottom:36px;background:#111214;border-radius:8px;padding:6px;min-width:220px;box-shadow:0 8px 24px rgba(0,0,0,.5);display:none}
+.qmenu div{padding:7px 10px;border-radius:5px;cursor:pointer}.qmenu div:hover{background:var(--hover)}
+.qmenu div.sel{color:var(--accent);font-weight:600}.qmenu small{display:block;color:var(--muted);font-weight:400}
+#shareDlg{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:20}
+#shareDlg .box{width:min(440px,92vw);background:var(--panel);border-radius:12px;padding:20px 22px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+#shareDlg h3{margin:0 0 4px;color:var(--head);font-size:18px}#shareDlg p{margin:0 0 14px;color:var(--muted);font-size:13px}
+#shareDlg label.qopt{display:flex;gap:10px;align-items:flex-start;padding:9px 10px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+#shareDlg label.qopt:hover{background:var(--hover)}#shareDlg label.qopt:has(input:checked){border-color:var(--accent);background:rgba(88,101,242,.12)}
+#shareDlg label.qopt b{display:block;color:var(--head);font-weight:600}#shareDlg label.qopt small{color:var(--muted)}
+#qList{max-height:40vh;overflow:auto}
+#shareDlg .mode{display:flex;gap:8px;margin:12px 0 2px}#shareDlg .mode label{flex:1;display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-radius:8px;cursor:pointer;border:1px solid var(--sec);color:var(--text);font-size:13px}
+#shareDlg .mode label:has(input:checked){border-color:var(--accent);background:rgba(88,101,242,.12)}#shareDlg .mode b{display:block;color:var(--head)}#shareDlg .mode small{color:var(--muted)}
+.tile .paused{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:rgba(0,0,0,.55);color:#fff;font-size:14px;text-align:center;padding:12px;pointer-events:none}
+.tile.screen.paused .paused{display:flex}.tile .paused small{color:#cfd3da;font-size:12px;max-width:340px}
+#notice{position:fixed;left:50%;bottom:78px;transform:translateX(-50%);background:var(--panel);color:var(--text);padding:10px 12px 10px 16px;border-radius:10px;display:none;align-items:center;gap:12px;z-index:15;box-shadow:0 8px 24px rgba(0,0,0,.45);font-size:13px;max-width:92vw}
+#notice button{border:0;border-radius:6px;padding:7px 14px;font-weight:600;cursor:pointer;color:#fff;background:var(--accent);font-family:inherit}#notice button.x{background:transparent;color:var(--muted);padding:4px 8px}
+#shareDlg .aud{display:flex;gap:10px;align-items:center;margin:14px 0 4px;color:var(--text)}
+#shareDlg .row{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+#shareDlg .row button{border:0;border-radius:6px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;color:#fefefe;background:var(--sec)}
+#shareDlg .row button.go{background:var(--accent)}
+.hint{position:absolute;right:10px;bottom:10px;font-size:11px;color:rgba(255,255,255,.75);background:rgba(0,0,0,.5);padding:2px 6px;border-radius:4px;display:none}
+.tile.has-video:hover .hint{display:block}
+/* v6.6: miniatura (você foi para um canal de texto assistindo uma tela) — só a tela, com uma barrinha para arrastar */
+#pipbar{display:none;height:30px;align-items:center;gap:2px;padding:0 4px 0 10px;background:var(--rail);color:var(--text);font-size:12px;font-weight:600;cursor:move;flex:none}
+#pipbar span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+#pipbar button{width:26px;height:24px;border:0;border-radius:4px;background:transparent;color:var(--text);font-family:var(--icons);font-size:11px;cursor:pointer}
+#pipbar button:hover{background:var(--hover)}#pipbar button#pipX:hover{background:var(--red);color:#fff}
+#app.pip{background:#000}
+#app.pip #pipbar{display:flex}
+#app.pip #status,#app.pip #bar{display:none}
+#app.pip #grid{padding:0;gap:0}
+#app.pip #grid .tile:not(.pipsel){display:none!important}
+#app.pip #grid .tile.pipsel{display:flex;width:100%;height:100%;max-width:none;aspect-ratio:auto;border-radius:0;outline:0}
+#app.pip .tile.pipsel video{border-radius:0}
+#app.pip .tile .ctl,#app.pip .tile .stopx,#app.pip .tile .hint,#app.pip .tile .name{display:none!important}
+#pipWait{display:none;position:absolute;inset:30px 0 0 0;align-items:center;justify-content:center;color:var(--muted);font-size:13px}
+#app.pip.nopip #pipWait{display:flex}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="pipbar" title="Arraste para mover • 2 cliques na tela: voltar para a sala"><span id="pipTitle">Tela</span><button id="pipNative" title="Janela flutuante (por cima de tudo)">&#xE8A7;</button><button id="pipBack" title="Voltar para a sala">&#xE73F;</button><button id="pipX" title="Fechar a miniatura (continua assistindo na sala)">&#xE711;</button></div>
+  <div id="pipWait">Carregando a tela...</div>
+  <div id="status"><span class="dot"></span><span id="statusText">Preparando a sala...</span><span class="badge" id="badge">Servidor VYRON</span></div>
+  <div id="grid"></div>
+  <div id="bar">
+    <button class="btn" id="bCam" data-tip="Ligar câmera (muda a sala para o modo vídeo)">&#xE714;</button>
+    <button class="btn" id="bScreen" data-tip="Compartilhar tela (muda a sala para o modo vídeo)">&#xE7F4;</button>
+    <button class="btn" id="bMic" data-tip="Silenciar">&#xE720;</button>
+    <button class="btn hang" id="bHang" data-tip="Desconectar">&#xE778;</button>
+  </div>
+</div>
+<div id="audios"></div>
+<div id="shareDlg"><div class="box"><h3>Transmitir a tela</h3><p>Escolha a qualidade. Depois o Windows pergunta qual tela ou janela.</p>
+  <div id="qList"></div>
+  <div class="mode"><label><input type="radio" name="smode" value="text"><span><b>Texto e código</b><small>imagem sempre nítida</small></span></label><label><input type="radio" name="smode" value="game"><span><b>Jogo e vídeo</b><small>movimento mais fluido</small></span></label></div>
+  <label class="aud"><input type="checkbox" id="qAudio"> Transmitir o som (só dos programas da tela/janela escolhida)</label>
+  <div class="row"><button id="qCancel">Cancelar</button><button class="go" id="qGo">Transmitir</button></div></div></div>
+<div class="tip" id="tip"></div>
+<div id="notice"><span id="noticeText"></span><button id="noticeGo"></button><button class="x" id="noticeX" title="Fechar">✕</button></div>
+<div id="toast"></div>
+<script>
+// v5.6: erros desta página vão para os relatórios de erro do app (no máximo 20 por abertura)
+(function () {
+  let n = 0;
+  const send = o => { if (++n > 20) return; try { chrome.webview.postMessage(Object.assign({ type: "jsError" }, o)); } catch (e) {} };
+  window.addEventListener("error", e => send({ kind: "error", message: String(e.message || e.error || "erro"), file: String(e.filename || "").split("/").pop(),
+    line: e.lineno | 0, col: e.colno | 0, stack: e.error && e.error.stack ? String(e.error.stack).slice(0, 4000) : "" }));
+  window.addEventListener("unhandledrejection", e => { const r = e.reason;
+    send({ kind: "promise", message: String((r && r.message) || r || "promessa rejeitada"), stack: r && r.stack ? String(r.stack).slice(0, 4000) : "" }); });
+})();
+</script>
+<script src="vendor/livekit-client.umd.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const post = o => { try { chrome.webview.postMessage(o); } catch (e) {} };
+const LK = window.LivekitClient;
+const logHost = text => post({ type: "log", text: String(text) });   // v5.6: rastro para os relatórios de erro
+
+// ── estado ──────────────────────────────────────────────────
+let me = null, room = null, micPub = null, connected = false, leaving = false;
+let iceServers = [];   // v5.6: TURN do servidor VYRON (quem tem UDP bloqueado passa por ele)
+let settings = { micName: "", speakerName: "", ns: true, aec: true, agc: true, ai: true, inVol: 100, outVol: 100, ptt: false,
+                 gate: true, gateAuto: true, gateDb: -50 };
+let muted = false, deaf = false, pttOpen = false, serverMute = false, serverDeaf = false;
+let rawMic = null, sendTrack = null, audioCtx = null, gainNode = null, gateNode = null, aiNode = null, micSource = null, aiReady = false;
+let gateWorklet = null;   // v5.0.1: corte de sons de fundo na thread de áudio
+const volumes = new Map();        // identidade → volume 0–100 (só para você)
+const mutedForMe = new Set();     // identidades silenciadas só para você
+const audioEls = new Map();       // identidade → <audio>
+const peerDeaf = new Set();
+const avatars = new Map();        // identidade → data: URL
+
+function setStatus(text, cls) { $("statusText").textContent = text; $("status").className = cls || ""; }
+let toastTimer = 0;
+function toast(t) { const el = $("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toastTimer); toastTimer = setTimeout(() => el.style.display = "none", 4000); }
+function initials(n) { return (n || "?").trim().split(/\s+/).slice(0, 2).map(p => p[0]).join("").toUpperCase(); }
+function seedOf(identity) { const m = /^u(\d+)_/.exec(identity || ""); return m ? +m[1] : 0; }
+const COLORS = ["#5865f2", "#757e8a", "#3ba55c", "#faa61a", "#ed4245", "#eb459e"];
+
+// ── microfone ───────────────────────────────────────────────
+async function findDevice(kind, name) {
+  if (!name) return undefined;
+  try {
+    const list = await navigator.mediaDevices.enumerateDevices();
+    const n = name.toLowerCase();
+    const d = list.find(x => x.kind === kind && x.label && (x.label.toLowerCase() === n || x.label.toLowerCase().includes(n) || n.includes(x.label.toLowerCase())));
+    return d ? d.deviceId : undefined;
+  } catch (e) { return undefined; }
+}
+
+async function openMic() {
+  const deviceId = await findDevice("audioinput", settings.micName);
+  const audio = { echoCancellation: settings.aec, noiseSuppression: settings.ns, autoGainControl: settings.agc, channelCount: 1, sampleRate: 48000 };
+  if (deviceId) audio.deviceId = { exact: deviceId };
+  try { return await navigator.mediaDevices.getUserMedia({ audio, video: false }); }
+  catch (e) {
+    if (deviceId) { delete audio.deviceId; try { return await navigator.mediaDevices.getUserMedia({ audio, video: false }); } catch (e2) {} }
+    toast("Microfone indisponível: os outros não vão te ouvir.");
+    return null;
+  }
+}
+
+/** Supressão de ruído com IA (RNNoise em WebAssembly, roda no seu computador). */
+async function loadAi() {
+  if (aiReady || !audioCtx) return aiReady;
+  try {
+    await audioCtx.audioWorklet.addModule("vendor/rnnoise-worklet.js");
+    let wasm;
+    try { wasm = await (await fetch("vendor/rnnoise_simd.wasm")).arrayBuffer(); await WebAssembly.compile(wasm); }
+    catch (e) { wasm = await (await fetch("vendor/rnnoise.wasm")).arrayBuffer(); }
+    aiNode = new AudioWorkletNode(audioCtx, "@sapphi-red/web-noise-suppressor/rnnoise", { processorOptions: { maxChannels: 1, wasmBinary: wasm } });
+    aiReady = true;
+  } catch (e) { aiReady = false; aiNode = null; }
+  return aiReady;
+}
+
+/**
+ * v5.0.1 — Corte de sons de fundo dentro do processamento de áudio (thread de áudio).
+ * Antes era um relógio de 20 ms na página: com a sala fora da tela o navegador desacelerava o relógio para 1 vez
+ * por segundo e a voz "cortava e voltava". Aqui a decisão é feita a cada 2,7 ms, sempre.
+ * Automático: limite = ruído do ambiente + 10 dB (entre -65 e -40 dB); o ruído só é reaprendido com o microfone fechado.
+ * Segura aberto 450 ms depois da última sílaba; abre em ~2 ms e fecha suave em ~60 ms.
+ */
+const GATE_WORKLET = `
+class VyronGate extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.on = true; this.auto = true; this.manualDb = -50;
+    this.floor = -60; this.open = true; this.hold = 0; this.g = 1;
+    this.port.onmessage = e => { const d = e.data || {}; if ("on" in d) this.on = !!d.on; if ("auto" in d) this.auto = !!d.auto; if ("db" in d) this.manualDb = +d.db; };
+  }
+  process(inputs, outputs) {
+    const inp = inputs[0] && inputs[0][0], out = outputs[0] && outputs[0][0];
+    if (!out) return true;
+    if (!inp) { out.fill(0); return true; }
+    const n = inp.length;
+    let s = 0; for (let i = 0; i < n; i++) s += inp[i] * inp[i];
+    const db = 10 * Math.log10(s / n + 1e-12);
+    if (!this.on) { this.open = true; }
+    else {
+      if (db < this.floor) this.floor += (db - this.floor) * 0.02;            // ruído caiu: acompanha rápido
+      else if (!this.open) this.floor = Math.min(this.floor + 0.0027, -30);   // fechado: sobe devagar (~1 dB/s)
+      const limit = this.auto ? Math.max(-65, Math.min(-40, this.floor + 10)) : this.manualDb;
+      if (db > limit) { this.open = true; this.hold = Math.round(0.45 * sampleRate / n); }
+      else if (this.hold > 0) this.hold--;
+      else this.open = false;
+    }
+    const target = this.open ? 1 : 0;
+    const k = target > this.g ? 1 - Math.exp(-1 / (0.002 * sampleRate)) : 1 - Math.exp(-1 / (0.06 * sampleRate));
+    let g = this.g;
+    for (let i = 0; i < n; i++) { g += (target - g) * k; out[i] = inp[i] * g; }
+    this.g = g;
+    return true;
+  }
+}
+registerProcessor("vyron-gate", VyronGate);
+`;
+let gateReady = null;
+function loadGate(ctx) {
+  if (!gateReady) gateReady = ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([GATE_WORKLET], { type: "text/javascript" })))
+    .then(() => true, () => false);
+  return gateReady;
+}
+function gateSettings() { return { on: !!settings.gate, auto: settings.gateAuto !== false, db: settings.gateDb ?? -50 }; }
+
+/** microfone → (IA) → corte de fundo → volume → trilha enviada */
+async function setupMic() {
+  const stream = await openMic();
+  if (rawMic) rawMic.getTracks().forEach(t => t.stop());
+  rawMic = stream;
+  if (!audioCtx) audioCtx = new AudioContext({ sampleRate: 48000 });
+  try { await audioCtx.resume(); } catch (e) {}
+  if (!gainNode) {
+    gainNode = audioCtx.createGain();
+    if (await loadGate(audioCtx)) { gateWorklet = new AudioWorkletNode(audioCtx, "vyron-gate", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] }); gateNode = gateWorklet; }
+    else gateNode = audioCtx.createGain();   // sem o corte (nunca corta a voz por engano)
+    gateNode.connect(gainNode);
+    const dest = audioCtx.createMediaStreamDestination();
+    gainNode.connect(dest);
+    sendTrack = dest.stream.getAudioTracks()[0];
+  }
+  gainNode.gain.value = Math.max(0, settings.inVol) / 100;
+  if (micSource) { try { micSource.disconnect(); } catch (e) {} }
+  if (aiNode) { try { aiNode.disconnect(); } catch (e) {} }
+  if (gateWorklet) gateWorklet.port.postMessage(gateSettings());
+  if (!rawMic) return;
+  micSource = audioCtx.createMediaStreamSource(rawMic);
+  if (settings.ai && await loadAi()) { aiNode.connect(gateNode); micTarget = aiNode; }
+  else micTarget = gateNode;
+  micSource.connect(micTarget); micLinked = true;
+  syncMicPower(transmitting());   // v6.12
+}
+
+/**
+ * v6.12 — Microfone fechado (mudo, ensurdecido, silenciado pelo moderador ou "aperte para falar" solto):
+ * a IA de ruído e o corte de fundo deixam de processar (o microfone é desligado deles). Mudo de verdade e sem
+ * transmitir o som do PC, o processamento de áudio inteiro dorme. Abre de novo na hora em que você fala.
+ * Com "aperte para falar" ele fica acordado para não cortar o começo da fala.
+ */
+let micTarget = null, micLinked = false;
+function syncMicPower(on) {
+  if (micSource && micTarget && on !== micLinked) {
+    try { if (on) micSource.connect(micTarget); else micSource.disconnect(); } catch (e) {}
+    micLinked = on;
+  }
+  if (!audioCtx) return;
+  const sleep = !on && !screenAudioPub && !settings.ptt;
+  if (sleep && audioCtx.state === "running") audioCtx.suspend().catch(() => {});
+  else if (!sleep && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+}
+
+const transmitting = () => !muted && !deaf && !serverMute && !serverDeaf && (!settings.ptt || pttOpen);
+
+async function applyMute() {
+  const on = transmitting();
+  if (on) syncMicPower(true);   // v6.12: acorda antes de abrir o microfone
+  const t = micPub && micPub.track;
+  if (t) { try { if (on && t.isMuted) await t.unmute(); else if (!on && !t.isMuted) await t.mute(); } catch (e) {} }
+  else if (sendTrack) sendTrack.enabled = on;
+  if (!on) syncMicPower(false);   // v6.12
+  const off = muted || deaf || serverMute || serverDeaf;
+  $("bMic").classList.toggle("off", off);
+  $("bMic").innerHTML = off ? "&#xEC54;" : "&#xE720;";
+  $("bMic").dataset.tip = serverMute || serverDeaf ? "Silenciado no servidor" : off ? "Reativar microfone" : "Silenciar";
+  const mine = me && tileOf(me.identity);
+  if (mine) { mine.classList.toggle("muted", off); mine.classList.toggle("deaf", deaf || serverDeaf); }
+  applyPlayback();
+}
+
+/** Volume (0–200%, passa por um amplificador do LiveKit) / silenciar só para você / ensurdecer. */
+function applyPlayback() {
+  if (!room) return;
+  for (const p of room.remoteParticipants.values()) {
+    const id = p.identity;
+    const off = deaf || serverDeaf || mutedForMe.has(id);
+    const v = off ? 0 : Math.max(0, Math.min(2, (volumes.has(id) ? volumes.get(id) : 100) / 100)) * Math.max(0, Math.min(1, settings.outVol / 100));
+    try { p.setVolume(v); } catch (e) {}
+  }
+  for (const [id, tr] of screenAudioTracks) {   // v5.10/v5.11: volume e mudo do som da tela, só para você
+    const s = screenVol.get(id) || { muted: false, v: 100 };
+    const v = deaf || serverDeaf || s.muted ? 0 : (s.v / 100) * Math.max(0, Math.min(1, settings.outVol / 100));
+    try { tr.setVolume(v); } catch (e) {}
+  }
+}
+
+async function setSinks() {
+  const id = await findDevice("audiooutput", settings.speakerName);
+  if (room) { try { await room.switchActiveDevice("audiooutput", id || "default"); } catch (e) {} }
+}
+
+let publishing = null;
+function publishMic() { if (!publishing) publishing = doPublishMic().finally(() => publishing = null); return publishing; }
+async function doPublishMic() {
+  if (!room || !sendTrack || micPub) return;
+  if (room.localParticipant.permissions && room.localParticipant.permissions.canPublish === false) return;
+  if (sendTrack.readyState === "ended" && gainNode) {   // segurança: trilha encerrada → cria outra na mesma cadeia
+    const dest = audioCtx.createMediaStreamDestination(); gainNode.connect(dest); sendTrack = dest.stream.getAudioTracks()[0];
+  }
+  try {
+    micPub = await room.localParticipant.publishTrack(sendTrack, {
+      source: LK.Track.Source.Microphone, name: "microphone",
+      dtx: true, red: true, forceStereo: false, audioPreset: { maxBitrate: 40000 }
+    });
+    await applyMute();
+  } catch (e) { toast("Não foi possível enviar seu microfone: " + e.message); }
+}
+
+// ── participantes e blocos ──────────────────────────────────
+function tileOf(identity) { return document.querySelector('.tile[data-id="' + CSS.escape(identity) + '"]'); }
+
+function ensureTile(identity, name, metadata) {
+  let t = tileOf(identity);
+  if (!t) {
+    t = document.createElement("div");
+    t.className = "tile"; t.dataset.id = identity;
+    t.innerHTML = '<div class="av"></div><span class="q">&#xEC05;</span><div class="name"><span class="ic mic">&#xEC54;</span><span class="ic deaf">&#xE74F;</span><span class="nm"></span></div>';
+    t.addEventListener("contextmenu", ev => { ev.preventDefault(); post({ type: "tileMenu", identity, x: ev.screenX, y: ev.screenY }); });
+    $("grid").appendChild(t);
+    if (!avatars.has(identity)) {
+      let url = "";
+      try { url = JSON.parse(metadata || "{}").avatarUrl || ""; } catch (e) {}
+      post({ type: "needAvatar", identity, avatarUrl: url });
+    }
+  }
+  t.querySelector(".nm").textContent = name || identity;
+  paintAvatar(t, identity, name);
+  return t;
+}
+
+function paintAvatar(t, identity, name) {
+  const av = t.querySelector(".av");
+  const data = avatars.get(identity);
+  if (data) { if (!av.querySelector("img")) { av.innerHTML = ""; const img = document.createElement("img"); av.appendChild(img); } av.querySelector("img").src = data; }
+  else { av.textContent = initials(name); av.style.background = COLORS[seedOf(identity) % COLORS.length]; }
+}
+
+function removeTile(identity) { const t = tileOf(identity); if (t) t.remove(); }
+
+function participantsChanged() {
+  if (!room) return;
+  const list = [];
+  for (const p of room.remoteParticipants.values()) list.push({ identity: p.identity, name: p.name || p.identity, muted: !p.isMicrophoneEnabled });
+  post({ type: "participants", list });
+  const n = list.length + 1;
+  setStatus(connected ? (n === 1 ? "Só você na sala" : n + " pessoas na sala") : "Conectando...", connected ? "ok" : "warn");
+}
+
+// ── v5.10: câmera e tela no servidor próprio (quando o administrador escolhe "tudo no servidor próprio") ──
+let videoMode = false, camPub = null, screenPub = null, screenAudioPub = null, shareAudio = true, screenInfo = null;
+let quality = { id: "720p30", w: 1280, h: 720, fps: 30, kbps: 3500 };
+let pcmNode = null, screenAudioTrack = null;
+let qualities = [], audioCapable = true;   // v5.11: opções de qualidade (do app) e se dá para mandar o som
+let ent = null;                            // v6.0: o que o plano libera { camera, screen, maxQuality, watchHQ, plansOn }
+let shareMode = "text";                    // v6.9: "text" (nítido, VP9) ou "game" (fluido, VP8)
+try { if (localStorage.getItem("vyron.shareMode") === "game") shareMode = "game"; } catch (e) {}
+const qLocked = q => !!(ent && qualities.findIndex(x => x.id === ent.maxQuality) >= 0 && qualities.indexOf(q) > qualities.findIndex(x => x.id === ent.maxQuality));
+const screenVol = new Map();               // v5.11: identidade → { muted, v } do som da tela (só para você)
+try { const sv = JSON.parse(localStorage.getItem("vyron.screenVol") || "{}"); for (const k in sv) screenVol.set(k, sv[k]); } catch (e) {}
+function saveScreenVol() { try { localStorage.setItem("vyron.screenVol", JSON.stringify(Object.fromEntries(screenVol))); } catch (e) {} }
+let videoCheckSeq = 0; const videoChecks = new Map();
+/** v5.11: o app pergunta ao servidor se ainda dá para ligar câmera/tela aqui (VPS no limite → não). */
+function askVideoOk(kind) {
+  const id = ++videoCheckSeq;
+  return new Promise(res => { videoChecks.set(id, res); post({ type: "videoCheck", id, kind }); setTimeout(() => { if (videoChecks.delete(id)) res({ ok: true }); }, 5000); });
+}
+/** v6.0: não deu aqui — vai para o Tencent (se o plano deixa) ou mostra os planos. */
+function videoRefused(chk, kind) {
+  if (chk.canTencent !== false) { toast((chk.reason || "O servidor de vídeo está cheio") + ": a sala vai para o modo vídeo do Tencent."); post({ type: "wantVideo", kind }); }
+  else { toast(chk.reason || "Não liberado no seu plano."); if (chk.upgrade) post({ type: "openPremium" }); }
+}
+const watching = new Set();          // identidades cuja tela você está assistindo
+const screenAudioTracks = new Map(); // identidade → trilha do som da tela dela
+
+function screenTileOf(identity) { return document.querySelector('.tile.screen[data-sid="' + CSS.escape(identity) + '"]'); }
+
+function setTileVideo(tile, track, mirror) {
+  if (!tile) return;
+  const old = tile.querySelector("video"); if (old) old.remove();
+  tile.classList.toggle("mine-cam", !!mirror);
+  if (!track) { tile.classList.remove("has-video"); return; }
+  const el = track.attach(); el.muted = true; el.playsInline = true; el.autoplay = true;
+  tile.insertBefore(el, tile.firstChild);
+  tile.classList.add("has-video");
+  watchNativePip(el);
+  if (pipOn) pipRefresh();
+}
+
+function ensureScreenTile(identity, name, mine) {
+  let t = screenTileOf(identity);
+  if (!t) {
+    t = document.createElement("div");
+    t.className = "tile screen" + (mine ? " mine" : ""); t.dataset.sid = identity;
+    t.innerHTML = '<span class="live">AO VIVO</span>' + (mine ? '<span class="outq"></span>' : '<span class="inq"></span>') + '<div class="paused"><b>⏸ Tela pausada</b><small></small></div><button class="stopx"></button><div class="name"><span class="nm"></span></div><span class="hint">2 cliques: tela grande</span>' +
+      (mine ? "" : '<div class="watch"><span class="wt"></span><button>Assistir</button></div>');
+    t.querySelector(".stopx").textContent = mine ? "Parar transmissão" : "Parar de assistir";
+    t.querySelector(".stopx").onclick = ev => { ev.stopPropagation(); if (mine) stopScreen(); else setWatching(identity, false); };
+    if (!mine) t.querySelector(".watch button").onclick = ev => { ev.stopPropagation(); setWatching(identity, true); };
+    t.addEventListener("dblclick", ev => { if (pipOn) { post({ type: "pipReturn" }); return; } if (!ev.target.closest(".ctl")) toggleFocus(t); });
+    // v5.11: controles do som e da qualidade sobre a tela
+    const ctl = document.createElement("div"); ctl.className = "ctl";
+    if (mine) ctl.innerHTML = '<button data-a="aud"></button><span style="position:relative"><button data-a="q">Qualidade</button><div class="qmenu"></div></span>';
+    else ctl.innerHTML = '<button data-a="sa"></button><input type="range" min="0" max="200" step="5" title="Volume do som da tela">' +
+      (nativePipOk() ? '<button data-a="pip" title="Janela flutuante: a tela fica por cima de tudo, até fora do VYRON">⧉ Janela flutuante</button>' : "");   // v6.6
+    ctl.addEventListener("dblclick", ev => ev.stopPropagation());
+    t.appendChild(ctl);
+    if (mine) {
+      ctl.querySelector('[data-a="aud"]').onclick = ev => { ev.stopPropagation(); toggleMyScreenAudio(); };
+      ctl.querySelector('[data-a="q"]').onclick = ev => { ev.stopPropagation(); qualityMenu(ctl.querySelector(".qmenu")); };
+    } else {
+      ctl.querySelector('[data-a="sa"]').onclick = ev => { ev.stopPropagation(); const s = screenVol.get(identity) || { muted: false, v: 100 }; s.muted = !s.muted; screenVol.set(identity, s); saveScreenVol(); applyPlayback(); paintScreenCtl(identity); };
+      const pb = ctl.querySelector('[data-a="pip"]'); if (pb) pb.onclick = ev => { ev.stopPropagation(); nativePip(t); };
+      ctl.querySelector("input").oninput = ev => { const s = screenVol.get(identity) || { muted: false, v: 100 }; s.v = +ev.target.value; s.muted = false; screenVol.set(identity, s); saveScreenVol(); applyPlayback(); paintScreenCtl(identity); };
+    }
+    $("grid").insertBefore(t, $("grid").firstChild);
+  }
+  paintScreenCtl(identity);
+  t.querySelector(".nm").textContent = mine ? "Sua tela" : "Tela de " + (name || identity);
+  const w = t.querySelector(".wt"); if (w) w.textContent = (name || identity) + " está transmitindo";
+  return t;
+}
+
+/** v5.11: rótulos dos botões sobre a tela (som ligado/desligado, volume). */
+function paintScreenCtl(identity) {
+  const t = screenTileOf(identity); if (!t) return;
+  const mine = me && identity === me.identity;
+  if (mine) {
+    const b = t.querySelector('[data-a="aud"]'); if (!b) return;
+    const on = !!screenAudioPub && !screenAudioPub.isMuted;
+    b.textContent = on ? "🔊 Som ligado" : "🔇 Som desligado"; b.classList.toggle("off", !on);
+    b.title = on ? "Parar de transmitir o som do PC" : "Transmitir o som do PC";
+    b.disabled = !audioCapable;
+  } else {
+    const s = screenVol.get(identity) || { muted: false, v: 100 };
+    const b = t.querySelector('[data-a="sa"]'), r = t.querySelector(".ctl input");
+    const has = screenAudioTracks.has(identity);
+    if (b) { b.textContent = !has ? "Sem som" : s.muted ? "🔇 Mudo" : "🔊 " + s.v + "%"; b.classList.toggle("off", has && s.muted); b.disabled = !has; b.title = s.muted ? "Ouvir o som da tela" : "Silenciar o som da tela (só para você)"; }
+    if (r) { r.value = s.v; r.disabled = !has; }
+  }
+}
+
+function qualityMenu(menu) {
+  if (menu.style.display === "block") { menu.style.display = "none"; return; }
+  menu.innerHTML = "";
+  for (const q of qualities) {
+    if (qLocked(q)) continue;   // v6.0
+    const d = document.createElement("div"); d.className = q.id === quality.id ? "sel" : "";
+    d.innerHTML = "<span></span><small></small>"; d.querySelector("span").textContent = q.label; d.querySelector("small").textContent = q.hint || "";
+    d.onclick = async ev => { ev.stopPropagation(); menu.style.display = "none"; await applyQuality(q); };
+    menu.appendChild(d);
+  }
+  menu.style.display = "block";
+  setTimeout(() => document.addEventListener("click", () => menu.style.display = "none", { once: true }), 0);
+}
+
+/** Troca a qualidade durante a transmissão (resolução, quadros e taxa de envio). */
+/** v6.10: limite de envio e de quadros na camada mais alta; as menores só não passam dos quadros escolhidos. */
+async function setTopEncoding(sender, q) {
+  if (!sender) return;
+  const p = sender.getParameters(); const e = p.encodings || [];
+  if (!e.length) return;
+  e[e.length - 1].maxBitrate = q.kbps * 1000;
+  e.forEach((x, i) => { x.maxFramerate = i === e.length - 1 ? q.fps : Math.min(x.maxFramerate || q.fps, q.fps); });
+  await sender.setParameters(p);
+}
+async function applyQuality(q, temp) {   // v6.10: temp = só nesta transmissão (não vira a sua qualidade padrão)
+  quality = q; if (!temp) post({ type: "screenQuality", id: q.id });
+  if (!screenPub || !screenPub.track) return;
+  try { await screenPub.track.mediaStreamTrack.applyConstraints(screenConstraints()); } catch (e) {}
+  try {
+    const sender = screenPub.track.sender;
+    await setTopEncoding(sender, q);   // v6.10: com várias camadas, a [0] é a MENOR — o limite vai na maior
+  } catch (e) {}
+  if (!temp) toast("Qualidade: " + q.label);
+}
+
+/** Liga/desliga o som da sua transmissão sem parar a tela. */
+async function toggleMyScreenAudio() {
+  if (!screenPub || !audioCapable) return;
+  if (!screenAudioPub) { shareAudio = true; post({ type: "shareAudio", on: true }); await startScreenAudio(); }
+  else if (screenAudioPub.isMuted) { try { await screenAudioPub.unmute(); } catch (e) {} post(Object.assign({ type: "screenAudio", on: true }, screenInfo || {})); }
+  else { try { await screenAudioPub.mute(); } catch (e) {} post({ type: "screenAudio", on: false }); }
+  paintScreenCtl(me.identity);
+}
+
+/** Antes de transmitir: qualidade e som. Resolve com true para seguir. */
+function shareDialog() {
+  return new Promise(res => {
+    const dlg = $("shareDlg"), list = $("qList");
+    list.innerHTML = "";
+    for (const q of (qualities.length ? qualities : [Object.assign({ label: quality.id, hint: "" }, quality)])) {
+      const l = document.createElement("label"); l.className = "qopt";
+      l.innerHTML = '<input type="radio" name="sq"><span><b></b><small></small></span>';
+      const lock = qLocked(q);   // v6.0: acima do plano
+      l.querySelector("input").value = q.id; l.querySelector("input").checked = q.id === quality.id; l.querySelector("input").disabled = lock;
+      l.querySelector("b").textContent = q.label + (lock ? " 💎" : ""); l.querySelector("small").textContent = lock ? "no Premium" : (q.hint || "");
+      if (lock) l.style.opacity = ".5";
+      list.appendChild(l);
+    }
+    $("qAudio").checked = shareAudio && audioCapable; $("qAudio").disabled = !audioCapable;
+    document.querySelectorAll("input[name=smode]").forEach(r => r.checked = r.value === shareMode);   // v6.9
+    dlg.style.display = "flex";
+    const done = ok => {
+      dlg.style.display = "none";
+      if (ok) {
+        const sel = list.querySelector("input:checked"); const q = sel && qualities.find(x => x.id === sel.value);
+        if (q && q.id !== quality.id) { quality = q; post({ type: "screenQuality", id: q.id }); }
+        if (audioCapable && $("qAudio").checked !== shareAudio) { shareAudio = $("qAudio").checked; post({ type: "shareAudio", on: shareAudio }); }
+        const sm = document.querySelector("input[name=smode]:checked"); if (sm) { shareMode = sm.value; try { localStorage.setItem("vyron.shareMode", shareMode); } catch (e) {} }
+      }
+      res(ok);
+    };
+    $("qCancel").onclick = () => done(false); $("qGo").onclick = () => done(true);
+    dlg.onclick = ev => { if (ev.target === dlg) done(false); };
+  });
+}
+
+function removeScreenTile(identity) {
+  const t = screenTileOf(identity); if (!t) return;
+  if (t.classList.contains("focused")) toggleFocus(t);
+  t.remove();
+  if (pipOn) pipRefresh();
+}
+
+// ── v6.6: miniatura e janela flutuante ──────────────────────────
+let pipOn = false;
+/** O app pôs a sala em miniatura (você foi para um canal de texto): mostra só a tela que você assiste. */
+function setPip(on) {
+  pipOn = !!on;
+  $("app").classList.toggle("pip", pipOn);
+  pipRefresh();
+  syncVideoQuality();
+}
+/** Escolhe a tela da miniatura: a que está em tela grande, senão a primeira que você assiste. */
+function pipRefresh() {
+  document.querySelectorAll(".tile.pipsel").forEach(x => x.classList.remove("pipsel"));
+  if (!pipOn) { $("app").classList.remove("nopip"); return; }
+  const tiles = [...document.querySelectorAll(".tile.screen")].filter(t => watching.has(t.dataset.sid));
+  const t = tiles.find(x => x.classList.contains("focused")) || tiles.find(x => x.classList.contains("has-video")) || tiles[0];
+  if (t) { t.classList.add("pipsel"); $("pipTitle").textContent = "🔴 " + t.querySelector(".nm").textContent; }
+  $("app").classList.toggle("nopip", !t || !t.classList.contains("has-video"));
+}
+function nativePipOk() { return !!(document.pictureInPictureEnabled && HTMLVideoElement.prototype.requestPictureInPicture); }
+/** Janela flutuante do próprio navegador: fica por cima de tudo (até de outros programas). */
+async function nativePip(tile) {
+  const v = tile && tile.querySelector("video");
+  if (!v) { toast("A tela ainda está carregando."); return; }
+  try { if (document.pictureInPictureElement === v) await document.exitPictureInPicture(); else await v.requestPictureInPicture(); }
+  catch (e) { toast("Não deu para abrir a janela flutuante: " + (e.message || e)); }
+}
+function watchNativePip(el) {
+  el.addEventListener("enterpictureinpicture", () => post({ type: "nativePip", on: true }));
+  el.addEventListener("leavepictureinpicture", () => post({ type: "nativePip", on: false }));
+}
+$("pipbar").addEventListener("mousedown", ev => { if (ev.button === 0 && !ev.target.closest("button")) { ev.preventDefault(); post({ type: "pipDrag" }); } });
+$("pipbar").addEventListener("dblclick", ev => { if (!ev.target.closest("button")) post({ type: "pipReturn" }); });
+$("pipBack").onclick = () => post({ type: "pipReturn" });
+$("pipX").onclick = () => post({ type: "pipClose" });
+$("pipNative").onclick = () => nativePip(document.querySelector(".tile.pipsel"));
+if (!nativePipOk()) $("pipNative").style.display = "none";
+
+function toggleFocus(tile) {
+  const on = !tile.classList.contains("focused");
+  document.querySelectorAll(".tile.focused").forEach(x => x.classList.remove("focused"));
+  if (on) tile.classList.add("focused");
+  $("app").classList.toggle("focus", on);
+  syncVideoQuality();
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape") { const f = document.querySelector(".tile.focused"); if (f) toggleFocus(f); } });
+
+/** Assistir (ou parar) a tela de alguém: só quem assiste recebe o vídeo e o som da tela. */
+function setWatching(identity, on) {
+  if (on) watching.add(identity); else watching.delete(identity);
+  const p = room && room.remoteParticipants.get(identity);
+  if (p) for (const pub of p.trackPublications.values())
+    if (pub.source === LK.Track.Source.ScreenShare || pub.source === LK.Track.Source.ScreenShareAudio) { try { pub.setSubscribed(on); } catch (e) {} }
+  const t = screenTileOf(identity);
+  if (t) { const w = t.querySelector(".watch"); if (w) w.style.display = on ? "none" : "flex"; if (!on) { setTileVideo(t, null); const q = t.querySelector(".inq"); if (q) q.textContent = ""; inPrev.delete(identity); } }
+  post({ type: "watch", identity, on });
+  if (pipOn) pipRefresh();
+}
+
+/** Trilha nova de alguém (modo vídeo): voz e câmera sempre; tela e som da tela só para quem assiste. */
+function onRemotePub(pub, p) {
+  const S = LK.Track.Source;
+  if (pub.source === S.ScreenShare) { ensureScreenTile(p.identity, p.name, false); try { pub.setSubscribed(watching.has(p.identity)); } catch (e) {} }
+  else if (pub.source === S.ScreenShareAudio) { try { pub.setSubscribed(watching.has(p.identity)); } catch (e) {} }
+  else { try { if (!pub.isSubscribed) pub.setSubscribed(true); } catch (e) {} }
+}
+
+function mediaChanged() {
+  $("bCam").classList.toggle("on", !!camPub); $("bCam").dataset.tip = camPub ? "Desligar câmera" : "Ligar câmera";
+  $("bScreen").classList.toggle("on", !!screenPub); $("bScreen").dataset.tip = screenPub ? "Parar transmissão" : "Compartilhar tela";
+  post({ type: "media", video: !!camPub, screen: !!screenPub });
+}
+
+async function toggleCamera() {
+  if (!room || !connected) return;
+  if (camPub) {
+    const t = camPub.track; camPub = null;
+    try { await room.localParticipant.unpublishTrack(t, true); } catch (e) {}
+    setTileVideo(tileOf(me.identity), null); mediaChanged(); return;
+  }
+  const chk = await askVideoOk("camera");   // v5.11: VPS no limite → a sala vai para o Tencent (v6.0: se o plano deixar)
+  if (!chk.ok) { videoRefused(chk, "camera"); return; }
+  try {
+    const track = await LK.createLocalVideoTrack({ resolution: LK.VideoPresets.h720.resolution });
+    camPub = await room.localParticipant.publishTrack(track, { source: LK.Track.Source.Camera, name: "camera", simulcast: true });
+    setTileVideo(tileOf(me.identity), track, true);
+  } catch (e) { camPub = null; if (e && e.name !== "NotAllowedError") toast("Não foi possível ligar a câmera: " + e.message); }
+  mediaChanged();
+}
+
+function screenConstraints() {
+  return { width: { ideal: quality.w, max: quality.w }, height: { ideal: quality.h, max: quality.h }, frameRate: { ideal: quality.fps, max: quality.fps } };
+}
+/** v6.3: janela de escolha da tela mais simples (só telas e janelas; nada de abas, nada de trocar no meio) e o app vem para a frente. */
+function displayOptions() {
+  try { post({ type: "screenPicking" }); } catch (e) {}
+  return { video: Object.assign(screenConstraints(), { displaySurface: "monitor", cursor: "always" }), audio: false,
+    selfBrowserSurface: "exclude", surfaceSwitching: "exclude", systemAudio: "exclude", monitorTypeSurfaces: "include", preferCurrentTab: false };
+}
+
+async function toggleScreen() {
+  if (!room || !connected) return;
+  if (screenPub) { await stopScreen(); return; }
+  hideNotice();
+  if (!(await shareDialog())) return;   // v5.11: qualidade e som antes de começar
+  const chk = await askVideoOk("screen");
+  if (!chk.ok) { videoRefused(chk, "screen"); return; }
+  let media;
+  try { media = await navigator.mediaDevices.getDisplayMedia(displayOptions()); }
+  catch (e) { if (e && e.name !== "NotAllowedError") toast("Não foi possível compartilhar a tela: " + e.message); return; }
+  const mt = media.getVideoTracks()[0];
+  const game = shareMode === "game";   // v6.9: jogo = fluido (perde nitidez antes de perder quadros); texto = nítido
+  const hint = game ? "motion" : "detail";
+  try { mt.contentHint = hint; } catch (e) {}
+  try { const st = mt.getSettings() || {}; screenInfo = { surface: st.displaySurface || "", label: mt.label || "", width: st.width || 0, height: st.height || 0 }; } catch (e) { screenInfo = {}; }
+  const sp = LK.ScreenSharePresets && LK.ScreenSharePresets.h720fps15;   // v6.0: camada menor para quem não tem "assistir em HD"
+  const base = { source: LK.Track.Source.ScreenShare, name: "screen", videoEncoding: { maxBitrate: quality.kbps * 1000, maxFramerate: quality.fps },
+                 degradationPreference: "maintain-resolution" };   // v6.15: Jogo também segura a resolução (com "manter quadros" o navegador ficava em 540p ou menos)
+  const simul = { simulcast: !!sp && quality.h > 720, screenShareSimulcastLayers: sp && quality.h > 720 ? [sp] : undefined };
+  const vp8 = Object.assign({}, base, simul, { videoCodec: "vp8" });
+  // v6.10: jogo em H.264 quando a placa de vídeo codifica (tira o peso do processador); senão VP8
+  const h264 = Object.assign({}, base, simul, { videoCodec: "h264" });
+  // v6.9: texto em VP9 (letras nítidas com menos internet); quem não abre VP9 recebe a cópia em VP8 (backupCodec)
+  const vp9 = Object.assign({}, base, { videoCodec: "vp9", backupCodec: { codec: "vp8" } });
+  const tries = game ? ((await hwH264(quality)) ? [h264, vp8] : [vp8]) : [vp9, vp8];
+  let err = null; screenPub = null; screenCodec = "";
+  for (const o of tries) {
+    try { screenPub = await room.localParticipant.publishTrack(mt, o); screenCodec = o.videoCodec; break; }
+    catch (e) { err = e; logHost("tela: " + o.videoCodec + " indisponível (" + (e && e.message) + ")"); }
+  }
+  if (!screenPub) { mt.stop(); toast("Não foi possível transmitir a tela: " + (err && err.message)); mediaChanged(); return; }
+  logHost("tela em " + screenCodec);
+  try { mt.contentHint = hint; } catch (e) {}   // a biblioteca troca para "motion" com VP9; texto volta a "detail"
+  const pub = screenPub;
+  mt.onended = () => { const was = screenPub === pub; stopScreen(); if (was) showNotice("A transmissão da sua tela parou (a janela foi fechada ou a captura foi interrompida).", "Transmitir de novo", () => toggleScreen()); };
+  watchLoad(pub);   // v6.10
+  watchScreenStall(mt, pub, paused => { const t = screenTileOf(me.identity); if (t) paintPaused(t, paused, "Ninguém está vendo imagem nova: a janela que você transmite foi minimizada ou parou de desenhar."); });
+  const t = ensureScreenTile(me.identity, me.name, true);
+  setTileVideo(t, screenPub.track);
+  if (screenInfo && screenInfo.surface === "window") toast("Dica: se minimizar a janela transmitida, a imagem pausa para todos. Para nunca pausar, transmita a tela inteira.");
+  if (shareAudio && audioCapable) await startScreenAudio();
+  paintScreenCtl(me.identity);
+  mediaChanged();
+}
+
+/**
+ * v6.10: a placa de vídeo codifica H.264 nesse tamanho? ("powerEfficient" = codificador de hardware: NVENC, AMF, Quick Sync).
+ * Sem como saber → não (fica no VP8, que funciona em qualquer PC).
+ */
+async function hwH264(q) {
+  try {
+    const caps = window.RTCRtpSender && RTCRtpSender.getCapabilities && RTCRtpSender.getCapabilities("video");
+    if (!caps || !caps.codecs.some(c => /h264/i.test(c.mimeType))) return false;
+    if (!navigator.mediaCapabilities || !navigator.mediaCapabilities.encodingInfo) return false;
+    const r = await navigator.mediaCapabilities.encodingInfo({ type: "webrtc", video: { contentType: "video/H264", width: q.w, height: q.h, bitrate: q.kbps * 1000, framerate: q.fps } });
+    return !!(r && r.supported && r.powerEfficient);
+  } catch (e) { return false; }
+}
+
+/**
+ * v6.10: o PC não dá conta de codificar (o navegador diz "limitado pelo processador" e os quadros caem) por ~9 s seguidos:
+ * em 60 fps desce para 30 fps sozinho e avisa; em 30 fps só avisa uma vez.
+ */
+let screenCodec = "";
+/** v6.15: o que está saindo de verdade (resolução e quadros medidos), com o motivo quando algo segura. */
+function outText(top) {
+  if (!top || !top.frameWidth) return "";
+  const why = top.qualityLimitationReason === "bandwidth" ? " • limitado pela internet" : top.qualityLimitationReason === "cpu" ? " • limitado pelo PC" : "";
+  return "Saindo: " + top.frameWidth + "×" + top.frameHeight + " • " + Math.round(top.framesPerSecond || 0) + " fps" + why;
+}
+function watchLoad(pub) {
+  let bad = 0, warned = false;
+  const iv = setInterval(async () => {
+    if (screenPub !== pub) { clearInterval(iv); return; }
+    const s = pub.track && pub.track.sender; if (!s || pub.isMuted) return;
+    let top = null;
+    try { (await s.getStats()).forEach(r => { if (r.type === "outbound-rtp" && (r.kind === "video" || r.mediaType === "video") && (!top || (r.frameWidth || 0) > (top.frameWidth || 0))) top = r; }); } catch (e) { return; }
+    if (!top) return;
+    { const t = screenTileOf(me.identity), o = t && t.querySelector(".outq"); if (o) { o.textContent = outText(top); o.title = "Pedido: " + quality.label + (screenCodec ? " • " + screenCodec.toUpperCase() : ""); } }   // v6.15
+    const cpu = top.qualityLimitationReason === "cpu", fps = top.framesPerSecond || 0;
+    if (cpu && fps < quality.fps * 0.75) bad++; else bad = Math.max(0, bad - 1);
+    if (bad < 3) return;
+    bad = 0;
+    if (quality.fps >= 60) {
+      const down = qualities.find(x => x.id === quality.id.replace("60", "30"));
+      if (down) { const from = quality.label; await applyQuality(down, true); toast("Seu PC não está dando conta de " + from + ": a transmissão foi para " + down.label + "."); logHost("PC no limite: 60 → 30 fps"); return; }
+    }
+    if (!warned) { warned = true; toast("Seu PC está no limite para transmitir (" + Math.round(fps) + " fps). Feche programas pesados ou escolha uma qualidade menor."); logHost("PC no limite (" + Math.round(fps) + " fps)"); }
+  }, 3000);
+}
+
+/**
+ * v6.9: a captura parou de mandar imagem (janela minimizada, programa travado) → avisa quem assiste ("tela pausada")
+ * em vez de deixar a imagem congelada sem explicação. Volta sozinho quando a imagem volta.
+ */
+function watchScreenStall(mt, pub, onChange) {
+  let timer = 0;
+  mt.onmute = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      if (!mt.muted || screenPub !== pub) return;
+      try { await pub.mute(); } catch (e) {}
+      onChange(true); logHost("tela pausada (sem imagem nova)");
+    }, 1500);
+  };
+  mt.onunmute = async () => {
+    clearTimeout(timer);
+    if (screenPub !== pub || !pub.isMuted) return;
+    try { await pub.unmute(); } catch (e) {}
+    onChange(false); logHost("tela voltou");
+  };
+}
+function paintPaused(tile, paused, text) {
+  if (!tile) return;
+  tile.classList.toggle("paused", !!paused);
+  const sm = tile.querySelector(".paused small"); if (sm && text) sm.textContent = text;
+}
+
+/** v6.9: aviso com um botão (ex.: "Transmitir de novo" — o clique é que libera escolher a tela outra vez). */
+let noticeTimer = 0;
+function showNotice(text, btn, fn) {
+  $("noticeText").textContent = text; $("noticeGo").textContent = btn;
+  $("noticeGo").onclick = () => { hideNotice(); fn(); };
+  $("noticeX").onclick = hideNotice;
+  $("notice").style.display = "flex";
+  clearTimeout(noticeTimer); noticeTimer = setTimeout(hideNotice, 20000);
+}
+function hideNotice() { clearTimeout(noticeTimer); $("notice").style.display = "none"; }
+function pausedText(p) { return (p && p.name ? p.name : "A pessoa") + " minimizou a janela transmitida ou ela parou de desenhar. A imagem volta sozinha."; }
+
+/**
+ * v6.9: qualidade de cada vídeo escolhida aqui (antes era automática pelo tamanho na tela, e a biblioteca PAUSAVA o vídeo
+ * quando o VYRON ficava escondido ou com outra janela por cima). Tela: sempre a melhor (ou a menor, sem "assistir em HD");
+ * câmeras: a melhor quando em tela grande ou poucas pessoas; média com muitas; baixa na miniatura.
+ */
+function syncVideoQuality() {
+  if (!room || !videoMode) return;
+  const VQ = LK.VideoQuality; if (!VQ) return;
+  const f = document.querySelector(".tile.focused");
+  const fkey = f ? (f.dataset.sid ? "s:" + f.dataset.sid : "p:" + f.dataset.id) : "";
+  const vids = [];
+  for (const p of room.remoteParticipants.values()) for (const pub of (p.videoTrackPublications ? p.videoTrackPublications.values() : [])) if (pub.isSubscribed) vids.push([p, pub]);
+  const cams = vids.filter(([, pub]) => pub.source !== LK.Track.Source.ScreenShare).length;
+  for (const [p, pub] of vids) {
+    const screen = pub.source === LK.Track.Source.ScreenShare;
+    let q = VQ.HIGH;
+    const svc = screen && isVp9(pub);
+    if (ent && ent.watchHQ === false) q = svc ? VQ.HIGH : VQ.LOW;   // v6.20: VP9 (modo Texto) — ver isVp9()
+    else if (!screen && pipOn) q = VQ.LOW;
+    if (svc && typeof pub.setVideoFPS === "function") { try { pub.setVideoFPS(ent && ent.watchHQ === false ? 15 : 60); } catch (e) {} }
+    else if (!screen && fkey !== "p:" + p.identity && cams > 2) q = VQ.MEDIUM;
+    try { pub.setVideoQuality(q); } catch (e) {}
+    // v6.10: câmera que não aparece (sala em miniatura ou escondida) não é recebida nem desenhada — continua assinada e volta na hora.
+    // A tela que você assiste nunca para por isso.
+    if (!screen && pub.setEnabled) { const on = !pipOn && !document.hidden; if (pub.isEnabled !== on) { try { pub.setEnabled(on); } catch (e) {} } }
+  }
+}
+document.addEventListener("visibilitychange", () => syncVideoQuality());
+
+/**
+ * v6.20: a tela em VP9 (modo "Texto e código") vai em camadas de resolução inteira, 1/2 e 1/4 — sem "assistir em alta",
+ * a camada baixa de uma tela 1080p chegava em ~270p (ilegível). Agora quem não tem "assistir em alta" recebe a resolução
+ * inteira limitada a 15 quadros por segundo (o mesmo combinado da camada baixa das outras telas: 720p a 15 fps).
+ */
+function isVp9(pub) { const m = String((pub && (pub.mimeType || (pub.trackInfo && pub.trackInfo.mimeType))) || "").toLowerCase(); return m.includes("vp9") || m.includes("av1"); }
+
+/** v6.20: o que está chegando de verdade para você em cada tela que você assiste (a cada 2 s), com o motivo quando piora. */
+const inPrev = new Map();
+const nf = n => n.toFixed(1).replace(".", ",");
+async function recvScreenInfo(pub, key) {
+  const tr = pub && pub.track, rc = tr && tr.receiver;
+  if (!rc || typeof rc.getStats !== "function") return null;
+  let r = null, codecs = new Map();
+  try { (await rc.getStats()).forEach(x => { if (x.type === "inbound-rtp" && (x.kind === "video" || x.mediaType === "video")) r = x; else if (x.type === "codec") codecs.set(x.id, x); }); } catch (e) { return null; }
+  if (!r || !r.frameWidth) return null;
+  const now = performance.now(), last = inPrev.get(key);
+  inPrev.set(key, { t: now, b: r.bytesReceived || 0, lost: r.packetsLost || 0, got: r.packetsReceived || 0 });
+  if (!last || now <= last.t) return null;
+  const mbps = ((r.bytesReceived || 0) - last.b) * 8 / ((now - last.t) * 1000);
+  const dl = Math.max(0, (r.packetsLost || 0) - last.lost), dg = Math.max(0, (r.packetsReceived || 0) - last.got);
+  const loss = dl + dg > 0 ? dl * 100 / (dl + dg) : 0;
+  const fps = Math.round(r.framesPerSecond || 0);
+  const dim = pub.dimensions || {}, sentW = dim.width || 0, sentH = dim.height || 0;
+  const free = !!(ent && ent.watchHQ === false), smaller = sentW > 0 && r.frameWidth < sentW * 0.9;
+  const why = loss >= 3 ? "a sua internet está perdendo " + Math.round(loss) + "% dos pacotes"
+    : free && (smaller || isVp9(pub)) ? "plano grátis (💎 Premium assiste em alta)"
+    : smaller ? "reduzido para caber na internet (a sua ou a de quem transmite)" : "";
+  const c = codecs.get(r.codecId), codec = c && c.mimeType ? c.mimeType.split("/")[1] : "";
+  const text = "Chegando: " + r.frameWidth + "×" + r.frameHeight + " • " + fps + " fps • " + nf(Math.max(0, mbps)) + " Mbps" + (why ? " • " + why : "");
+  const tip = (why ? "⚠ " + why[0].toUpperCase() + why.slice(1) + "\n\n" : "") + "O que está chegando de verdade para você" + (sentW ? "\nEnviado: " + sentW + "×" + sentH : "") + (codec ? " • " + codec.toUpperCase() : "") +
+    "\nPerda: " + nf(loss) + "% • variação: " + Math.round((r.jitter || 0) * 1000) + " ms" +
+    (why.startsWith("a sua") ? "\n\nUse cabo no lugar do Wi-Fi, pause downloads e rode Configurações › Diagnóstico › Testar conexão."
+      : why.startsWith("reduzido") ? "\n\nO servidor mandou uma qualidade menor porque a sua internet (ou a de quem transmite) não aguentou a maior. Rode Configurações › Diagnóstico › Testar conexão." : "");
+  return { text, tip, bad: !!why };
+}
+setInterval(async () => {
+  if (!room || !videoMode || !watching.size) return;
+  for (const id of watching) {
+    const p = room.remoteParticipants.get(id), pub = p && p.getTrackPublication ? p.getTrackPublication(LK.Track.Source.ScreenShare) : null;
+    const t = screenTileOf(id), el = t && t.querySelector(".inq");
+    if (!el) continue;
+    const info = pub && pub.isSubscribed ? await recvScreenInfo(pub, id) : null;
+    if (info) { el.textContent = info.text; el.title = info.tip; el.classList.toggle("bad", info.bad); }
+    else if (!pub || !pub.isSubscribed) { el.textContent = ""; inPrev.delete(id); }
+  }
+}, 2000);
+
+async function stopScreen() {
+  const pub = screenPub; screenPub = null;
+  if (pub && pub.track) { try { const m = pub.track.mediaStreamTrack; m.onended = m.onmute = m.onunmute = null; } catch (e) {} try { await room.localParticipant.unpublishTrack(pub.track, true); } catch (e) {} }
+  await stopScreenAudio();
+  removeScreenTile(me.identity);
+  mediaChanged();
+}
+
+// som da tela: o app captura só os programas da janela/monitor escolhido e manda em blocos PCM para cá
+const PCM_WORKLET = `
+class PcmPlayer extends AudioWorkletProcessor {
+  constructor() { super(); this.q = []; this.cur = null; this.pos = 0; this.rate = sampleRate; this.frames = 0; this.primed = false;
+    this.port.onmessage = e => {
+      const d = e.data;
+      if (d.reset) { this.q = []; this.cur = null; this.frames = 0; this.primed = false; return; }
+      this.rate = d.rate; this.q.push(d.pcm); this.frames += d.pcm.length / 2;
+      while (this.frames > sampleRate * 0.4 && this.q.length > 1) { const x = this.q.shift(); this.frames -= x.length / 2; }
+    };
+  }
+  process(inputs, outputs) {
+    const out = outputs[0], L = out[0], R = out[1] || out[0];
+    if (!this.primed && this.frames < sampleRate * 0.06) { L.fill(0); R.fill(0); return true; }
+    this.primed = true;
+    const step = this.rate / sampleRate;
+    for (let i = 0; i < L.length; i++) {
+      if (!this.cur || this.pos >= this.cur.length / 2) {
+        this.cur = this.q.shift() || null; this.pos = 0;
+        if (!this.cur) { this.primed = false; L[i] = 0; R[i] = 0; continue; }
+        this.frames -= this.cur.length / 2;
+      }
+      const k = Math.floor(this.pos) * 2;
+      L[i] = this.cur[k] / 32768; R[i] = this.cur[k + 1] / 32768;
+      this.pos += step;
+    }
+    return true;
+  }
+}
+registerProcessor("pcm-player", PcmPlayer);`;
+
+async function ensurePcmNode() {
+  if (pcmNode) return pcmNode;
+  if (!audioCtx) audioCtx = new AudioContext({ sampleRate: 48000 });
+  const url = URL.createObjectURL(new Blob([PCM_WORKLET], { type: "application/javascript" }));
+  await audioCtx.audioWorklet.addModule(url);
+  pcmNode = new AudioWorkletNode(audioCtx, "pcm-player", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+  const dest = audioCtx.createMediaStreamDestination(); dest.channelCount = 2;
+  pcmNode.connect(dest);
+  screenAudioTrack = dest.stream.getAudioTracks()[0];
+  return pcmNode;
+}
+
+async function startScreenAudio() {
+  try {
+    await ensurePcmNode();
+    if (audioCtx && audioCtx.state === "suspended") await audioCtx.resume().catch(() => {});   // v6.12: estava dormindo (mudo)
+    pcmNode.port.postMessage({ reset: true });
+    screenAudioPub = await room.localParticipant.publishTrack(screenAudioTrack, {
+      source: LK.Track.Source.ScreenShareAudio, name: "screen-audio", dtx: false, red: false, forceStereo: true, audioPreset: { maxBitrate: 96000 }
+    });
+    post(Object.assign({ type: "screenAudio", on: true }, screenInfo || {}));
+  } catch (e) { screenAudioPub = null; toast("Não foi possível transmitir o som do PC: " + e.message); }
+  if (me) paintScreenCtl(me.identity);
+}
+
+async function stopScreenAudio() {
+  const pub = screenAudioPub; screenAudioPub = null;
+  post({ type: "screenAudio", on: false });
+  if (pub && pub.track) { try { await room.localParticipant.unpublishTrack(pub.track, false); } catch (e) {} }
+  if (pcmNode) pcmNode.port.postMessage({ reset: true });
+  syncMicPower(transmitting());   // v6.12: sem som do PC e mudo → volta a dormir
+}
+
+function onPcm(m) {
+  if (!screenAudioPub || !pcmNode) return;
+  const bin = atob(m.d), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+  pcmNode.port.postMessage({ rate: m.rate || 48000, pcm }, [pcm.buffer]);
+}
+/** v6.12: o som chega do app por memória compartilhada (sem base64 nem JSON) — bem menos processador. */
+chrome.webview.addEventListener("sharedbufferreceived", e => {
+  let buf = null;
+  try {
+    buf = e.getBuffer();
+    const meta = e.additionalData || {};
+    if (meta.type !== "pcm") return;
+    if (!screenAudioPub || !pcmNode) return;
+    const pcm = new Int16Array(buf.slice(0, buf.byteLength & ~1));   // cópia: a memória volta para o app logo abaixo
+    pcmNode.port.postMessage({ rate: meta.rate || 48000, pcm }, [pcm.buffer]);
+  } catch (err) {}
+  finally { if (buf) { try { chrome.webview.releaseBuffer(buf); } catch (err) {} } }
+});
+
+function refreshMuteIcon(p) {
+  const t = tileOf(p.identity); if (!t) return;
+  t.classList.toggle("muted", !p.isMicrophoneEnabled);
+  t.classList.toggle("deaf", peerDeaf.has(p.identity));
+}
+
+// ── conexão ─────────────────────────────────────────────────
+async function connect(url, token) {
+  room = new LK.Room({
+    adaptiveStream: false, dynacast: videoMode, disconnectOnPageLeave: true,   // v6.9: qualidade escolhida por syncVideoQuality() (o automático pausava o vídeo com o VYRON coberto/escondido)
+    webAudioMix: true,                   // v5.0.1: volume por pessoa até 200%
+    stopLocalTrackOnUnpublish: false,   // moderador tirou e devolveu a voz: a mesma trilha volta a ser enviada
+    publishDefaults: { dtx: true, red: true, forceStereo: false, audioPreset: { maxBitrate: 40000 } }
+  });
+  const E = LK.RoomEvent;
+  room.on(E.ParticipantConnected, p => { ensureTile(p.identity, p.name, p.metadata); refreshMuteIcon(p); participantsChanged(); })
+      .on(E.ParticipantDisconnected, p => { removeTile(p.identity); removeScreenTile(p.identity); watching.delete(p.identity); screenAudioTracks.delete(p.identity); const el = audioEls.get(p.identity); if (el) { el.remove(); audioEls.delete(p.identity); } participantsChanged(); })
+      .on(E.TrackPublished, (pub, p) => { if (videoMode) onRemotePub(pub, p); })   // v5.10
+      .on(E.TrackUnpublished, (pub, p) => {
+        if (pub.source === LK.Track.Source.ScreenShare) { removeScreenTile(p.identity); if (watching.delete(p.identity)) post({ type: "watch", identity: p.identity, on: false }); }
+        if (pub.source === LK.Track.Source.Camera) setTileVideo(tileOf(p.identity), null);
+      })
+      .on(E.TrackSubscribed, (track, pub, p) => {
+        // v5.10: câmera e tela (modo vídeo no servidor próprio)
+        if (track.kind === "video") {
+          if (pub.source === LK.Track.Source.ScreenShare) { const t = ensureScreenTile(p.identity, p.name, false); setTileVideo(t, track); const w = t.querySelector(".watch"); if (w) w.style.display = "none"; paintPaused(t, pub.isMuted, pausedText(p)); }
+          else setTileVideo(tileOf(p.identity), track);
+          syncVideoQuality();   // v6.9
+          return;
+        }
+        if (track.kind !== "audio") return;
+        if (pub.source === LK.Track.Source.ScreenShareAudio) {
+          const el = track.attach(); el.autoplay = true; $("audios").appendChild(el);
+          screenAudioTracks.set(p.identity, track); applyPlayback(); setSinks(); paintScreenCtl(p.identity);   // v5.11
+          return;
+        }
+        const el = track.attach();
+        el.autoplay = true;
+        $("audios").appendChild(el);
+        const old = audioEls.get(p.identity); if (old && old !== el) old.remove();
+        audioEls.set(p.identity, el);
+        applyPlayback(); setSinks();
+        refreshMuteIcon(p);
+      })
+      .on(E.TrackUnsubscribed, (track, pub, p) => {
+        if (track.kind === "video") { track.detach().forEach(x => x.remove()); if (pub.source !== LK.Track.Source.ScreenShare) setTileVideo(tileOf(p.identity), null); else { const t = screenTileOf(p.identity); if (t) t.classList.remove("has-video"); } return; }
+        if (pub.source === LK.Track.Source.ScreenShareAudio) { track.detach().forEach(x => x.remove()); screenAudioTracks.delete(p.identity); paintScreenCtl(p.identity); return; }
+        if (track.kind === "audio") { track.detach().forEach(x => x.remove()); audioEls.delete(p.identity); }
+      })
+      .on(E.TrackMuted, (pub, p) => { if (p !== room.localParticipant) { if (pub.source === LK.Track.Source.ScreenShare) paintPaused(screenTileOf(p.identity), true, pausedText(p)); refreshMuteIcon(p); participantsChanged(); } })
+      .on(E.TrackUnmuted, (pub, p) => { if (p !== room.localParticipant) { if (pub.source === LK.Track.Source.ScreenShare) paintPaused(screenTileOf(p.identity), false); refreshMuteIcon(p); participantsChanged(); } })
+      .on(E.ActiveSpeakersChanged, speakers => {
+        const ids = speakers.map(s => s.identity);
+        document.querySelectorAll(".tile").forEach(t => t.classList.toggle("speaking", ids.includes(t.dataset.id)));
+        post({ type: "speaking", ids });
+      })
+      .on(E.ConnectionQualityChanged, (q, p) => {
+        if (p === room.localParticipant && (q === LK.ConnectionQuality.Poor || q === LK.ConnectionQuality.Lost)) logHost("minha conexão: " + q);
+        const t = tileOf(p.identity); if (!t) return;
+        t.classList.toggle("poor", q === LK.ConnectionQuality.Poor);
+        t.classList.toggle("lost", q === LK.ConnectionQuality.Lost);
+      })
+      .on(E.Reconnecting, () => { setStatus("Reconectando...", "warn"); logHost("reconectando"); })
+      .on(E.SignalReconnecting, () => logHost("sinal reconectando"))
+      .on(E.Reconnected, () => { participantsChanged(); logHost("reconectado"); })
+      .on(E.MediaDevicesError, e => logHost("erro no dispositivo de áudio: " + (e && e.message)))
+      .on(E.ParticipantPermissionsChanged, (prev, p) => {
+        if (p !== room.localParticipant) return;
+        const can = !p.permissions || p.permissions.canPublish !== false;
+        if (!can) {                          // o servidor tirou a permissão (moderador)
+          micPub = null;
+          if (camPub || screenPub) { setTileVideo(tileOf(me.identity), null); camPub = null; const sp = screenPub; screenPub = null; if (sp && sp.track) { try { sp.track.stop(); } catch (e) {} } stopScreenAudio(); removeScreenTile(me.identity); mediaChanged(); }
+        }
+        else if (!micPub) publishMic();      // devolveu a permissão: volta a enviar
+      })
+      .on(E.Disconnected, reason => {
+        const was = connected;
+        connected = false;
+        if (leaving) return;   // você saiu (ou a sala trocou de modo): não é queda
+        const kicked = reason === LK.DisconnectReason.PARTICIPANT_REMOVED;
+        // v5.6: queda de rede depois de conectar → o app tenta entrar de novo sozinho (não derruba você da sala)
+        setStatus(kicked ? "Você foi desconectado por um moderador" : was ? "A conexão caiu, entrando de novo..." : "Desconectado", kicked ? "err" : "warn");
+        logHost("desconectado (motivo " + reason + ")");
+        if (!was && !kicked) return;   // ainda estava entrando: quem avisa é o "failed" do connect()
+        post({ type: "disconnected", reason: String(reason), kicked, wasConnected: was });
+      });
+
+  setStatus("Conectando ao servidor de voz...", "warn");
+  const t0 = performance.now();
+  logHost("conectando (" + iceServers.length + " servidores ICE)");
+  // v5.6: o TURN do servidor VYRON entra na lista — quem tem UDP bloqueado (rede de empresa, 4G com CGNAT...) passa por ele
+  const opts = { autoSubscribe: !videoMode, peerConnectionTimeout: 20000, websocketTimeout: 20000 };   // v5.10: com vídeo, tela só para quem assiste
+  if (iceServers.length) opts.rtcConfig = { iceServers };
+  await room.connect(url, token, opts);
+  connected = true;
+  logHost("conectado em " + Math.round(performance.now() - t0) + " ms");
+  try { await room.startAudio(); } catch (e) {}
+  ensureTile(me.identity, me.name, "");
+  { const nm = tileOf(me.identity).querySelector(".nm"); nm.textContent = me.name + " (você)"; }
+  for (const p of room.remoteParticipants.values()) {
+    ensureTile(p.identity, p.name, p.metadata); refreshMuteIcon(p);
+    if (videoMode) for (const pub of p.trackPublications.values()) onRemotePub(pub, p);   // v5.10
+  }
+  await publishMic();
+  participantsChanged();
+  post({ type: "connected" });
+}
+
+function leave() {
+  leaving = true;
+  try { if (screenPub && screenPub.track) screenPub.track.stop(); if (camPub && camPub.track) camPub.track.stop(); } catch (e) {}   // v5.10
+  try { if (room) room.disconnect(); } catch (e) {}
+  if (rawMic) rawMic.getTracks().forEach(t => t.stop());
+}
+
+// ── botões ──────────────────────────────────────────────────
+$("bMic").onclick = () => {
+  if (serverMute || serverDeaf) { toast("Um moderador silenciou você neste servidor."); return; }
+  if (deaf) { deaf = false; muted = false; } else muted = !muted;
+  applyMute(); post({ type: "mic", muted, deaf });
+};
+$("bCam").onclick = () => { if (ent && ent.camera === false && !camPub) { toast("A câmera não está liberada no seu plano."); if (ent.plansOn) post({ type: "openPremium" }); return; } videoMode ? toggleCamera() : post({ type: "wantVideo", kind: "camera" }); };       // v5.10: no servidor próprio (v6.0: plano)
+$("bScreen").onclick = () => { if (ent && ent.screen === false && !screenPub) { toast("Transmitir a tela não está liberado no seu plano."); if (ent.plansOn) post({ type: "openPremium" }); return; } videoMode ? toggleScreen() : post({ type: "wantVideo", kind: "screen" }); };
+$("bHang").onclick = () => post({ type: "hangup" });
+document.querySelectorAll(".btn").forEach(b => {
+  b.addEventListener("mouseenter", () => { const t = $("tip"); t.textContent = b.dataset.tip; t.style.display = "block";
+    const r = b.getBoundingClientRect(); t.style.left = Math.max(4, r.left + r.width / 2 - t.offsetWidth / 2) + "px"; t.style.top = (r.top - t.offsetHeight - 8) + "px"; });
+  b.addEventListener("mouseleave", () => $("tip").style.display = "none");
+});
+
+// ── mensagens do app ────────────────────────────────────────
+chrome.webview.addEventListener("message", async ev => {
+  const m = ev.data;
+  switch (m.type) {
+    case "init":
+      if (!LK) { setStatus("Biblioteca de voz não carregou", "err"); post({ type: "failed", message: "A biblioteca de voz (LiveKit) não carregou." }); return; }
+      me = m.me; settings = Object.assign(settings, m.settings || {});
+      iceServers = Array.isArray(m.ice) ? m.ice : [];
+      muted = !!m.muted; deaf = !!m.deaf; serverMute = !!m.serverMute; serverDeaf = !!m.serverDeaf;
+      videoMode = !!m.video; if (m.quality) quality = m.quality; shareAudio = m.shareAudio !== false;   // v5.10
+      if (Array.isArray(m.qualities)) qualities = m.qualities; audioCapable = m.audioCapable !== false;   // v5.11
+      ent = m.ent || null;   // v6.0
+      { const cur = qualities.find(x => x.id === quality.id); if (cur) quality = cur; }
+      if (ent && qLocked(quality)) { const mx = qualities.find(x => x.id === ent.maxQuality); if (mx) quality = mx; }
+      if (videoMode && ent && ent.camera === false) { $("bCam").dataset.tip = "Câmera no Premium 💎"; $("bCam").classList.add("locked"); }
+      if (videoMode && ent && ent.screen === false) { $("bScreen").dataset.tip = "Tela no Premium 💎"; $("bScreen").classList.add("locked"); }
+      if (videoMode) { $("bCam").dataset.tip = "Ligar câmera"; $("bScreen").dataset.tip = "Compartilhar tela"; $("badge").textContent = "Servidor VYRON • vídeo"; }
+      if (m.hasCamera === false) { const bc = $("bCam"); bc.disabled = true; bc.dataset.tip = "Nenhuma câmera encontrada neste computador"; }   // v5.8.1
+      if (me.avatar) avatars.set(me.identity, me.avatar);
+      await setupMic();
+      try { await connect(m.url, m.token); }
+      catch (e) {
+        if (leaving) return;
+        setStatus("Servidor de voz indisponível para a sua conexão, trocando de servidor...", "warn");
+        try { if (room) { leaving = true; await room.disconnect(); } } catch (e2) {}
+        post({ type: "failed", message: e && e.message ? e.message : String(e), name: e && e.name ? e.name : "" });
+      }
+      await applyMute();
+      break;
+    case "mute": muted = !!m.muted; await applyMute(); break;
+    case "deafen": deaf = !!m.deaf; if (deaf) muted = true; await applyMute(); break;
+    case "ptt": pttOpen = !!m.open; await applyMute(); break;
+    case "serverMod": serverMute = !!m.mute; serverDeaf = !!m.deaf; if (m.note) toast(m.note); await applyMute(); break;
+    case "avatar": if (m.data) { avatars.set(m.identity, m.data); const t = tileOf(m.identity); if (t) paintAvatar(t, m.identity, t.querySelector(".nm").textContent); } break;
+    case "volume": volumes.set(m.identity, m.v); applyPlayback(); break;
+    case "mutedForMe": if (m.on) mutedForMe.add(m.identity); else mutedForMe.delete(m.identity); applyPlayback(); break;
+    case "peerDeaf": if (m.on) peerDeaf.add(m.identity); else peerDeaf.delete(m.identity); { const p = room && room.remoteParticipants.get(m.identity); if (p) refreshMuteIcon(p); } break;
+    case "settings": {
+      const old = settings; settings = Object.assign({}, settings, m.settings || {});
+      if (old.micName !== settings.micName || old.ns !== settings.ns || old.aec !== settings.aec || old.agc !== settings.agc || old.ai !== settings.ai) await setupMic();
+      if (gainNode) gainNode.gain.value = Math.max(0, settings.inVol) / 100;
+      if (gateWorklet) gateWorklet.port.postMessage(gateSettings());
+      if (old.speakerName !== settings.speakerName) setSinks();
+      await applyMute();
+      break;
+    }
+    case "leave": leave(); break;
+    case "pip": setPip(m.on); break;   // v6.6
+    case "pcm": onPcm(m); break;
+    case "videoOk": { const r = videoChecks.get(m.id); if (r) { videoChecks.delete(m.id); r({ ok: !!m.ok, reason: m.reason || "" }); } break; }   // v5.11                                                  // v5.10: som da tela
+    case "screenAudioFailed": toast(m.message || "Som do PC indisponível."); break;
+    case "stopMedia": if (camPub) await toggleCamera(); if (screenPub) await stopScreen(); break;
+  }
+});
+window.addEventListener("beforeunload", leave);
+post({ type: "ready", livekit: !!LK });
+</script>
+</body>
+</html>

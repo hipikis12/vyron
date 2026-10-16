@@ -1,0 +1,39 @@
+TRTCChat v3.1 - Amigos e DMs na janela principal + Moderação de voz
+
+HOME (botão de mensagens no topo da barra de servidores)
+- Não abre mais uma janela separada: a coluna lateral vira a lista de DMs e o centro mostra a página Amigos.
+- Bolinha vermelha no botão com o total de DMs não lidas + pedidos de amizade recebidos.
+- Lista de DMs: avatar com status, nome em destaque e contador quando há não lidas, "+" para começar
+  uma conversa com um amigo, clique direito (abrir, ligar, marcar como lida, copiar nome).
+- Página Amigos com abas: Disponível, Todos, Pendente (recebidos e enviados, com contador), Bloqueado e
+  Adicionar amigo (pelo nome de usuário). Botões por linha: Mensagem e Mais (ligar, desfazer amizade, bloquear);
+  nos pedidos: Aceitar / Recusar / Cancelar; nos bloqueados: Desbloquear.
+- As DMs abrem no mesmo renderizador dos canais (avatar, markdown, convites, "digitando...", linha NOVO).
+- Chamada de DM pelo botão de telefone no cabeçalho: abre a sala embutida (como os canais de voz) e
+  toca no outro lado com o modal "Chamada recebida" (Atender / Recusar). O toque para quando a pessoa entra
+  ou depois de 30 segundos.
+- Ao voltar para um servidor, o app reabre o canal de texto em que você estava.
+
+MODERAÇÃO DE VOZ
+- Para você (qualquer pessoa): clique direito em alguém embaixo da sala, ou no bloco da pessoa dentro da sala,
+  para "Silenciar para você" e "Volume do usuário" (Mudo, 25%...100%). Só afeta o seu computador.
+- No servidor (Moderador ou acima, em quem tem cargo menor que o seu):
+  "Silenciar no servidor", "Ensurdecer no servidor" e "Desconectar da sala".
+  A pessoa não consegue reativar pelo próprio botão; o estado vale até um moderador remover
+  (inclusive se ela sair e entrar de novo na sala).
+- Ícones na lista da sala: silenciado/ensurdecido pela própria pessoa em cinza, pelo servidor em vermelho.
+- Quem é silenciado vê o aviso no topo da sala; quem é desconectado recebe um aviso com o nome do moderador.
+
+SERVIDOR
+- Hub: VoiceModerate(userId, mute, deafen), VoiceDisconnectUser(userId), RingDirect(conversa, tocando);
+  eventos VoiceModerated, VoiceKicked, DirectRing. VoiceMember ganhou ServerMuted e ServerDeafened.
+- /api/social/friends e /users/search usam a presença real (conexões) e trazem o avatar.
+- /api/social/friends/pending devolve pedidos recebidos e enviados (campo Incoming).
+- Novo GET /api/social/blocks. Desfazer amizade avisa o outro lado.
+- /api/social/dms traz nome de exibição, avatar e status, ordenado pela conversa mais recente.
+
+OBSERVAÇÕES
+- A moderação é aplicada pelo app oficial de quem foi moderado (o TRTC não oferece corte de áudio pelo servidor
+  sem a API REST do Tencent Cloud). Um cliente modificado poderia ignorar.
+- SocialForm.cs continua no projeto, mas não é mais aberto pela janela principal.
+- Pacote preparado sem o SDK .NET no ambiente de geração: rode `dotnet build` no Windows.

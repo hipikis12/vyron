@@ -1,0 +1,29 @@
+VYRON v5.1 - Aviso de atualizacao e "Jogando agora"
+====================================================
+
+1) Barra de cima nova (janela principal)
+   - A barra de titulo do Windows deu lugar a uma barra da VYRON (logo, minimizar, maximizar, fechar),
+     mantendo tudo do Windows: arrastar, encaixar nas bordas, duplo clique para maximizar, redimensionar.
+   - Quando uma versao nova termina de baixar, aparece o icone verde de atualizacao ao lado de minimizar.
+     Clique nele para reiniciar e instalar (avisa se voce estiver numa chamada). Se nao clicar, ela
+     e instalada na proxima vez que o app abrir. O app procura atualizacao de hora em hora.
+
+2) Jogando agora
+   - O app percebe o jogo aberto no seu computador (a cada 15 s, so olhando as janelas abertas) e mostra
+     o icone do jogo ao lado do seu nome:
+       * nas salas de voz (lista de quem esta na sala);
+       * na lista de membros, com "Jogando <nome do jogo>" embaixo do nome;
+       * na pagina de amigos, no lugar do "Disponivel".
+   - Reconhece uma lista de jogos conhecidos (LoL, VALORANT, CS2, Fortnite, Minecraft, Roblox, GTA V...)
+     e qualquer jogo instalado pela Steam, Epic, Riot, Xbox, GOG, Ubisoft, EA, Rockstar e Battle.net.
+     Launchers, instaladores, anti-cheat, Wallpaper Engine, OBS etc. ficam de fora.
+   - Privacidade: Configuracoes > Notificacoes > "Mostrar o jogo que estou jogando" (ligado por padrao).
+     No status "Invisivel" ninguem ve o seu jogo (o servidor tambem bloqueia).
+   - Com a conta aberta em dois computadores, vale o jogo de onde voce esta jogando.
+
+ATUALIZAR (servidor e app mudaram)
+   .\publish-release.ps1 -Version 5.1.0 -NoObfuscate
+   .\deploy-server.ps1 -Server root@177.153.68.22 -WithReleases -Domain vps71979.publiccloud.com.br
+
+Observacao: este aviso de atualizacao com icone aparece a partir da proxima versao depois da 5.1
+(quem ainda esta na 5.0.x recebe a 5.1 pelo aviso antigo, em janela).

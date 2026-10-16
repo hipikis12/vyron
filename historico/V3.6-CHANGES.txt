@@ -1,0 +1,33 @@
+TRTCChat v3.6 — App mais leve e código ofuscado
+================================================
+
+IMPORTANTE: não foi compilado aqui (sem .NET SDK). A página do chat foi testada no Chromium.
+Rode "dotnet build" e depois ".\publish-release.ps1 -Version 3.6.0" no Windows e mande qualquer erro.
+
+MAIS LEVE
+- Um WebView2 só: o painel de busca / mensagens fixadas era um segundo WebView2 (outro Chromium inteiro,
+  dezenas de MB de memória). Agora é uma gaveta lateral dentro da mesma página do chat
+  (Web/chat.html), com o mesmo visual; fecha no X ou com Esc.
+- ReadyToRun na publicação: o código vai pré-compilado para o processador, então o app abre mais rápido
+  (o .exe fica um pouco maior em disco, o que é normal).
+- Versão Release sem arquivo .pdb (sem símbolos de depuração junto do app).
+
+CÓDIGO OFUSCADO (Obfuscar)
+- O publish-release.ps1 instala o Obfuscar e ofusca o TRTCVideoChatWinForms.dll automaticamente:
+  nomes de classes, métodos e campos viram caracteres sem sentido e os textos do código ficam embaralhados.
+- Roda dentro da compilação Release, ANTES do ReadyToRun, então o instalador já sai ofuscado e otimizado.
+- Ficam de fora (de propósito, senão o app quebra):
+  • nomes de propriedades (o JSON da API e do SignalR depende deles);
+  • tipos marcados com [Obfuscation(Exclude = true)]: modelos da API (ApiModels.cs), AppSettings,
+    a interface COM da barra de tarefas e o TrtcCallback;
+  • o código do SDK do TRTC (namespaces trtc, liteav, tencentyun).
+- Todas as chamadas nativas (DllImport) agora têm EntryPoint explícito, para continuarem funcionando
+  mesmo com os nomes dos métodos trocados.
+- No Visual Studio (Debug ou Release normal) nada é ofuscado; só na publicação.
+- Se algo funcionar no Visual Studio mas não no app instalado, gere sem ofuscação para comparar:
+      .\publish-release.ps1 -Version 3.6.0 -NoObfuscate
+  e me mande o que quebrou (normalmente basta marcar mais um tipo com [Obfuscation(Exclude = true)]).
+
+LEMBRETE
+- Ofuscação dificulta a leitura, não impede. A segurança de verdade continua no servidor
+  (permissões, limites, sessões) e nenhum segredo fica no app.

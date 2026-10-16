@@ -1,0 +1,23 @@
+VYRON v6.14 — Voltar para a sala de voz depois de queda ou atualização
+=====================================================================
+
+APP PARA WINDOWS
+- Enquanto você está numa sala de voz de um servidor, o app lembra qual é (atualizado a cada minuto, com o microfone e
+  o fone como estão).
+- Volta SOZINHO para a mesma sala (até 15 minutos depois) quando:
+  • o app reinicia para instalar uma atualização (o aviso de atualização agora diz isso);
+  • o app reinicia ao trocar o visual;
+  • o app travou/fechou sozinho ou o Windows reiniciou;
+  • a internet caiu, a sala fechou e o tempo real voltou.
+- NÃO volta quando você saiu de propósito: botão desconectar, "Sair do VYRON" (ou fechar a janela sem bandeja), sair da
+  conta, desconectado por um moderador, saiu/foi tirado do servidor, a sala foi apagada ou entrou numa chamada de DM.
+- Já existia (continua): queda só da conexão de voz → entra de novo sozinho; tempo real cai → reconecta para sempre.
+
+VERSÃO WEB
+- Recarregou a página (ou abriu de novo) até 15 minutos depois: aparece "Você estava em 🔊 Sala — Voltar para a sala"
+  (o navegador exige um clique para liberar o som e o microfone).
+- A internet caiu e a sala fechou: quando o tempo real volta, entra de novo sozinho na mesma sala.
+- Sair pelo botão ou ser desconectado por um moderador: esquece a sala.
+
+VERSÕES
+- App para Windows 6.14.0 • servidor 6.14.0 • web 6.14.0-web.

@@ -1,0 +1,147 @@
+# VYRON — Guia de segurança para colocar no ar (v3.5)
+
+O código já vem com as proteções ligadas (veja `V3.5-CHANGES.txt`). Este guia é o que **você** precisa fazer no servidor Linux.
+
+## 1. Segredos (nunca no Git, nunca no app)
+
+| Segredo | Onde fica | Observação |
+|---|---|---|
+| Chave do JWT | `Data/jwt.key` (gerada sozinha na 1ª execução) ou variável `Jwt__Key` | Se vazar, qualquer um cria login falso. Trocar = todo mundo precisa entrar de novo. |
+| TRTC SecretKey | variável `TRTC__SecretKey` | **Só no servidor.** A versão Release do app não tem mais o "modo de teste" com SecretKey. |
+| TRTC SdkAppId | variável `TRTC__SdkAppId` | Não é secreto, mas mantenha junto. |
+
+Exemplo (systemd, arquivo `/etc/vyron.env`, permissão 600, dono root):
+```
+TRTC__SdkAppId=1400000000
+TRTC__SecretKey=coloque-a-chave-aqui
+ASPNETCORE_ENVIRONMENT=Production
+ASPNETCORE_URLS=http://127.0.0.1:5080
+```
+Com `ASPNETCORE_URLS=http://127.0.0.1:5080` o servidor só escuta localmente: quem fala com a internet é o Caddy.
+
+## 2. HTTPS com Caddy (certificado grátis e automático)
+
+`/etc/caddy/Caddyfile`:
+```
+chat.seudominio.com.br {
+    encode gzip
+    reverse_proxy 127.0.0.1:5080
+    request_body {
+        max_size 520MB
+    }
+}
+```
+Depois mude no app `ServerConfig.cs` → `Url = "https://chat.seudominio.com.br"` e gere uma versão nova.
+O Caddy roda na mesma máquina, então o servidor já confia nos cabeçalhos `X-Forwarded-*` dele.
+Se o proxy ficar em outra máquina/contêiner, coloque o IP dele em `Security:TrustedProxies`.
+
+## 3. Serviço com o mínimo de permissões (systemd)
+
+`/etc/systemd/system/vyron.service`:
+```
+[Unit]
+Description=VYRON Server
+After=network.target
+
+[Service]
+User=vyron
+WorkingDirectory=/opt/vyron
+ExecStart=/opt/vyron/VYRON.Server
+EnvironmentFile=/etc/vyron.env
+Restart=always
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/vyron/Data /opt/vyron/Uploads /opt/vyron/Releases
+
+[Install]
+WantedBy=multi-user.target
+```
+```
+sudo useradd --system --no-create-home vyron
+sudo chown -R vyron:vyron /opt/vyron
+sudo chmod 700 /opt/vyron/Data
+sudo systemctl enable --now vyron
+```
+
+## 4. Firewall
+
+```
+sudo ufw default deny incoming
+sudo ufw allow OpenSSH
+sudo ufw allow 80,443/tcp
+sudo ufw enable
+```
+A porta 5080 **não** fica aberta para fora. O áudio/vídeo passa pela nuvem do TRTC, não pelo seu servidor.
+
+SSH: use chave em vez de senha (`PasswordAuthentication no` em `/etc/ssh/sshd_config`) e, se quiser, `fail2ban`.
+
+## 5. Backup (diário)
+
+O que importa: `Data/` (banco + jwt.key) e `Uploads/`.
+```
+# /etc/cron.daily/vyron-backup
+#!/bin/sh
+D=/var/backups/vyron/$(date +%F); mkdir -p $D
+sqlite3 /opt/vyron/Data/vyron.db ".backup '$D/vyron.db'"
+cp /opt/vyron/Data/jwt.key $D/
+tar czf $D/uploads.tgz -C /opt/vyron Uploads
+find /var/backups/vyron -maxdepth 1 -mtime +14 -exec rm -rf {} \;
+```
+Guarde uma cópia fora do servidor (outro provedor, Google Drive, etc.).
+
+## 6. Ajustes no appsettings.json
+
+- `Security:AllowRegistration` — `false` fecha o cadastro (comunidade só por convite de contas criadas por você).
+- `Security:BlockedExtensions` — extensões recusadas no upload.
+- `Jwt:ExpiryHours` — validade do login (padrão 168 h = 7 dias). A sessão também cai na hora ao trocar a senha ou usar "Sair de todos os dispositivos".
+- `Storage:MaxUploadMB` — tamanho máximo por arquivo.
+- v6.2: `Security:RequireBirthDate` / `Security:MinAge` (13) — data de nascimento e idade mínima no cadastro.
+- v6.2: `Security:RegistrationsPerIpPerDay` (5) — contas novas por IP por dia.
+- v6.2: `Security:AdminRequireUnlock` (true) — o painel /admin pede a senha de novo (e o código de 2 etapas) e fica liberado 30 min por sessão.
+- v6.2: `Security:AdminAllowedIps` — lista de redes que podem usar o painel (vazio = qualquer uma). No /etc/vyron.env: `Security__AdminAllowedIps__0=189.40.0.0/16`.
+- v6.2: `Legal:Controller`, `Legal:ContactEmail`, `Legal:DpoName`, `Legal:SecurityContact` — aparecem nos Termos e em `/.well-known/security.txt`.
+
+## 6.1 O que o VYRON já faz sozinho (v6.2)
+
+- **Sessões:** cada login vira uma sessão (aparelho) que a pessoa vê e encerra; a versão web guarda o login num cookie `__Host-vyron`
+  HttpOnly + Secure + SameSite=Strict (um script injetado não consegue ler) e todo pedido que muda algo exige o cabeçalho `X-Vyron-Version`
+  e a mesma origem (anti-CSRF). O tempo real só aceita o cookie vindo do próprio site.
+- **Cabeçalhos:** CSP restrita (sem script de fora, `connect-src` só o site e o LiveKit), HSTS, `X-Frame-Options: DENY`, `nosniff`,
+  `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`, sem cabeçalho `Server`, API sem cache.
+- **Limites:** login 10/min por IP, contas novas por IP/dia, escrita, envio, admin, desbloqueio do admin, exportar dados e 60 chamadas/10 s por conexão no tempo real.
+- **Entradas:** caracteres de controle e de direção do texto (usados para disfarçar nomes e links) são removidos de tudo que chega.
+  SQL só pelo Entity Framework com parâmetros; o servidor nunca devolve HTML com texto do usuário; app e web escapam tudo.
+- **Admin:** desbloqueio com senha + TOTP (Google/Microsoft Authenticator), 5 erros = 15 min bloqueado, lista de IPs opcional,
+  registro de cada ação (1 ano). Apagar relatórios de erro também exige o painel desbloqueado.
+- **Páginas:** 404 no estilo do VYRON, `robots.txt` (não indexa admin/API) e `/.well-known/security.txt`.
+
+## 7. LGPD (resumo prático, não é aconselhamento jurídico)
+
+- Os **Termos de uso** (seção 8) já dizem o que é guardado, a base legal, por quanto tempo e com quem é compartilhado. Preencha o
+  controlador e o contato do encarregado em `/etc/vyron.env` (`Legal__Controller`, `Legal__ContactEmail`, `Legal__DpoName`).
+- **Direitos do titular (art. 18)** pelo próprio app/web: baixar os dados (JSON) e excluir a conta (apaga os dados pessoais na hora;
+  mensagens ficam como "usuário excluído"; pagamentos e registro de acesso ficam só pelo prazo legal).
+- **Marco Civil (art. 15):** IP completo + porta + data/hora de cada login ficam na tabela `AccessLog` por 6 meses (apagados sozinhos).
+  Entregue só com ordem judicial. Sessões guardam só a rede (/24) e sessões antigas somem em 30 dias.
+- **Idade mínima** 13 anos conferida no cadastro pela data de nascimento (que não aparece para ninguém).
+- Não colete o que não precisa (o app não pede telefone, CPF ou endereço).
+
+## 7.1 Webhooks e bots (v5.7)
+
+- A URL do webhook é uma senha: quem tiver a URL consegue postar no canal. O servidor guarda só o hash (SHA-256);
+  se vazar, use **Gerar nova URL** nas Integrações do canal.
+- Bots só recebem comandos em endereços `https` públicos (nunca a rede interna da VPS) e cada envio é assinado
+  (cabeçalho `X-Vyron-Signature`, HMAC-SHA256). Confira a assinatura no seu bot (exemplo em `WEBHOOKS.md`).
+- Criar, editar, gerar URL e excluir webhooks fica no registro de auditoria do servidor.
+
+## 8. Checklist antes de abrir para o público
+
+- [ ] HTTPS funcionando e `ServerConfig.Url` com `https://`
+- [ ] `TRTC__SecretKey` só no servidor; `Data/jwt.key` com permissão 600
+- [ ] Porta 5080 fechada no firewall; SSH só com chave
+- [ ] Backup diário testado (restaure uma vez para ter certeza)
+- [ ] App publicado em **Release** (`publish-release.ps1` já faz isso)
+- [ ] Verificação em duas etapas ligada no painel (/admin › 🔐 Segurança)
+- [ ] `Legal__Controller`, `Legal__ContactEmail` e `Legal__DpoName` preenchidos em /etc/vyron.env

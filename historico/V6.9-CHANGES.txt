@@ -1,0 +1,30 @@
+VYRON v6.9 — Transmissão de tela que não para sozinha, modo Texto/Jogo e 60 fps no Premium
+=========================================================================================
+
+A TRANSMISSÃO NÃO PARA MAIS QUANDO ALGO FICA POR CIMA
+- Quem assiste: a imagem pausava quando o VYRON ficava coberto por outra janela (ex.: o navegador por cima), em
+  segundo plano ou escondido. Causa: o "ajuste automático" da biblioteca de vídeo achava que ninguém estava vendo e
+  parava de receber. Agora a qualidade é escolhida pelo VYRON e nada pausa por estar coberto:
+  • tela que você assiste: sempre a melhor (ou a camada menor, se o plano não tem "assistir em HD");
+  • câmeras: a melhor em tela grande ou com até 2 câmeras; média com muitas; baixa na miniatura.
+- App para Windows: o navegador interno não trata mais "janela coberta" como "janela escondida".
+- Quem transmite uma JANELA e a minimiza (ou o programa trava e para de desenhar): quem assiste vê "⏸ Tela pausada"
+  com a explicação, em vez de uma imagem congelada; volta sozinho quando a janela volta. Ao escolher uma janela,
+  aparece a dica de transmitir a tela inteira para nunca pausar.
+- A captura acabou sem você clicar em "Parar" (janela fechada etc.): aparece "Transmitir de novo".
+
+QUALIDADE
+- Tipo da transmissão na janela "Transmitir a tela" (fica lembrado):
+  • Texto e código — letras sempre nítidas (codec VP9: mais nitidez com menos internet; quem não abre VP9 recebe
+    uma cópia em VP8 automaticamente);
+  • Jogo e vídeo — prioriza quadros por segundo (VP8, mais leve para o computador).
+- 720p • 60 fps e 1080p • 60 fps (no fim da lista, então ficam para o Premium). O Premium que estava em 1080p30
+  passa sozinho para 1080p60 (uma vez só; depois vale o que estiver no painel /admin → Planos).
+- App (salas no Tencent): o menu "Qualidade da transmissão" durante a transmissão agora respeita o limite do plano.
+
+TURN NA PORTA 443
+- Ficou para uma próxima versão: precisa de um segundo endereço (ex.: turn.vyronbr.com.br) e certificado na VPS de
+  voz, porque a 443 de lá já é do HTTPS da voz. Hoje, quem tem a internet bloqueada já cai no TCP 7881 e no TURN 3478.
+
+VERSÕES
+- Servidor 6.9.0 • web 6.9.0-web • app para Windows 6.9.0.

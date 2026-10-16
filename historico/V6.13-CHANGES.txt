@@ -1,0 +1,28 @@
+VYRON v6.13 — App que conecta em rede ruim, "Testar conexão" e adeus ao endereço antigo
+====================================================================================
+
+CONEXÃO À PROVA DE REDE RUIM (casos "no navegador funciona, no app não")
+- DNS seguro de reserva: se o DNS do Windows (da operadora) não achar o vyronbr.com.br ou devolver lixo, o app pergunta
+  ao DNS seguro da Cloudflare (1.1.1.1) ou do Google (8.8.8.8), por HTTPS e direto pelo IP — como o Chrome faz.
+- IPv4 e IPv6 ao mesmo tempo: tenta o primeiro endereço e, se em 250 ms não conectar, já tenta o do outro tipo em
+  paralelo e fica com o que responder primeiro. IPv6 quebrado na casa da pessoa não trava mais o app.
+- Vale para tudo que o app fala com o servidor: login, mensagens, tempo real (inclusive o WebSocket), anexos, imagens,
+  relatórios de erro, som das telas e chamadas.
+- Salas de voz e chat (navegador embutido): se o DNS do Windows falhar, o navegador embutido já nasce com os endereços
+  certos do servidor e do servidor de voz (achados pelo DNS seguro).
+- Bônus: as respostas do servidor agora chegam compactadas também no app (menos internet).
+
+"TESTAR CONEXÃO"
+- Na tela de login ("Não conecta? Testar conexão") e em Configurações › Diagnóstico.
+- Confere, mostrando ✔/⚠/✖ e o tempo de cada um: internet, proxy do Windows, DNS do Windows, DNS seguro (e se os dois
+  batem), conexão IPv4 e IPv6, HTTPS do servidor, quem assina a conexão segura (acusa antivírus abrindo o HTTPS),
+  relógio do PC, tempo real, servidor de voz (endereço, TCP 443, TCP 7881 e UDP 3478 com uma pergunta STUN) e o
+  navegador embutido (WebView2). No fim, o que fazer. "Copiar resultado" para a pessoa te mandar.
+
+ENDEREÇO ANTIGO
+- O app não usa mais o vps71979.publiccloud.com.br (nem como reserva). Quem estava logado por ele continua logado.
+- Publicação: na VPS do servidor (3 VPS) o deploy nunca mais liga o Caddy nem abre as portas 80/443 — o -Domain é
+  ignorado lá. Publique sem ele:  .\deploy-server.ps1 -Server root@177.153.68.22 -WithReleases
+
+VERSÕES
+- App para Windows 6.13.0 • servidor 6.13.0 (só o script de publicação mudou) • web sem mudança.

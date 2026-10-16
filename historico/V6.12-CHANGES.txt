@@ -1,0 +1,30 @@
+VYRON v6.12 — App mais leve no PC (navegador embutido) e primeira cópia de segurança na hora
+=========================================================================================
+
+O QUE PESAVA (Gerenciador do WebView2 no Gerenciador de Tarefas)
+- A sala de voz processava o microfone (redução de ruído por IA + corte de fundo) o tempo todo, mesmo no mudo.
+- O som do PC na transmissão ia do app para a página como texto (base64 em JSON), dezenas de vezes por segundo.
+
+MELHORIAS (sem perder qualidade)
+- Microfone fechado (mudo, ensurdecido, silenciado pelo moderador ou "aperte para falar" solto): a IA de ruído e o
+  corte de fundo param de processar. No mudo de verdade, sem transmitir o som do PC, o processamento de áudio do
+  microfone inteiro dorme. Volta na hora em que você abre o microfone. Com "aperte para falar" ele fica acordado,
+  para não cortar o começo da fala. O que você ouve dos outros não muda.
+- Som do PC (transmissão de tela, salas do Tencent e chamada de DM): vai do app para a página por memória
+  compartilhada — sem converter para texto no app nem decodificar na página. Se o WebView2 do PC não tiver isso, volta
+  sozinho para o jeito antigo.
+- Chat: com o VYRON minimizado ou o chat fora da tela, o navegador embutido libera memória e cache dele.
+- Configurações › Diagnóstico › "Ver o que está pesando": processador e memória de cada parte agora (app, sala de
+  voz, chat, chamada, placa de vídeo, som), atualizando a cada 2 s.
+
+CÓPIAS DE SEGURANÇA
+- "cluster.sh db" e "cluster.sh app" já fazem a primeira cópia na hora — o aviso "nenhuma cópia registrada" do painel
+  some sem esperar a madrugada. (cluster.sh 6.12.0)
+
+6.12.1 (correção de compilação)
+- Painel de desempenho: o nome do processo da placa de vídeo no WebView2 (Gpu/GpuProcess) muda entre versões — agora
+  é reconhecido pelo texto. ServerConfig.cs e ChatHomeForm.Ops.cs ganharam os "using" que faltavam (System.Net.Http e
+  System.IO).
+
+VERSÕES
+- App para Windows 6.12.1 • servidor 6.12.0 • web 6.12.0-web.

@@ -1,0 +1,48 @@
+TRTCChat v2.8 - Discord Shell (itens 1 a 3 do roteiro visual)
+
+CORREÇÕES
+- Barra de upload/download agora aparece (na v2.7 o ToolStripProgressBar nunca era adicionado à janela).
+  Novo TransferBar acima do composer com nome do arquivo, porcentagem e barra blurple.
+- Painel do usuário não ocupa mais a largura toda: fica só no rodapé da coluna de canais.
+- Sala de voz embutida sem elementos de depuração: barra SDKAppID/Room/User, painel "SALAS DE VOZ" e log ficam ocultos.
+- Mensagens mostram o nome de exibição do autor (não mais "Usuário 12"), na cor do cargo, com "Hoje às HH:mm".
+- Caixa de código, links e anexos com cores do tema (antes: TextBox branco e link azul padrão).
+- Títulos de janela sem versões antigas (v2.2 / v2.5 / v2.6).
+- Mensagens antigas são descartadas (Dispose) ao trocar de canal — libera WebView2 e handles.
+- Reentrada no grupo do canal após reconexão automática do SignalR.
+
+SERVIDOR
+- Histórico, MessageCreated e FileCreated incluem username, displayName e avatarUrl do autor.
+- GET /api/servers/{id}/members agora retorna displayName, avatarUrl e status.
+- PresenceTracker: presença real por conexões SignalR (Offline só quando a última conexão cai;
+  ao conectar, transmite o status escolhido no perfil).
+- Sem mudanças de banco de dados.
+
+TEMA (todas as telas)
+- Paleta atualizada para os tokens do tema escuro atual do Discord (#313338, #2B2D31, #1E1F22, #DBDEE1, #949BA4...).
+- Barra de título escura (DWM) e scrollbars escuras em todas as janelas.
+- Fontes e ícones em cache; ícones via Segoe Fluent Icons / Segoe MDL2 Assets (sem emoji).
+- Controles novos: ModernButton (primário/secundário/perigo/sucesso/link), IconButton, InputBox, ToggleSwitch,
+  menus de contexto escuros, tooltips escuros.
+- Todos os MessageBox substituídos por modais escuros (ModernModal) com fundo escurecido, X, rodapé #2B2D31.
+- Login no estilo Discord (cartão sobre fundo blurple, alternar Entrar/Registrar, mostrar senha).
+- "Criar canal" com cartões Texto/Voz, prefixo # e interruptor de canal privado.
+- Social/DMs, Perfil, Configurações do servidor, Visualizador de código, Seletor de tela e Transmissão no tema escuro.
+
+NOVA SHELL
+- Server rail: Home, separador, servidores em círculos com iniciais, pílula branca de seleção/hover e
+  animação círculo → quadrado arredondado; botões verdes "+" (criar) e bússola (entrar com convite); tooltip.
+- Coluna de canais: cabeçalho com nome do servidor e menu (Convidar pessoas, Configurações, Criar canal...),
+  categorias recolhíveis "CANAIS DE TEXTO" / "CANAIS DE VOZ" com "+", ícones # / alto-falante, cadeado em canais privados,
+  você aparece embaixo do canal de voz em que está.
+- Bloco "Voz conectada" + painel do usuário (avatar com status, mic, fone, engrenagem; clique no avatar troca o status).
+  Mic e fone controlam o TRTC de verdade.
+- A voz continua conectada enquanto você navega pelos canais de texto (como no Discord).
+- Cabeçalho do canal com botão de mostrar/ocultar membros.
+- Lista de membros agrupada por cargo + OFFLINE, avatar com status, nome na cor do cargo;
+  clique abre menu com Alterar cargo / Expulsar / Banir conforme permissões.
+- Composer arredondado com "+" interno, Enter envia, Shift+Enter quebra linha, altura automática.
+
+OBSERVAÇÃO
+- Pacote preparado sem o SDK .NET no ambiente de geração: rode `dotnet build` no Windows.
+- Se a fonte "gg sans" estiver instalada ela é usada automaticamente; senão, Segoe UI.

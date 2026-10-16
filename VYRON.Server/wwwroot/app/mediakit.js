@@ -1,0 +1,98 @@
+// VYRON web (v6.8) — ajudas de vídeo para o celular, usadas pelas salas (voice.js) e pelas chamadas de DM (call.js):
+// tela sempre acesa durante a chamada, tela cheia, lista de câmeras, toque/duplo toque e arrastar.
+"use strict";
+(function () {
+  const M = {};
+
+  /** Celular/tablet (tela estreita ou dedo em vez de mouse). */
+  M.mobile = () => matchMedia("(max-width: 760px)").matches || matchMedia("(pointer: coarse)").matches;
+  M.touch = () => matchMedia("(pointer: coarse)").matches;
+
+  // ── tela acesa (Wake Lock) enquanto houver chamada ──
+  const holders = new Set();
+  let lock = null;
+  async function acquire() {
+    if (lock || !holders.size || !("wakeLock" in navigator) || document.visibilityState !== "visible") return;
+    try { lock = await navigator.wakeLock.request("screen"); lock.addEventListener("release", () => { lock = null; }); } catch (e) { lock = null; }
+  }
+  M.keepAwake = (who, on) => {
+    if (on) holders.add(who); else holders.delete(who);
+    if (holders.size) acquire();
+    else if (lock) { const l = lock; lock = null; l.release().catch(() => {}); }
+  };
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") acquire(); });   // o sistema solta ao trocar de app
+
+  // ── tela cheia ──
+  M.canFullscreen = () => !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+  M.isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  M.toggleFullscreen = async el => {
+    try {
+      if (M.isFullscreen()) { await (document.exitFullscreen || document.webkitExitFullscreen).call(document); return false; }
+      await (el.requestFullscreen || el.webkitRequestFullscreen).call(el, { navigationUI: "hide" });
+      try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
+      return true;
+    } catch (e) { return M.isFullscreen(); }
+  };
+
+  // ── câmeras ──
+  M.cameras = async () => {
+    try { return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput"); } catch (e) { return []; }
+  };
+  /** Frente ("user") ou traseira ("environment") — o que o navegador disser da trilha. */
+  M.facingOf = track => { try { return (track && track.getSettings && track.getSettings().facingMode) || ""; } catch (e) { return ""; } };
+
+  /**
+   * Toque e duplo toque no mesmo elemento (funciona com dedo e com mouse; o iPhone não manda "dblclick").
+   * Ignora toques em botões, campos e quando o dedo arrastou.
+   */
+  M.onTaps = (el, single, double) => {
+    let last = 0, timer = 0, sx = 0, sy = 0, moved = false;
+    el.addEventListener("pointerdown", e => { sx = e.clientX; sy = e.clientY; moved = false; });
+    el.addEventListener("pointermove", e => { if (Math.abs(e.clientX - sx) + Math.abs(e.clientY - sy) > 12) moved = true; });
+    el.addEventListener("pointerup", e => {
+      if (moved || e.button > 0 || e.target.closest("button,input,select,a,.vctl,.watch")) return;
+      const now = Date.now();
+      if (now - last < 300) { clearTimeout(timer); last = 0; if (double) double(e); return; }
+      last = now;
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (single) single(e); }, double ? 300 : 0);
+    });
+    el.addEventListener("dblclick", e => e.preventDefault());
+  };
+
+  /** Arrastar um elemento fixo pela tela (a sua câmera no canto). Lembra o canto escolhido. */
+  M.draggable = (el, key) => {
+    const put = (r, b) => { el.style.right = Math.max(6, r) + "px"; el.style.bottom = Math.max(6, b) + "px"; el.style.left = "auto"; el.style.top = "auto"; };
+    try { const p = JSON.parse(localStorage.getItem(key) || "null"); if (p) put(p.r, p.b); } catch (e) {}
+    el.style.touchAction = "none";
+    el.addEventListener("pointerdown", e => {
+      if (e.button > 0 || e.target.closest("button")) return;
+      const box = el.parentElement.getBoundingClientRect(), r0 = el.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+      let moved = false;
+      el.setPointerCapture(e.pointerId);
+      el.onpointermove = ev => {
+        if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) > 6) moved = true;
+        const left = Math.min(Math.max(box.left, r0.left + ev.clientX - x0), box.right - r0.width);
+        const top = Math.min(Math.max(box.top, r0.top + ev.clientY - y0), box.bottom - r0.height);
+        put(box.right - left - r0.width, box.bottom - top - r0.height);
+      };
+      el.onpointerup = () => {
+        el.onpointermove = el.onpointerup = null;
+        if (moved) { el.dataset.dragged = "1"; setTimeout(() => delete el.dataset.dragged, 50); try { localStorage.setItem(key, JSON.stringify({ r: parseFloat(el.style.right), b: parseFloat(el.style.bottom) })); } catch (e) {} }
+      };
+    });
+  };
+
+  /** Esconde os controles depois de alguns segundos sem tocar (classe "idle" no elemento). */
+  M.autoHide = (el, ms) => {
+    let t = 0;
+    const api = {
+      poke() { el.classList.remove("idle"); clearTimeout(t); t = setTimeout(() => el.classList.add("idle"), ms || 3500); },
+      toggle() { if (el.classList.contains("idle")) api.poke(); else { clearTimeout(t); el.classList.add("idle"); } },
+      stop() { clearTimeout(t); el.classList.remove("idle"); }
+    };
+    return api;
+  };
+
+  window.VyMedia = M;
+})();

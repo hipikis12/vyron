@@ -1,0 +1,20 @@
+# VYRON — o que NUNCA vai para o repositório (v6.20)
+# segredos e dados de quem roda o servidor localmente
+VYRON.Server/Data/jwt.key
+VYRON.Server/Data/*.db
+VYRON.Server/Data/*.db-*
+VYRON.Server/Data/voice-state.json
+VYRON.Server/Data/filter.seeded
+VYRON.Server/Data/feedback-settings.json
+VYRON.Server/Uploads/
+*.env
+vyron-cluster.env
+*.pfx
+*.pem
+# compilação
+bin/
+obj/
+publish/
+Releases/
+.vs/
+*.user
