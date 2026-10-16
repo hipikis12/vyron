@@ -709,7 +709,7 @@ internal sealed class TvForm : Form
             none.Enabled = false;
             return m;
         }
-        void tracks(string title, Vlc.TrackDescription[] list, int current, Action<int> set)
+        void tracks(string title, Vlc.Structures.TrackDescription[] list, int current, Action<int> set)
         {
             var root = new ToolStripMenuItem(title) { Padding = new Padding(2, 5, 2, 5) };
             foreach (var t in list)

@@ -421,6 +421,7 @@
     });
     on("VoiceStateChanged", (m, joined) => { roomSounds(m, joined); if (m && m.serverId === S.serverId) loadVoice(); });
     on("SoundsChanged", v => { if (window.VySound) VySound.refresh(v); });   // v6.22: sons mudaram no painel
+    on("TvChanged", cid => { if (window.VyTv) VyTv.changed(cid); });   // v6.23: admins mudaram o canal de TV
     on("VoiceAlert", ev => { if (ev) onVoiceAlert(ev); });                    // v6.22: alguém entrou numa sala de voz
     on("FileDownloaded", ev => { if (ev) fileDownloaded(ev); });             // v6.22: alguém baixou um arquivo que some
     on("ChannelsChanged", sid => { if (sid === S.serverId) loadChannels(); });
@@ -652,7 +653,7 @@
     await Promise.all([loadChannels(), loadMembers(), loadVoice(), loadEmojis()]);
     if (S.serverId !== id) return;
     const text = S.channels.filter(c => c.type !== "Voice");
-    const target = (channelId && text.find(c => c.id === channelId)) || text[0];
+    const target = (channelId && text.find(c => c.id === channelId)) || text.find(c => c.type !== "Tv") || text[0];   // v6.23: texto antes da TV
     if (target) await openChannel(target.id);
     else { $("#main").innerHTML = '<div class="main-head"><span class="t">Sem canais de texto</span></div><div class="empty">Este servidor ainda não tem canais de texto.</div>'; location.hash = "#/s/" + id; }
   }
@@ -716,7 +717,7 @@
         const voice = c.type === "Voice";
         const un = S.unread.get(c.id);
         h += '<div class="ch' + (c.id === S.channelId ? " active" : "") + (un && !voice ? " unread" : "") + '" data-act="' + (voice ? "voice" : "channel") + '" data-id="' + c.id + '">' +
-          '<span class="ico">' + (voice ? (c.id === afkId ? "🌙" : "🔊") : c.isPrivate ? "🔒" : "#") + '</span><span class="nm">' + esc(c.name) + "</span>" + (un && un.mentions ? '<span class="badge">' + un.mentions + "</span>" : "") + "</div>";
+          '<span class="ico">' + (voice ? (c.id === afkId ? "🌙" : "🔊") : c.type === "Tv" ? "📺" : c.isPrivate ? "🔒" : "#") + '</span><span class="nm">' + esc(c.name) + "</span>" + (un && un.mentions ? '<span class="badge">' + un.mentions + "</span>" : "") + "</div>";
         if (voice) {
           const people = S.voice.filter(v => v.channelId === c.id);
           const dragOk = uid => uid === S.me.id || can(PERM.ModerateVoice);   // v6.11: arrastar para outra sala (o servidor confere o cargo)
@@ -884,7 +885,8 @@
     S.unread.delete(id);
     location.hash = "#/s/" + S.serverId + "/" + id;
     renderRail(); renderSidebar();
-    chatLayout(c.name, "#", true);
+    chatLayout(c.name, c.type === "Tv" ? "📺" : "#", true);
+    if (c.type === "Tv" && window.VyTv) VyTv.mount(c);   // v6.23: faixa da TV (tocador completo no app para Windows)
     if (rt) rt.invoke("JoinChannel", id).catch(() => {});
     await reloadHistory(around);
     if (!around) markRead();
@@ -1449,7 +1451,7 @@
     try { await Api.post("/api/servers/" + s.id + "/leave"); S.servers = S.servers.filter(x => x.id !== s.id); openHome(); } catch (e) { toast(e.message); }
   }
   function newChannel(catId) {
-    modal("Criar canal", '<div class="field"><label>Tipo</label><select class="input" id="nct"><option value="Text"># Texto</option><option value="Voice">🔊 Voz</option></select></div>' +
+    modal("Criar canal", '<div class="field"><label>Tipo</label><select class="input" id="nct"><option value="Text"># Texto</option><option value="Voice">🔊 Voz</option><option value="Tv">📺 TV (IPTV, com chat)</option></select></div>' +
       '<div class="field"><label>Nome do canal</label><input class="input" id="ncn" maxlength="100" placeholder="novo-canal"></div><div class="error-text"></div>',
       [{ text: "Cancelar", cls: "link" }, { text: "Criar canal", cls: "primary", onClick: async back => {
         const name = $("#ncn", back).value.trim(); if (!name) throw new Error("Dê um nome ao canal.");

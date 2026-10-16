@@ -44,6 +44,7 @@
     if (can(P.ManageChannels)) {
       items.push("-");
       items.push({ text: "Renomear canal", onClick: () => renameChannel(c) });
+      if (c.type === "Tv" && window.VyTv) items.push({ text: "Configurar TV (listas e +18)", onClick: () => VyTv.openConfig(c) });   // v6.23
       if (text) items.push({ text: "Integrações (webhooks e bots)", onClick: () => webhooks(c) });
       items.push({ text: "Excluir canal", danger: true, onClick: () => deleteChannel(c) });
     }

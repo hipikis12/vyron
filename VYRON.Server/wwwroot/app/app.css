@@ -528,3 +528,20 @@ table.pays{width:100%;border-collapse:collapse;font-size:13px}table.pays td{padd
 .deltag{font-size:12px;color:#faa81a;margin:4px 0 2px}
 .choice{display:flex;gap:10px;align-items:flex-start;padding:9px 10px;border-radius:8px;cursor:pointer;margin:4px 0;background:var(--bg-dark,rgba(0,0,0,.15))}
 .choice input{margin-top:3px}.choice span{display:flex;flex-direction:column}.choice small{color:var(--muted);font-size:12px}
+/* v6.23: canal de TV */
+.tv-banner{display:flex;gap:12px;align-items:center;padding:10px 16px;background:var(--panel,rgba(0,0,0,.2));border-bottom:1px solid rgba(255,255,255,.06);flex:none}
+.tv-banner .tv-ico{font-size:24px;flex:none}
+.tv-banner .tv-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:13px;line-height:1.35}
+.tv-banner .tv-txt span{color:var(--muted)}
+.tv-banner .tv-acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+@media (max-width:640px){.tv-banner{flex-wrap:wrap}.tv-banner .tv-acts{width:100%;justify-content:flex-start}}
+.tv-modal .modal.wide{width:min(1100px,100%)}
+.tv-web{display:flex;gap:12px;height:min(560px,calc(100vh - 160px))}
+.tv-side{width:260px;flex:none;display:flex;flex-direction:column;gap:8px;min-height:0}
+.tv-items{flex:1;overflow:auto;min-height:0}
+.tv-item{padding:7px 10px;border-radius:6px;cursor:pointer;display:flex;flex-direction:column}
+.tv-item:hover{background:rgba(255,255,255,.06)}.tv-item.on{background:rgba(229,34,46,.22)}
+.tv-item small{font-size:11px}
+.tv-stage{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.tv-stage video{width:100%;flex:1;min-height:0;background:#000;border-radius:8px}
+@media (max-width:640px){.tv-web{flex-direction:column;height:auto}.tv-side{width:auto;max-height:40vh}.tv-stage video{aspect-ratio:16/9;flex:none}}
