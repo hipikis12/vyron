@@ -114,18 +114,18 @@ public sealed partial class ChatHomeForm
                 await LoadDms();
                 var d = _dms.FirstOrDefault(x => x.Id == n.ConversationId);
                 if (d != null) { await OpenDm(d); await JumpToMessage(n.MessageId, null); }
-            });
+            }, "dm");
         }
         _ = LoadDms();
     }
 
     /// <summary>Som + aviso do Windows + piscar, conforme as configurações e o status.</summary>
-    void Alert(string title, string text, bool sameConversation, Func<Task> open)
+    void Alert(string title, string text, bool sameConversation, Func<Task> open, string sound = "notify")
     {
         var s = AppSettings.Current;
         if (DoNotDisturb) return;
         bool focused = WindowFocused;
-        if (s.NotificationSound && (!focused || !sameConversation)) NotifySound.Play();
+        if (s.NotificationSound && (!focused || !sameConversation)) NotifySound.Play(sound);   // v6.22: som escolhido no painel
         if (focused) return;
         if (s.TaskbarFlash) TaskbarAttention.Flash(this);
         if (s.DesktopNotifications)

@@ -44,3 +44,25 @@ jobs:
       - name: Scripts de instalação (bash)
         shell: bash
         run: for f in $(git ls-files 'deploy/*.sh' 'VYRON.Server/deploy/*.sh' '*.sh'); do bash -n "$f"; done
+
+  # v6.22: a criptografia do push (feita só com o .NET) conferida pela biblioteca de referência do Web Push
+  push:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Push (aes128gcm + VAPID)
+        shell: bash
+        run: |
+          set -e
+          cd tools/pushcheck
+          npm install --no-save --silent http_ece@1.2.0
+          dotnet run -c Release --nologo > out.json
+          node verify.mjs < out.json
+

@@ -7,7 +7,7 @@ namespace Vyron;
 /// Visão geral (nome e ícone), Cargos (criar, cor, exibir separado, permissões, ordem) e Membros
 /// (cargos personalizados, cargo base, expulsar, banir). Excluir servidor fica no fim da navegação (só o dono).
 /// </summary>
-internal sealed class ServerSettingsDialog : ModernModal
+internal sealed partial class ServerSettingsDialog : ModernModal
 {
     static readonly string[] Palette =
     {
@@ -79,6 +79,7 @@ internal sealed class ServerSettingsDialog : ModernModal
         AddSection("roles", "Cargos", BuildRoles());
         AddSection("members", "Membros", BuildMembers());
         AddSection("emojis", "Emojis", BuildEmojis());   // v5.7
+        AddSection("alerts", "Avisos e arquivos", BuildAlerts());   // v6.22
         if (ModernTheme.RoleRank(me?.Role ?? server.Role) >= 2 || (perms & (Perm.ManageServer | Perm.KickMembers | Perm.BanMembers | Perm.ManageRoles)) != 0)
             AddSection("audit", "Registro de auditoria", BuildAudit());   // v3.5
         if (ModernTheme.RoleRank(server.Role) >= 4)
@@ -134,6 +135,7 @@ internal sealed class ServerSettingsDialog : ModernModal
         _afkRoom.SelectedIndex = idx + 1;
         FillRoles(null);
         FillMembers();
+        await LoadAlerts();   // v6.22
     }
 
     void Err(string title, Exception ex) => ModernDialog.ShowError(this, title, ex.Message);

@@ -261,6 +261,7 @@ public sealed partial class ChatHomeForm
             if (ring && _hub != null && _hub.State == HubConnectionState.Connected)
             {
                 _ringingDmId = d.Id;
+                SoundBank.Play("ringOut", loop: true);   // v6.22: "chamando" até atenderem
                 try { await _hub.InvokeAsync("RingDirect", d.Id, true); } catch { }
                 _ringTimeout.Stop(); _ringTimeout.Start();
             }
@@ -284,6 +285,7 @@ public sealed partial class ChatHomeForm
 
     async Task StopRinging()
     {
+        SoundBank.Stop("ringOut");   // v6.22
         if (_ringingDmId == 0) return;
         var id = _ringingDmId; _ringingDmId = 0; _ringTimeout.Stop();
         if (_hub != null && _hub.State == HubConnectionState.Connected) try { await _hub.InvokeAsync("RingDirect", id, false); } catch { }
@@ -298,10 +300,12 @@ public sealed partial class ChatHomeForm
         }
         if (_incoming != null) return; // já tem uma chamada tocando
         if (!Visible || WindowState == FormWindowState.Minimized) RestoreFromTray();   // v3.3: estava na bandeja
-        try { System.Media.SystemSounds.Asterisk.Play(); } catch { }
+        if (!SoundBank.Play("ringIn", loop: true)) { try { System.Media.SystemSounds.Asterisk.Play(); } catch { } }   // v6.22: toque escolhido no painel
         using var dlg = new IncomingCallDialog(conversationId, fromUserId, fromName);
         _incoming = dlg;
-        var answer = dlg.ShowModal(this) == DialogResult.OK;
+        bool answer;
+        try { answer = dlg.ShowModal(this) == DialogResult.OK; }
+        finally { SoundBank.Stop("ringIn"); }
         _incoming = null;
         if (!answer) return;
         await LoadDms();

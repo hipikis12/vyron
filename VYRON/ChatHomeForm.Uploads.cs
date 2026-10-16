@@ -86,11 +86,12 @@ public sealed partial class ChatHomeForm
             if (files.Count == 0) return;
 
             string comment = "";
+            int? expire = null; string deleteAfter = "";   // v6.22
             if (!direct)
             {
-                using var dlg = new UploadDialog(files, UploadTarget, _composer.Input.Text.Trim());
+                using var dlg = new UploadDialog(files, UploadTarget, _composer.Input.Text.Trim(), InDm, InDm ? 0 : _server?.FileRetentionDays ?? 0);
                 if (dlg.ShowModal(this) != DialogResult.OK) return;
-                comment = dlg.Comment;
+                comment = dlg.Comment; expire = dlg.ExpireMinutes; deleteAfter = dlg.DeleteAfter;
                 if (comment.Length > 0) _composer.Clear();
             }
 
@@ -110,8 +111,8 @@ public sealed partial class ChatHomeForm
                 {
                     _transfer.SetProgress(label, 0);
                     var p = new Progress<int>(v => { _transfer.SetProgress(label, v); TaskbarAttention.SetProgress(this, v); });
-                    if (dm) await _api.UploadDmFile(dmId, files[i], p);
-                    else await _api.UploadFile(channelId, files[i], p);
+                    if (dm) await _api.UploadDmFile(dmId, files[i], p, default, expire, deleteAfter);
+                    else await _api.UploadFile(channelId, files[i], p, default, expire, deleteAfter);
                     _transfer.SetProgress($"{name} enviado", 100);
                 }
                 catch (Exception ex) { ModernDialog.ShowError(this, "Upload", $"{name}: {ex.Message}"); }
@@ -135,9 +136,20 @@ internal sealed class UploadDialog : ModernModal
     Image? _preview;
 
     public string Comment => _comment.Text.Trim();
+    // v6.22: quando o arquivo some (escolha de quem envia; o prazo do servidor também vale)
+    readonly ComboBox _delete = SettingsDialog.Combo();
+    readonly (string Label, int? Minutes, string Mode)[] _deleteOptions;
+    public int? ExpireMinutes => _deleteOptions[Math.Max(0, _delete.SelectedIndex)].Minutes;
+    public string DeleteAfter => _deleteOptions[Math.Max(0, _delete.SelectedIndex)].Mode;
 
-    public UploadDialog(IReadOnlyList<string> files, string target, string initialComment) : base($"Enviar para {target}", files.Count == 1 ? Path.GetFileName(files[0]) : $"{files.Count} arquivos", 520)
+    public UploadDialog(IReadOnlyList<string> files, string target, string initialComment, bool dm = false, int retentionDays = 0) : base($"Enviar para {target}", files.Count == 1 ? Path.GetFileName(files[0]) : $"{files.Count} arquivos", 520)
     {
+        _deleteOptions = new (string, int?, string)[]
+        {
+            ("Como nas suas configurações", null, ""), ("Não apagar", 0, ""), ("Apagar em 1 hora", 60, ""), ("Apagar em 1 dia", 1440, ""), ("Apagar em 1 semana", 10080, ""),
+            ("Apagar depois que " + (dm ? "a pessoa baixar" : "a primeira pessoa baixar"), 0, "first"),
+        };
+        if (!dm) _deleteOptions = _deleteOptions.Append(("Apagar depois que todos do canal baixarem", (int?)0, "all")).ToArray();
         int y = 0, w = Width - 32;
         bool singleImage = files.Count == 1 && ImageExt.Contains(Path.GetExtension(files[0]).ToLowerInvariant());
         if (singleImage)
@@ -179,6 +191,17 @@ internal sealed class UploadDialog : ModernModal
         _comment.SetBounds(16, y + 30, w, 40); _comment.Text = initialComment;
         Body.Controls.Add(_comment);
         y += 74;
+        var capDel = ModernTheme.Caption("Apagar o arquivo"); capDel.Location = new Point(16, y + 4); Body.Controls.Add(capDel);
+        _delete.SetBounds(16, y + 28, w, 30);
+        foreach (var o in _deleteOptions) _delete.Items.Add(o.Label);
+        _delete.SelectedIndex = 0;
+        Body.Controls.Add(_delete);
+        y += 64;
+        if (retentionDays > 0)
+        {
+            Body.Controls.Add(new Label { Text = $"Neste servidor, arquivos com mais de {retentionDays} dia(s) são apagados (regra do dono).", Font = ModernTheme.F(9f), ForeColor = ModernTheme.Muted, Bounds = new Rectangle(16, y, w, 20), BackColor = Color.Transparent });
+            y += 24;
+        }
         AddFooterButton("Enviar", ButtonKind.Primary, DialogResult.OK);
         AddFooterButton("Cancelar", ButtonKind.Link, DialogResult.Cancel);
         SetBodyHeight(y);

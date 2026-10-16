@@ -65,6 +65,9 @@ b.Services.AddHostedService<VoiceSync>();   // v5.9.2: estado das salas sobreviv
 b.Services.AddHostedService<VoiceRoomGuard>();   // v5.3: ninguém fica ouvindo escondido nas salas do LiveKit
 b.Services.AddHostedService<MediaNodeWatch>();   // v6.5: várias VPS de voz — a que cair passa as salas para outra
 b.Services.AddHostedService<MessageExpiry>();   // v5.5: mensagens temporárias
+b.Services.AddSingleton<PushSender>();    // v6.22: notificações push (celular e navegador fechado)
+b.Services.AddSingleton<VoiceAlerts>();   // v6.22: aviso "alguém entrou numa sala de voz"
+b.Services.AddSingleton<SoundLibrary>();  // v6.22: sons escolhidos no painel
 // v5.6: relatórios de erro (apps, páginas e o próprio servidor) gravados na tabela ErrorReports
 b.Services.AddScoped<WebhookPoster>();   // v5.7: avisos de outros sistemas e respostas de bots no canal
 b.Services.AddSingleton<OutgoingBots>();   // v5.7: comandos (!algo) enviados para bots externos

@@ -2,7 +2,12 @@ using System.Security.Claims; using Microsoft.AspNetCore.Authorization; using Mi
 namespace Vyron.Server.Controllers;
 [Authorize,ApiController,Route("api")] public class ChatController(AppDbContext db,IHubContext<ChatHub> hub,IConfiguration cfg,ServerPermissionService perms,MessageExtras extras,ServerEvents events,AuditLog audit,OutgoingBots bots):ControllerBase {
  int Uid=>int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
- [HttpGet("servers")] public async Task<object> Servers()=>await db.ServerMembers.Where(m=>m.UserId==Uid).Join(db.Servers,m=>m.ServerId,s=>s.Id,(m,s)=>new{s.Id,s.Name,m.Role,s.IconUrl,s.AfkChannelId,s.AfkTimeoutMinutes}).ToListAsync();
+ [HttpGet("servers")] public async Task<object> Servers()
+ {
+  var list=await db.ServerMembers.Where(m=>m.UserId==Uid).Join(db.Servers,m=>m.ServerId,s=>s.Id,(m,s)=>new{s.Id,s.Name,m.Role,s.IconUrl,s.AfkChannelId,s.AfkTimeoutMinutes,s.VoiceAlerts,s.FileRetentionDays}).ToListAsync();
+  var modes=await db.VoiceAlertPrefs.AsNoTracking().Where(p=>p.UserId==Uid).ToDictionaryAsync(p=>p.ServerId,p=>p.Mode);   // v6.22: como você quer o aviso de sala em cada servidor
+  return list.Select(x=>new{x.Id,x.Name,x.Role,x.IconUrl,x.AfkChannelId,x.AfkTimeoutMinutes,x.VoiceAlerts,x.FileRetentionDays,AlertMode=modes.GetValueOrDefault(x.Id,"open")}).ToList();
+ }
  /// <summary>v6.3: servidor do canal (para o filtro do servidor).</summary>
  async Task<int?> ServerOf(int channelId)=>await db.Channels.AsNoTracking().Where(c=>c.Id==channelId).Select(c=>(int?)c.ServerId).FirstOrDefaultAsync();
  [HttpPost("servers")] public async Task<IActionResult> CreateServer(CreateServerRequest r)
@@ -79,7 +84,7 @@ namespace Vyron.Server.Controllers;
    m.ThreadId,ThreadCount=th.Count,ThreadLastAt=th.Count>0?th.Last:(DateTime?)null,Bot=m.WebhookId!=null};}).ToList();
  }
  [HttpPost("channels/{channelId:int}/messages"),EnableRateLimiting("write")] public async Task<IActionResult> Send(int channelId,SendMessageRequest r){if(!await perms.CanAccessChannel(channelId,Uid))return Forbid();if(string.IsNullOrWhiteSpace(r.Content))return BadRequest("Mensagem vazia.");if(r.Content.Length>SecurityPolicy.MaxMessageLength)return BadRequest($"A mensagem pode ter no máximo {SecurityPolicy.MaxMessageLength} caracteres.");var sid0=await ServerOf(channelId);if(await Discipline.WriteBlock(db,Uid,sid0) is string wb)return StatusCode(403,wb);var fr=await this.Filter().Check(r.Content,sid0);await this.Disc().FromFilter(fr,Uid,sid0);if(fr.Blocked)return BadRequest(fr.BlockMessage);   /* v6.3: filtro de palavras (global + do servidor) */long? reply=r.ReplyToId is long rid&&await db.Messages.AnyAsync(x=>x.Id==rid&&x.ChannelId==channelId)?rid:null;var m=new Message{ChannelId=channelId,UserId=Uid,Type=MessageExtras.TextType(r.Type),Content=fr.Text,ReplyToId=reply,ExpiresAt=MessageExtras.ExpiryFrom(r.ExpiresInMinutes)};db.Messages.Add(m);await db.SaveChangesAsync();await this.Mod().AutoReport(fr,"message",m.Id,Uid);await this.Care().After(fr,"message",m.Id,Uid,sid0);var dto=await Dto(m);await hub.Clients.Group($"channel:{channelId}").SendAsync("MessageCreated",dto);await NotifyActivity(channelId,m);bots.MaybeDispatch(channelId,m.Id,Uid,m.Content);return Ok(dto);}   // v5.7: comandos para bots
- [HttpPost("channels/{channelId:int}/files"),EnableRateLimiting("upload")] [RequestSizeLimit(2100L*1024*1024)] [RequestFormLimits(MultipartBodyLengthLimit=2100L*1024*1024)] public async Task<IActionResult> Upload(int channelId,IFormFile? file,[FromForm] string? comment=null,[FromForm] int expiresInMinutes=0,[FromForm] string? staged=null,[FromForm] int voiceMs=0,[FromForm] string? waveform=null,[FromForm] bool once=false)
+ [HttpPost("channels/{channelId:int}/files"),EnableRateLimiting("upload")] [RequestSizeLimit(2100L*1024*1024)] [RequestFormLimits(MultipartBodyLengthLimit=2100L*1024*1024)] public async Task<IActionResult> Upload(int channelId,IFormFile? file,[FromForm] string? comment=null,[FromForm] int expiresInMinutes=0,[FromForm] string? staged=null,[FromForm] int voiceMs=0,[FromForm] string? waveform=null,[FromForm] bool once=false,[FromForm] string? deleteAfter=null)
  {
   if(!await perms.CanAccessChannel(channelId,Uid))return Forbid();
   if(file==null&&!string.IsNullOrEmpty(staged)){file=StagedUploads.Take(extras.StorageRoot,staged,Uid);if(file==null)return BadRequest("O envio em partes não terminou ou expirou. Envie o arquivo de novo.");}   // v6.18: chegou em pedaços
@@ -96,18 +101,20 @@ namespace Vyron.Server.Controllers;
   bool voice=voiceMs>0;   // v6.21: mensagem de áudio (gravada no app/web)
   if(voice&&MessageExtras.VoiceCheck(file,voiceMs,waveform,ct) is string verr)return BadRequest(verr);
   var stored=await extras.SaveUpload(file);
+  var delMode=voice?"":FileRules.Mode(deleteAfter);   // v6.22: apagar depois que baixarem
+  var retDays=upServer is int rsid?await FileRules.RetentionDays(db,rsid):0;   // v6.22: prazo dos arquivos do servidor
   var m=new Message{ChannelId=channelId,UserId=Uid,Type=voice?"Voice":MessageExtras.TypeOf(ct),Content=voice?MessageExtras.VoiceText(once):name,
-   ExpiresAt=voice?MessageExtras.VoiceExpiry(MessageExtras.ExpiryFrom(expiresInMinutes),once):MessageExtras.ExpiryFrom(expiresInMinutes)};db.Messages.Add(m);await db.SaveChangesAsync();
-  var a=new Attachment{MessageId=m.Id,OriginalName=name,StoredName=stored,ContentType=ct,Size=file.Length,Scope="c",DurationMs=voice?voiceMs:0,Waveform=voice?waveform??"":"",Once=voice&&once};db.Attachments.Add(a);await db.SaveChangesAsync();
+   ExpiresAt=FileRules.Expiry(voice?MessageExtras.VoiceExpiry(MessageExtras.ExpiryFrom(expiresInMinutes),once):MessageExtras.ExpiryFrom(expiresInMinutes),retDays,delMode)};db.Messages.Add(m);await db.SaveChangesAsync();
+  var a=new Attachment{MessageId=m.Id,OriginalName=name,StoredName=stored,ContentType=ct,Size=file.Length,Scope="c",DurationMs=voice?voiceMs:0,Waveform=voice?waveform??"":"",Once=voice&&once,DeleteMode=delMode};db.Attachments.Add(a);await db.SaveChangesAsync();
   if(upServer is int asid)ServerStorage.Added(asid,file.Length);
   var dto=await Dto(m);await hub.Clients.Group($"channel:{channelId}").SendAsync("FileCreated",new{message=dto,attachment=a});await NotifyActivity(channelId,m);
   return Ok(new{message=dto,attachment=a});
  }
- [HttpGet("files/{id:long}/text")] public async Task<IActionResult> TextFile(long id){var a=await db.Attachments.FindAsync(id);if(a==null)return NotFound();if(!await CanReadAttachment(a))return Forbid();if(a.Once)return OnceOnly();var ext=Path.GetExtension(a.OriginalName).ToLowerInvariant();var allowed=new HashSet<string>{".cs",".py",".js",".ts",".dart",".cpp",".c",".h",".hpp",".java",".html",".htm",".css",".json",".sql",".ps1",".sh",".xml",".yaml",".yml",".go",".rs",".php",".rb",".kt",".swift"};if(!allowed.Contains(ext))return BadRequest("Este anexo não é um arquivo de código suportado.");if(a.Size>2*1024*1024)return BadRequest("Código maior que 2 MB: use o download do arquivo original.");var path=Path.Combine(Path.GetFullPath(cfg["Storage:Root"]??"Uploads"),a.StoredName);if(!System.IO.File.Exists(path))return NotFound();var text=await System.IO.File.ReadAllTextAsync(path);Response.Headers.CacheControl="private, max-age=604800";return Content(text,"text/plain",System.Text.Encoding.UTF8);}
+ [HttpGet("files/{id:long}/text")] public async Task<IActionResult> TextFile(long id){var a=await db.Attachments.FindAsync(id);if(a==null)return NotFound();if(!await CanReadAttachment(a))return Forbid();if(a.Once)return OnceOnly();if(a.DeleteMode.Length>0)return StatusCode(403,"Este arquivo some depois de baixado: sem prévia.");var ext=Path.GetExtension(a.OriginalName).ToLowerInvariant();var allowed=new HashSet<string>{".cs",".py",".js",".ts",".dart",".cpp",".c",".h",".hpp",".java",".html",".htm",".css",".json",".sql",".ps1",".sh",".xml",".yaml",".yml",".go",".rs",".php",".rb",".kt",".swift"};if(!allowed.Contains(ext))return BadRequest("Este anexo não é um arquivo de código suportado.");if(a.Size>2*1024*1024)return BadRequest("Código maior que 2 MB: use o download do arquivo original.");var path=Path.Combine(Path.GetFullPath(cfg["Storage:Root"]??"Uploads"),a.StoredName);if(!System.IO.File.Exists(path))return NotFound();var text=await System.IO.File.ReadAllTextAsync(path);Response.Headers.CacheControl="private, max-age=604800";return Content(text,"text/plain",System.Text.Encoding.UTF8);}
  /// <summary>v6.11: miniatura WebP leve para mostrar na conversa (a original só ao abrir). Sem miniatura (GIF, pequena, não abriu) → a original.</summary>
  [HttpGet("files/{id:long}/thumb")] public async Task<IActionResult> Thumb(long id,CancellationToken ct)
  {
-  var a=await db.Attachments.FindAsync(id);if(a==null)return NotFound();if(!await CanReadAttachment(a))return Forbid();if(a.Once)return OnceOnly();
+  var a=await db.Attachments.FindAsync(id);if(a==null)return NotFound();if(!await CanReadAttachment(a))return Forbid();if(a.Once)return OnceOnly();if(a.DeleteMode.Length>0)return StatusCode(403,"Este arquivo some depois de baixado: sem prévia.");
   var root=Path.GetFullPath(cfg["Storage:Root"]??"Uploads");var orig=Path.Combine(root,a.StoredName);if(!System.IO.File.Exists(orig))return NotFound();
   var type=SecurityPolicy.SafeContentType(a.ContentType);
   var t=await Thumbs.GetOrCreate(root,a.StoredName,type,a.Size,ct);
@@ -122,9 +129,41 @@ namespace Vyron.Server.Controllers;
   var used=await ServerStorage.Used(db,serverId,fresh:true);var limit=await ServerStorage.Limit(db,plansCfg,serverId);
   return Ok(new{usedBytes=used,limitBytes=limit==long.MaxValue?(long?)null:limit});
  }
- [HttpGet("files/{id:long}")] public async Task<IActionResult> Download(long id){var a=await db.Attachments.FindAsync(id);if(a==null)return NotFound();if(!await CanReadAttachment(a))return Forbid();if(a.Once)return OnceOnly();var path=Path.Combine(Path.GetFullPath(cfg["Storage:Root"]??"Uploads"),a.StoredName);if(!System.IO.File.Exists(path))return NotFound();
+ [HttpGet("files/{id:long}")] public async Task<IActionResult> Download(long id){var a=await db.Attachments.FindAsync(id);if(a==null)return NotFound();if(!await CanReadAttachment(a))return Forbid();if(a.Once)return OnceOnly();if(a.DeleteMode.Length>0&&await DownloadGate(a) is IActionResult gate)return gate;var path=Path.Combine(Path.GetFullPath(cfg["Storage:Root"]??"Uploads"),a.StoredName);if(!System.IO.File.Exists(path))return NotFound();
   Response.Headers.CacheControl="private, max-age=2592000, immutable";   // v6.18: o arquivo nunca muda — abrir de novo a mesma foto/vídeo não baixa tudo outra vez
   return PhysicalFile(path,SecurityPolicy.SafeContentType(a.ContentType),a.OriginalName,enableRangeProcessing:true);}
+ /// <summary>
+ /// v6.22 — arquivo "apagar depois de baixado": registra quem baixou (quem enviou não conta) e, quando a condição fecha
+ /// (a primeira pessoa ou todos que podem ver), o arquivo some em 10 minutos. No modo "first", depois disso só quem
+ /// baixou continua (para terminar o download). Devolve a recusa, ou null para entregar o arquivo.
+ /// </summary>
+ async Task<IActionResult?> DownloadGate(Attachment a)
+ {
+  int sender;long room;int? channel=null;DateTime? exp;
+  if(a.Scope=="d"){var dm=await db.DirectMessages.AsNoTracking().Where(x=>x.Id==a.MessageId).Select(x=>new{x.SenderUserId,x.ConversationId,x.ExpiresAt}).FirstOrDefaultAsync();if(dm==null)return NotFound();sender=dm.SenderUserId;room=dm.ConversationId;exp=dm.ExpiresAt;}
+  else{var cm=await db.Messages.AsNoTracking().Where(x=>x.Id==a.MessageId).Select(x=>new{x.UserId,x.ChannelId,x.ExpiresAt}).FirstOrDefaultAsync();if(cm==null)return NotFound();sender=cm.UserId;room=cm.ChannelId;channel=cm.ChannelId;exp=cm.ExpiresAt;}
+  if(sender==Uid)return null;
+  var who=await db.FileDownloads.AsNoTracking().Where(d=>d.AttachmentId==a.Id).Select(d=>d.UserId).ToListAsync();
+  if(who.Contains(Uid))return null;   // já baixou: pode baixar de novo até sumir
+  if(a.DeleteMode=="first"&&who.Count>0)return StatusCode(410,"Este arquivo já foi baixado por outra pessoa e vai ser apagado.");
+  db.FileDownloads.Add(new FileDownload{AttachmentId=a.Id,UserId=Uid});
+  try{await db.SaveChangesAsync();}catch(DbUpdateException){db.ChangeTracker.Clear();return a.DeleteMode=="first"?StatusCode(410,"Este arquivo já foi baixado por outra pessoa e vai ser apagado."):null;}
+  who.Add(Uid);
+  bool done=a.DeleteMode=="first"||a.Scope=="d";
+  if(!done&&channel is int cid){var audience=(await perms.ChannelAudience(cid)).Where(u=>u!=sender).ToList();done=audience.All(who.Contains);}
+  await hub.Clients.Group(a.Scope=="d"?$"dm:{room}":$"channel:{room}").SendAsync("FileDownloaded",new{scope=a.Scope,roomId=room,messageId=a.MessageId,attachmentId=a.Id,userId=Uid,closing=done});
+  if(done)
+  {
+   var until=DateTime.UtcNow+FileRules.Grace;
+   if(exp==null||exp>until)
+   {
+    if(a.Scope=="d"){await db.DirectMessages.Where(x=>x.Id==a.MessageId).ExecuteUpdateAsync(u=>u.SetProperty(x=>x.ExpiresAt,until));var dm=await db.DirectMessages.AsNoTracking().FirstAsync(x=>x.Id==a.MessageId);await hub.Clients.Group($"dm:{room}").SendAsync("DirectMessageUpdated",(await extras.DirectDtos([dm]))[0]);}
+    else{await db.Messages.Where(x=>x.Id==a.MessageId).ExecuteUpdateAsync(u=>u.SetProperty(x=>x.ExpiresAt,until));var cm=await db.Messages.AsNoTracking().FirstAsync(x=>x.Id==a.MessageId);await hub.Clients.Group($"channel:{room}").SendAsync("MessageUpdated",await Dto(cm));}
+   }
+  }
+  return null;
+ }
+
  /// <summary>v6.21: áudio temporário não sai pelo download comum (nem miniatura): só por "ouvir", uma vez.</summary>
  ObjectResult OnceOnly()=>StatusCode(403,"Áudio temporário: só dá para ouvir uma vez, pelo botão de ouvir.");
 
@@ -259,6 +298,7 @@ namespace Vyron.Server.Controllers;
   foreach(var a in await db.Attachments.Where(a=>a.Scope=="c"&&a.MessageId==id).ToListAsync()){files.Add(a.StoredName);db.Attachments.Remove(a);}
   db.MessageReactions.RemoveRange(db.MessageReactions.Where(x=>x.Scope=="c"&&x.MessageId==id));
   db.VoiceListens.RemoveRange(db.VoiceListens.Where(x=>x.Scope=="c"&&x.MessageId==id));   // v6.21
+  var attIds=await db.Attachments.Where(x=>x.Scope=="c"&&x.MessageId==id).Select(x=>x.Id).ToListAsync();db.FileDownloads.RemoveRange(db.FileDownloads.Where(x=>attIds.Contains(x.AttachmentId)));   // v6.22
   if(m.ThreadId==null)   // v5.7: apagar a mensagem que abriu um tópico apaga as respostas dele
   {
    var replies=await db.Messages.Where(x=>x.ThreadId==id).ToListAsync();

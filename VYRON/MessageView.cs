@@ -516,6 +516,17 @@ internal sealed class MessageView : UserControl
         Post(new { type = "voiceHeard", attachmentId, userId, gone });
     }
 
+    /// <summary>v6.22: alguém baixou um arquivo "apagar depois de baixado" — atualiza o "baixado por N".</summary>
+    public void FileDownloaded(long attachmentId, int userId)
+    {
+        if (_attachments.TryGetValue(attachmentId, out var a))
+            _attachments[attachmentId] = a with { DownloadedBy = (a.DownloadedBy ?? new List<int>()).Where(x => x != userId).Append(userId).ToList() };
+        foreach (var dict in new[] { _messages, _thread, _side })
+            foreach (var m in dict.Values.Where(x => x.Attachment?.Id == attachmentId).ToList())
+                dict[m.Id] = m with { Attachment = _attachments.GetValueOrDefault(attachmentId, m.Attachment!) };
+        Post(new { type = "fileDownloaded", attachmentId, userId });
+    }
+
     // ── API para as janelas ─────────────────────────────────────
     /// <summary>v5.5: janela em primeiro plano? (a menção só conta como vista com a janela ativa)</summary>
     public void SetWindowActive(bool on) => Post(new { type = "active", on });
@@ -541,7 +552,8 @@ internal sealed class MessageView : UserControl
             _attachments[a.Id] = a;
             att = new { id = a.Id, name = a.OriginalName, size = a.Size, contentType = CodeFiles.ContentType(a), isCode = CodeFiles.IsCode(a.OriginalName),
                 lang = CodeFiles.Language(a.OriginalName), ext = Path.GetExtension(a.OriginalName).TrimStart('.'),
-                durationMs = a.DurationMs, waveform = a.Waveform ?? "", once = a.Once, gone = a.Gone, heardBy = a.HeardBy ?? new List<int>() };   // v6.21: áudio
+                durationMs = a.DurationMs, waveform = a.Waveform ?? "", once = a.Once, gone = a.Gone, heardBy = a.HeardBy ?? new List<int>(),   // v6.21: áudio
+                deleteMode = a.DeleteMode ?? "", downloadedBy = a.DownloadedBy ?? new List<int>() };   // v6.22: apagar depois de baixado
         }
         var utc = m.CreatedAt.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(m.CreatedAt, DateTimeKind.Utc) : m.CreatedAt.ToUniversalTime();
         return new { id = m.Id, userId = m.UserId, authorName = m.AuthorName, username = m.Username, avatarUrl = ClientSession.MediaUrl(m.AvatarUrl), color = m.Color,

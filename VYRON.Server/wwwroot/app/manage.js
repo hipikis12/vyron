@@ -192,7 +192,7 @@
   function openServerSettings(section) {
     const s = server(); if (!s) return;
     const S = A().S, me = S.members.find(z => z.userId === S.me.id);
-    const secs = [["overview", "Visão geral"], ["roles", "Cargos"], ["members", "Membros"], ["emojis", "Emojis"]];
+    const secs = [["overview", "Visão geral"], ["roles", "Cargos"], ["members", "Membros"], ["emojis", "Emojis"], ["alerts", "Avisos e arquivos"]];   // v6.22
     if (me && (rank(me.role) >= 2 || can(P.ManageServer) || can(P.KickMembers) || can(P.BanMembers) || can(P.ManageRoles))) secs.push(["audit", "Registro de auditoria"]);
     if (can(P.ManageMessages)) secs.push(["reports", "⚑ Denúncias"], ["sanctions", "⏱ Punições"]);          // v6.3: moderação
     if (can(P.ManageServer)) secs.push(["filter", "🛡️ Filtro de palavras"]);
@@ -203,10 +203,41 @@
     const show = k => {
       $$("nav button", back).forEach(b => b.classList.toggle("active", b.dataset.sec === k));
       const box = $("#ssSec", back);
-      ({ overview, roles, members, emojis, audit, tencent, reports, sanctions, filter, delete: del })[k](box, back);
+      ({ overview, roles, members, emojis, alerts, audit, tencent, reports, sanctions, filter, delete: del })[k](box, back);
     };
     $$("nav button", back).forEach(b => b.onclick = () => show(b.dataset.sec));
     show(secs.some(x => x[0] === section) ? section : "overview");
+  }
+
+  // v6.22: aviso "alguém entrou numa sala de voz" (todas as salas ou só algumas) e prazo dos arquivos do servidor
+  async function alerts(box) {
+    const s = server(), ok = can(P.ManageServer), S = A().S;
+    box.innerHTML = "<h3>Avisos e arquivos</h3><p class='muted'>Carregando...</p>";
+    let d;
+    try { d = await Api.get("/api/servers/" + s.id + "/alerts"); } catch (e) { box.innerHTML = '<h3>Avisos e arquivos</h3><p class="error-text">' + esc(e.message) + "</p>"; return; }
+    const voices = S.channels.filter(c => c.type === "Voice"), only = new Set(d.channelIds || []);
+    const days = d.retentionChoices || [0, 1, 3, 7, 15, 30, 60, 90, 180, 365];
+    const dl = n => n === 0 ? "Nunca apagar" : n === 1 ? "Apagar arquivos com mais de 1 dia" : "Apagar arquivos com mais de " + n + " dias";
+    const dis = ok ? "" : " disabled";
+    box.innerHTML = '<h3>Avisos e arquivos</h3>' +
+      '<div class="card"><label class="check"><input type="checkbox" id="alOn"' + (d.enabled ? " checked" : "") + dis + "> <b>Avisar os membros quando alguém entrar numa sala de voz</b></label>" +
+      '<p class="muted small">Cada pessoa escolhe no menu do servidor (⌄): quando a sala abrir (padrão), toda entrada, só amigos ou desligado. Chega no app (bandeja), na web e no celular com as notificações ligadas. Sem spam: no máximo um aviso por sala a cada 10 minutos.</p>' +
+      (voices.length ? '<div class="muted small" style="margin:8px 0 4px">Salas com aviso (nenhuma marcada = todas):</div>' + voices.map(v => '<label class="check"><input type="checkbox" class="alCh" value="' + v.id + '"' + (only.has(v.id) ? " checked" : "") + dis + "> 🔊 " + esc(v.name) + "</label>").join("") : "") + "</div>" +
+      '<div class="field"><label>Prazo dos arquivos</label><select class="input" id="flDays"' + dis + ">" + days.map(n => '<option value="' + n + '"' + (n === (d.retentionDays || 0) ? " selected" : "") + ">" + dl(n) + "</option>").join("") + "</select>" +
+      '<small class="muted">Fotos, vídeos, áudios e arquivos mais velhos que isso são apagados de todos os canais (o texto fica). Quem envia também pode escolher um prazo menor ou "apagar depois que baixarem".</small></div>' +
+      '<div class="error-text" id="alErr"></div>' + (ok ? '<button class="btn success" id="alSave">Salvar alterações</button>' : '<p class="muted">Você precisa da permissão Gerenciar servidor para mudar estas opções.</p>');
+    if (!ok) return;
+    $("#alSave", box).onclick = async () => {
+      const err = $("#alErr", box); err.textContent = "";
+      try {
+        const ids = $$(".alCh", box).filter(x => x.checked).map(x => +x.value);
+        await Api.put("/api/servers/" + s.id + "/alerts", { enabled: $("#alOn", box).checked, channelIds: ids });
+        const nd = +$("#flDays", box).value;
+        if (nd !== (d.retentionDays || 0)) await Api.put("/api/servers/" + s.id + "/files", { retentionDays: nd });
+        d.retentionDays = nd;
+        await A().loadServers(); A().toast("Alterações salvas.", true);
+      } catch (e) { err.textContent = e.message; }
+    };
   }
 
   // v6.0: servidor com o Tencent do dono (salas 100% Tencent, pagas por ele). A chave fica cifrada no servidor.

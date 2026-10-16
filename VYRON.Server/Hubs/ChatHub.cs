@@ -7,7 +7,7 @@ using Vyron.Server.Services;
 namespace Vyron.Server.Hubs;
 
 [Authorize]
-public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, AuditLog audit, LiveKitService livekit, Entitlements ents, UsageMonitor usage, IConfiguration cfg) : Hub
+public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, AuditLog audit, LiveKitService livekit, Entitlements ents, UsageMonitor usage, IConfiguration cfg, VoiceAlerts alerts) : Hub
 {
     int Uid => int.Parse(Context.UserIdentifier!);
     // v3.5: conexões abertas por usuário, para derrubar na hora quando a sessão é revogada
@@ -46,6 +46,8 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
         var cur=VoiceTracker.Get(Context.ConnectionId);
         if(cur!=null&&cur.ChannelId==channelId){await VoiceRooms.DropPendingOf(Uid,Context.ConnectionId);await Broadcast(cur,true);foreach(var (sharer,names) in ScreenWatchers.InChannel(channelId))await Clients.Caller.SendAsync("ScreenViewers",channelId,sharer,names);if(cur.ServerMuted||cur.ServerDeafened)await Clients.Caller.SendAsync("VoiceModerated",ch.ServerId,cur.ServerMuted,cur.ServerDeafened,"");return;}
         await LeaveVoiceInternal();
+        bool wasEmpty=!VoiceTracker.All().Any(v=>v.ChannelId==channelId&&v.UserId!=Uid);   // v6.22: a sala estava vazia (aviso "começou a conversar")
+        bool rejoin=VoiceTracker.UserStillIn(Uid,channelId);   // conexão antiga esperando voltar (internet piscou): não é entrada nova
         var p=await db.UserProfiles.AsNoTracking().FirstOrDefaultAsync(x=>x.UserId==Uid);
         var username=await db.Users.AsNoTracking().Where(x=>x.Id==Uid).Select(x=>x.Username).FirstOrDefaultAsync()??"";
         var mod=VoiceTracker.GetModeration(ch.ServerId,Uid);
@@ -61,6 +63,7 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
             await VoiceRooms.LeaveAsync(conn);
         }
         await Broadcast(m,true);
+        if(!rejoin)alerts.OnJoin(ch.ServerId,ch.Id,Uid,m.Name,m.AvatarUrl,wasEmpty);   // v6.22: aviso de sala (não avisa quem só reconectou)
         await VoiceRooms.DropPendingOf(Uid,Context.ConnectionId);   // v5.6: voltou depois de cair — a conexão antiga sai sem "saiu da sala"
         foreach(var (sharer,names) in ScreenWatchers.InChannel(ch.Id))await Clients.Caller.SendAsync("ScreenViewers",ch.Id,sharer,names);   // v5.4
         if(mod.Mute||mod.Deaf)await Clients.Caller.SendAsync("VoiceModerated",ch.ServerId,mod.Mute,mod.Deaf,"");

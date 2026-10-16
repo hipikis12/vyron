@@ -186,6 +186,9 @@
     else if (location.hash === "#/vyron") openInbox();   // v6.3
     else openHome();
     if (window.VyVoice && window.VyVoice.offerResume) window.VyVoice.offerResume();   // v6.14: estava numa sala → oferece voltar
+    const qv = /[?&]voice=(\d+):(\d+)/.exec(location.search);   // v6.22: clicou num aviso de sala com o VYRON fechado
+    if (qv) { history.replaceState(null, "", location.pathname + location.hash); joinFromAlert(+qv[1], +qv[2]); }
+    if (pushOn()) pushEnable().catch(() => {});   // v6.22: renova a inscrição (o navegador pode trocar sem avisar)
   }
 
   function logout(msg) {
@@ -403,7 +406,7 @@
       if ((mentioned || []).includes(S.me.id)) u.mentions++;
       S.unread.set(cid, u); renderRail(); if (S.serverId === sid) renderSidebar();
     });
-    on("MentionNotification", n => notifyDesktop((n.authorName || "Alguém") + " em #" + (n.channelName || ""), n.preview || ""));
+    on("MentionNotification", n => { if (!document.hasFocus() && window.VySound) VySound.play("notify"); notifyDesktop((n.authorName || "Alguém") + " em #" + (n.channelName || ""), n.preview || ""); });
     on("ChannelTyping", (cid, uid, name, typing) => { if (cid !== S.channelId || uid === S.me.id) return; setTyper(uid, name, typing); });
     on("VoiceHeard", ev => { if (ev) voiceHeard(ev); });   // v6.21: alguém ouviu um áudio temporário
     on("DirectMessageCreated", dto => { if (dto.conversationId === S.dmId) appendMessage(normDm(dto)); loadDms(); });
@@ -411,12 +414,15 @@
     on("DirectMessageDeleted", (conv, id) => { if (conv === S.dmId) removeMessage(id); });
     on("DirectReactionsChanged", (conv, id, list) => { if (conv !== S.dmId) return; const m = S.byId.get(id); if (m) { m.reactions = list || []; refreshMessage(m); } });
     on("DirectTyping", (conv, uid, typing) => { if (conv !== S.dmId || uid === S.me.id) return; setTyper(uid, S.dm ? S.dm.displayName || S.dm.username : "Alguém", typing); });
-    on("DirectNotification", n => { loadDms(); if (n.conversationId !== S.dmId || !document.hasFocus()) notifyDesktop(n.senderName || "Mensagem direta", n.preview || ""); });
+    on("DirectNotification", n => { loadDms(); if (n.conversationId !== S.dmId || !document.hasFocus()) { if (window.VySound) VySound.play("dm"); notifyDesktop(n.senderName || "Mensagem direta", n.preview || ""); } });
     on("PresenceChanged", (uid, status) => {
       const m = S.members.find(x => x.userId === uid); if (m) { m.status = status; renderMembers(); }
       if (S.view === "friends" && S.serverId === null) renderFriendsSoon();
     });
-    on("VoiceStateChanged", m => { if (m && m.serverId === S.serverId) loadVoice(); });
+    on("VoiceStateChanged", (m, joined) => { roomSounds(m, joined); if (m && m.serverId === S.serverId) loadVoice(); });
+    on("SoundsChanged", v => { if (window.VySound) VySound.refresh(v); });   // v6.22: sons mudaram no painel
+    on("VoiceAlert", ev => { if (ev) onVoiceAlert(ev); });                    // v6.22: alguém entrou numa sala de voz
+    on("FileDownloaded", ev => { if (ev) fileDownloaded(ev); });             // v6.22: alguém baixou um arquivo que some
     on("ChannelsChanged", sid => { if (sid === S.serverId) loadChannels(); });
     on("ServerUpdated", () => loadServers());
     on("RolesChanged", sid => { if (sid === S.serverId) loadMembers(); });
@@ -433,6 +439,110 @@
     for (const ev of ["VoiceModeChanged", "VoiceKicked", "VoiceMoveTo", "VoiceModerated", "VoiceRefresh", "VoiceMediaDenied", "VoiceElsewhere"]) on(ev, (...args) => { if (window.VyVoice) window.VyVoice.hubEvent(ev, args); });
     on("SessionRevoked", () => logout("Sua sessão foi encerrada (senha trocada ou saída de todos os dispositivos)."));
     rt.start().catch(() => { /* tenta de novo sozinho */ });
+  }
+
+  // ── v6.22: sons da sala (você e quem está na sua sala entrando/saindo) ──
+  const room = { ch: 0, people: new Set() };
+  function roomSounds(m, joined) {
+    if (!m || !window.VySound) return;
+    const mine = m.userId === S.me.id;
+    if (mine) {
+      if (joined && room.ch !== m.channelId) {
+        room.ch = m.channelId; room.people = new Set((S.voice || []).filter(v => v.channelId === m.channelId && v.userId !== S.me.id).map(v => v.userId));
+        VySound.play("selfJoin");
+      } else if (!joined && room.ch) { room.ch = 0; room.people.clear(); VySound.play("selfLeave"); }
+      return;
+    }
+    if (!room.ch) return;
+    const was = room.people.has(m.userId), now = joined && m.channelId === room.ch;
+    if (now && !was) { room.people.add(m.userId); VySound.play("otherJoin"); }
+    else if (!now && was) { room.people.delete(m.userId); VySound.play("otherLeave"); }
+  }
+
+  // ── v6.22: aviso "alguém entrou numa sala de voz" (o dono liga; cada um escolhe no menu do servidor) ──
+  const pushOn = () => { try { return localStorage.getItem("vyron.push") === String(S.me.id); } catch (e) { return false; } };
+  function onVoiceAlert(ev) {
+    if (ev.userId === S.me.id || (window.VyVoice && window.VyVoice.channelId === ev.channelId) || (S.me.status || "") === "Busy") return;
+    const visible = document.visibilityState === "visible" && document.hasFocus();
+    if (!visible && pushOn()) return;   // com as notificações push ligadas neste navegador, quem avisa é o push (sem aviso duplo)
+    if (window.VySound) VySound.play("voiceAlert");
+    if (visible) { alertBanner(ev); return; }
+    if (!("Notification" in window) || Notification.permission !== "granted") { alertBanner(ev); return; }
+    try {
+      const n = new Notification(ev.title || "Sala de voz", { body: ev.body || "", tag: "voice-" + ev.channelId });
+      n.onclick = () => { try { window.focus(); } catch (e) {} n.close(); joinFromAlert(ev.serverId, ev.channelId); };
+    } catch (e) { alertBanner(ev); }
+  }
+  function alertBanner(ev) {
+    let box = $("#vyAlerts"); if (!box) { box = document.createElement("div"); box.id = "vyAlerts"; document.body.appendChild(box); }
+    const el = document.createElement("div"); el.className = "vy-alert";
+    el.innerHTML = '<span class="ic">🔊</span><div class="tx"><b>' + esc(ev.title || "") + "</b><small>" + esc(ev.body || "") + '</small></div><button class="btn sm primary">Entrar</button><button class="icon-btn" title="Fechar">✕</button>';
+    $(".btn", el).onclick = () => { el.remove(); joinFromAlert(ev.serverId, ev.channelId); };
+    $(".icon-btn", el).onclick = () => el.remove();
+    box.appendChild(el); setTimeout(() => el.remove(), 12000);
+  }
+  async function joinFromAlert(serverId, channelId) {
+    if (!S.servers.some(x => x.id === serverId)) await loadServers();
+    if (S.serverId !== serverId) await openServer(serverId);
+    const c = S.channels.find(x => x.id === channelId && x.type === "Voice");
+    if (c && window.VyVoice) window.VyVoice.open(c); else if (!c) toast("Essa sala não existe mais.");
+  }
+  async function alertModeDialog() {
+    const s = S.servers.find(x => x.id === S.serverId); if (!s) return;
+    const opts = [["open", "Quando a sala abrir", "A primeira pessoa entrou numa sala vazia."], ["all", "Toda vez que alguém entrar", "No máximo um aviso por pessoa e sala a cada 10 minutos."],
+      ["friends", "Só quando amigos entrarem", ""], ["off", "Desligado", "Sem avisos de sala deste servidor."]];
+    const cur = s.alertMode || "open";
+    modal("Avisos de sala de voz", '<p class="muted">Avisar quando alguém entrar numa sala de voz de <b>' + esc(s.name) + "</b>:</p>" +
+      opts.map(([v, t, h]) => '<label class="choice"><input type="radio" name="am" value="' + v + '"' + (v === cur ? " checked" : "") + "><span><b>" + esc(t) + "</b>" + (h ? "<small>" + esc(h) + "</small>" : "") + "</span></label>").join("") +
+      '<p class="muted small">Com o VYRON fechado, o aviso chega se as notificações estiverem ligadas em Configurações › Notificações.</p><div class="error-text"></div>',
+      [{ text: "Cancelar", cls: "link" }, { text: "Salvar", cls: "primary", onClick: async back => {
+        const v = (back.querySelector("input[name=am]:checked") || {}).value || "open";
+        await Api.put("/api/servers/" + s.id + "/alerts/me", { mode: v }); s.alertMode = v; toast("Avisos de sala: salvo.", true);
+      } }]);
+  }
+
+  // ── v6.22: notificações push (celular e navegador fechado) ──
+  const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && location.protocol === "https:";
+  const b64ToBytes = s => { s = s.replace(/-/g, "+").replace(/_/g, "/"); s += "===".slice((s.length + 3) % 4); const r = atob(s), o = new Uint8Array(r.length); for (let i = 0; i < r.length; i++) o[i] = r.charCodeAt(i); return o; };
+  async function pushEnable() {
+    if (!pushSupported()) throw new Error(/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone ? "No iPhone, primeiro adicione o VYRON à Tela de Início (Safari › Compartilhar › Adicionar à Tela de Início) e abra por lá." : "Este navegador não tem notificações push.");
+    if (await Notification.requestPermission() !== "granted") throw new Error("As notificações foram bloqueadas. Libere nas configurações do navegador para este site.");
+    const reg = await navigator.serviceWorker.register("/app/sw.js", { scope: "/app/" });
+    await navigator.serviceWorker.ready;
+    const key = (await Api.get("/api/push/key")).publicKey;
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && sub.options && sub.options.applicationServerKey) {
+      const cur = new Uint8Array(sub.options.applicationServerKey), want = b64ToBytes(key);
+      if (cur.length !== want.length || cur.some((x, i) => x !== want[i])) { await sub.unsubscribe(); sub = null; }   // chave do servidor mudou
+    }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
+    const j = sub.toJSON();
+    await Api.post("/api/push/subscribe", { endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth } });
+    try { localStorage.setItem("vyron.push", String(S.me.id)); } catch (e) {}
+  }
+  async function pushDisable() {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration("/app/");
+      const sub = reg && await reg.pushManager.getSubscription();
+      if (sub) { await Api.del2("/api/push/subscribe", { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+    } finally { try { localStorage.removeItem("vyron.push"); } catch (e) {} }
+  }
+  // clicou no aviso push com o VYRON aberto → entra na sala
+  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => { const d = e.data || {}; if (d.type === "joinVoice" && Session.active()) joinFromAlert(+d.serverId, +d.channelId); });
+
+  // ── v6.22: arquivo que some depois de baixado ──
+  function fileDownloaded(ev) {
+    const lists = [S.messages, S.thread ? S.thread.messages : [], S.thread ? [S.thread.root] : []];
+    for (const arr of lists) for (const m of arr) if (m && m.attachment && m.attachment.id === ev.attachmentId) {
+      const a = m.attachment; a.downloadedBy = (a.downloadedBy || []).filter(x => x !== ev.userId).concat([ev.userId]);
+      if (arr === S.messages) refreshMessage(m); else renderThread();
+    }
+  }
+  function deleteTag(m, a) {
+    const n = (a.downloadedBy || []).length, mine = m.userId === S.me.id;
+    const what = a.deleteMode === "first" ? "Some depois que a primeira pessoa baixar" : m.dm ? "Some depois que a outra pessoa baixar" : "Some depois que todos baixarem";
+    const st = n ? (a.deleteMode === "first" || m.dm ? " • já baixado — vai sumir" : " • baixado por " + n) : mine ? " • ninguém baixou ainda" : "";
+    return '<div class="deltag">⏱ ' + esc(what + st) + "</div>";
   }
 
   function notifyDesktop(title, body) {
@@ -912,6 +1022,7 @@
   function bodyHtml(m) {
     const a = m.attachment;
     if (a && (m.type || "") === "Voice" && window.VyAudioMsg) { voiceMsgs.set(a.id, m); return VyAudioMsg.html(a, voiceCtx(m)); }   // v6.21
+    if (a && a.deleteMode) return fileCard(m, a) + deleteTag(m, a);   // v6.22: some depois de baixado — sem prévia
     const isFile = a || ["file", "image", "video"].includes((m.type || "").toLowerCase());
     if (isFile && a) {
       const ct = (a.contentType || "").toLowerCase();
@@ -1110,16 +1221,36 @@
     } catch (e) { toast(e.message); const t = $("#input"); if (t && !t.value) { t.value = text; fit(t); } }
   }
 
+  /** v6.22: antes de enviar, quando o arquivo some (o prazo do servidor também vale). Devolve { exp, del } ou null (cancelou). */
+  function uploadOptions(files) {
+    return new Promise(res => {
+      const dm = !S.channelId, srv = S.servers.find(x => x.id === S.serverId), days = !dm && srv ? srv.fileRetentionDays || 0 : 0;
+      const opts = [["", "", "Como nas suas configurações"], ["0", "", "Não apagar"], ["60", "", "Apagar em 1 hora"], ["1440", "", "Apagar em 1 dia"], ["10080", "", "Apagar em 1 semana"],
+        ["0", "first", dm ? "Apagar depois que a pessoa baixar" : "Apagar depois que a primeira pessoa baixar"]].concat(dm ? [] : [["0", "all", "Apagar depois que todos do canal baixarem"]]);
+      let done = false; const fin = v => { if (!done) { done = true; res(v); } };
+      const back = modal(files.length === 1 ? "Enviar " + files[0].name : "Enviar " + files.length + " arquivos",
+        '<div class="muted small" style="margin-bottom:10px">' + files.slice(0, 6).map(f => esc(f.name) + " • " + fmtBytes(f.size)).join("<br>") + (files.length > 6 ? "<br>e mais " + (files.length - 6) : "") + "</div>" +
+        '<div class="field"><label>Apagar o arquivo</label><select class="input" id="upDel">' + opts.map((o, i) => '<option value="' + i + '">' + esc(o[2]) + "</option>").join("") + "</select></div>" +
+        (days ? '<p class="muted small">Neste servidor, arquivos com mais de ' + days + " dia(s) são apagados (regra do dono).</p>" : ""),
+        [{ text: "Cancelar", cls: "link", onClick: () => fin(null) }, { text: "Enviar", cls: "primary", onClick: b => { const o = opts[+$("#upDel", b).value || 0]; fin({ exp: o[0] === "" ? null : +o[0], del: o[1] }); } }]);
+      const obs = new MutationObserver(() => { if (!back.isConnected) { obs.disconnect(); fin(null); } }); obs.observe(document.body, { childList: true });
+    });
+  }
+
   async function uploadFiles(files) {
-    for (const f of files.slice(0, 10)) {
+    files = files.slice(0, 10);
+    if (!files.length) return;
+    const choice = await uploadOptions(files);   // v6.22
+    if (!choice) return;
+    for (const f of files) {
       if (f.size > S.limits.maxUploadMB * 1048576) { toast(f.name + ": maior que o limite de " + S.limits.maxUploadMB + " MB."); continue; }
-      const exp = S.channelId ? prefs.expireChannel : prefs.expireDm;
+      const exp = choice.exp === null ? (S.channelId ? prefs.expireChannel : prefs.expireDm) : choice.exp;
       const bar = $("#upl");
       try {
         const path = S.channelId ? "/api/channels/" + S.channelId + "/files" : S.dmId ? "/api/social/dms/" + S.dmId + "/files" : null;
         if (!path) return;
         // v6.18: arquivos grandes vão em pedaços (passam do limite de 100 MB da Cloudflare e retomam se a internet piscar)
-        await Api.uploadFile(path, f, { expiresInMinutes: exp || "" }, p => { if (bar) bar.style.width = p + "%"; }, { channelId: S.channelId || null });
+        await Api.uploadFile(path, f, { expiresInMinutes: exp || "", deleteAfter: choice.del || "" }, p => { if (bar) bar.style.width = p + "%"; }, { channelId: S.channelId || null });
       } catch (e) { toast(f.name + ": " + e.message); }
       finally { if (bar) bar.style.width = "0"; }
     }
@@ -1296,6 +1427,7 @@
     const s = S.servers.find(x => x.id === S.serverId); if (!s) return;
     const r = anchor.getBoundingClientRect();
     const items = [{ text: "Convidar pessoas", onClick: invitePeople }, { text: "Configurações do servidor", onClick: () => window.VyManage.openServerSettings() }];
+    if (s.voiceAlerts) items.push({ text: "🔊 Avisos de sala de voz", onClick: alertModeDialog });   // v6.22
     if (can(PERM.ManageChannels)) { items.push({ text: "Criar canal", onClick: () => newChannel(null) }); items.push({ text: "Criar categoria", onClick: () => window.VyManage.newCategory() }); }
     items.push("-");
     if (s.role !== "Owner") items.push({ text: "Sair do servidor", danger: true, onClick: leaveServer });
@@ -1465,6 +1597,17 @@
         box.innerHTML = '<h3>Notificações</h3><div class="card"><p style="margin-top:0">Avisos do navegador quando alguém te mencionar ou mandar mensagem direta com esta aba em segundo plano.</p>' +
           (perm === "granted" ? '<p style="color:var(--green)">✔ Ligadas neste navegador.</p>' : perm === "denied" ? '<p class="muted">Bloqueadas nas configurações do navegador para este site.</p>' : perm === "unsupported" ? '<p class="muted">Este navegador não tem notificações.</p>' : '<button class="btn primary" id="nfOn">Ligar notificações</button>') + "</div>";
         const b = $("#nfOn", back); if (b) b.onclick = async () => { try { await Notification.requestPermission(); } catch (e) {} show("notify"); };
+        // v6.22: push (celular e navegador fechado) e sons
+        const ps = pushSupported(), pOn = pushOn();
+        box.insertAdjacentHTML("beforeend", '<div class="card"><b>Celular e navegador fechado</b><p class="muted small" style="margin:6px 0 10px">Avisos de sala de voz mesmo com o VYRON fechado (Android, Windows, Mac; no iPhone, com o VYRON na Tela de Início).</p>' +
+          (pOn ? '<p style="color:var(--green);margin:0 0 10px">✔ Ligadas neste aparelho.</p><button class="btn sm" id="psTest">Mandar um teste</button> <button class="btn sm danger" id="psOff">Desligar</button>'
+               : '<button class="btn primary sm" id="psOn"' + (ps || /iPhone|iPad/.test(navigator.userAgent) ? "" : " disabled") + ">Ligar neste aparelho</button>" + (ps ? "" : '<p class="muted small">' + (/iPhone|iPad/.test(navigator.userAgent) ? "No iPhone: Safari › Compartilhar › Adicionar à Tela de Início, e abra o VYRON por lá." : "Este navegador não tem notificações push.") + "</p>")) +
+          '</div><div class="card"><label class="check"><input type="checkbox" id="sndOn"' + (window.VySound && VySound.enabled ? " checked" : "") + "> Sons (notificação, entrar/sair da sala, aviso de sala)</label>" +
+          '<p class="muted small" style="margin:6px 0 0">O toque de chamada recebida continua tocando. Os sons são escolhidos pela equipe do VYRON.</p></div>');
+        const on1 = $("#psOn", back); if (on1) on1.onclick = async () => { on1.disabled = true; try { await pushEnable(); toast("Notificações ligadas neste aparelho.", true); } catch (e) { toast(e.message); } show("notify"); };
+        const off1 = $("#psOff", back); if (off1) off1.onclick = async () => { await pushDisable(); toast("Notificações desligadas neste aparelho.", true); show("notify"); };
+        const t1 = $("#psTest", back); if (t1) t1.onclick = async () => { try { await Api.post("/api/push/test"); toast("Teste enviado: deve chegar em alguns segundos.", true); } catch (e) { toast(e.message); } };
+        const sn = $("#sndOn", back); if (sn) sn.onchange = () => { if (window.VySound) { VySound.enabled = sn.checked; if (sn.checked) VySound.play("notify"); } };
       }
     };
     $$("nav button", back).forEach(b => b.onclick = () => show(b.dataset.sec));

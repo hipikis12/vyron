@@ -121,6 +121,7 @@
     put: (p, b) => request("PUT", p, b),
     patch: (p, b) => request("PATCH", p, b),
     del: (p) => request("DELETE", p),
+    del2: (p, b) => request("DELETE", p, b),   // v6.22: DELETE com corpo
     blob: (p) => request("GET", p, null, { blob: true }),
     set onUnauthorized(fn) { onUnauthorized = fn; },
     set onLocked(fn) { onLocked = fn; },

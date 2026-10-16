@@ -96,6 +96,7 @@ pre .lang{position:absolute;bottom:4px;right:8px;font-size:11px;color:var(--mute
 
 /* anexos e embeds */
 .media{margin-top:4px;max-width:min(400px,100%);max-height:300px;border-radius:8px;display:block;cursor:pointer;background:var(--panel)}
+.deltag{font-size:12px;color:#faa81a;margin:4px 0 2px}
 video.media{cursor:default;background:#000}
 .file{display:flex;align-items:center;gap:10px;margin-top:4px;width:432px;max-width:100%;background:var(--panel);border:1px solid #232428;border-radius:8px;padding:10px 12px}
 .file .ficon{font-family:var(--icons);font-size:28px;color:var(--int);width:30px;text-align:center}
@@ -476,6 +477,7 @@ function avatarHtml(m) {
 function attachmentHtml(m) {
   const a = m.attachment;
   if (!a) return '<div class="content">' + esc(m.content) + "</div>";
+  if (a.deleteMode) return fileCard(a) + deleteTag(m, a);   // v6.22: some depois de baixado — sem prévia
   const url = MEDIA + "/file/" + a.id;
   const ct = (a.contentType || "").toLowerCase();
   if (ct.startsWith("image/"))
@@ -495,6 +497,13 @@ function attachmentHtml(m) {
   return fileCard(a);
 }
 
+/* v6.22: arquivo que some depois de baixado */
+function deleteTag(m, a) {
+  const n = (a.downloadedBy || []).length, mine = m.userId === S.me.id;
+  const what = a.deleteMode === "first" ? "Some depois que a primeira pessoa baixar" : S.kind === "dm" ? "Some depois que a outra pessoa baixar" : "Some depois que todos baixarem";
+  const st = n ? (a.deleteMode === "first" || S.kind === "dm" ? " • já baixado — vai sumir" : " • baixado por " + n) : mine ? " • ninguém baixou ainda" : "";
+  return '<div class="deltag">⏱ ' + esc(what + st) + "</div>";
+}
 function fileCard(a) {
   return '<div class="file"><span class="ficon">' + I.file + '</span><div class="fmeta"><a class="fname" data-act="download" data-att="' + a.id + '">' +
     esc(a.name) + '</a><div class="fsize">' + fmtBytes(a.size) + '</div></div><button class="icon-btn" title="Baixar" data-act="download" data-att="' + a.id + '">' + I.download + "</button></div>";
@@ -983,6 +992,11 @@ function handle(d) {
     case "recStart": startVoice(d); break;            // v6.21: gravar áudio (botão 🎙 do campo de mensagem)
     case "recCancel": if (window.VyAudioMsg) VyAudioMsg.cancel(); break;
     case "voiceHeard": voiceHeard(d); break;
+    case "fileDownloaded": {   // v6.22
+      for (const arr of [S.messages, S.thread ? S.thread.messages : [], S.thread ? [S.thread.root] : [], [...S.rById.values()]])
+        for (const m of arr || []) if (m && m.attachment && m.attachment.id === d.attachmentId) { const a = m.attachment; a.downloadedBy = (a.downloadedBy || []).filter(x => x !== d.userId).concat([d.userId]); }
+      rerender(); break;
+    }
     case "reset":
       if (window.VyAudioMsg) { VyAudioMsg.cancel(); VyAudioMsg.stopAll(); }   // v6.21: trocou de conversa
       S.me = d.me || S.me; S.kind = d.kind || "text"; S.channel = d.channel || ""; S.lastRead = d.lastRead || 0; S.dmPeer = d.dmPeer || null;

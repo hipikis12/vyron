@@ -62,6 +62,7 @@
     status(ring ? "Chamando " + peer.name + "..." : "Conectando com " + peer.name + "...");
     if (ring && A().rt) {
       C.ringing = true;
+      if (window.VySound) window.VySound.play("ringOut", { loop: true, force: true });   // v6.22: "chamando" até atenderem
       A().rt.invoke("RingDirect", conv, true).catch(() => {});
       clearTimeout(C.ringTimer);
       C.ringTimer = setTimeout(() => { if (active() && !C.everConnected) { stopRinging(); status(peer.name + " não atendeu."); } }, 35000);
@@ -71,6 +72,7 @@
 
   function stopRinging() {
     clearTimeout(C.ringTimer);
+    if (window.VySound) window.VySound.stop("ringOut");   // v6.22
     if (C.ringing && A().rt && C.conv) A().rt.invoke("RingDirect", C.conv, false).catch(() => {});
     C.ringing = false;
   }
@@ -339,9 +341,11 @@
 
   // ── chamada recebida ───────────────────────────────────────
   function ringTone(on) {
+    // v6.22: toque escolhido no painel (/admin › Sons); sem ele, o bipe de antes
+    if (window.VySound) { if (on) window.VySound.play("ringIn", { loop: true, force: true }); else window.VySound.stop("ringIn"); }
     if (!on) { if (C.ringTone) { clearInterval(C.ringTone.t); try { C.ringTone.ctx.close(); } catch (e) {} C.ringTone = null; } return; }
     if (C.ringTone) return;
-    try {
+    if (!window.VySound) try {
       const ctx = new (window.AudioContext || window.webkitAudioContext)();
       const beep = () => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 660; g.gain.setValueAtTime(0.0001, ctx.currentTime);
         g.gain.exponentialRampToValueAtTime(0.15, ctx.currentTime + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.6);

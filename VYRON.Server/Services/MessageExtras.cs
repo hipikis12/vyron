@@ -79,8 +79,14 @@ public sealed class MessageExtras(AppDbContext db, IConfiguration cfg, SiteConfi
         var heard = onceIds.Count == 0 ? new Dictionary<long, List<int>>()
             : (await db.VoiceListens.AsNoTracking().Where(v => v.Scope == scope && onceIds.Contains(v.MessageId)).Select(v => new { v.MessageId, v.UserId }).ToListAsync())
                 .GroupBy(v => v.MessageId).ToDictionary(g => g.Key, g => g.Select(v => v.UserId).ToList());
+        // v6.22: "apagar depois de baixado" — quem já baixou
+        var dlIds = rows.Where(a => a.DeleteMode.Length > 0).Select(a => a.Id).ToList();
+        var dls = dlIds.Count == 0 ? new Dictionary<long, List<int>>()
+            : (await db.FileDownloads.AsNoTracking().Where(d => dlIds.Contains(d.AttachmentId)).Select(d => new { d.AttachmentId, d.UserId }).ToListAsync())
+                .GroupBy(d => d.AttachmentId).ToDictionary(g => g.Key, g => g.Select(d => d.UserId).ToList());
         return rows.GroupBy(a => a.MessageId).ToDictionary(g => g.Key, g => { var a = g.First(); return new AttachmentDto(a.Id, a.MessageId, a.OriginalName, a.StoredName, a.ContentType, a.Size,
-            a.DurationMs, a.Waveform, a.Once, a.Gone, a.Once ? heard.GetValueOrDefault(a.MessageId) ?? new List<int>() : null); });
+            a.DurationMs, a.Waveform, a.Once, a.Gone, a.Once ? heard.GetValueOrDefault(a.MessageId) ?? new List<int>() : null,
+            a.DeleteMode, a.DeleteMode.Length > 0 ? dls.GetValueOrDefault(a.Id) ?? new List<int>() : null); });
     }
 
     public string StorageRoot => Path.GetFullPath(cfg["Storage:Root"] ?? "Uploads");

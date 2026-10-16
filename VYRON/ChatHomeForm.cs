@@ -138,6 +138,7 @@ public sealed partial class ChatHomeForm : Form
         InitSearch();
         InitUploads();
         InitVoiceMessages();   // v6.21: mensagem de áudio
+        InitAlerts();          // v6.22: aviso de sala de voz e sons do painel
         InitNotifications();
         InitServerFeatures();
         InitSecurity();
@@ -195,6 +196,7 @@ public sealed partial class ChatHomeForm : Form
             RegisterHomeHandlers(_hub);
             RegisterMessageHandlers(_hub);
             RegisterVoiceMessageHandlers(_hub);   // v6.21
+            RegisterAlertHandlers(_hub);          // v6.22
             RegisterModerationHandlers(_hub);
             RegisterVoiceModeHandlers(_hub);
             RegisterActivityHandlers(_hub);
@@ -573,7 +575,7 @@ public sealed partial class ChatHomeForm : Form
         });
         v.FormClosed += (_, __) => { if (ReferenceEquals(_voice, v)) { _voice = null; AfterVoiceClosed(); } };
         v.SpeakingChanged += ids => BeginInvoke(() => ApplySpeaking(ids));
-        v.RemoteJoined += _ => BeginInvoke(new Action(async () => { await StopRinging(); if (v is P2PCallForm && !SoundsMuted) VoiceSounds.Join(); }));   // v5.3: atenderam a DM
+        v.RemoteJoined += _ => BeginInvoke(new Action(async () => { await StopRinging(); if (v is P2PCallForm && !SoundsMuted) VoiceSounds.Join("otherJoin"); }));   // v5.3: atenderam a DM
         v.MediaStateChanged += (video, streaming) => BeginInvoke(new Action(async () => { _video = video; _streaming = streaming; await PushVoiceState(); }));
         _video = _streaming = false; _serverMuted = _serverDeafened = false;
         _afkMuted = IsAfk(server, c);   // v5.2
@@ -775,6 +777,7 @@ public sealed partial class ChatHomeForm : Form
             ModernTheme.Item(m, "Criar canal", async (_, __) => { if (_server?.Id != s.Id) await SelectServer(s); await CreateChannel("Text", _sidebar.Channels.Categories.FirstOrDefault(c => GuessType(c) == "Text")?.Id); });
             ModernTheme.Item(m, "Criar categoria", async (_, __) => { if (_server?.Id != s.Id) await SelectServer(s); await CreateCategory(); });
         }
+        AddAlertMenu(m, _serverList.FirstOrDefault(x => x.Id == s.Id) ?? s);   // v6.22
         if (m.Items.Count > 0) m.Items.Add(new ToolStripSeparator());
         ModernTheme.Item(m, "Entrar com convite", async (_, __) => await JoinInvite());
         ModernTheme.Item(m, "Copiar nome do servidor", (_, __) => { try { Clipboard.SetText(s.Name); } catch { } });

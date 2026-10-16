@@ -166,15 +166,16 @@ public sealed class ApiClient
     public async Task<byte[]> VendorFile(string file){using var r=await _http.GetAsync(Url($"/vendor/{file}"));r.EnsureSuccessStatusCode();return await r.Content.ReadAsByteArrayAsync();}
 
     public async Task<VoiceSession> VoiceSession(int cid){Auth();using var r=await _http.GetAsync(Url($"/api/trtc/channels/{cid}/session"));var body=await r.Content.ReadAsStringAsync();if(!r.IsSuccessStatusCode)throw new Exception(string.IsNullOrWhiteSpace(body)?$"Falha ao entrar no canal de voz: HTTP {(int)r.StatusCode}":body.Trim().Trim('"'));return (await r.Content.ReadFromJsonAsync<VoiceSession>())!;}
-    public async Task<UploadResult> UploadFile(int cid,string filePath,IProgress<int>? progress=null,CancellationToken ct=default)
+    /// <summary>v6.22: expireMinutes = null usa o padrão das configurações; deleteAfter = "" | "first" | "all" (apagar depois de baixado).</summary>
+    public async Task<UploadResult> UploadFile(int cid,string filePath,IProgress<int>? progress=null,CancellationToken ct=default,int? expireMinutes=null,string deleteAfter="")
     {
-        var body=await PostFile($"/api/channels/{cid}/files",filePath,progress,ct,AppSettings.Current.ExpireChannelMinutes,cid);
+        var body=await PostFile($"/api/channels/{cid}/files",filePath,progress,ct,expireMinutes??AppSettings.Current.ExpireChannelMinutes,cid,deleteAfter);
         return JsonSerializer.Deserialize<UploadResult>(body,new JsonSerializerOptions{PropertyNameCaseInsensitive=true})??throw new Exception("Resposta de upload inválida.");
     }
 
     /// <summary>v3.3: arquivos nas mensagens diretas.</summary>
-    public async Task UploadDmFile(long conversationId,string filePath,IProgress<int>? progress=null,CancellationToken ct=default)
-        => await PostFile($"/api/social/dms/{conversationId}/files",filePath,progress,ct,AppSettings.Current.ExpireDmMinutes);
+    public async Task UploadDmFile(long conversationId,string filePath,IProgress<int>? progress=null,CancellationToken ct=default,int? expireMinutes=null,string deleteAfter="")
+        => await PostFile($"/api/social/dms/{conversationId}/files",filePath,progress,ct,expireMinutes??AppSettings.Current.ExpireDmMinutes,null,deleteAfter);
 
     /// <summary>v6.21: mensagem de áudio gravada (canal ou DM). once = temporário (cada pessoa ouve uma vez).</summary>
     public async Task UploadVoice(string route,string filePath,string mime,int durationMs,string waveform,bool once,int expiresInMinutes,IProgress<int>? progress=null,CancellationToken ct=default)
@@ -196,18 +197,19 @@ public sealed class ApiClient
         if(!r.IsSuccessStatusCode)throw new Exception(string.IsNullOrWhiteSpace(body)?$"Falha no envio do áudio: HTTP {(int)r.StatusCode}":body.Trim().Trim('"'));
     }
 
-    async Task<string> PostFile(string path,string filePath,IProgress<int>? progress,CancellationToken ct,int expiresInMinutes=0,int? channelId=null)
+    async Task<string> PostFile(string path,string filePath,IProgress<int>? progress,CancellationToken ct,int expiresInMinutes=0,int? channelId=null,string deleteAfter="")
     {
         Auth();
         // v6.18: arquivos grandes vão em pedaços (a Cloudflare recusa pedidos acima de 100 MB; um pedaço que falha vai de novo sem recomeçar)
         var size=new FileInfo(filePath).Length;
-        if(size>ChunkAbove)return await PostFileChunked(path,filePath,size,progress,ct,expiresInMinutes,channelId);
+        if(size>ChunkAbove)return await PostFileChunked(path,filePath,size,progress,ct,expiresInMinutes,channelId,deleteAfter);
         await using var fs=File.OpenRead(filePath);
         using var content=new MultipartFormDataContent();
         using var streamContent=new ProgressStreamContent(fs,81920,progress);
         streamContent.Headers.ContentType=new MediaTypeHeaderValue(GetMime(filePath));
         content.Add(streamContent,"file",Path.GetFileName(filePath));
         if(expiresInMinutes>0)content.Add(new StringContent(expiresInMinutes.ToString()),"expiresInMinutes");   // v5.5: mensagem temporária
+        if(deleteAfter is "first" or "all")content.Add(new StringContent(deleteAfter),"deleteAfter");   // v6.22: apagar depois de baixado
         // arquivos grandes: sem o limite de 20 s das outras chamadas
         using var http=NetFix.Client(Timeout.InfiniteTimeSpan,false);
         http.DefaultRequestHeaders.Authorization=_http.DefaultRequestHeaders.Authorization;
@@ -220,7 +222,7 @@ public sealed class ApiClient
     const long ChunkAbove=32L*1024*1024;
 
     /// <summary>v6.18: envio em pedaços de 8 MB com retomada (servidor: /api/uploads). No fim, o envio normal recebe "staged".</summary>
-    async Task<string> PostFileChunked(string path,string filePath,long size,IProgress<int>? progress,CancellationToken ct,int expiresInMinutes,int? channelId)
+    async Task<string> PostFileChunked(string path,string filePath,long size,IProgress<int>? progress,CancellationToken ct,int expiresInMinutes,int? channelId,string deleteAfter="")
     {
         using var http=NetFix.Client(TimeSpan.FromMinutes(3),false);
         http.DefaultRequestHeaders.Authorization=_http.DefaultRequestHeaders.Authorization;
@@ -270,6 +272,7 @@ public sealed class ApiClient
         using var form=new MultipartFormDataContent();
         form.Add(new StringContent(id),"staged");
         if(expiresInMinutes>0)form.Add(new StringContent(expiresInMinutes.ToString()),"expiresInMinutes");
+        if(deleteAfter is "first" or "all")form.Add(new StringContent(deleteAfter),"deleteAfter");   // v6.22
         using var fr=await http.PostAsync(Url(path),form,ct);
         var fbody=await fr.Content.ReadAsStringAsync(ct);
         if(!fr.IsSuccessStatusCode)throw new Exception(UploadError(fbody,fr));
@@ -326,6 +329,11 @@ public sealed class ApiClient
     // ── v3.4: servidor, categorias, cargos, avatar e ícone ──
     /// <summary>v5.2: sala Ausente (null = nenhuma) e minutos silenciado até mover (0 = nunca).</summary>
     public async Task SetAfk(int sid,int? channelId,int minutes){Auth();var r=await _http.PutAsJsonAsync(Url($"/api/servers/{sid}/afk"),new{ChannelId=channelId,TimeoutMinutes=minutes});await EnsureOk(r);}
+    // v6.22: aviso de sala de voz e prazo dos arquivos
+    public async Task<ServerAlertsInfo> GetServerAlerts(int sid){Auth();return await _http.GetFromJsonAsync<ServerAlertsInfo>(Url($"/api/servers/{sid}/alerts"))??new ServerAlertsInfo();}
+    public async Task SetServerAlerts(int sid,bool enabled,List<int> channelIds){Auth();var r=await _http.PutAsJsonAsync(Url($"/api/servers/{sid}/alerts"),new{Enabled=enabled,ChannelIds=channelIds});await EnsureOk(r);}
+    public async Task SetMyAlertMode(int sid,string mode){Auth();var r=await _http.PutAsJsonAsync(Url($"/api/servers/{sid}/alerts/me"),new{Mode=mode});await EnsureOk(r);}
+    public async Task SetFileRetention(int sid,int days){Auth();var r=await _http.PutAsJsonAsync(Url($"/api/servers/{sid}/files"),new{RetentionDays=days});await EnsureOk(r);}
     public async Task UpdateServer(int sid,string name){Auth();var r=await _http.PatchAsJsonAsync(Url($"/api/servers/{sid}"),new{Name=name});await EnsureOk(r);}
     public async Task DeleteServer(int sid){Auth();var r=await _http.DeleteAsync(Url($"/api/servers/{sid}"));await EnsureOk(r);}
     public async Task LeaveServer(int sid){Auth();var r=await _http.PostAsync(Url($"/api/servers/{sid}/leave"),null);await EnsureOk(r);}

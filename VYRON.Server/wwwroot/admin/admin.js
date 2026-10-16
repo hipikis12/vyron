@@ -13,7 +13,7 @@
   const can = (...a) => roles.has("owner") || a.some(x => roles.has(x));
   const PAGES = [["overview", "📊 Visão geral", []], ["users", "👤 Usuários", []], ["servers", "🗂️ Servidores", []], ["moderation", "🛡️ Moderação", ["mod"]], ["feedback", "💬 Opiniões", []],
     ["plans", "💎 Planos", ["sales"]], ["messages", "📣 Mensagens e avisos", ["sales", "tech"]], ["errors", "⚠️ Erros", ["tech"]], ["usage", "📈 Uso das VPS", ["tech"]],
-    ["settings", "⚙️ Configurações", ["tech"]], ["maintenance", "🛠️ Manutenção", ["tech"]], ["security", "🔐 Segurança", []], ["audit", "📜 Registro", ["owner"]]];
+    ["settings", "⚙️ Configurações", ["tech"]], ["sounds", "🔔 Sons", ["tech"]], ["maintenance", "🛠️ Manutenção", ["tech"]], ["security", "🔐 Segurança", []], ["audit", "📜 Registro", ["owner"]]];
   const st = { users: { q: "", filter: "", skip: 0 }, servers: { q: "", skip: 0 }, errors: { days: 7, source: "", q: "" } };
 
   function toast(text, ok) { const t = document.createElement("div"); t.className = "toast" + (ok ? " ok" : ""); t.textContent = text; $("#toasts").appendChild(t); setTimeout(() => t.remove(), 4500); }
@@ -423,7 +423,47 @@
     $$("[data-page]").forEach(b => b.classList.toggle("active", b.dataset.page === p));
     clearTimeout(usageTimer);
     clearTimeout(fbTimer);
-    ({ overview, users, servers, errors, plans, usage, settings, moderation, security, audit, messages, maintenance, feedback })[p]();
+    ({ overview, users, servers, errors, plans, usage, settings, moderation, security, audit, messages, maintenance, feedback, sounds })[p]();
+  }
+
+  // ── v6.22: sons do VYRON (app e web) ─────────────────────
+  let sndAudio = null;
+  function sndPlay(url) { try { if (sndAudio) sndAudio.pause(); sndAudio = new Audio(url); sndAudio.play().catch(() => toast("O navegador não tocou o som.")); } catch (e) {} }
+  async function sounds() {
+    const pg = $("#pg");
+    pg.innerHTML = "<h1>Sons</h1><p class='lead'>O som de cada evento no app para Windows e na versão web. Ouça, escolha e salve: vale para todo mundo na hora.</p><p class='muted'>Carregando...</p>";
+    let d;
+    try { d = await Api.get("/api/admin/sounds"); } catch (e) { pg.innerHTML += '<p class="error-text">' + esc(e.message) + "</p>"; return; }
+    if (page !== "sounds") return;
+    const lib = d.library, byId = new Map(lib.map(x => [x.id, x]));
+    const opt = (cur) => '<option value=""' + (cur === "" ? " selected" : "") + ">— Sem som —</option>" +
+      '<optgroup label="Sons do VYRON">' + lib.filter(x => x.builtin).map(x => '<option value="' + esc(x.id) + '"' + (x.id === cur ? " selected" : "") + ">" + esc(x.name) + "</option>").join("") + "</optgroup>" +
+      (lib.some(x => !x.builtin) ? '<optgroup label="Enviados pela equipe">' + lib.filter(x => !x.builtin).map(x => '<option value="' + esc(x.id) + '"' + (x.id === cur ? " selected" : "") + ">" + esc(x.name) + "</option>").join("") + "</optgroup>" : "");
+    pg.innerHTML = "<h1>Sons</h1><p class='lead'>O som de cada evento no app para Windows e na versão web. Ouça, escolha e salve: vale para todo mundo na hora.</p>" +
+      '<div class="panel"><h2>Eventos</h2><div class="scroll-x"><table class="grid snd"><thead><tr><th>Evento</th><th>Som</th><th></th></tr></thead><tbody>' +
+      d.events.map(ev => '<tr data-slot="' + esc(ev.key) + '"><td><b>' + esc(ev.label) + "</b>" + (ev.loop ? ' <span class="pill">repete</span>' : "") + '<div class="muted small">' + esc(ev.hint) + "</div></td>" +
+        '<td><select class="input">' + opt(d.slots[ev.key] ?? ev.default) + '</select></td><td><button class="btn sm" data-play>▶ Ouvir</button></td></tr>').join("") +
+      '</tbody></table></div><div class="error-text" id="sndErr"></div><button class="btn primary" id="sndSave">Salvar escolhas</button></div>' +
+      '<div class="panel"><h2>Biblioteca</h2><p class="muted">Os sons do VYRON são gerados pelo próprio servidor. Envie os seus em <b>MP3 ou WAV, até ' + Math.round(d.maxBytes / 1024) + ' KB</b> (curtos; para os que repetem, deixe um silêncio no fim).</p>' +
+      '<div class="snd-up"><input class="input" id="sndName" maxlength="40" placeholder="Nome do som"><input type="file" id="sndFile" accept=".mp3,.wav,audio/mpeg,audio/wav"><button class="btn primary" id="sndUp">Enviar som</button></div>' +
+      '<div class="scroll-x"><table class="grid"><thead><tr><th>Som</th><th>Tipo</th><th></th></tr></thead><tbody>' +
+      lib.map(x => '<tr data-id="' + esc(x.id) + '"><td>' + (x.builtin ? esc(x.name) : '<input class="input sm" value="' + esc(x.name) + '" maxlength="40" data-name>') + "</td><td class='muted small'>" + (x.builtin ? "VYRON" : esc(x.ext.toUpperCase()) + " • " + Math.max(1, Math.round(x.size / 1024)) + " KB") +
+        '</td><td class="nowrap"><button class="btn sm" data-play>▶</button>' + (x.builtin ? "" : ' <button class="btn sm" data-ren>Salvar nome</button> <button class="btn sm danger" data-del>Apagar</button>') + "</td></tr>").join("") +
+      "</tbody></table></div></div>";
+    $$("tr[data-slot] [data-play]", pg).forEach(b => b.onclick = () => { const v = b.closest("tr").querySelector("select").value; if (!v) { toast("Sem som escolhido."); return; } const x = byId.get(v); if (x) sndPlay(x.url); });
+    $$("tr[data-id] [data-play]", pg).forEach(b => b.onclick = () => { const x = byId.get(b.closest("tr").dataset.id); if (x) sndPlay(x.url); });
+    $("#sndSave", pg).onclick = async () => {
+      const slots = {}; $$("tr[data-slot]", pg).forEach(r => slots[r.dataset.slot] = r.querySelector("select").value);
+      try { await Api.put("/api/admin/sounds/slots", { slots }); toast("Sons salvos: o app e a web já usam os novos.", true); } catch (e) { $("#sndErr", pg).textContent = e.message; }
+    };
+    $("#sndUp", pg).onclick = async () => {
+      const f = $("#sndFile", pg).files[0]; if (!f) { toast("Escolha um arquivo MP3 ou WAV."); return; }
+      if (f.size > d.maxBytes) { toast("O som precisa ter até " + Math.round(d.maxBytes / 1024) + " KB."); return; }
+      const form = new FormData(); form.append("file", f, f.name); form.append("name", $("#sndName", pg).value.trim());
+      try { await Api.upload("/api/admin/sounds", form); toast("Som enviado.", true); sounds(); } catch (e) { toast(e.message); }
+    };
+    $$("[data-ren]", pg).forEach(b => b.onclick = async () => { const r = b.closest("tr"); try { await Api.patch("/api/admin/sounds/" + r.dataset.id, { name: r.querySelector("[data-name]").value.trim() }); toast("Nome salvo.", true); sounds(); } catch (e) { toast(e.message); } });
+    $$("[data-del]", pg).forEach(b => b.onclick = async () => { const r = b.closest("tr"); if (!confirm("Apagar este som? Os eventos que usam voltam para o som padrão.")) return; try { await Api.del("/api/admin/sounds/" + r.dataset.id); toast("Som apagado.", true); sounds(); } catch (e) { toast(e.message); } });
   }
 
   // ── v6.0: planos ───────────────────────────────────────────

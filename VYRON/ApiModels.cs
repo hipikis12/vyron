@@ -3,7 +3,7 @@ namespace Vyron;
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record AuthResponse(string Token,int UserId,string Username);
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
-public record ServerItem(int Id,string Name,string Role,string IconUrl="",int? AfkChannelId=null,int AfkTimeoutMinutes=10);   // v5.2: sala Ausente
+public record ServerItem(int Id,string Name,string Role,string IconUrl="",int? AfkChannelId=null,int AfkTimeoutMinutes=10,bool VoiceAlerts=false,int FileRetentionDays=0,string AlertMode="open");   // v6.22: aviso de sala e prazo dos arquivos   // v5.2: sala Ausente
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record ChannelItem(int Id,int ServerId,string Name,string Type,bool IsPrivate=false,int? CategoryId=null,int Position=0);
 // v2.8: o servidor envia o autor junto com a mensagem.
@@ -31,9 +31,18 @@ public record VoiceConnectInfo(string Mode,int ChannelId,string ChannelName,stri
 }
 
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
-public record AttachmentItem(long Id,long MessageId,string OriginalName,string StoredName,string ContentType,long Size,int DurationMs=0,string Waveform="",bool Once=false,bool Gone=false,List<int>? HeardBy=null);   // v6.21: áudio
+public record AttachmentItem(long Id,long MessageId,string OriginalName,string StoredName,string ContentType,long Size,int DurationMs=0,string Waveform="",bool Once=false,bool Gone=false,List<int>? HeardBy=null,string DeleteMode="",List<int>? DownloadedBy=null);   // v6.21: áudio • v6.22: apagar depois de baixado
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record UploadResult(ChatMessage Message,AttachmentItem Attachment);
+/// <summary>v6.22: o que o dono ligou no servidor e como você quer o aviso de sala.</summary>
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record ServerAlertsInfo(bool Enabled=false,List<int>? ChannelIds=null,string Mode="open",int RetentionDays=0,List<int>? RetentionChoices=null);
+/// <summary>v6.22: "alguém entrou numa sala de voz do servidor".</summary>
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record VoiceAlertEvent(int ServerId,string ServerName,string ServerIcon,int ChannelId,string ChannelName,int UserId,string UserName,string AvatarUrl,bool First,string Title,string Body);
+/// <summary>v6.22: alguém baixou um arquivo "apagar depois de baixado" (Closing = vai sumir em 10 min).</summary>
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record FileDownloadedEvent(string Scope,long RoomId,long MessageId,long AttachmentId,int UserId,bool Closing);
 /// <summary>v6.21: alguém ouviu um áudio temporário (Scope "c" canal / "d" DM; RoomId = canal ou conversa).</summary>
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record VoiceHeardEvent(string Scope,long RoomId,long MessageId,long AttachmentId,int UserId,bool Gone);

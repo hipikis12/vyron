@@ -189,10 +189,12 @@ internal static class NotifySound
     static SoundPlayer? _player;
     static DateTime _last = DateTime.MinValue;
 
-    public static void Play()
+    /// <summary>v6.22: slot = som escolhido no painel ("notify", "dm" ou "voiceAlert"); sem som do painel, o tom de antes.</summary>
+    public static void Play(string slot = "notify")
     {
         if ((DateTime.UtcNow - _last).TotalMilliseconds < 700) return; // várias mensagens juntas: um som só
         _last = DateTime.UtcNow;
+        if (SoundBank.Play(slot)) return;
         try
         {
             if (_player == null) { _player = new SoundPlayer(new MemoryStream(Wave())); _player.Load(); }
@@ -238,14 +240,16 @@ internal static class VoiceSounds
     static SoundPlayer? _join, _leave;
     static DateTime _lastJoin = DateTime.MinValue, _lastLeave = DateTime.MinValue;
 
-    public static void Join() => Play(ref _join, ref _lastJoin, new[] { (587.33, 0.075), (880.0, 0.17) });
-    public static void Leave() => Play(ref _leave, ref _lastLeave, new[] { (880.0, 0.075), (523.25, 0.17) });
+    /// <summary>v6.22: slot = "selfJoin" (você entrou) ou "otherJoin" (alguém entrou na sua sala) — som do painel.</summary>
+    public static void Join(string slot = "selfJoin") => Play(ref _join, ref _lastJoin, new[] { (587.33, 0.075), (880.0, 0.17) }, slot);
+    public static void Leave(string slot = "selfLeave") => Play(ref _leave, ref _lastLeave, new[] { (880.0, 0.075), (523.25, 0.17) }, slot);
 
-    static void Play(ref SoundPlayer? player, ref DateTime last, (double Hz, double Sec)[] tones)
+    static void Play(ref SoundPlayer? player, ref DateTime last, (double Hz, double Sec)[] tones, string slot)
     {
         if (!AppSettings.Current.VoiceRoomSounds) return;
         if ((DateTime.UtcNow - last).TotalMilliseconds < 400) return;   // várias pessoas de uma vez: um som só
         last = DateTime.UtcNow;   // um som novo de outro tipo interrompe o anterior (trocar de sala: "saiu" e logo "entrou")
+        if (SoundBank.Play(slot)) return;
         try
         {
             if (player == null) { player = new SoundPlayer(new MemoryStream(Wave(tones))); player.Load(); }

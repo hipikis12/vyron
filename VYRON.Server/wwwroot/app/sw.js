@@ -12,3 +12,36 @@ self.addEventListener("fetch", e => {
     '<div><h2 style="color:#fff">Sem conexão</h2><p>Confira a internet e tente de novo.</p><p><a href="/app/" style="color:#00a8fc">Tentar de novo</a></p></div></body>',
     { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } })));
 });
+
+// ── v6.22: notificações push (aviso de sala de voz com o VYRON fechado) ──
+// Com o VYRON aberto e na frente, a própria página avisa — aqui não mostra de novo.
+self.addEventListener("push", e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (x) { d = { title: "VYRON", body: e.data ? e.data.text() : "" }; }
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    if (d.kind !== "test" && wins.some(w => w.visibilityState === "visible" && w.focused)) return;
+    await self.registration.showNotification(d.title || "VYRON", {
+      body: d.body || "", icon: "/shared/apple-touch-icon.png", badge: "/shared/apple-touch-icon.png",
+      tag: d.channelId ? "voice-" + d.channelId : (d.kind || "vyron"), renotify: true,
+      data: { url: d.url || "/app/", serverId: d.serverId || 0, channelId: d.channelId || 0 },
+      actions: d.kind === "voice" ? [{ action: "join", title: "Entrar" }] : []
+    });
+  })());
+});
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  const d = e.notification.data || {};
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const w = wins.find(x => new URL(x.url).pathname.startsWith("/app"));
+    if (w) {
+      await w.focus();
+      if (d.serverId && d.channelId) w.postMessage({ type: "joinVoice", serverId: d.serverId, channelId: d.channelId });
+      return;
+    }
+    await self.clients.openWindow(d.url || "/app/");
+  })());
+});
+// o navegador trocou a inscrição sozinho: a página renova quando abrir (sem login aqui)
+self.addEventListener("pushsubscriptionchange", () => {});

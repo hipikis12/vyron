@@ -11,7 +11,7 @@ public record ReactionDto(string Emoji,int Count,List<int> UserIds);
 public record ReplyDto(long Id,int UserId,string AuthorName,string Content);
 public record DirectMessageDto(long Id,long ConversationId,int SenderUserId,string Type,string Content,DateTime CreatedAt,long? ReplyToId,ReplyDto? Reply,DateTime? EditedAt,List<ReactionDto> Reactions,AttachmentDto? Attachment=null,DateTime? PinnedAt=null,DateTime? ExpiresAt=null); public record BlockRequestDto(int UserId);
 // v3.3: anexos em DMs, mensagens fixadas e busca
-public record AttachmentDto(long Id,long MessageId,string OriginalName,string StoredName,string ContentType,long Size,int DurationMs=0,string Waveform="",bool Once=false,bool Gone=false,List<int>? HeardBy=null);   // v6.21: áudio (HeardBy = quem já ouviu o temporário)
+public record AttachmentDto(long Id,long MessageId,string OriginalName,string StoredName,string ContentType,long Size,int DurationMs=0,string Waveform="",bool Once=false,bool Gone=false,List<int>? HeardBy=null,string DeleteMode="",List<int>? DownloadedBy=null);   // v6.22: apagar depois de baixado (quem já baixou)   // v6.21: áudio (HeardBy = quem já ouviu o temporário)
 public record PinRequest(bool Pinned=true);
 // v3.4: servidor, categorias, ordem dos canais e cargos personalizados
 public record UpdateServerRequest(string Name);

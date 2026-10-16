@@ -178,10 +178,20 @@ public static class SchemaUpgrade
    "CREATE INDEX IF NOT EXISTS IX_FeedbackThreads_LastAt ON FeedbackThreads (LastAt)",
    // v6.21: áudio temporário (quem já ouviu)
    "CREATE TABLE IF NOT EXISTS VoiceListens (Id INTEGER NOT NULL CONSTRAINT PK_VoiceListens PRIMARY KEY AUTOINCREMENT, Scope TEXT NOT NULL DEFAULT 'c', MessageId INTEGER NOT NULL, UserId INTEGER NOT NULL, At TEXT NOT NULL)",
-   "CREATE UNIQUE INDEX IF NOT EXISTS IX_VoiceListens_Scope_MessageId_UserId ON VoiceListens (Scope, MessageId, UserId)"})
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_VoiceListens_Scope_MessageId_UserId ON VoiceListens (Scope, MessageId, UserId)",
+   // v6.22: aviso de sala de voz, notificações push e arquivos "apagar depois de baixado"
+   "CREATE TABLE IF NOT EXISTS VoiceAlertPrefs (Id INTEGER NOT NULL CONSTRAINT PK_VoiceAlertPrefs PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, ServerId INTEGER NOT NULL, Mode TEXT NOT NULL DEFAULT 'open')",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_VoiceAlertPrefs_UserId_ServerId ON VoiceAlertPrefs (UserId, ServerId)",
+   "CREATE TABLE IF NOT EXISTS PushSubs (Id INTEGER NOT NULL CONSTRAINT PK_PushSubs PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, Endpoint TEXT NOT NULL DEFAULT '', P256dh TEXT NOT NULL DEFAULT '', Auth TEXT NOT NULL DEFAULT '', CreatedAt TEXT NOT NULL, LastOkAt TEXT NULL, Agent TEXT NOT NULL DEFAULT '')",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_PushSubs_Endpoint ON PushSubs (Endpoint)",
+   "CREATE INDEX IF NOT EXISTS IX_PushSubs_UserId ON PushSubs (UserId)",
+   "CREATE TABLE IF NOT EXISTS FileDownloads (Id INTEGER NOT NULL CONSTRAINT PK_FileDownloads PRIMARY KEY AUTOINCREMENT, AttachmentId INTEGER NOT NULL, UserId INTEGER NOT NULL, At TEXT NOT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_FileDownloads_AttachmentId_UserId ON FileDownloads (AttachmentId, UserId)"})
    await db.Database.ExecuteSqlRawAsync(create);
   // v6.21: mensagem de áudio
-  foreach(var alter in new[]{"ALTER TABLE Attachments ADD COLUMN DurationMs INTEGER NOT NULL DEFAULT 0","ALTER TABLE Attachments ADD COLUMN Waveform TEXT NOT NULL DEFAULT ''","ALTER TABLE Attachments ADD COLUMN Once INTEGER NOT NULL DEFAULT 0","ALTER TABLE Attachments ADD COLUMN Gone INTEGER NOT NULL DEFAULT 0"})
+  foreach(var alter in new[]{"ALTER TABLE Attachments ADD COLUMN DurationMs INTEGER NOT NULL DEFAULT 0","ALTER TABLE Attachments ADD COLUMN Waveform TEXT NOT NULL DEFAULT ''","ALTER TABLE Attachments ADD COLUMN Once INTEGER NOT NULL DEFAULT 0","ALTER TABLE Attachments ADD COLUMN Gone INTEGER NOT NULL DEFAULT 0",
+   // v6.22
+   "ALTER TABLE Attachments ADD COLUMN DeleteMode TEXT NOT NULL DEFAULT ''","ALTER TABLE Servers ADD COLUMN VoiceAlerts INTEGER NOT NULL DEFAULT 0","ALTER TABLE Servers ADD COLUMN VoiceAlertChannels TEXT NOT NULL DEFAULT ''","ALTER TABLE Servers ADD COLUMN FileRetentionDays INTEGER NOT NULL DEFAULT 0"})
    try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ }
   foreach(var alter in new[]{"ALTER TABLE Reports ADD COLUMN PointsApplied INTEGER NOT NULL DEFAULT 0","ALTER TABLE Servers ADD COLUMN ModerationJson TEXT NULL","ALTER TABLE Reports ADD COLUMN AiJson TEXT NULL"})   // v6.3 passo 3 (+ passo 5: parecer da IA)
    try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ }
