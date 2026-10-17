@@ -3,7 +3,7 @@
 // cabeçalho X-Cam-Key. O servidor só repassa a oferta e a resposta do WebRTC; a imagem vai direto para o PC.
 "use strict";
 (function () {
-  const VERSION = "6.32.0-web";
+  const VERSION = "6.33.0-web";
   const $ = id => document.getElementById(id);
   const prev = $("prev");
 

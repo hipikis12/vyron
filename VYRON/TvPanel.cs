@@ -70,7 +70,12 @@ internal sealed class TvPanel : Panel
     /// <summary>"Ver o chat do canal".</summary>
     public event Action? ChatRequested;
     /// <summary>Transmitir a janela do player na sala de voz. Devolve o aviso para mostrar (null = começou).</summary>
-    public Func<IntPtr, string?>? ShareHandler { get; set; }
+    /// <summary>v6.33: transmite a janela do player (janela, qualidade, som). Picker = a pessoa escolhe a janela no VYRON (a TV sai da frente).</summary>
+    public Func<IntPtr, string, bool, TvShareResult>? ShareHandler { get; set; }
+    /// <summary>v6.33: para a transmissão da TV.</summary>
+    public Action? StopShareHandler { get; set; }
+    /// <summary>v6.33: o painel dono do player (para avisar quando a escolha da janela terminou).</summary>
+    public static TvPanel? Active => TvPlayer.Owner as TvPanel;
 
     public TvPanel(ApiClient api, ServerItem server, ChannelItem channel)
     {
@@ -450,6 +455,7 @@ internal sealed class TvPanel : Panel
             cmd = "play", url, title = it.Name, kind = it.Kind,
             sub = it.Kind switch { "movie" => "Filme", "episode" => _seriesOpen?.Name ?? "Série", _ => "" },
             buffer = TvStore.Current.BufferMs, volume = TvStore.Current.Volume, boost = TvStore.Current.Boost,
+            shareQ = TvStore.Current.ShareQuality, shareAudio = TvStore.Current.ShareAudio,
             fav = it.Kind != "episode" && TvStore.IsFavorite(prov.Key, it.Kind, it.Id), canFav = it.Kind != "episode",
             x = center.X, y = center.Y
         }, start: true);
@@ -492,10 +498,28 @@ internal sealed class TvPanel : Panel
 
     void Share()
     {
-        if (!Mine || !_host.IsOpen || !_canUse) return;
-        var msg = ShareHandler?.Invoke(_host.WindowHandle) ?? "A transmissão não está disponível aqui.";
-        if (msg == null) { _host.Send(new { cmd = "sharing", on = true }); _nowShare.Text = "● Transmitindo"; }
-        else if (msg.Length > 0) _host.Send(new { cmd = "toast", text = msg });
+        // v6.33: a escolha da qualidade aparece no próprio player (por cima da TV)
+        if (!Mine || !_host.IsOpen) return;
+        if (!_canUse) { ModernDialog.ShowInfo(this, "TV", "Você não tem a permissão \"Usar a TV\" para transmitir neste servidor."); return; }
+        _host.Send(new { cmd = "shareMenu" });
+    }
+
+    void DoShare(string quality, bool audio)
+    {
+        quality = ScreenQuality.Normalize(quality);
+        TvStore.Current.ShareQuality = quality; TvStore.Current.ShareAudio = audio; TvStore.Save();
+        var r = ShareHandler?.Invoke(_host.WindowHandle, quality, audio) ?? new TvShareResult("A transmissão não está disponível aqui.");
+        if (r.Picker) { _host.Send(new { cmd = "behind" }); return; }   // volta com PickerDone
+        if (r.Message == null) { _host.Send(new { cmd = "sharing", on = true, q = r.Quality ?? quality }); _nowShare.Text = "● Transmitindo"; if (r.Note != null) _host.Send(new { cmd = "toast", text = r.Note }); }
+        else if (r.Message.Length > 0) _host.Send(new { cmd = "toast", text = r.Message });
+    }
+
+    /// <summary>v6.33: a pessoa terminou de escolher a janela no VYRON (servidor próprio): a TV volta para a frente.</summary>
+    public void PickerDone(bool started)
+    {
+        _host.Send(new { cmd = "front" });
+        if (started) { _host.Send(new { cmd = "sharing", on = true }); _nowShare.Text = "● Transmitindo"; }
+        else _host.Send(new { cmd = "toast", text = "A transmissão não começou (a janela não foi escolhida)." });
     }
 
     void Zap(int delta)
@@ -519,11 +543,13 @@ internal sealed class TvPanel : Panel
             case "share":
                 {
                     if (!_canUse) { _host.Send(new { cmd = "toast", text = "Você não tem a permissão \"Usar a TV\" para transmitir neste servidor." }); break; }
-                    var msg = ShareHandler?.Invoke(_host.WindowHandle) ?? "A transmissão não está disponível aqui.";
-                    if (msg == null) { _host.Send(new { cmd = "sharing", on = true }); _nowShare.Text = "● Transmitindo"; }
-                    else if (msg.Length > 0) _host.Send(new { cmd = "toast", text = msg });
+                    DoShare((string?)n["quality"] ?? TvStore.Current.ShareQuality, (bool?)n["audio"] ?? TvStore.Current.ShareAudio);
                     break;
                 }
+            case "stopShare":
+                StopShareHandler?.Invoke();
+                _host.Send(new { cmd = "sharing", on = false }); _nowShare.Text = "Transmitir na sala";
+                break;
             case "volume": TvStore.Current.Volume = Math.Clamp((int?)n["v"] ?? 100, 0, 200); TvStore.Save(); break;
             case "boost": TvStore.Current.Boost = Math.Clamp((int?)n["v"] ?? 1, 0, 2); TvStore.Save(); break;
             case "closed": Stopped(); _nowShare.Text = "Transmitir na sala"; break;
@@ -596,3 +622,6 @@ internal sealed class TvPanel : Panel
         if (oldHide != HideAdult && _currentEntry != null) { var e = _currentEntry; _currentEntry = null; await SelectSource(e); }
     }
 }
+
+/// <summary>v6.33: resultado de "transmitir a TV na sala". Message null = começou; Picker = a pessoa escolhe a janela no VYRON.</summary>
+internal sealed record TvShareResult(string? Message, bool Picker = false, string? Quality = null, string? Note = null);

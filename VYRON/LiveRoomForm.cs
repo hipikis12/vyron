@@ -57,6 +57,12 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
     public void StopMedia() => Post(new { type = "stopMedia" });
     /// <summary>v6.24: abre a transmissão de tela da sala (o player de TV pede; a pessoa escolhe a janela "VYRON TV").</summary>
     public void StartScreenShare() => Post(new { type = "shareScreen" });
+    /// <summary>v6.33: transmitir a TV com a qualidade e o som já escolhidos no player (sem a janela de qualidade da sala).</summary>
+    public void StartScreenShare(string quality, bool audio) => Post(new { type = "shareScreen", quality, audio });
+    /// <summary>v6.33: parar a transmissão da tela (o player de TV pede).</summary>
+    public void StopScreenShare() => Post(new { type = "stopScreen" });
+    /// <summary>v6.33: terminou a escolha da janela (true = começou a transmitir).</summary>
+    public event Action<bool>? ScreenPickDone;
     // v6.31: celular como câmera (a página publica a imagem do celular como a sua câmera)
     public string? PhoneCamCheck() => _closed ? "A sala já foi fechada." : !_ready ? "A sala ainda está conectando. Tente de novo em alguns segundos." : null;
     public void PhoneCamPost(object message) => Post(message);
@@ -221,6 +227,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
                     break;
                 case "mic": MicStateChanged?.Invoke((bool?)d!["muted"] == true || (bool?)d["deaf"] == true); break;
                 case "phoneAnswer": case "phoneState": PhoneCamDialog.FromPage(this, d!); break;   // v6.31
+                case "screenPickDone": ScreenPickDone?.Invoke((bool?)d!["ok"] == true); break;   // v6.33
                 case "wantVideo": VideoRequested?.Invoke((string?)d!["kind"] == "screen" ? "screen" : "camera"); break;
                 case "hangup": DisconnectRequested?.Invoke(); break;
                 case "openPremium": PremiumRequested?.Invoke(); break;   // v6.0

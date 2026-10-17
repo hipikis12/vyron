@@ -1,0 +1,21 @@
+VYRON v6.33 — Correções: câmera do celular e qualidade da transmissão da TV
+
+CÂMERA DO CELULAR (QR Code) — CORRIGIDO
+- A página do celular ficava em "Preparando…" para sempre (Android e iPhone): o servidor bloqueava o script dela
+  (a regra de segurança CSP só liberava scripts em /app, /admin, /ajuda…; /cam ficou de fora). Agora /cam está
+  na lista. É preciso atualizar o SERVIDOR (deploy-server.ps1) para a correção valer.
+- O teste automático da câmera do celular agora usa a mesma regra de segurança do servidor (lida do Program.cs),
+  para isso não passar de novo.
+
+TRANSMITIR A TV NA SALA — QUALIDADE POR CIMA DA TELA
+- "Transmitir na sala" no player abre a escolha por cima do vídeo: qualidade (540p até 1080p 60 fps) e
+  "Transmitir o som da TV". Antes a escolha abria na janela do VYRON, escondida atrás da TV em tela cheia.
+- Transmitindo, o mesmo botão ("● Transmitindo") abre o painel para trocar a qualidade ou parar a transmissão.
+- A última qualidade e a escolha do som ficam guardadas.
+- Sala no Tencent: começa direto na qualidade escolhida (se passar do seu plano, usa o máximo do plano e avisa).
+- Sala no servidor do VYRON: o navegador da sala ainda pede para escolher a janela "VYRON TV"; agora a TV sai da
+  frente sozinha nessa hora e volta para a tela cheia depois (a qualidade já vai escolhida, sem outra janela).
+- "Transmitir na sala" da barra do catálogo também abre a escolha no player.
+
+VERSÕES
+- App para Windows 6.33.0 • servidor 6.33.0 • web 6.33.0-web.

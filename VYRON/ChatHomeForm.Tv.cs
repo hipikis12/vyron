@@ -35,7 +35,7 @@ public sealed partial class ChatHomeForm
         if (_server == null || _server.Id != c.ServerId) return;
         if (!_tvPanels.TryGetValue(c.Id, out var panel) || panel.IsDisposed)
         {
-            panel = new TvPanel(_api, _server, c) { Visible = false, ShareHandler = ShareTvWindow };
+            panel = new TvPanel(_api, _server, c) { Visible = false, ShareHandler = ShareTvWindow, StopShareHandler = StopTvShare };
             panel.ChatRequested += () => ShowTextSurface();
             _tvPanels[c.Id] = panel;
             _contentHost.Controls.Add(panel);
@@ -49,22 +49,45 @@ public sealed partial class ChatHomeForm
         _header.SetTvToggle(true, showingTv: true);
     }
 
-    /// <summary>Transmite a janela do player na sala de voz em que você está. Devolve o aviso (null = começou).</summary>
-    string? ShareTvWindow(IntPtr hwnd)
+    /// <summary>
+    /// Transmite a janela do player na sala de voz em que você está, com a qualidade e o som escolhidos no próprio player
+    /// (v6.33: a escolha aparece por cima da TV). Message null = começou; Picker = a pessoa escolhe a janela no VYRON.
+    /// </summary>
+    TvShareResult ShareTvWindow(IntPtr hwnd, string quality, bool audio)
     {
-        if (hwnd == IntPtr.Zero) return "O player ainda está abrindo. Tente de novo em instantes.";
-        if (_voice == null) return "Entre numa sala de voz do servidor para transmitir o que você está assistindo.";
-        if (_voice is MainForm mf) return mf.ShareWindow(hwnd);
+        if (hwnd == IntPtr.Zero) return new("O player ainda está abrindo. Tente de novo em instantes.");
+        if (_voice == null) return new("Entre numa sala de voz do servidor para transmitir o que você está assistindo.");
+        if (_voice is MainForm mf)
+        {
+            var msg = mf.ShareWindow(hwnd, audio, quality);
+            if (msg != null) return new(msg);
+            var used = mf.LastShareQuality;
+            return new(null, Quality: used, Note: used != null && used != quality ? "Transmitindo em " + ScreenQuality.Get(used).Label + " (o máximo do seu plano)." : null);
+        }
         if (_voice is LiveRoomForm lr)
         {
-            // servidor próprio: abre a transmissão da sala; a pessoa escolhe a janela "VYRON TV" no seletor
+            // servidor próprio: o navegador da sala pede para escolher a janela "VYRON TV"; a TV sai da frente e volta depois
             ShowVoiceSurface();
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            void Done(bool ok)
+            {
+                lr.ScreenPickDone -= Done;
+                BeginInvoke(new Action(() => TvPanel.Active?.PickerDone(ok)));
+            }
+            lr.ScreenPickDone += Done;
             Activate();
-            lr.StartScreenShare();
-            return "Na janela do VYRON, escolha a janela \"VYRON TV\" para transmitir (com o som).";
+            lr.StartScreenShare(quality, audio);
+            _sidebar.Voice.Note("Escolha a janela \"VYRON TV\" para transmitir", 12000);
+            return new(null, Picker: true);
         }
-        return "Esta sala não permite transmitir a tela.";
+        return new("Esta sala não permite transmitir a tela.");
+    }
+
+    /// <summary>v6.33: o player de TV pediu para parar a transmissão.</summary>
+    void StopTvShare()
+    {
+        if (_voice is MainForm mf) mf.StopScreenShare();
+        else if (_voice is LiveRoomForm lr) lr.StopScreenShare();
     }
 
     /// <summary>v6.26: Estúdio (gravar a tela com a câmera e transmitir na sala).</summary>

@@ -611,7 +611,7 @@ public sealed partial class MainForm : Form, ICallSurface, IServerRoom, IPhoneCa
     /// v6.24: transmite direto a janela do player de TV (sem o seletor), com o som do player — ele roda num processo
     /// próprio, então o som da sala não volta. Qualidade: a das configurações (até a do plano). Devolve o erro, ou null.
     /// </summary>
-    public string? ShareWindow(IntPtr hwnd, bool audio = true)
+    public string? ShareWindow(IntPtr hwnd, bool audio = true, string? qualityId = null)
     {
         if (_trtc == null || !_inRoom) return "Entre numa sala de voz primeiro.";
         if (BlockMedia) return "Na sala Ausente não dá para transmitir.";
@@ -627,8 +627,9 @@ public sealed partial class MainForm : Form, ICallSurface, IServerRoom, IPhoneCa
             var max = Plan?.MaxQuality;
             int maxIdx = max == null ? -1 : Array.FindIndex(ScreenQuality.All, q => q.Id == max);
             var allowed = maxIdx < 0 ? ScreenQuality.All : ScreenQuality.All.Take(maxIdx + 1).ToArray();
-            var want = ScreenQuality.Get(AppSettings.Current.ScreenQuality);
+            var want = ScreenQuality.Get(qualityId ?? AppSettings.Current.ScreenQuality);   // v6.33: a TV escolhe a qualidade no próprio player
             var quality = allowed.Contains(want) ? want : allowed[^1];
+            LastShareQuality = quality.Id;
             BeginShare(found.Value, quality, audio && ScreenSharePickerForm.AudioSupported);
             return null;
         }
@@ -636,6 +637,8 @@ public sealed partial class MainForm : Form, ICallSurface, IServerRoom, IPhoneCa
     }
 
     public bool IsSharingScreen => _screenOn;
+    /// <summary>v6.33: qualidade usada na última transmissão (pode ser menor que a pedida, pelo plano).</summary>
+    public string? LastShareQuality { get; private set; }
     public void StopScreenShare() { if (_screenOn) StopLocalScreenShare(); }
 
     void BeginShare(TRTCScreenCaptureSourceInfo source, ScreenQuality quality, bool shareAudio)

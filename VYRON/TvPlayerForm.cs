@@ -101,6 +101,77 @@ internal sealed class TvPlayerForm : Form
         try { vlc?.Dispose(); } catch { }
     }
 
+    // ── v6.33: transmitir na sala — qualidade e som escolhidos aqui, por cima da TV ──
+    readonly Panel _sharePanel = new() { Visible = false, BackColor = ModernTheme.Bg, Padding = new Padding(18) };
+    readonly List<OptionCard> _shareCards = new();
+    readonly ToggleSwitch _shareAudioSw = new();
+    readonly ModernButton _shareGo = new("Transmitir", ButtonKind.Primary) { AutoSize = false, Height = 38 };
+    readonly ModernButton _shareStop = new("Parar a transmissão", ButtonKind.Danger) { AutoSize = false, Height = 38 };
+    readonly ModernButton _shareCancel = new("Cancelar", ButtonKind.Secondary) { AutoSize = false, Height = 38 };
+    readonly Label _shareTitle = new() { AutoSize = false, ForeColor = ModernTheme.Text, BackColor = Color.Transparent };
+    readonly Label _shareSub = new() { AutoSize = false, ForeColor = ModernTheme.Muted, BackColor = Color.Transparent };
+    readonly Label _shareAudioLbl = new() { AutoSize = false, ForeColor = ModernTheme.TextNormal, BackColor = Color.Transparent, Text = "Transmitir o som da TV", TextAlign = ContentAlignment.MiddleLeft };
+    string _shareQ = ScreenQuality.DefaultId;
+    bool _shareAudio = true, _sharePanelBuilt;
+
+    void BuildSharePanel()
+    {
+        if (_sharePanelBuilt) return;
+        _sharePanelBuilt = true;
+        int w = 460, x = 18, y = 16;
+        _shareTitle.Font = ModernTheme.Bold(14f); _shareTitle.SetBounds(x, y, w - 36, 28); y += 30;
+        _shareSub.Font = ModernTheme.F(9.5f); _shareSub.SetBounds(x, y, w - 36, 36); y += 42;
+        _sharePanel.Controls.AddRange(new Control[] { _shareTitle, _shareSub });
+        foreach (var q in ScreenQuality.All)
+        {
+            var card = new OptionCard(ModernTheme.Glyph.Screen, q.Label, q.Hint) { Width = w - 36, Height = 54, Location = new Point(x, y), Tag = q.Id };
+            card.Click += (_, _) => { _shareQ = (string)card.Tag!; foreach (var c in _shareCards) c.Selected = ReferenceEquals(c, card); };
+            _shareCards.Add(card); _sharePanel.Controls.Add(card); y += 60;
+        }
+        y += 4;
+        _shareAudioSw.Location = new Point(x, y + 4); _shareAudioLbl.Font = ModernTheme.F(10.5f); _shareAudioLbl.SetBounds(x + 50, y, w - 90, 32);
+        _shareAudioLbl.Click += (_, _) => _shareAudioSw.Checked = !_shareAudioSw.Checked;
+        _sharePanel.Controls.AddRange(new Control[] { _shareAudioSw, _shareAudioLbl }); y += 44;
+        _shareCancel.SetBounds(x, y, 110, 38); _shareStop.SetBounds(x + 118, y, 170, 38); _shareGo.SetBounds(w - 18 - 150, y, 150, 38);
+        _sharePanel.Controls.AddRange(new Control[] { _shareCancel, _shareStop, _shareGo }); y += 38 + 18;
+        _sharePanel.Size = new Size(w, y);
+        _shareGo.Click += (_, _) =>
+        {
+            _shareAudio = _shareAudioSw.Checked;
+            HideSharePanel();
+            Send(new { ev = "share", hwnd = Handle.ToInt64(), quality = _shareQ, audio = _shareAudio });
+        };
+        _shareStop.Click += (_, _) => { HideSharePanel(); Send(new { ev = "stopShare" }); };
+        _shareCancel.Click += (_, _) => HideSharePanel();
+        _sharePanel.Paint += (_, e) => { using var p = new Pen(ModernTheme.Separator); e.Graphics.DrawRectangle(p, 0, 0, _sharePanel.Width - 1, _sharePanel.Height - 1); };
+        _screen.Controls.Add(_sharePanel);
+        _screen.Resize += (_, _) => CenterSharePanel();
+    }
+
+    void ShowSharePanel()
+    {
+        BuildSharePanel();
+        _shareTitle.Text = _sharing ? "Transmitindo na sala" : "Transmitir na sala";
+        _shareSub.Text = _sharing ? "Escolha outra qualidade e clique em \"Trocar\", ou pare a transmissão." : "Escolha a qualidade. Mais qualidade usa mais internet de quem transmite e de quem assiste.";
+        _shareGo.Text = _sharing ? "Trocar" : "Transmitir";
+        _shareStop.Visible = _sharing;
+        foreach (var c in _shareCards) c.Selected = (string)c.Tag! == _shareQ;
+        _shareAudioSw.Checked = _shareAudio;
+        CenterSharePanel();
+        _sharePanel.Visible = true; _sharePanel.BringToFront();
+        ShowChrome();
+        _shareGo.Focus();
+    }
+
+    void HideSharePanel() { if (_sharePanel.Visible) _sharePanel.Visible = false; }
+
+    void CenterSharePanel()
+    {
+        if (!_sharePanelBuilt) return;
+        int h = Math.Min(_sharePanel.Height, Math.Max(200, _screen.ClientSize.Height - 20));
+        _sharePanel.Location = new Point(Math.Max(0, (_screen.ClientSize.Width - _sharePanel.Width) / 2), Math.Max(0, (_screen.ClientSize.Height - h) / 2));
+    }
+
     // ── controles ──────────────────────────────────────────────
     readonly Panel _screen = new() { Dock = DockStyle.Fill, BackColor = Color.Black };
     readonly VideoView _video = new() { Dock = DockStyle.Fill, BackColor = Color.Black };
@@ -156,7 +227,7 @@ internal sealed class TvPlayerForm : Form
         _prev.Click += (_, _) => Send(new { ev = "zap", delta = -1 });
         _next.Click += (_, _) => Send(new { ev = "zap", delta = 1 });
         _favBtn.Click += (_, _) => Send(new { ev = "fav" });
-        _share.Click += (_, _) => Send(new { ev = "share", hwnd = Handle.ToInt64() });
+        _share.Click += (_, _) => ShowSharePanel();   // v6.33: a qualidade aparece aqui, por cima da TV
         _mute.Click += (_, _) => ToggleMute();
         _vol.UserChanged += (_, _) => SetVolume((int)_vol.Value, save: false);
         _vol.MouseUp += (_, _) => Send(new { ev = "volume", v = _volume });
@@ -200,6 +271,8 @@ internal sealed class TvPlayerForm : Form
                 _seek.Enabled = _kind != "live"; _seek.Value = 0;
                 _time.Text = _kind == "live" ? "AO VIVO" : ""; _time.ForeColor = _kind == "live" ? ModernTheme.Red : ModernTheme.Muted;
                 _vol.Value = _volume; _volText.Text = _volume + "%";
+                if ((string?)n["shareQ"] is string sq) _shareQ = ScreenQuality.Normalize(sq);
+                if (n["shareAudio"] is JsonNode sa) _shareAudio = (bool?)sa != false;
                 _resumeAt = 0;
                 LayoutBar();
                 if (!_shown)
@@ -218,9 +291,15 @@ internal sealed class TvPlayerForm : Form
                 break;
             case "epg": _epg.Text = (string?)n["text"] ?? ""; break;
             case "fav": SetFav((bool?)n["on"] == true, true); break;
-            case "sharing": _sharing = (bool?)n["on"] == true; _share.Text = _sharing ? "● Transmitindo" : "Transmitir na sala"; break;
+            case "sharing":
+                _sharing = (bool?)n["on"] == true; _share.Text = _sharing ? "● Transmitindo" : "Transmitir na sala";
+                if (n["q"] is JsonNode q) _shareQ = (string?)q ?? _shareQ;
+                HideSharePanel();
+                break;
+            case "shareMenu": if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); ShowSharePanel(); break;
+            case "behind": TopMost = false; HideSharePanel(); break;   // a escolha da janela abre no VYRON: a TV sai da frente um pouco
             case "toast": Toast((string?)n["text"] ?? ""); break;
-            case "front": if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); break;
+            case "front": if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; if (_fullscreen) TopMost = true; Activate(); break;
             case "stop": { _url = ""; var mp = _mp; ShowOverlay(""); if (mp != null) Task.Run(() => { try { mp.Stop(); } catch { } }); break; }
             case "quit": _quitting = true; Close(); break;
         }
@@ -387,7 +466,7 @@ internal sealed class TvPlayerForm : Form
         return t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss");
     }
 
-    void ShowOverlay(string text) { _overlay.Text = text; _overlay.Visible = true; _overlay.BringToFront(); }
+    void ShowOverlay(string text) { _overlay.Text = text; _overlay.Visible = true; _overlay.BringToFront(); if (_sharePanel.Visible) _sharePanel.BringToFront(); }
     void HideOverlay() => _overlay.Visible = false;
 
     // ── menu: som, faixas, imagem ──────────────────────────────
@@ -495,9 +574,9 @@ internal sealed class TvPlayerForm : Form
     {
         switch (keyData)
         {
-            case Keys.Escape: if (_fullscreen) SetFullscreen(false); return true;
+            case Keys.Escape: if (_sharePanel.Visible) { HideSharePanel(); return true; } if (_fullscreen) SetFullscreen(false); return true;
             case Keys.F11: case Keys.F: case Keys.Enter: SetFullscreen(!_fullscreen); return true;
-            case Keys.Space: TogglePause(); return true;
+            case Keys.Space: if (_sharePanel.Visible) break; TogglePause(); return true;
             case Keys.M: ToggleMute(); return true;
             case Keys.Up: case Keys.Add: case Keys.Oemplus: SetVolume(_volume + 5); return true;
             case Keys.Down: case Keys.Subtract: case Keys.OemMinus: SetVolume(_volume - 5); return true;

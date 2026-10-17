@@ -48,6 +48,8 @@ internal static class TvStore
         public int Boost { get; set; } = 1;               // v6.24: reforço de áudio 0 normal, 1 alto, 2 máximo
         public int BufferMs { get; set; } = 1500;
         public bool HideAdult { get; set; } = true;
+        public string ShareQuality { get; set; } = "720p30";   // v6.33: qualidade da transmissão da TV na sala
+        public bool ShareAudio { get; set; } = true;
     }
 
     static readonly byte[] Entropy = Encoding.UTF8.GetBytes("VYRON.tv.v1");

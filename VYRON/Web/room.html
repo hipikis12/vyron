@@ -711,11 +711,11 @@ function displayOptions() {
     selfBrowserSurface: "exclude", surfaceSwitching: "exclude", systemAudio: "exclude", monitorTypeSurfaces: "include", preferCurrentTab: false };
 }
 
-async function toggleScreen() {
+async function toggleScreen(quick) {
   if (!room || !connected) return;
   if (screenPub) { await stopScreen(); return; }
   hideNotice();
-  if (!(await shareDialog())) return;   // v5.11: qualidade e som antes de começar
+  if (!quick && !(await shareDialog())) return;   // v5.11: qualidade e som antes de começar (v6.33: a TV já escolheu no player)
   const chk = await askVideoOk("screen");
   if (!chk.ok) { videoRefused(chk, "screen"); return; }
   let media;
@@ -1194,7 +1194,22 @@ chrome.webview.addEventListener("message", async ev => {
     case "videoOk": { const r = videoChecks.get(m.id); if (r) { videoChecks.delete(m.id); r({ ok: !!m.ok, reason: m.reason || "" }); } break; }   // v5.11                                                  // v5.10: som da tela
     case "screenAudioFailed": toast(m.message || "Som do PC indisponível."); break;
     case "stopMedia": if (camPub) await toggleCamera(); if (screenPub) await stopScreen(); break;
-    case "shareScreen": if (!screenPub) $("bScreen").click(); break;   // v6.24: "Transmitir na sala" do player de TV (escolha a janela "VYRON TV")
+    case "shareScreen":   // v6.24: "Transmitir na sala" do player de TV (escolha a janela "VYRON TV")
+      if (!m.quality) { if (!screenPub) $("bScreen").click(); break; }
+      {
+        // v6.33: qualidade e som já escolhidos no player (por cima da TV); aqui só abre a escolha da janela
+        const q = qualities.find(x => x.id === m.quality);
+        if (q && !qLocked(q)) quality = q;
+        else if (q && ent) { const mx = qualities.find(x => x.id === ent.maxQuality); if (mx) quality = mx; }
+        if (typeof m.audio === "boolean") shareAudio = m.audio && audioCapable;
+        if (screenPub) await stopScreen();
+        if (!videoMode) { post({ type: "wantVideo", kind: "screen" }); post({ type: "screenPickDone", ok: false }); break; }
+        if (ent && ent.screen === false) { toast("Transmitir a tela não está liberado no seu plano."); post({ type: "screenPickDone", ok: false }); break; }
+        try { await toggleScreen(true); } catch (e) {}
+        post({ type: "screenPickDone", ok: !!screenPub });
+      }
+      break;
+    case "stopScreen": if (screenPub) await stopScreen(); break;   // v6.33
   }
 });
 window.addEventListener("beforeunload", leave);
