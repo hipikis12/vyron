@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
-  <PropertyGroup><AssemblyName>VYRON.Server</AssemblyName><RootNamespace>Vyron.Server</RootNamespace><TargetFramework>net8.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><Version>6.23.0</Version></PropertyGroup>
+  <PropertyGroup><AssemblyName>VYRON.Server</AssemblyName><RootNamespace>Vyron.Server</RootNamespace><TargetFramework>net8.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><Version>6.24.0</Version></PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.10" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="8.0.10" />   <!-- v6.4: PostgreSQL (3 VPS) -->
