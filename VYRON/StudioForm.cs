@@ -27,6 +27,7 @@ internal sealed class StudioForm : Form
     long _fileBytes;
     bool _recording, _closing, _hotkeys, _living;
     readonly StudioLive _live;   // v6.27: ao vivo (FFmpeg)
+    readonly StudioPhone _phone;   // v6.30: câmera do celular (QR Code)
 
     /// <summary>Transmitir esta janela na sala de voz. Devolve o aviso (null = começou).</summary>
     public static Func<IntPtr, string?>? ShareHandler { get; set; }
@@ -52,6 +53,7 @@ internal sealed class StudioForm : Form
         _fallback.Font = ModernTheme.F(11f);
         Controls.Add(_web); Controls.Add(_fallback);
         _live = new StudioLive(PostAny);
+        _phone = new StudioPhone(PostAny);
         HandleCreated += async (_, _) => { RegisterHotkeys(); await InitAsync(); };
     }
 
@@ -197,6 +199,10 @@ internal sealed class StudioForm : Form
                     OnLive(d!); break;
                 case "living": _living = (bool?)d!["on"] == true; UpdateTitle(); break;
                 case "trackCursor": TrackCursor(d!); break;
+                case "phoneStart": await _phone.StartAsync(); break;
+                case "phoneStop": _phone.Stop(); break;
+                case "phoneAnswer": await _phone.AnswerAsync((int?)d!["seq"] ?? 0, (string?)d!["sdp"] ?? ""); break;
+                case "phoneState": _phone.SetConnected((bool?)d!["connected"] == true); break;
                 case "save": StudioSettings.Save(d!["cfg"]?.ToJsonString() ?? "{}"); break;
                 case "programs": Post(new { type = "programs", items = Programs() }); break;
                 case "pcAudio": StartPcAudio(d!); break;
@@ -450,6 +456,7 @@ internal sealed class StudioForm : Form
         StopPcAudio();
         CloseFile(true);
         _live.Dispose();
+        _phone.Dispose();
         _cursorTimer?.Dispose();
         try { _web.Dispose(); } catch { }
         if (ReferenceEquals(_open, this)) _open = null;

@@ -80,6 +80,8 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .cropIn{background:var(--panel);border-radius:12px;padding:16px;width:min(1100px,94vw);display:flex;flex-direction:column;gap:10px}
 #cropWrap{background:#000;border-radius:8px;overflow:hidden;display:flex;justify-content:center}
 #cropCv{max-width:100%;max-height:62vh;cursor:crosshair}
+#phoneBox .qr{background:#fff;border-radius:10px;padding:8px;width:184px;margin-top:8px} #phoneBox .qr img{display:block;width:168px;height:168px;image-rendering:pixelated}
+.src.wrap{white-space:normal}
 #toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);background:var(--panel);color:var(--text);padding:9px 15px;border-radius:8px;font-size:13px;display:none;box-shadow:0 6px 20px rgba(0,0,0,.45);max-width:70%;text-align:center;z-index:9}
 /* só o vídeo (para transmitir a janela na sala ou num programa de live) */
 body.present #side,body.present #controls,body.present #hint{display:none}
@@ -135,6 +137,19 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <h3>Câmera</h3>
     <label class="l">Qual câmera</label>
     <select id="camSel"><option value="">Sem câmera</option></select>
+    <div id="phoneBox" style="display:none">
+      <div id="phoneQrWrap">
+        <div class="qr"><img id="phoneQr" alt="QR Code da câmera do celular"></div>
+        <button class="btn sm" id="phoneNew" style="margin-top:6px">Novo QR Code</button>
+      </div>
+      <div class="src wrap" id="phoneMsg"></div>
+      <div class="src wrap" id="phoneHost" style="color:var(--accent)"></div>
+      <div id="phoneOn" style="display:none">
+        <div class="row" style="margin-top:6px"><button class="btn sm" id="phoneFlip">🔄 Trocar câmera</button><button class="btn sm" id="phoneTorch" style="display:none">🔦 Lanterna</button><button class="btn sm" id="phoneNew2">Novo QR Code</button></div>
+        <label class="l">Qualidade do celular</label>
+        <select id="phoneQ"><option value="720">720p (mais leve)</option><option value="1080">1080p</option></select>
+      </div>
+    </div>
     <label class="chk"><input type="checkbox" id="mirror"> Espelhar a câmera</label>
     <label class="chk"><input type="checkbox" id="border"> Borda na câmera</label>
     <label class="l">Fundo da câmera</label>
@@ -250,6 +265,7 @@ function applyCfgUi() {
   $("textIn").value = cfg.text; $("textOn").checked = cfg.textOn; $("quality").value = cfg.quality;
   $("pcProg").style.display = cfg.pcMode === "program" ? "" : "none";
   $("zoomSel").value = String(cfg.zoom || 0);
+  $("phoneQ").value = cfg.phoneQ === "1080" ? "1080" : "720";
   $("camBg").value = cfg.camBg || "none"; $("logoSize").value = cfg.logoSize; $("logoAlpha").value = cfg.logoAlpha; $("splitAudio").checked = !!cfg.splitAudio;
   document.querySelectorAll("#logoCorner button").forEach(b => b.classList.toggle("on", b.dataset.c === cfg.logoCorner));
 }
@@ -352,10 +368,10 @@ function draw() {
     if (scr) drawScreen(scr, W, H);
     else { ctx.fillStyle = "#16171b"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#6d6f78"; ctx.font = `600 ${H * 0.035}px Segoe UI`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("Escolha uma tela ou janela", W / 2, H / 2); }
   }
-  if (cam && cfg.scene === "cam") drawCover(ctx, cam, { x: 0, y: 0, w: W, h: H }, cfg.mirror);
+  if (cam && cfg.scene === "cam") drawCover(ctx, cam, { x: 0, y: 0, w: W, h: H }, camMirror());
   else if (cam && (cfg.scene === "both" || cfg.scene === "parts")) {
     const r = camRect(W, H);
-    ctx.save(); shapePath(ctx, r); ctx.clip(); drawCover(ctx, cam, r, cfg.mirror); ctx.restore();
+    ctx.save(); shapePath(ctx, r); ctx.clip(); drawCover(ctx, cam, r, camMirror()); ctx.restore();
     if (cfg.border) { ctx.save(); shapePath(ctx, r); ctx.lineWidth = Math.max(3, W * 0.003); ctx.strokeStyle = accent; ctx.stroke(); ctx.restore(); }
   }
   if (logoImg) {
@@ -512,10 +528,14 @@ async function listDevices() {
     sel.value = list.some(d => d.deviceId === cur) ? cur : "";
   };
   fill($("camSel"), "videoinput", "Sem câmera", cfg.camId);
+  $("camSel").insertAdjacentHTML("beforeend", '<option value="phone">📱 Câmera do celular (QR Code)</option>');
+  if (cfg.camId === "phone") $("camSel").value = "phone";
   fill($("micSel"), "audioinput", "Sem microfone", cfg.micId === "" && !cfg.micSet ? "default" : cfg.micId);
   if (!$("micSel").value && !cfg.micSet && devs.some(d => d.kind === "audioinput")) $("micSel").value = devs.find(d => d.kind === "audioinput").deviceId;
 }
 async function startCam() {
+  if (cfg.camId === "phone") { if (phone.state === "off") startPhone(); return; }
+  stopPhone();
   stopSlot("cam");
   if (!cfg.camId) return;
   try {
@@ -899,6 +919,104 @@ function syncCursor() {
 function setZoom(z) { cfg.zoom = z; if (z > 1) cfg.zoomLast = z; applyCfgUi(); save(); syncCursor(); }
 $("zoomSel").onchange = e => setZoom(+e.target.value);
 
+// ── v6.30: câmera do celular (QR Code + WebRTC direto do celular) ─────────
+const phone = { pc: null, dc: null, seq: 0, ice: [], facing: "", torch: false, torchOn: false, device: "", state: "off" };
+function camMirror() { return cfg.mirror && !(cfg.camId === "phone" && phone.facing === "environment"); }
+function phoneUi() {
+  const box = $("phoneBox"), on = cfg.camId === "phone";
+  box.style.display = on ? "" : "none";
+  if (!on) return;
+  const s = phone.state;
+  $("phoneQrWrap").style.display = s === "connected" ? "none" : "";
+  $("phoneOn").style.display = s === "connected" ? "" : "none";
+  $("phoneTorch").style.display = phone.torch ? "" : "none";
+  $("phoneTorch").textContent = phone.torchOn ? "🔦 Apagar" : "🔦 Lanterna";
+  $("phoneMsg").textContent =
+    s === "connected" ? "📱 " + (phone.device || "Celular") + " conectado" + (phone.facing ? " • câmera " + (phone.facing === "user" ? "da frente" : "de trás") : "") :
+    s === "connecting" ? "Conectando ao " + (phone.device || "celular") + "…" :
+    s === "lost" ? "O celular desconectou. Abra a página de novo no celular (ou leia o QR Code) para voltar." :
+    s === "expired" ? "O código venceu. Clique em \"Novo QR Code\"." :
+    s === "loading" ? "Gerando o QR Code…" :
+    "Aponte a câmera do celular para o código e toque no link. Use o mesmo Wi-Fi do PC.";
+}
+function phoneClose() {
+  if (phone.dc) { try { phone.dc.send(JSON.stringify({ cmd: "bye" })); } catch (e) {} }
+  if (phone.pc) { try { phone.pc.close(); } catch (e) {} }
+  phone.pc = null; phone.dc = null; phone.facing = ""; phone.torch = false; phone.torchOn = false;
+}
+function startPhone() {
+  phoneClose(); stopSlot("cam");
+  phone.state = "loading"; $("phoneQr").removeAttribute("src"); phoneUi();
+  post({ type: "phoneStart" });
+}
+function stopPhone() {
+  if (phone.state === "off") return;
+  phoneClose(); phone.state = "off";
+  post({ type: "phoneStop" }); phoneUi();
+}
+function phoneCmd(m) { if (phone.dc && phone.dc.readyState === "open") { try { phone.dc.send(JSON.stringify(m)); } catch (e) {} } }
+function waitGather(pc) {
+  if (pc.iceGatheringState === "complete") return Promise.resolve();
+  return new Promise(res => { const t = setTimeout(res, 3500); pc.addEventListener("icegatheringstatechange", () => { if (pc.iceGatheringState === "complete") { clearTimeout(t); res(); } }); });
+}
+async function phoneOffer(m) {
+  if (cfg.camId !== "phone") return;
+  phoneClose();
+  phone.seq = m.seq; phone.device = m.device || "Celular"; phone.state = "connecting"; phoneUi();
+  const pc = new RTCPeerConnection({ iceServers: phone.ice, bundlePolicy: "max-bundle" });
+  phone.pc = pc;
+  pc.ontrack = e => {
+    if (phone.pc !== pc) return;
+    frameSource(e.track, "cam");
+    applyCamBg();
+  };
+  pc.ondatachannel = e => {
+    const dc = e.channel; phone.dc = dc;
+    const hello = () => { if (cfg.phoneQ === "1080") phoneCmd({ cmd: "quality", q: "1080" }); };
+    if (dc.readyState === "open") hello(); else dc.onopen = hello;
+    dc.onmessage = ev => {
+      let s = {}; try { s = JSON.parse(ev.data); } catch (err) { return; }
+      phone.facing = s.facing === "user" ? "user" : s.facing === "environment" ? "environment" : "";
+      phone.torch = !!s.torch; phone.torchOn = !!s.torchOn;
+      if (s.device) phone.device = String(s.device).slice(0, 40);
+      phoneUi();
+    };
+  };
+  pc.onconnectionstatechange = () => {
+    if (phone.pc !== pc) return;
+    const s = pc.connectionState;
+    if (s === "connected") { phone.state = "connected"; post({ type: "phoneState", connected: true }); toast("Câmera do celular conectada."); }
+    else if (s === "failed" || s === "closed") { phone.state = "lost"; stopSlot("cam"); post({ type: "phoneState", connected: false }); }
+    phoneUi();
+  };
+  try {
+    await pc.setRemoteDescription({ type: "offer", sdp: m.sdp });
+    await pc.setLocalDescription(await pc.createAnswer());
+    await waitGather(pc);
+    if (phone.pc !== pc) return;
+    post({ type: "phoneAnswer", seq: m.seq, sdp: pc.localDescription.sdp });
+  } catch (e) { phone.state = "lost"; phoneUi(); toast("Não deu para conectar no celular: " + e.message); }
+}
+function onPhoneMessage(m) {
+  switch (m.type) {
+    case "phoneQr":
+      if (cfg.camId !== "phone") { post({ type: "phoneStop" }); return true; }
+      phone.ice = Array.isArray(m.ice) ? m.ice : [];
+      $("phoneQr").src = m.qr; phone.state = "waiting";
+      $("phoneHost").textContent = m.https ? "" : "Atenção: o celular só libera a câmera em endereço https (" + (m.host || "") + " não é).";
+      phoneUi(); return true;
+    case "phoneOffer": phoneOffer(m); return true;
+    case "phoneExpired": if (cfg.camId === "phone" && phone.state !== "connected") { phone.state = "expired"; phoneUi(); } return true;
+    case "phoneError": toast(m.text || "Erro na câmera do celular.", 6000); if (phone.state === "loading") { phone.state = "expired"; phoneUi(); } return true;
+  }
+  return false;
+}
+$("phoneNew").onclick = () => startPhone();
+$("phoneNew2").onclick = () => startPhone();
+$("phoneFlip").onclick = () => phoneCmd({ cmd: "flip" });
+$("phoneTorch").onclick = () => phoneCmd({ cmd: "torch", on: !phone.torchOn });
+$("phoneQ").onchange = e => { cfg.phoneQ = e.target.value; save(); phoneCmd({ cmd: "quality", q: e.target.value }); };
+
 // ── v6.27: ao vivo ─────────────────────────────────────────
 let dests = [], live = null, liveStart = 0, liveQ = Promise.resolve(), liveWantStart = false;
 function escH(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
@@ -1011,6 +1129,7 @@ function onLiveMessage(m) {
 chrome.webview.addEventListener("message", async e => {
   const m = e.data || {};
   if (onLiveMessage(m)) return;
+  if (onPhoneMessage(m)) return;
   switch (m.type) {
     case "init":
       if (m.cfg) { try { cfg = Object.assign(cfg, typeof m.cfg === "string" ? JSON.parse(m.cfg) : m.cfg); } catch (err) {} }

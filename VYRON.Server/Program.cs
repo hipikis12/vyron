@@ -50,6 +50,7 @@ b.Services.AddScoped<ServerEvents>();
 b.Services.AddScoped<AuditLog>();
 b.Services.AddScoped<Membership>();   // v5.6.1: perder acesso tira dos canais/voz; excluir canal apaga o conteúdo
 b.Services.AddSingleton<SiteConfig>();
+b.Services.AddSingleton<Vyron.Server.Controllers.CamPairs>();   // v6.30: câmera do celular no Estúdio (pareamentos na memória)
 b.Services.AddSingleton<SecretBox>();   // v6.0: segredos cifrados no banco (Data/secrets.key)
 b.Services.AddSingleton<PlanConfig>();  // v6.0: planos Grátis / Premium / servidor com Tencent próprio
 b.Services.AddScoped<Entitlements>();
@@ -194,6 +195,7 @@ b.Services.AddRateLimiter(o =>
     // convites (ver/entrar): 20 por minuto por usuário — evita adivinhar códigos
     // v5.7: URL pública dos webhooks: 30 avisos por minuto por webhook (o id vem na rota)
     o.AddPolicy("webhook", c => RateLimitPartition.GetFixedWindowLimiter("wh:" + (c.Request.RouteValues.TryGetValue("id", out var whId) ? whId?.ToString() : ClientIp(c)), _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
+    o.AddPolicy("cam", c => RateLimitPartition.GetFixedWindowLimiter("cam:" + ClientIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 180, Window = TimeSpan.FromMinutes(1) }));   // v6.30: celular pareado
     o.AddPolicy("invite", c => RateLimitPartition.GetFixedWindowLimiter(UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
 });
 

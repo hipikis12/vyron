@@ -464,6 +464,12 @@ public sealed class ApiClient
     public async Task SendDm(long id,string content,string type="Text",long? replyTo=null){Auth();var r=await _http.PostAsJsonAsync(Url($"/api/social/dms/{id}/messages"),new{Content=content,Type=type,ReplyToId=replyTo,ExpiresInMinutes=AppSettings.Current.ExpireDmMinutes});await EnsureOk(r);}
     public async Task ReadDm(long id){Auth();var r=await _http.PostAsync(Url($"/api/social/dms/{id}/read"),null);await EnsureOk(r);}
     /// <summary>v4.1: servidores STUN/TURN para a chamada P2P (JSON { iceServers, relayAvailable }).</summary>
+    // v6.30: câmera do celular no Estúdio (pareamento por QR Code)
+    public async Task<(string Id,string Key)> CamCreate(){Auth();var r=await _http.PostAsync(Url("/api/cam/pairs"),null);await EnsureOk(r);var j=System.Text.Json.Nodes.JsonNode.Parse(await r.Content.ReadAsStringAsync())!;return ((string)j["id"]!,(string)j["key"]!);}
+    /// <summary>Oferta nova do celular (depois de <paramref name="after"/>). null = nada novo; lança <see cref="KeyNotFoundException"/> se o código venceu.</summary>
+    public async Task<(int Seq,string Sdp,string Device)?> CamOffer(string id,int after,CancellationToken ct){Auth();using var r=await _http.GetAsync(Url($"/api/cam/pairs/{Uri.EscapeDataString(id)}/offer?after={after}"),ct);if(r.StatusCode==HttpStatusCode.NotFound)throw new KeyNotFoundException();if(r.StatusCode==HttpStatusCode.NoContent)return null;await EnsureOk(r);var j=System.Text.Json.Nodes.JsonNode.Parse(await r.Content.ReadAsStringAsync(ct))!;return ((int)j["seq"]!,(string)j["sdp"]!,(string?)j["device"]??"Celular");}
+    public async Task CamAnswer(string id,int seq,string sdp){Auth();using var r=await _http.PostAsJsonAsync(Url($"/api/cam/pairs/{Uri.EscapeDataString(id)}/answer"),new{Seq=seq,Sdp=sdp});if(r.StatusCode==HttpStatusCode.Conflict)return;await EnsureOk(r);}
+    public async Task CamDelete(string id){Auth();using var r=await _http.DeleteAsync(Url($"/api/cam/pairs/{Uri.EscapeDataString(id)}"));}
     public async Task<string> IceServers(){Auth();var r=await _http.GetAsync(Url("/api/rtc/ice"));await EnsureOk(r);return await r.Content.ReadAsStringAsync();}
     public async Task<VoiceSession> DirectVoiceSession(long id){Auth();var r=await _http.GetAsync(Url($"/api/trtc/direct/{id}/session"));await EnsureOk(r);return (await r.Content.ReadFromJsonAsync<VoiceSession>())!;}
 }
