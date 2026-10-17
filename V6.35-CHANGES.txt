@@ -1,0 +1,22 @@
+VYRON v6.35 — Ao vivo mais robusto (Kick e outros), erros nos diagnósticos e sem a barrinha do navegador
+
+AO VIVO: "Error opening input files: Invalid argument"
+- No WebView2 o Estúdio manda o vídeo já em H.264 (dentro de Matroska) e o FFmpeg só copia. Em alguns PCs esse
+  H.264 do navegador chega sem os dados que o FFmpeg precisa para abrir, e ele cai na hora.
+- Agora, se o ao vivo cair LOGO NO COMEÇO por causa do formato do vídeo, o Estúdio tenta de novo sozinho em
+  VP8/VP9 (o FFmpeg converte para H.264, pela placa de vídeo quando dá). Esse jeito fica guardado neste PC.
+  Se o erro for da plataforma (chave errada, servidor recusou), não troca o formato — mostra o erro.
+- Mensagem mais clara quando o FFmpeg não aceita o vídeo.
+
+ERROS DO AO VIVO NOS DIAGNÓSTICOS
+- Quando o ao vivo cai, o VYRON guarda o que o FFmpeg disse (últimas linhas), o comando usado e o motivo —
+  SEM os endereços e as chaves de transmissão (trocados por ***).
+  • Vai para os relatórios de erro do servidor (Diagnósticos), área "estudio:ao-vivo".
+  • E fica no PC em %LocalAppData%\VYRON\logs\studio-ao-vivo.log — botão "Ver o registro do ao vivo" no Estúdio.
+
+SEM A BARRINHA "COMPARTILHANDO… PARAR / OCULTAR"
+- Ao escolher a tela/janela no Estúdio (e nas capturas extras), a barrinha do navegador some sozinha, como já
+  acontecia nas salas e chamadas.
+
+VERSÕES
+- App para Windows 6.35.0 • servidor 6.35.0 • web 6.35.0-web.

@@ -279,6 +279,7 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <div id="liveBox">
       <div id="liveTimer">Fora do ar</div>
       <div id="liveStatus">Escolha os destinos acima.</div>
+      <div class="row" style="margin-top:6px"><button class="btn sm" id="liveLog" title="O que o FFmpeg disse da última vez que o ao vivo caiu (sem as chaves)">Ver o registro do ao vivo</button></div>
       <button class="btn red wide" id="liveBtn" style="margin-top:10px">● Entrar ao vivo</button>
     </div>
     <div class="keys">De qualquer programa: <b>Ctrl+Shift+R</b> grava/para • <b>Ctrl+Shift+P</b> pausa • <b>Ctrl+Shift+L</b> ao vivo • <b>Ctrl+Shift+1/2/3/4</b> trocam a cena • <b>Ctrl+Shift+Z</b> zoom • <b>Ctrl+Shift+D</b> desenhar na tela • <b>Ctrl+Shift+X</b> apaga o desenho • <b>Ctrl+Shift+M</b> marcador.</div>
@@ -560,6 +561,7 @@ $("pickScreen").onclick = async () => {
   try { media = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: q.fps, width: { max: 3840 }, height: { max: 2160 } }, audio: false }); }
   catch (e) { if (e && e.name !== "NotAllowedError") toast("Não deu para capturar a tela: " + e.message); return; }
   const t = media.getVideoTracks()[0];
+  post({ type: "screenPicked" });   // v6.35: some a barrinha "compartilhando… Parar / Ocultar"
   try { t.contentHint = q.fps >= 60 ? "motion" : "detail"; } catch (e) {}
   frameSource(t, "screen");
   try { const s = t.getSettings() || {}; st.screenInfo = { surface: s.displaySurface || "", label: t.label || "", width: s.width || 0, height: s.height || 0 }; } catch (e) { st.screenInfo = {}; }
@@ -869,6 +871,7 @@ async function captureInto(slot) {
   try { media = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: q.fps, width: { max: 3840 }, height: { max: 2160 } }, audio: false }); }
   catch (e) { if (e && e.name !== "NotAllowedError") toast("Não deu para capturar: " + e.message); return false; }
   const t = media.getVideoTracks()[0];
+  post({ type: "screenPicked" });
   frameSource(t, slot);
   st.capLabels[slot] = t.label || "captura";
   t.onended = () => { if (st[slot + "Track"] === t) { stopSlot(slot); delete st.capLabels[slot]; renderCaps(); renderParts(); } };
@@ -1318,8 +1321,12 @@ $("dests").addEventListener("submit", e => {
   d.classList.remove("open");
 });
 $("liveQ").onchange = e => { cfg.liveKbps = +e.target.value; save(); updateLiveUp(); };
+// v6.35: se o FFmpeg não aceitar o H.264 do navegador, as próximas tentativas vão em VP8/VP9 (o FFmpeg converte)
+let liveNoH264 = false, liveRetried = false;
+try { liveNoH264 = localStorage.getItem("vyron.liveNoH264") === "1"; } catch (e) {}
 function pickLiveMime() {
-  const c = ["video/x-matroska;codecs=avc1,opus", "video/webm;codecs=h264,opus", "video/webm;codecs=avc1,opus", "video/webm;codecs=vp8,opus", "video/webm;codecs=vp9,opus", "video/webm"];
+  let c = ["video/x-matroska;codecs=avc1,opus", "video/webm;codecs=h264,opus", "video/webm;codecs=avc1,opus", "video/webm;codecs=vp8,opus", "video/webm;codecs=vp9,opus", "video/webm"];
+  if (liveNoH264) c = c.filter(m => !/avc1|h264/.test(m));
   return c.find(m => { try { return MediaRecorder.isTypeSupported(m); } catch (e) { return false; } }) || "";
 }
 function startLive() {   // v6.32: com a contagem antes
@@ -1377,6 +1384,7 @@ setInterval(() => { if (!live) return; const t = fmt(performance.now() - liveSta
 $("liveBtn").onclick = () => st.cd && st.cd.kind === "live" ? cancelCountdown() : (live || liveWantStart) ? stopLive() : startLive();
 $("ffDl").onclick = () => { $("ffDl").disabled = true; $("ffBar").style.display = "block"; $("ffMsg").textContent = "Baixando…"; post({ type: "ffmpegDownload" }); };
 $("ffPick").onclick = () => post({ type: "ffmpegPick" });
+$("liveLog").onclick = () => post({ type: "liveLog" });
 function onLiveMessage(m) {
   switch (m.type) {
     case "dests": dests = m.items || []; renderDests(); return true;
@@ -1391,6 +1399,16 @@ function onLiveMessage(m) {
     case "liveWarn": toast(m.text || "", 7000); return true;
     case "liveEnded":
       if (live || liveWantStart) { const rec = live; live = null; liveWantStart = false; if (rec) { try { rec.ondataavailable = null; rec.onstop = null; rec.stop(); } catch (e) {} } liveUi(false); post({ type: "living", on: false }); }
+      if (m.error && m.early && m.h264 && m.codec && !liveNoH264 && !liveRetried) {
+        // v6.35: caiu antes de mandar o vídeo com H.264 → tenta de novo sozinho em VP8/VP9 (convertido pelo FFmpeg)
+        liveNoH264 = true; liveRetried = true;
+        try { localStorage.setItem("vyron.liveNoH264", "1"); } catch (e) {}
+        $("liveStatus").className = ""; $("liveStatus").textContent = "O FFmpeg não aceitou o vídeo em H.264. Tentando de novo de outro jeito…";
+        toast("Tentando o ao vivo de novo em outro formato…", 5000);
+        setTimeout(() => { liveRetried = true; startLiveNow(); }, 1500);
+        return true;
+      }
+      if (!m.early) liveRetried = false;
       $("liveStatus").className = m.error ? "bad" : ""; $("liveStatus").textContent = m.error ? "Caiu: " + m.error : "Ao vivo encerrado.";
       if (m.error) toast("O ao vivo caiu: " + m.error, 8000);
       return true;

@@ -208,6 +208,11 @@ internal sealed class StudioForm : Form
                     OnLive(d!); break;
                 case "living": _living = (bool?)d!["on"] == true; UpdateTitle(); break;
                 case "trackCursor": TrackCursor(d!); break;
+                case "screenPicked": ScreenAudioSources.HideShareBarSoon(); break;   // v6.35: sem a barrinha "Parar compartilhamento / Ocultar"
+                case "liveLog":
+                    if (File.Exists(StudioLive.LogPath)) try { Process.Start(new ProcessStartInfo("notepad.exe", $"\"{StudioLive.LogPath}\"") { UseShellExecute = true }); } catch { }
+                    else Post(new { type = "toast", text = "Ainda não há registro: o ao vivo não caiu neste computador." });
+                    break;
                 case "inkStart": Ink().Start(); break;
                 case "inkStop": _ink?.Stop(); break;
                 case "inkClear": _ink?.Clear(); break;

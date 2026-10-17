@@ -114,6 +114,12 @@ internal sealed class StudioLive : IDisposable
     Task? _writer;
     bool _stopping;
     string _lastError = "";
+    // v6.35: registro do FFmpeg para os diagnósticos (sem as chaves)
+    readonly List<string> _log = new();
+    readonly List<string> _secrets = new();
+    string _cmd = "", _encoder = "";
+    bool _h264, _gotFrames;
+    public static string LogPath => Path.Combine(ErrorReporter.LogDir, "studio-ao-vivo.log");
     readonly List<string> _names = new();
     long _sentBytes, _pending;
     DateTime _startedAt;
@@ -220,13 +226,16 @@ internal sealed class StudioLive : IDisposable
             if (u == null) return $"{d.Name}: falta o endereço (rtmp:// ou rtmps://) ou a chave de transmissão.";
             urls.Add(u); _names.Add(d.Name);
         }
+        _secrets.Clear();
+        foreach (var u in urls) { _secrets.Add(u); var slash = u.LastIndexOf('/'); if (slash > 0 && slash < u.Length - 4) _secrets.Add(u[(slash + 1)..]); }
         kbps = Math.Clamp(kbps, 1000, 12000); fps = fps >= 50 ? 60 : 30;
 
         var a = new List<string> { "-hide_banner", "-loglevel", "warning", "-stats", "-fflags", "+genpts", "-thread_queue_size", "1024", "-f", "matroska", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0?" };
+        _h264 = h264; _encoder = h264 ? "copy" : "";
         if (h264) a.AddRange(new[] { "-c:v", "copy" });
         else
         {
-            var enc = await PickEncoder(exe);
+            var enc = await PickEncoder(exe); _encoder = enc;
             a.AddRange(new[] { "-c:v", enc, "-b:v", kbps + "k", "-maxrate", kbps + "k", "-bufsize", (kbps * 2) + "k", "-g", (fps * 2).ToString(), "-pix_fmt", "yuv420p" });
             if (enc == "libx264") a.AddRange(new[] { "-preset", "veryfast", "-tune", "zerolatency" });
             else if (enc == "h264_nvenc") a.AddRange(new[] { "-preset", "p4", "-tune", "ll", "-rc", "cbr" });
@@ -243,6 +252,9 @@ internal sealed class StudioLive : IDisposable
         {
             var psi = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardError = true, CreateNoWindow = true };
             foreach (var x in a) psi.ArgumentList.Add(x);
+            lock (_log) _log.Clear();
+            _gotFrames = false;
+            _cmd = Redact("ffmpeg " + string.Join(" ", a));
             var p = Process.Start(psi);
             if (p == null) return "O FFmpeg não abriu.";
             _proc = p; _stopping = false; _lastError = ""; _sentBytes = 0; _startedAt = DateTime.UtcNow;
@@ -262,7 +274,14 @@ internal sealed class StudioLive : IDisposable
             {
                 try { await p.WaitForExitAsync(); } catch { }
                 var expected = _stopping;
-                _post(new { type = "liveEnded", error = expected ? "" : Friendly(_lastError, p.ExitCode) });
+                int code = -1; try { code = p.ExitCode; } catch { }
+                bool early = !expected && !_gotFrames && (DateTime.UtcNow - _startedAt).TotalSeconds < 30;
+                var friendly = expected ? "" : Friendly(_lastError, code);
+                if (!expected) SaveDiag(friendly, code, early);
+                bool codec;   // o erro foi com o vídeo de entrada (formato), não com a plataforma/chave
+                lock (_log) codec = _log.Any(l => Regex.IsMatch(l, "Error opening input|Invalid data found|EBML|Could not write header|incorrect codec parameters|Invalid argument|extradata|matroska", RegexOptions.IgnoreCase))
+                                    && !_log.Any(l => Regex.IsMatch(l, "Server returned|Connection refused|Connection timed out|Forbidden|Unauthorized|403|401", RegexOptions.IgnoreCase));
+                _post(new { type = "liveEnded", error = friendly, early, h264 = _h264, codec });
             });
             return null;
         }
@@ -308,8 +327,10 @@ internal sealed class StudioLive : IDisposable
                 if (c != '\r' && c != '\n') { sb.Append((char)c); continue; }
                 var line = sb.ToString().Trim(); sb.Clear();
                 if (line.Length == 0) continue;
+                if (!line.StartsWith("frame=")) lock (_log) { _log.Add(Redact(line)); if (_log.Count > 120) _log.RemoveAt(0); }
                 if (line.StartsWith("frame=") || line.Contains("bitrate="))
                 {
+                    if (!line.Contains("size=       0") && !line.Contains("size=N/A")) _gotFrames = true;
                     var now = Environment.TickCount64;
                     if (now - lastPost < 1000) continue;
                     lastPost = now;
@@ -330,6 +351,35 @@ internal sealed class StudioLive : IDisposable
         catch { }
     }
 
+    /// <summary>Tira endereços e chaves de transmissão do texto (o registro vai para os diagnósticos).</summary>
+    string Redact(string text)
+    {
+        foreach (var x in _secrets.OrderByDescending(x => x.Length)) if (x.Length >= 6) text = text.Replace(x, "***");
+        return Regex.Replace(text, @"rtmps?://[^\s'""|\]]+", m => { try { var u = new Uri(m.Value); return u.Scheme + "://" + u.Host + "/***"; } catch { return "rtmp://***"; } });
+    }
+
+    /// <summary>v6.35: o ao vivo caiu — guarda o registro do FFmpeg (no PC e nos diagnósticos do servidor), sem as chaves.</summary>
+    void SaveDiag(string friendly, int code, bool early)
+    {
+        string[] lines; lock (_log) lines = _log.ToArray();
+        var text = new StringBuilder()
+            .AppendLine($"=== {DateTime.Now:yyyy-MM-dd HH:mm:ss} — ao vivo caiu ({string.Join(" + ", _names)}) ===")
+            .AppendLine($"Erro: {friendly}")
+            .AppendLine($"Código de saída: {code} • começou há {(DateTime.UtcNow - _startedAt).TotalSeconds:0} s • vídeo {(_h264 ? "H.264 copiado" : "recodificado (" + _encoder + ")")} • {(early ? "caiu antes de mandar o vídeo" : "caiu durante o ao vivo")}")
+            .AppendLine($"Comando: {_cmd}")
+            .AppendLine("Saída do FFmpeg:")
+            .AppendLine(string.Join(Environment.NewLine, lines))
+            .ToString();
+        try
+        {
+            Directory.CreateDirectory(ErrorReporter.LogDir);
+            if (File.Exists(LogPath) && new FileInfo(LogPath).Length > 512 * 1024) File.Delete(LogPath);
+            File.AppendAllText(LogPath, text + Environment.NewLine, new UTF8Encoding(false));
+        }
+        catch { }
+        try { ErrorReporter.Report("estudio:ao-vivo", $"Ao vivo caiu ({string.Join(" + ", _names)}): {friendly}", text); } catch { }
+    }
+
     static string Friendly(string line, int code)
     {
         if (line.Length == 0) return code == 0 ? "" : $"O FFmpeg parou (código {code}).";
@@ -338,6 +388,8 @@ internal sealed class StudioLive : IDisposable
         if (Regex.IsMatch(line, "Server returned 4|403|401|Forbidden|Unauthorized", RegexOptions.IgnoreCase)) return "A plataforma recusou a transmissão. Confira a chave de transmissão (e se a live está liberada na sua conta).";
         if (Regex.IsMatch(line, "Slave muxer #(\\d+) failed", RegexOptions.IgnoreCase)) return "Um dos destinos caiu (os outros continuam). " + line;
         if (Regex.IsMatch(line, "Broken pipe|Input/output error", RegexOptions.IgnoreCase)) return "A conexão com a plataforma caiu.";
+        if (Regex.IsMatch(line, "Error opening input|Invalid data found|EBML header|Could not write header|incorrect codec parameters", RegexOptions.IgnoreCase))
+            return "O FFmpeg não aceitou o vídeo do Estúdio (" + (line.Length > 120 ? line[..120] : line) + ").";
         return line.Length > 200 ? line[..200] : line;
     }
 
