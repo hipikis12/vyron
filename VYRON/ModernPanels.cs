@@ -1005,6 +1005,8 @@ internal sealed class ChannelHeader : Panel
     /// <summary>v3.3: mensagens fixadas e campo de busca (como no canto direito do Discord).</summary>
     public IconButton PinsButton { get; } = new("\uE718", "Mensagens fixadas") { GlyphSize = 14f, Visible = false };
     public InputBox Search { get; } = new("Buscar") { Visible = false };
+    /// <summary>v6.24: canal de TV — alterna entre a TV e o chat do canal.</summary>
+    public IconButton TvToggle { get; } = new(ModernTheme.Glyph.Tv, "Ver a TV") { GlyphSize = 14f, Visible = false };
     readonly Label _searchIcon = new() { Text = ModernTheme.Glyph.Search, Font = ModernTheme.Icon(9f), ForeColor = ModernTheme.Muted, AutoSize = false, Size = new Size(18, 18), TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand };
     public event Action<string>? SearchSubmitted;
     public event Action? SearchCleared;
@@ -1017,6 +1019,7 @@ internal sealed class ChannelHeader : Panel
         MembersToggle.HoverBack = ModernTheme.Bg; MembersToggle.GlyphColor = ModernTheme.Interactive;
         CallButton.HoverBack = ModernTheme.Bg;
         PinsButton.HoverBack = ModernTheme.Bg; PinsButton.GlyphColor = ModernTheme.Interactive;
+        TvToggle.HoverBack = ModernTheme.Bg; TvToggle.GlyphColor = ModernTheme.AccentLight;
         Search.Fill = ModernTheme.Rail; Search.Height = 28; Search.LeftInset = 8;
         Search.Box.Font = ModernTheme.F(9.5f);
         _searchIcon.BackColor = ModernTheme.Rail;
@@ -1031,7 +1034,7 @@ internal sealed class ChannelHeader : Panel
         Search.Box.GotFocus += (_, _) => { if (Search.Width < 240) { Search.Width = 240; LayoutButtons(); } };
         Search.Box.LostFocus += (_, _) => { if (Search.Text.Length == 0 && Search.Width != 160) { Search.Width = 160; LayoutButtons(); } };
         Search.Width = 160;
-        Controls.Add(MembersToggle); Controls.Add(CallButton); Controls.Add(PinsButton); Controls.Add(Search);
+        Controls.Add(MembersToggle); Controls.Add(CallButton); Controls.Add(PinsButton); Controls.Add(Search); Controls.Add(TvToggle);
         Resize += (_, _) => LayoutButtons();
     }
 
@@ -1040,7 +1043,7 @@ internal sealed class ChannelHeader : Panel
     {
         int x = Width - 12;
         if (Search.Visible) { Search.SetBounds(x - Search.Width, 10, Search.Width, 28); x -= Search.Width + 8; }
-        foreach (var b in new[] { MembersToggle, PinsButton, CallButton })
+        foreach (var b in new[] { MembersToggle, PinsButton, CallButton, TvToggle })
         {
             if (!b.Visible) continue;
             b.Location = new Point(x - b.Width, 8); x -= b.Width + 8;
@@ -1054,6 +1057,15 @@ internal sealed class ChannelHeader : Panel
     {
         Search.Visible = search; PinsButton.Visible = pins;
         if (!search) Search.Text = "";
+        LayoutButtons();
+    }
+
+    /// <summary>v6.24: mostra o botão TV/chat (canal de TV). showingTv = a TV está na tela (o botão leva ao chat).</summary>
+    public void SetTvToggle(bool visible, bool showingTv)
+    {
+        TvToggle.Visible = visible;
+        TvToggle.Glyph = showingTv ? ModernTheme.Glyph.Message : ModernTheme.Glyph.Tv;
+        TvToggle.SetTooltip(showingTv ? "Ver o chat do canal" : "Ver a TV");
         LayoutButtons();
     }
 
@@ -1091,6 +1103,7 @@ internal sealed class ChannelHeader : Panel
         if (_hasChannel)
         {
             if (_voice) ModernTheme.DrawCenter(g, ModernTheme.Glyph.Volume, ModernTheme.Icon(14f), new Rectangle(x, 0, 24, Height - 1), ModernTheme.Muted);
+            else if (_prefix == "tv") ModernTheme.DrawCenter(g, ModernTheme.Glyph.Tv, ModernTheme.Icon(14f), new Rectangle(x, 0, 24, Height - 1), ModernTheme.Muted);   // v6.24
             else ModernTheme.DrawCenter(g, _prefix, ModernTheme.F(17f), new Rectangle(x, 0, 24, Height - 1), ModernTheme.Muted);
             x += 30;
         }

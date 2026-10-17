@@ -1,4 +1,4 @@
-// v6.23 — Canal de TV na web. O tocador completo (lista IPTV da própria pessoa, com endereço, porta, usuário e senha) fica no
+// v6.23/v6.24 — Canal de TV na web. O tocador completo (lista IPTV da própria pessoa, com endereço, porta, usuário e senha) fica no
 // app para Windows: o navegador não toca a maioria das listas (http sem cadeado, sem permissão de acesso, áudio AC3).
 // Aqui: a faixa explicando, a configuração dos admins (listas públicas e "esconder +18") e, quando o navegador toca HLS
 // sozinho (iPhone/iPad, Safari, Android), as listas PÚBLICAS do canal (https, sem login).
@@ -22,36 +22,114 @@
     return c;
   }
 
-  /** Coloca a faixa da TV em cima das mensagens do canal. */
+  /**
+   * v6.24: a TV fica na área central do canal (no lugar das mensagens); o botão 💬/📺 no cabeçalho alterna com o chat.
+   * Clicar num canal abre o vídeo em tela cheia.
+   */
   async function mount(ch) {
     const S = A().S, sid = S.serverId;
     const chat = $(".chat"); if (!chat) return;
-    let el = $("#tvBanner");
-    if (!el) { el = document.createElement("div"); el.id = "tvBanner"; el.className = "tv-banner"; chat.insertBefore(el, chat.firstChild); }
+    let el = $("#tvView");
+    if (!el) { el = document.createElement("div"); el.id = "tvView"; el.className = "tv-view"; chat.insertBefore(el, chat.firstChild); }
+    chat.classList.add("tv-on");
+    const head = $(".main-head");
+    if (head && !$("[data-tvtoggle]", head)) {
+      const b = document.createElement("button"); b.className = "icon-btn"; b.dataset.tvtoggle = "1";
+      const pins = $('[data-act="pins"]', head); head.insertBefore(b, pins || null);
+      b.onclick = () => { chat.classList.toggle("tv-on"); syncToggle(b, chat); if (!chat.classList.contains("tv-on")) { const m = $("#msgs"); if (m) m.scrollTop = m.scrollHeight; } };
+      syncToggle(b, chat);
+    }
     el.dataset.cid = ch.id;
-    el.innerHTML = '<div class="tv-ico">📺</div><div class="tv-txt"><b>Canal de TV</b><span>Carregando…</span></div>';
+    el.innerHTML = '<div class="tv-top"><div class="tv-txt"><b>📺 ' + esc(ch.name) + '</b><span class="muted small">Carregando…</span></div></div>';
     let cfg;
     try { cfg = await config(sid, ch.id, true); } catch (e) { cfg = { hideAdult: true, lists: [], canManage: false }; }
     if (A().S.channelId !== ch.id || !document.body.contains(el)) return;
-    const lists = cfg.lists || [];
-    const canWeb = lists.length > 0 && hlsNative();
-    el.innerHTML = '<div class="tv-ico">📺</div><div class="tv-txt"><b>Canal de TV</b><span>' +
-      'O tocador fica no <b>app para Windows</b>: lá cada pessoa coloca a própria lista IPTV (endereço, porta, usuário e senha), que fica só no computador dela.' +
-      (lists.length ? " " + (canWeb ? "Aqui dá para assistir as listas abertas do canal." : "As listas abertas do canal também tocam no app" + (hlsNative() ? "." : " (este navegador não toca TV ao vivo sozinho).")) : "") +
-      '</span></div><div class="tv-acts">' +
-      (canWeb ? '<button class="btn primary sm" data-tv="watch">▶ Assistir aqui</button>' : "") +
-      '<a class="btn sm" href="/baixar/" target="_blank" rel="noopener">Baixar o app</a>' +
-      (cfg.canManage ? '<button class="btn sm" data-tv="cfg" title="Listas abertas e categorias +18">⚙ Configurar</button>' : "") +
-      "</div>";
-    const w = $('[data-tv="watch"]', el); if (w) w.onclick = () => watch(ch, cfg);
-    const c = $('[data-tv="cfg"]', el); if (c) c.onclick = () => configure(ch, cfg);
+    render(el, ch, cfg);
   }
 
-  /** Um admin mudou a configuração: atualiza a faixa se o canal está aberto. */
+  function syncToggle(b, chat) {
+    const on = chat.classList.contains("tv-on");
+    b.textContent = on ? "💬" : "📺"; b.title = on ? "Ver o chat do canal" : "Ver a TV";
+  }
+
+  function render(el, ch, cfg) {
+    const lists = cfg.lists || [];
+    const canWeb = lists.length > 0 && hlsNative();
+    el.innerHTML = '<div class="tv-top">' +
+      '<div class="tv-txt"><b>📺 ' + esc(ch.name) + '</b><span class="muted small">A sua lista IPTV (com usuário e senha) toca no <b>app para Windows</b>, com capas, filmes e séries.' +
+      (lists.length ? (canWeb ? " Aqui: as listas abertas do canal." : " As listas abertas do canal também tocam no app" + (hlsNative() ? "." : " (este navegador não toca TV ao vivo sozinho).")) : "") + "</span></div>" +
+      '<div class="tv-acts">' +
+      (canWeb && lists.length > 1 ? '<select class="input" id="tvSrc">' + lists.map((l, i) => '<option value="' + i + '">' + esc(l.name) + "</option>").join("") + "</select>" : "") +
+      (canWeb ? '<input class="input" id="tvQ" placeholder="Procurar" maxlength="80">' : "") +
+      '<a class="btn sm" href="/baixar/" target="_blank" rel="noopener">Baixar o app</a>' +
+      (cfg.canManage ? '<button class="btn sm" data-tv="cfg" title="Listas abertas e categorias +18">⚙ Configurar</button>' : "") +
+      '</div></div><div class="tv-grid" id="tvGrid">' + (canWeb ? '<p class="muted small">Carregando…</p>' : '<div class="tv-empty"><div class="big">📺</div><p>Abra este canal no <b>app do VYRON para Windows</b> para assistir com a sua lista.</p><a class="btn primary" href="/baixar/" target="_blank" rel="noopener">Baixar o app</a></div>') + "</div>";
+    const c = $('[data-tv="cfg"]', el); if (c) c.onclick = () => configure(ch, cfg);
+    if (!canWeb) return;
+    const grid = $("#tvGrid", el), q = $("#tvQ", el), sel = $("#tvSrc", el);
+    let all = [];
+    const draw = () => {
+      const t = (q.value || "").trim().toLowerCase();
+      const f = all.filter(x => !t || x.name.toLowerCase().includes(t)).slice(0, 800);
+      grid.innerHTML = f.length ? f.map(x => '<button class="tv-card" data-i="' + all.indexOf(x) + '" title="' + esc(x.name) + '"><span class="tv-logo">' +
+          (x.logo && /^https:/i.test(x.logo) ? '<img loading="lazy" referrerpolicy="no-referrer" alt="" src="' + esc(x.logo) + '" onerror="this.remove()">' : "") + "<i>" + esc((x.name || "?").slice(0, 1).toUpperCase()) + '</i></span><span class="tv-name">' + esc(x.name) + '</span><small class="muted">' + esc(x.group) + "</small></button>").join("")
+        : '<p class="muted small">' + (all.length ? "Nada encontrado." : "Esta lista não tem canais que o navegador consiga tocar.") + "</p>";
+    };
+    const load = async () => {
+      const l = lists[sel ? +sel.value : 0]; if (!l) return;
+      grid.innerHTML = '<p class="muted small">Carregando…</p>'; all = [];
+      try {
+        const r = await fetch(l.url, { credentials: "omit", referrerPolicy: "no-referrer" });
+        if (!r.ok) throw new Error("A lista respondeu " + r.status + ".");
+        const text = await r.text();
+        all = parseM3u(text.length > 32 * 1024 * 1024 ? text.slice(0, 32 * 1024 * 1024) : text, cfg.hideAdult !== false);
+        draw();
+      } catch (e) {
+        grid.innerHTML = '<p class="muted small">Esta lista não deixa o navegador abrir. No app para Windows ela funciona.</p>';
+      }
+    };
+    if (sel) sel.onchange = load;
+    q.oninput = draw;
+    grid.onclick = e => { const b = e.target.closest(".tv-card"); if (!b) return; const x = all[+b.dataset.i]; if (x) play(x, all); };
+    load();
+  }
+
+  /** Abre o canal em tela cheia (no iPhone, o player do próprio aparelho). */
+  function play(x, all) {
+    let ov = $("#tvFull");
+    if (!ov) {
+      ov = document.createElement("div"); ov.id = "tvFull"; ov.className = "tv-full";
+      ov.innerHTML = '<video playsinline autoplay controls></video><div class="tv-full-bar"><b></b><span class="sp"></span><button class="icon-btn" data-prev title="Canal anterior">⏮</button><button class="icon-btn" data-next title="Próximo canal">⏭</button><button class="icon-btn" data-x title="Fechar">✕</button></div>';
+      document.body.appendChild(ov);
+      const v = $("video", ov);
+      const close = () => { try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) {} ov.remove(); document.removeEventListener("fullscreenchange", onFs); document.removeEventListener("keydown", onKey); };
+      const onFs = () => { if (!document.fullscreenElement && document.body.contains(ov)) close(); };
+      const onKey = e => { if (e.key === "Escape" && !document.fullscreenElement) close(); };
+      document.addEventListener("fullscreenchange", onFs);
+      document.addEventListener("keydown", onKey);
+      $("[data-x]", ov).onclick = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); close(); };
+      v.addEventListener("webkitendfullscreen", close);   // iPhone: saiu do player
+      v.onerror = () => { const b = $(".tv-full-bar b", ov); if (b && v.getAttribute("src")) b.textContent = (ov.dataset.name || "") + " — não deu para tocar aqui. Tente outro canal, ou use o app para Windows."; };
+    }
+    const v = $("video", ov);
+    const zap = d => { const i = all.indexOf(ov._cur); const n = all[i + d]; if (n) play(n, all); };
+    $("[data-prev]", ov).onclick = () => zap(-1);
+    $("[data-next]", ov).onclick = () => zap(1);
+    ov._cur = x; ov.dataset.name = x.name;
+    $(".tv-full-bar b", ov).textContent = x.name;
+    v.src = x.url;
+    v.play().catch(() => {});
+    if (!document.fullscreenElement) {
+      if (ov.requestFullscreen) ov.requestFullscreen().catch(() => {});
+      else if (v.webkitEnterFullscreen) { try { v.webkitEnterFullscreen(); } catch (e) {} }
+    }
+  }
+
+  /** Um admin mudou a configuração: atualiza a TV se o canal está aberto. */
   function changed(cid) {
     cfgCache.delete(cid);
     const S = A().S, ch = S.channels.find(x => x.id === cid);
-    if (ch && S.channelId === cid && $("#tvBanner")) mount(ch);
+    if (ch && S.channelId === cid && $("#tvView")) mount(ch);
   }
 
   // ── configuração (quem pode gerenciar canais) ──────────────
@@ -80,11 +158,12 @@
   // ── assistir as listas abertas (navegador com HLS) ─────────
   function parseM3u(text, hideAdult) {
     const out = [];
-    let name = null, group = "";
+    let name = null, group = "", logo = "";
     for (const raw of text.split("\n")) {
       const line = raw.trim(); if (!line) continue;
       if (/^#EXTINF/i.test(line)) {
         const g = /group-title="([^"]*)"/i.exec(line); group = g ? g[1].trim() : "";
+        const lg = /tvg-logo="([^"]*)"/i.exec(line); logo = lg ? lg[1].trim() : "";
         const stripped = line.replace(/[A-Za-z0-9_-]+="[^"]*"/g, "");
         const i = stripped.indexOf(","); name = i >= 0 ? stripped.slice(i + 1).trim() : "";
         continue;
@@ -94,55 +173,10 @@
       const n = name || "Canal"; name = null;
       if (u.protocol !== "https:") continue;                       // página https só toca https
       if (hideAdult && (ADULT.test(group) || ADULT.test(n))) continue;
-      out.push({ name: n, group: group || "Sem categoria", url: u.href });
+      out.push({ name: n, group: group || "Sem categoria", url: u.href, logo });
       if (out.length > 20000) break;
     }
     return out;
-  }
-
-  function watch(ch, cfg) {
-    const lists = cfg.lists || [];
-    const back = A().modal("📺 " + ch.name,
-      '<div class="tv-web"><div class="tv-side"><select class="input" id="tvSrc">' + lists.map((l, i) => '<option value="' + i + '">' + esc(l.name) + "</option>").join("") + "</select>" +
-      '<input class="input" id="tvQ" placeholder="Procurar" maxlength="80"><div class="tv-items" id="tvItems"><p class="muted small">Carregando…</p></div></div>' +
-      '<div class="tv-stage"><video id="tvVideo" controls playsinline autoplay></video><div class="tv-now muted small" id="tvNow">Escolha um canal.</div></div></div>',
-      [], { wide: true });
-    back.classList.add("tv-modal");
-    const video = $("#tvVideo", back), items = $("#tvItems", back), q = $("#tvQ", back), now = $("#tvNow", back);
-    let all = [], playing = "";
-    const render = () => {
-      const t = q.value.trim().toLowerCase();
-      const f = all.filter(x => !t || x.name.toLowerCase().includes(t)).slice(0, 600);
-      items.innerHTML = f.length ? f.map((x, i) => '<div class="tv-item" data-i="' + all.indexOf(x) + '"><span>' + esc(x.name) + '</span><small class="muted">' + esc(x.group) + "</small></div>").join("")
-        : '<p class="muted small">' + (all.length ? "Nada encontrado." : "Esta lista não tem canais que o navegador consiga tocar.") + "</p>";
-    };
-    const load = async () => {
-      const l = lists[+$("#tvSrc", back).value]; if (!l) return;
-      items.innerHTML = '<p class="muted small">Carregando…</p>'; all = [];
-      try {
-        const r = await fetch(l.url, { credentials: "omit", referrerPolicy: "no-referrer" });
-        if (!r.ok) throw new Error("A lista respondeu " + r.status + ".");
-        const text = await r.text();
-        all = parseM3u(text.length > 32 * 1024 * 1024 ? text.slice(0, 32 * 1024 * 1024) : text, cfg.hideAdult !== false);
-        render();
-      } catch (e) {
-        items.innerHTML = '<p class="muted small">Esta lista não deixa o navegador abrir. No app para Windows ela funciona.</p>';
-      }
-    };
-    $("#tvSrc", back).onchange = load;
-    q.oninput = render;
-    items.onclick = e => {
-      const it = e.target.closest(".tv-item"); if (!it) return;
-      const x = all[+it.dataset.i]; if (!x) return;
-      items.querySelectorAll(".tv-item.on").forEach(n => n.classList.remove("on")); it.classList.add("on");
-      now.textContent = playing = x.name;
-      video.src = x.url;
-      video.play().catch(() => {});
-    };
-    video.onerror = () => { if (video.getAttribute("src")) now.textContent = playing + " — não deu para tocar aqui. Tente outro, ou use o app para Windows."; };
-    // fechar o modal para o vídeo
-    new MutationObserver((_, obs) => { if (!document.body.contains(back)) { try { video.pause(); video.removeAttribute("src"); video.load(); } catch (e) {} obs.disconnect(); } }).observe(document.body, { childList: true });
-    load();
   }
 
   async function openConfig(ch) {

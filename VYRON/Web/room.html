@@ -1163,6 +1163,7 @@ chrome.webview.addEventListener("message", async ev => {
     case "videoOk": { const r = videoChecks.get(m.id); if (r) { videoChecks.delete(m.id); r({ ok: !!m.ok, reason: m.reason || "" }); } break; }   // v5.11                                                  // v5.10: som da tela
     case "screenAudioFailed": toast(m.message || "Som do PC indisponível."); break;
     case "stopMedia": if (camPub) await toggleCamera(); if (screenPub) await stopScreen(); break;
+    case "shareScreen": if (!screenPub) $("bScreen").click(); break;   // v6.24: "Transmitir na sala" do player de TV (escolha a janela "VYRON TV")
   }
 });
 window.addEventListener("beforeunload", leave);

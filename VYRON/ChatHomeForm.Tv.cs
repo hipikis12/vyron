@@ -3,37 +3,68 @@ using Microsoft.AspNetCore.SignalR.Client;
 namespace Vyron;
 
 /// <summary>
-/// v6.23 — Canal de TV: o chat do canal fica na janela principal e o tocador abre numa janela própria (dá para pôr
-/// em outro monitor ou em tela cheia). Uma janela por canal; fechar o VYRON fecha as TVs.
+/// v6.23/v6.24 — Canal de TV. A TV (listas, capas, categorias) fica na área central, no lugar do chat; o botão no
+/// cabeçalho alterna entre a TV e o chat do canal. Assistir abre o player em tela cheia numa janela própria, que dá
+/// para transmitir na sala de voz em que você está.
 /// </summary>
 public sealed partial class ChatHomeForm
 {
-    readonly Dictionary<int, TvForm> _tvWindows = new();
-    bool _tvCloseHooked;
+    readonly Dictionary<int, TvPanel> _tvPanels = new();
+    TvPanel? _tvShown;
+    bool _tvInit;
 
     static bool IsTv(ChannelItem c) => c.Type.Equals("Tv", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Abre (ou traz para a frente) a TV do canal. Clicar no canal de novo não puxa a TV por cima do chat.</summary>
-    void OpenTv(ChannelItem c, bool activate = true)
+    void InitTv()
     {
+        if (_tvInit) return;
+        _tvInit = true;
+        TvPlayerHost.Instance.Attach(this);
+        FormClosed += (_, _) => TvPlayerHost.Instance.Quit();
+        _header.TvToggle.Click += (_, _) =>
+        {
+            if (_textChannel == null || !IsTv(_textChannel)) return;
+            if (_surface == Surface.Tv) ShowTextSurface(); else OpenTv(_textChannel);
+        };
+    }
+
+    /// <summary>Mostra a TV do canal na área central (o chat do canal continua aberto por trás).</summary>
+    void OpenTv(ChannelItem c)
+    {
+        InitTv();
         if (_server == null || _server.Id != c.ServerId) return;
-        if (!_tvCloseHooked)
+        if (!_tvPanels.TryGetValue(c.Id, out var panel) || panel.IsDisposed)
         {
-            _tvCloseHooked = true;
-            FormClosed += (_, _) => { foreach (var f in _tvWindows.Values.ToList()) try { f.Close(); } catch { } };
+            panel = new TvPanel(_api, _server, c) { Visible = false, ShareHandler = ShareTvWindow };
+            panel.ChatRequested += () => ShowTextSurface();
+            _tvPanels[c.Id] = panel;
+            _contentHost.Controls.Add(panel);
         }
-        if (_tvWindows.TryGetValue(c.Id, out var open) && !open.IsDisposed)
+        _tvShown = panel;
+        CloseResults();
+        ShowSurface(Surface.Tv);
+        _header.SetMode(dm: false, showMembersToggle: true);
+        _header.SetTools(false, false);
+        _header.SetChannel(c.Name, false, "TV — clique para assistir em tela cheia", "tv");
+        _header.SetTvToggle(true, showingTv: true);
+    }
+
+    /// <summary>Transmite a janela do player na sala de voz em que você está. Devolve o aviso (null = começou).</summary>
+    string? ShareTvWindow(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return "O player ainda está abrindo. Tente de novo em instantes.";
+        if (_voice == null) return "Entre numa sala de voz do servidor para transmitir o que você está assistindo.";
+        if (_voice is MainForm mf) return mf.ShareWindow(hwnd);
+        if (_voice is LiveRoomForm lr)
         {
-            if (!activate) return;
-            if (open.WindowState == FormWindowState.Minimized) open.WindowState = FormWindowState.Normal;
-            if (!open.Visible) open.Show();
-            open.Activate();
-            return;
+            // servidor próprio: abre a transmissão da sala; a pessoa escolhe a janela "VYRON TV" no seletor
+            ShowVoiceSurface();
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Activate();
+            lr.StartScreenShare();
+            return "Na janela do VYRON, escolha a janela \"VYRON TV\" para transmitir (com o som).";
         }
-        var tv = new TvForm(_api, _server, c);
-        _tvWindows[c.Id] = tv;
-        tv.FormClosed += (_, _) => { if (_tvWindows.TryGetValue(c.Id, out var cur) && cur == tv) _tvWindows.Remove(c.Id); };
-        tv.Show();
+        return "Esta sala não permite transmitir a tela.";
     }
 
     void RegisterTvHandlers(HubConnection hub)
@@ -41,7 +72,7 @@ public sealed partial class ChatHomeForm
         // um admin mudou as listas do canal ou o "esconder +18"
         hub.On<int>("TvChanged", channelId => BeginInvoke(new Action(async () =>
         {
-            if (_tvWindows.TryGetValue(channelId, out var f) && !f.IsDisposed) await f.ReloadConfig();
+            if (_tvPanels.TryGetValue(channelId, out var p) && !p.IsDisposed) await p.ReloadConfig();
         })));
     }
 }

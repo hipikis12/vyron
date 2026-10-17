@@ -11,6 +11,15 @@ internal static class Program
         // com argumentos especiais na instalação, atualização e desinstalação.
         VelopackApp.Build().Run();
 
+        // v6.24: player da TV num processo próprio (o VYRON abre e conversa com ele pela entrada/saída padrão)
+        if (Environment.GetCommandLineArgs().Contains("--tv-player"))
+        {
+            ApplicationConfiguration.Initialize();
+            ModernTheme.ApplyTheme(AppSettings.Current.Theme);
+            TvPlayerForm.RunProcess();
+            return;
+        }
+
         // v5.6: captura de erros (antes de criar qualquer janela) — erros viram relatório em vez de fechar o app
         ErrorReporter.Install();
 

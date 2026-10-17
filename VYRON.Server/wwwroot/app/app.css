@@ -528,20 +528,29 @@ table.pays{width:100%;border-collapse:collapse;font-size:13px}table.pays td{padd
 .deltag{font-size:12px;color:#faa81a;margin:4px 0 2px}
 .choice{display:flex;gap:10px;align-items:flex-start;padding:9px 10px;border-radius:8px;cursor:pointer;margin:4px 0;background:var(--bg-dark,rgba(0,0,0,.15))}
 .choice input{margin-top:3px}.choice span{display:flex;flex-direction:column}.choice small{color:var(--muted);font-size:12px}
-/* v6.23: canal de TV */
-.tv-banner{display:flex;gap:12px;align-items:center;padding:10px 16px;background:var(--panel,rgba(0,0,0,.2));border-bottom:1px solid rgba(255,255,255,.06);flex:none}
-.tv-banner .tv-ico{font-size:24px;flex:none}
-.tv-banner .tv-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:13px;line-height:1.35}
-.tv-banner .tv-txt span{color:var(--muted)}
-.tv-banner .tv-acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
-@media (max-width:640px){.tv-banner{flex-wrap:wrap}.tv-banner .tv-acts{width:100%;justify-content:flex-start}}
-.tv-modal .modal.wide{width:min(1100px,100%)}
-.tv-web{display:flex;gap:12px;height:min(560px,calc(100vh - 160px))}
-.tv-side{width:260px;flex:none;display:flex;flex-direction:column;gap:8px;min-height:0}
-.tv-items{flex:1;overflow:auto;min-height:0}
-.tv-item{padding:7px 10px;border-radius:6px;cursor:pointer;display:flex;flex-direction:column}
-.tv-item:hover{background:rgba(255,255,255,.06)}.tv-item.on{background:rgba(229,34,46,.22)}
-.tv-item small{font-size:11px}
-.tv-stage{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
-.tv-stage video{width:100%;flex:1;min-height:0;background:#000;border-radius:8px}
-@media (max-width:640px){.tv-web{flex-direction:column;height:auto}.tv-side{width:auto;max-height:40vh}.tv-stage video{aspect-ratio:16/9;flex:none}}
+/* v6.23/v6.24: canal de TV — a TV fica no centro do canal; 💬 no cabeçalho volta ao chat */
+.chat.tv-on>#msgs,.chat.tv-on>#typing,.chat.tv-on>#composer{display:none!important}
+.chat:not(.tv-on)>.tv-view{display:none}
+.tv-view{flex:1;display:flex;flex-direction:column;min-height:0}
+.tv-top{display:flex;gap:12px;align-items:center;padding:12px 18px;border-bottom:1px solid rgba(255,255,255,.06);flex:none;flex-wrap:wrap}
+.tv-top .tv-txt{flex:1;min-width:220px;display:flex;flex-direction:column;gap:3px;font-size:13px;line-height:1.35}
+.tv-top .tv-txt>b{font-size:15px}
+.tv-top .tv-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tv-top .tv-acts .input{width:auto;min-width:150px;padding:7px 10px}
+.tv-grid{flex:1;overflow:auto;padding:16px 18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px;align-content:start}
+.tv-grid>p{grid-column:1/-1}
+.tv-card{background:var(--panel);border:1px solid transparent;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;cursor:pointer;text-align:left;color:var(--text,#f2f3f5);font:inherit}
+.tv-card:hover{border-color:var(--accent);background:rgba(229,34,46,.08)}
+.tv-logo{position:relative;height:84px;border-radius:8px;background:var(--input,#1e1f25);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.tv-logo img{position:absolute;inset:6px;width:calc(100% - 12px);height:calc(100% - 12px);object-fit:contain}
+.tv-logo i{font-style:normal;font-size:28px;font-weight:700;color:var(--muted)}
+.tv-logo img+i{display:none}
+.tv-name{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tv-card small{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tv-empty{grid-column:1/-1;text-align:center;padding:48px 16px;display:flex;flex-direction:column;align-items:center;gap:12px}
+.tv-empty .big{font-size:56px}
+.tv-full{position:fixed;inset:0;z-index:200;background:#000;display:flex;flex-direction:column}
+.tv-full video{flex:1;min-height:0;width:100%;background:#000}
+.tv-full-bar{display:flex;align-items:center;gap:8px;padding:8px 14px calc(8px + var(--sab,0px));background:rgba(0,0,0,.85);color:#fff}
+.tv-full-bar .sp{flex:1}
+@media (max-width:640px){.tv-grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr));padding:12px}.tv-top .tv-acts{width:100%}.tv-top .tv-acts .input{flex:1}}

@@ -601,10 +601,49 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
             using var picker = new ScreenSharePickerForm(sources, Plan?.MaxQuality);   // v6.0: até a qualidade do plano
             if (picker.ShowDialog(TopLevelControl ?? this) != DialogResult.OK || !picker.SelectedSource.HasValue) return;
             if (IsDisposed || _trtc == null || !_inRoom) return;   // v5.0: a sala pode ter mudado de modo enquanto você escolhia
-            var source = picker.SelectedSource.Value;
+            BeginShare(picker.SelectedSource.Value, picker.Quality, picker.ShareAudio);
+        }
+        catch (Exception ex) { Log($"Erro ao compartilhar: {ex.Message}"); ModernDialog.ShowError(this, "Captura de tela", ex.Message); }
+    }
+
+    /// <summary>
+    /// v6.24: transmite direto a janela do player de TV (sem o seletor), com o som do player — ele roda num processo
+    /// próprio, então o som da sala não volta. Qualidade: a das configurações (até a do plano). Devolve o erro, ou null.
+    /// </summary>
+    public string? ShareWindow(IntPtr hwnd)
+    {
+        if (_trtc == null || !_inRoom) return "Entre numa sala de voz primeiro.";
+        if (BlockMedia) return "Na sala Ausente não dá para transmitir.";
+        if (PlanBlocks("screen")) return "";
+        if (_screenOn) StopLocalScreenShare();
+        try
+        {
+            var thumb = new SIZE { width = 16, height = 9 }; var icon = new SIZE { width = 16, height = 16 };
+            var sources = _trtc.getScreenCaptureSources(thumb, icon) ?? Array.Empty<TRTCScreenCaptureSourceInfo>();
+            TRTCScreenCaptureSourceInfo? found = null;
+            foreach (var s in sources) if (s.type == TRTCScreenCaptureSourceType.TRTCScreenCaptureSourceTypeWindow && s.sourceId == hwnd) { found = s; break; }
+            if (found == null) return "A janela da TV não apareceu para transmitir. Deixe o player aberto (não minimizado) e tente de novo.";
+            var max = Plan?.MaxQuality;
+            int maxIdx = max == null ? -1 : Array.FindIndex(ScreenQuality.All, q => q.Id == max);
+            var allowed = maxIdx < 0 ? ScreenQuality.All : ScreenQuality.All.Take(maxIdx + 1).ToArray();
+            var want = ScreenQuality.Get(AppSettings.Current.ScreenQuality);
+            var quality = allowed.Contains(want) ? want : allowed[^1];
+            BeginShare(found.Value, quality, ScreenSharePickerForm.AudioSupported);
+            return null;
+        }
+        catch (Exception ex) { Log($"Erro ao transmitir a TV: {ex.Message}"); return ex.Message; }
+    }
+
+    public bool IsSharingScreen => _screenOn;
+    public void StopScreenShare() { if (_screenOn) StopLocalScreenShare(); }
+
+    void BeginShare(TRTCScreenCaptureSourceInfo source, ScreenQuality quality, bool shareAudio)
+    {
+        if (_trtc == null) return;
+        {
             _trtc.selectScreenCaptureTarget(source, new System.Windows.Rect(0, 0, 0, 0), new TRTCScreenCaptureProperty { enableCaptureMouse = true, enableHighLight = false, enableHighPerformance = true });   // v5.7.1: sem a moldura amarela em volta da tela compartilhada
             // v5.6: qualidade escolhida no seletor (até 1080p a 30 fps)
-            _screenQuality = picker.Quality;
+            _screenQuality = quality;
             var enc = _screenQuality.TrtcParams();
             _trtc.setSubStreamEncoderParam(ref enc);
             ApplyScreenQos(_screenQuality);   // v6.20
@@ -614,11 +653,10 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
             _localScreenTile.VideoOn = true; _localScreenTile.Live = true; _localScreenTile.Watching = true;
             _trtc.startScreenCapture(_localScreenTile.Surface.Handle, TRTCVideoStreamType.TRTCVideoStreamTypeSub, ref enc);
             _screenOn = true; btnScreen.Active = true; btnScreen.SetTooltip("Parar transmissão");
-            if (picker.ShareAudio) StartSystemAudio(source);
+            if (shareAudio) StartSystemAudio(source);
             MediaStateChanged?.Invoke(_cameraOn, _screenOn);
             Log($"Compartilhando {(source.type == TRTCScreenCaptureSourceType.TRTCScreenCaptureSourceTypeScreen ? "tela" : "janela")} em {_screenQuality.Label}: {source.sourceName}");
         }
-        catch (Exception ex) { Log($"Erro ao compartilhar: {ex.Message}"); ModernDialog.ShowError(this, "Captura de tela", ex.Message); }
     }
 
     /// <summary>v3.8: o TRTC parou a captura sozinho (janela compartilhada fechada, tela desligada...).</summary>

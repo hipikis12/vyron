@@ -376,7 +376,7 @@ public sealed partial class ChatHomeForm : Form
     async Task OpenChannel(ChannelItem c)
     {
         if (c.Type.Equals("Voice", StringComparison.OrdinalIgnoreCase)) await OpenVoice(c);
-        else { bool again = _channelId == c.Id; await OpenText(c); if (IsTv(c)) OpenTv(c, activate: again); }   // v6.23: canal de TV = chat + janela da TV (clicar de novo traz a TV para a frente)
+        else { await OpenText(c); if (IsTv(c)) OpenTv(c); }   // v6.24: canal de TV = a TV no centro (o chat fica no botão do cabeçalho)
     }
 
     async Task LeaveTextChannel()
@@ -800,7 +800,7 @@ public sealed partial class ChatHomeForm : Form
             var inv = ModernTheme.Item(m, c.Type.Equals("Voice", StringComparison.OrdinalIgnoreCase) ? "Convidar para a sala" : "Convidar para o canal", (_, __) => ShowInvite(_server, c));
             inv.ForeColor = ModernTheme.AccentLight;
         }
-        if (IsTv(c)) ModernTheme.Item(m, "Abrir a TV", (_, __) => OpenTv(c));   // v6.23
+        if (IsTv(c)) ModernTheme.Item(m, "Ver o chat do canal", async (_, __) => { await OpenText(c); ShowTextSurface(); });   // v6.24
         ModernTheme.Item(m, "Copiar nome do canal", (_, __) => { try { Clipboard.SetText(c.Name); } catch { } });
         if (_server != null && Can(Perm.ManageChannels))
         {

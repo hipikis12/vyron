@@ -33,9 +33,10 @@ internal sealed class TvSlider : Control
     protected override void OnMouseMove(MouseEventArgs e) { if (_drag) SetFromMouse(e.X); base.OnMouseMove(e); }
     protected override void OnMouseUp(MouseEventArgs e)
     {
-        if (!_drag) return;
+        if (!_drag) { base.OnMouseUp(e); return; }
         _drag = false; Capture = false; SetFromMouse(e.X);
         if (!Live) UserChanged?.Invoke(this, EventArgs.Empty);
+        base.OnMouseUp(e);
     }
     protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
     protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
@@ -102,6 +103,7 @@ internal sealed class TvListView : ListView
         public bool Back;
         public bool Fav;
         public bool Playing;
+        public string Icon = "";   // v6.24: logo do canal
     }
 
     List<Row> _rows = new();
@@ -116,7 +118,7 @@ internal sealed class TvListView : ListView
         View = View.Details; HeaderStyle = ColumnHeaderStyle.None; FullRowSelect = true; MultiSelect = false; HideSelection = false;
         VirtualMode = true; OwnerDraw = true; BorderStyle = BorderStyle.None;
         BackColor = ModernTheme.Panel; ForeColor = ModernTheme.TextNormal; Font = ModernTheme.F(10f);
-        SmallImageList = new ImageList { ImageSize = new Size(1, 34) };   // altura da linha
+        SmallImageList = new ImageList { ImageSize = new Size(1, 46) };   // altura da linha (v6.24: com logo)
         Columns.Add("", 280);
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
         RetrieveVirtualItem += (_, e) => e.Item = new ListViewItem(e.ItemIndex < _rows.Count ? _rows[e.ItemIndex].Text : "");
@@ -124,6 +126,8 @@ internal sealed class TvListView : ListView
         DrawSubItem += (_, e) => e.DrawDefault = false;
         DrawItem += (_, e) => PaintRow(e);
         DarkWindow.DarkScroll(this);
+        TvImages.Arrived += OnImage;
+        Disposed += (_, _) => TvImages.Arrived -= OnImage;
     }
 
     public void SetRows(List<Row> rows, string empty = "")
@@ -134,6 +138,25 @@ internal sealed class TvListView : ListView
         if (rows.Count > 0) try { EnsureVisible(0); } catch { }
         Invalidate();
     }
+
+    // imagens que chegam: redesenha no máximo a cada 150 ms
+    System.Windows.Forms.Timer? _imgTimer;
+    void OnImage()
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        try
+        {
+            BeginInvoke(new Action(() =>
+            {
+                if (IsDisposed) return;
+                _imgTimer ??= new System.Windows.Forms.Timer { Interval = 150 };
+                if (_imgTimer.Enabled) return;
+                _imgTimer.Tick -= ImgTick; _imgTimer.Tick += ImgTick; _imgTimer.Start();
+            }));
+        }
+        catch { }
+    }
+    void ImgTick(object? s, EventArgs e) { _imgTimer?.Stop(); Invalidate(); }
 
     public void Refresh(Row r) { var i = _rows.IndexOf(r); if (i >= 0) try { RedrawItems(i, i, true); } catch { Invalidate(); } }
 
@@ -199,10 +222,12 @@ internal sealed class TvListView : ListView
             ModernTheme.DrawCenter(g, ModernTheme.Glyph.Back, ModernTheme.Icon(10f), new Rectangle(x, b.Y, 18, b.Height), ModernTheme.Interactive);
             x += 24;
         }
-        else if (r.Fav)
+        else if (r.Item != null)
         {
-            ModernTheme.DrawCenter(g, ModernTheme.Glyph.StarFilled, ModernTheme.Icon(9f), new Rectangle(x, b.Y, 16, b.Height), Color.Gold);
-            x += 22;
+            var logo = new Rectangle(x, b.Y + 5, 56, b.Height - 10);
+            TvImages.Draw(g, TvImages.Get(r.Icon, new Size(112, 72)), logo, r.Text, cover: false);
+            x += 64;
+            if (r.Fav) { ModernTheme.DrawCenter(g, ModernTheme.Glyph.StarFilled, ModernTheme.Icon(9f), new Rectangle(x, b.Y, 16, b.Height), Color.Gold); x += 20; }
         }
         int subW = r.Sub.Length > 0 ? Math.Min(110, TextRenderer.MeasureText(r.Sub, ModernTheme.F(8.5f)).Width + 6) : 0;
         TextRenderer.DrawText(g, r.Text, r.Playing ? ModernTheme.Semibold(10f) : ModernTheme.F(10f), new Rectangle(x, b.Y, b.Right - x - subW - 10, b.Height),
@@ -210,5 +235,153 @@ internal sealed class TvListView : ListView
         if (subW > 0)
             TextRenderer.DrawText(g, r.Sub, ModernTheme.F(8.5f), new Rectangle(b.Right - subW - 10, b.Y, subW, b.Height), ModernTheme.Muted,
                 TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+    }
+}
+
+/// <summary>v6.24 — Grade de capas (filmes e séries), desenhando só o que aparece na tela (dezenas de milhares sem travar).</summary>
+internal sealed class TvGrid : ScrollCanvas
+{
+    List<TvItem> _items = new();
+    int _hover = -1;
+    bool _dragThumb; int _dragStartY, _dragStartScroll;
+    readonly System.Windows.Forms.Timer _imgTimer = new() { Interval = 150 };
+    public Func<TvItem, bool>? IsFav;
+    public Func<TvItem, bool>? IsPlaying;
+    public event Action<TvItem>? ItemClicked;
+    public event Action<TvItem, Point>? ItemMenu;
+    public string Empty { get; private set; } = "";
+
+    const int CardW = 150, PosterH = 222, TextH = 42, Gap = 16, Pad = 18;
+    static readonly Size Thumb = new(CardW * 2, PosterH * 2);
+
+    public TvGrid()
+    {
+        BackColor = ModernTheme.Bg; Cursor = Cursors.Default;
+        _imgTimer.Tick += (_, _) => { _imgTimer.Stop(); Invalidate(); };
+        TvImages.Arrived += OnImage;
+        Disposed += (_, _) => { TvImages.Arrived -= OnImage; _imgTimer.Dispose(); };
+    }
+
+    void OnImage()
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        try { BeginInvoke(new Action(() => { if (!IsDisposed && !_imgTimer.Enabled) _imgTimer.Start(); })); } catch { }
+    }
+
+    public IReadOnlyList<TvItem> Items => _items;
+
+    public void SetItems(List<TvItem> items, string empty)
+    {
+        _items = items; Empty = empty; ScrollY = 0; _hover = -1;
+        Recalc(); Invalidate();
+    }
+
+    int Cols => Math.Max(1, (Width - Pad * 2 + Gap) / (CardW + Gap));
+    int RowH => PosterH + TextH + Gap;
+    void Recalc() { int rows = (_items.Count + Cols - 1) / Cols; ContentHeight = Pad * 2 + rows * RowH; ClampScroll(); }
+    protected override void OnResize(EventArgs e) { Recalc(); base.OnResize(e); Invalidate(); }
+
+    Rectangle CardRect(int i)
+    {
+        int c = Cols, total = c * CardW + (c - 1) * Gap, left = Math.Max(Pad, (Width - total) / 2);
+        return new Rectangle(left + (i % c) * (CardW + Gap), Pad + (i / c) * RowH - ScrollY, CardW, PosterH + TextH);
+    }
+
+    int At(Point p)
+    {
+        if (_items.Count == 0) return -1;
+        int c = Cols, total = c * CardW + (c - 1) * Gap, left = Math.Max(Pad, (Width - total) / 2);
+        int col = (p.X - left) / (CardW + Gap), row = (p.Y + ScrollY - Pad) / RowH;
+        if (p.X < left || col >= c || row < 0) return -1;
+        int i = row * c + col;
+        return i < _items.Count && CardRect(i).Contains(p) ? i : -1;
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e) { ScrollBy(-e.Delta / 120 * (RowH / 2)); UpdateHover(PointToClient(Cursor.Position)); }
+
+    bool OnThumbZone(Point p) => ContentHeight > Height && p.X >= Width - 12;
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Left && OnThumbZone(e.Location)) { _dragThumb = true; _dragStartY = e.Y; _dragStartScroll = ScrollY; Capture = true; return; }
+        base.OnMouseDown(e);
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e) { if (_dragThumb) { _dragThumb = false; Capture = false; return; } base.OnMouseUp(e); }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        if (_dragThumb)
+        {
+            float ratio = ContentHeight / (float)Math.Max(1, Height);
+            ScrollBy(_dragStartScroll + (int)((e.Y - _dragStartY) * ratio) - ScrollY);
+            return;
+        }
+        UpdateHover(e.Location);
+        base.OnMouseMove(e);
+    }
+
+    void UpdateHover(Point p)
+    {
+        var h = At(p);
+        if (h != _hover) { _hover = h; Cursor = h >= 0 ? Cursors.Hand : Cursors.Default; Invalidate(); }
+    }
+
+    protected override void OnMouseLeave(EventArgs e) { if (_hover != -1) { _hover = -1; Invalidate(); } base.OnMouseLeave(e); }
+
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+        if (_dragThumb || OnThumbZone(e.Location)) return;
+        var i = At(e.Location); if (i < 0) return;
+        if (e.Button == MouseButtons.Left) ItemClicked?.Invoke(_items[i]);
+        else if (e.Button == MouseButtons.Right) ItemMenu?.Invoke(_items[i], e.Location);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(BackColor);
+        if (_items.Count == 0)
+        {
+            if (Empty.Length > 0)
+                TextRenderer.DrawText(g, Empty, ModernTheme.F(10.5f), new Rectangle(40, 40, Math.Max(10, Width - 80), 200), ModernTheme.Muted,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+            return;
+        }
+        int c = Cols;
+        int firstRow = Math.Max(0, (ScrollY - Pad) / RowH), lastRow = (ScrollY + Height - Pad) / RowH + 1;
+        for (int row = firstRow; row <= lastRow; row++)
+            for (int col = 0; col < c; col++)
+            {
+                int i = row * c + col;
+                if (i >= _items.Count) break;
+                var it = _items[i];
+                var r = CardRect(i);
+                var poster = new Rectangle(r.X, r.Y, CardW, PosterH);
+                bool hov = i == _hover, playing = IsPlaying?.Invoke(it) == true;
+                TvImages.Draw(g, TvImages.Get(it.Icon, Thumb), poster, it.Name, cover: true);
+                if (hov || playing)
+                {
+                    using var pen = new Pen(playing ? ModernTheme.Accent : ModernTheme.Interactive, 2f);
+                    using var path = ModernTheme.RoundRect(new RectangleF(poster.X + 1, poster.Y + 1, poster.Width - 2, poster.Height - 2), 6);
+                    g.DrawPath(pen, path);
+                }
+                if (hov)
+                {
+                    var play = new Rectangle(poster.X + poster.Width / 2 - 26, poster.Y + poster.Height / 2 - 26, 52, 52);
+                    using (var bb = new SolidBrush(Color.FromArgb(190, 0, 0, 0))) g.FillEllipse(bb, play);
+                    ModernTheme.DrawCenter(g, it.Kind == "series" ? ModernTheme.Glyph.More : ModernTheme.Glyph.Play, ModernTheme.Icon(16f), play, Color.White);
+                }
+                if (IsFav?.Invoke(it) == true)
+                {
+                    var fr = new Rectangle(poster.Right - 30, poster.Y + 6, 24, 24);
+                    using (var bb = new SolidBrush(Color.FromArgb(170, 0, 0, 0))) g.FillEllipse(bb, fr);
+                    ModernTheme.DrawCenter(g, ModernTheme.Glyph.StarFilled, ModernTheme.Icon(9f), fr, Color.Gold);
+                }
+                TextRenderer.DrawText(g, it.Name, ModernTheme.F(9.5f), new Rectangle(r.X, r.Y + PosterH + 4, CardW, TextH - 4), hov ? ModernTheme.Text : ModernTheme.TextNormal,
+                    TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+        DrawScrollThumb(g, ModernTheme.Selected);
     }
 }

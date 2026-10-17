@@ -35,6 +35,7 @@ internal static class TvStore
         public string Name { get; set; } = "";
         public string Ext { get; set; } = "";
         public string Url { get; set; } = "";             // só listas M3U (o endereço do canal)
+        public string Icon { get; set; } = "";            // v6.24: capa/logo
     }
 
     [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
@@ -43,7 +44,8 @@ internal static class TvStore
         public List<Account> Accounts { get; set; } = new();
         public List<Favorite> Favorites { get; set; } = new();
         public string LastSource { get; set; } = "";
-        public int Volume { get; set; } = 80;
+        public int Volume { get; set; } = 100;
+        public int Boost { get; set; } = 1;               // v6.24: reforço de áudio 0 normal, 1 alto, 2 máximo
         public int BufferMs { get; set; } = 1500;
         public bool HideAdult { get; set; } = true;
     }
@@ -86,7 +88,7 @@ internal static class TvStore
         var d = Current;
         var old = d.Favorites.FirstOrDefault(f => f.Source == source && f.Kind == it.Kind && f.Id == it.Id);
         if (old != null) d.Favorites.Remove(old);
-        else d.Favorites.Add(new Favorite { Source = source, Kind = it.Kind, Id = it.Id, Name = it.Name, Ext = it.Ext, Url = it.Url });
+        else d.Favorites.Add(new Favorite { Source = source, Kind = it.Kind, Id = it.Id, Name = it.Name, Ext = it.Ext, Url = it.Url, Icon = it.Icon });
         Save();
         return old == null;
     }

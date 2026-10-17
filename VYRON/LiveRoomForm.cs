@@ -55,6 +55,8 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
     public event Action? PremiumRequested;
     /// <summary>v6.0: o servidor recusou câmera/tela (fora do plano): a página desliga.</summary>
     public void StopMedia() => Post(new { type = "stopMedia" });
+    /// <summary>v6.24: abre a transmissão de tela da sala (o player de TV pede; a pessoa escolhe a janela "VYRON TV").</summary>
+    public void StartScreenShare() => Post(new { type = "shareScreen" });
     ScreenAudioCapture? _screenAudio;
     public event Action<IReadOnlyCollection<string>>? SpeakingChanged;
     /// <summary>Clique direito no bloco de alguém (userId, posição na tela).</summary>

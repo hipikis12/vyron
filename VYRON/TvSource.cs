@@ -18,6 +18,7 @@ internal sealed class TvItem
     public string Ext = "";
     public string Url = "";               // listas M3U: endereço do canal
     public string Num = "";
+    public string Icon = "";              // v6.24: capa (filmes/séries) ou logo (canais)
 }
 
 internal sealed record TvCategory(string Id, string Name);
@@ -177,7 +178,8 @@ internal sealed class XtreamProvider(TvStore.Account acc) : TvProvider
                         Name = Str(s, "name").Trim(),
                         CategoryId = Str(s, "category_id"),
                         Ext = Str(s, "container_extension"),
-                        Num = Str(s, "num")
+                        Num = Str(s, "num"),
+                        Icon = kind == "series" ? Str(s, "cover") : Str(s, "stream_icon")
                     };
                     if (it.Id.Length == 0 || it.Name.Length == 0) continue;
                     if (hidden.Contains(it.CategoryId) || (HideAdult && Adult.IsMatch(it.Name))) continue;
@@ -203,7 +205,9 @@ internal sealed class XtreamProvider(TvStore.Account acc) : TvProvider
                 var n = Str(e, "episode_num");
                 var title = Str(e, "title").Trim();
                 var label = $"T{s}E{(int.TryParse(n, out var ni) ? ni.ToString("00") : n)}";
-                list.Add(new TvItem { Kind = "episode", Id = id, Ext = Str(e, "container_extension"), Name = title.Length > 0 && !title.Contains(series.Name, StringComparison.OrdinalIgnoreCase) ? $"{label} · {title}" : $"{label} · {series.Name}", CategoryId = s });
+                var info = e.TryGetProperty("info", out var inf) ? inf : default;
+                var img = info.ValueKind == JsonValueKind.Object ? Str(info, "movie_image") : "";
+                list.Add(new TvItem { Kind = "episode", Id = id, Ext = Str(e, "container_extension"), Icon = img.Length > 0 ? img : series.Icon, Name = title.Length > 0 && !title.Contains(series.Name, StringComparison.OrdinalIgnoreCase) ? $"{label} · {title}" : $"{label} · {series.Name}", CategoryId = s });
             }
         }
         if (eps.ValueKind == JsonValueKind.Object) foreach (var p in eps.EnumerateObject()) add(p.Name, p.Value);
@@ -277,7 +281,7 @@ internal sealed class M3uProvider(string key, string url, bool fromServer) : TvP
         var allowed = fromServer ? ServerSchemes : UserSchemes;
         var live = new List<TvItem>(); var vod = new List<TvItem>();
         var liveCats = new Dictionary<string, TvCategory>(); var vodCats = new Dictionary<string, TvCategory>();
-        string? name = null, group = null, groupLine = null;
+        string? name = null, group = null, groupLine = null, logo = null;
         int n = 0;
         foreach (var raw in text.Split('\n'))
         {
@@ -285,8 +289,12 @@ internal sealed class M3uProvider(string key, string url, bool fromServer) : TvP
             if (line.Length == 0) continue;
             if (line.StartsWith("#EXTINF", StringComparison.OrdinalIgnoreCase))
             {
-                group = null; name = null;
-                foreach (Match m in Attr.Matches(line)) if (m.Groups[1].Value.Equals("group-title", StringComparison.OrdinalIgnoreCase)) group = m.Groups[2].Value.Trim();
+                group = null; name = null; logo = null;
+                foreach (Match m in Attr.Matches(line))
+                {
+                    if (m.Groups[1].Value.Equals("group-title", StringComparison.OrdinalIgnoreCase)) group = m.Groups[2].Value.Trim();
+                    else if (m.Groups[1].Value.Equals("tvg-logo", StringComparison.OrdinalIgnoreCase)) logo = m.Groups[2].Value.Trim();
+                }
                 var stripped = Attr.Replace(line, "");
                 var comma = stripped.IndexOf(',');
                 name = comma >= 0 ? stripped[(comma + 1)..].Trim() : "";
@@ -297,7 +305,7 @@ internal sealed class M3uProvider(string key, string url, bool fromServer) : TvP
             if (name == null) continue;                       // endereço sem #EXTINF antes
             var itemName = name.Length > 0 ? name : "Canal " + (n + 1);
             var g = (group ?? groupLine ?? "").Trim(); if (g.Length == 0) g = "Sem categoria";
-            name = null; group = null;
+            name = null; group = null; var itemLogo = logo; logo = null;
             if (!Uri.TryCreate(line, UriKind.Absolute, out var iu) || !allowed.Contains(iu.Scheme)) continue;
             if (HideAdult && (Adult.IsMatch(g) || Adult.IsMatch(itemName))) continue;
             var path = iu.AbsolutePath.ToLowerInvariant();
@@ -305,7 +313,7 @@ internal sealed class M3uProvider(string key, string url, bool fromServer) : TvP
             var cats = isVod ? vodCats : liveCats;
             if (!cats.TryGetValue(g, out var cat)) cats[g] = cat = new TvCategory("g" + cats.Count, g);
             n++;
-            var it = new TvItem { Kind = isVod ? "movie" : "live", Id = StableId(line), Name = itemName, CategoryId = cat.Id, Url = line };   // id pelo endereço: favorito continua certo se a lista mudar de ordem
+            var it = new TvItem { Kind = isVod ? "movie" : "live", Id = StableId(line), Name = itemName, CategoryId = cat.Id, Url = line, Icon = itemLogo ?? "" };   // id pelo endereço: favorito continua certo se a lista mudar de ordem
             (isVod ? vod : live).Add(it);
             if (n > 300_000) break;
         }

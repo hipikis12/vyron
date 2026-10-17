@@ -9,7 +9,7 @@ namespace Vyron;
 /// </summary>
 public sealed partial class ChatHomeForm
 {
-    enum Surface { Chat, Voice, Friends }
+    enum Surface { Chat, Voice, Friends, Tv }   // v6.24: TV no centro
 
     readonly DmList _dmList = new() { Visible = false };
     readonly FriendsPage _friendsPage = new();
@@ -101,7 +101,9 @@ public sealed partial class ChatHomeForm
         if (_voice != null) _voice.Visible = s == Surface.Voice;
         _composer.Visible = s == Surface.Chat;
         _header.Visible = s != Surface.Friends;
-        Control? front = s switch { Surface.Friends => _friendsPage, Surface.Chat => _chatHost, _ => _voice };
+        foreach (var tp in _tvPanels.Values) if (!tp.IsDisposed) tp.Visible = s == Surface.Tv && tp == _tvShown;   // v6.24
+        _header.SetTvToggle(s == Surface.Tv || (s == Surface.Chat && !_homeMode && _textChannel != null && IsTv(_textChannel)), s == Surface.Tv);
+        Control? front = s switch { Surface.Friends => _friendsPage, Surface.Chat => _chatHost, Surface.Tv => _tvShown, _ => _voice };
         front?.BringToFront();
         // v5.8.1: assistindo uma tela e foi para o chat → miniatura flutuante no canto; voltou para a sala → some
         if (_voice is MainForm mf)
