@@ -27,7 +27,7 @@ internal sealed class StudioForm : Form
     long _fileBytes;
     bool _recording, _closing, _hotkeys, _living;
     readonly StudioLive _live;   // v6.27: ao vivo (FFmpeg)
-    readonly StudioPhone _phone;   // v6.30: câmera do celular (QR Code)
+    readonly PhoneCamLink _phone;   // v6.30: câmera do celular (QR Code)
 
     /// <summary>Transmitir esta janela na sala de voz. Devolve o aviso (null = começou).</summary>
     public static Func<IntPtr, string?>? ShareHandler { get; set; }
@@ -53,7 +53,7 @@ internal sealed class StudioForm : Form
         _fallback.Font = ModernTheme.F(11f);
         Controls.Add(_web); Controls.Add(_fallback);
         _live = new StudioLive(PostAny);
-        _phone = new StudioPhone(PostAny);
+        _phone = new PhoneCamLink(PostAny);
         HandleCreated += async (_, _) => { RegisterHotkeys(); await InitAsync(); };
     }
 

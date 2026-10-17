@@ -851,15 +851,17 @@ internal sealed class VoiceStatusPanel : Panel
     readonly LinkLabel _where = new() { AutoSize = false, BackColor = Color.Transparent, LinkBehavior = LinkBehavior.HoverUnderline, AutoEllipsis = true };
     readonly Label _signal = new() { Text = ModernTheme.Glyph.Signal, AutoSize = false, ForeColor = ModernTheme.Green, BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleCenter };
     readonly IconButton _hangup = new(ModernTheme.Glyph.HangUp, "Desconectar") { GlyphSize = 14f, HoverColor = ModernTheme.Text, HoverBack = ModernTheme.Selected };
+    readonly IconButton _phone = new(ModernTheme.Glyph.Phone, "Usar o celular como câmera") { GlyphSize = 13f, HoverColor = ModernTheme.Text, HoverBack = ModernTheme.Selected };   // v6.31
 
-    public event Action? ReturnClicked, DisconnectClicked;
+    public event Action? ReturnClicked, DisconnectClicked, PhoneCamClicked;
 
     public VoiceStatusPanel()
     {
         Dock = DockStyle.Bottom; Height = 56; BackColor = ModernTheme.UserBar; Visible = false;
         _status.Font = ModernTheme.Semibold(10f); _signal.Font = ModernTheme.Icon(12f);
         _where.Font = ModernTheme.F(9f); _where.LinkColor = _where.ActiveLinkColor = _where.VisitedLinkColor = ModernTheme.Muted;
-        Controls.AddRange(new Control[] { _signal, _status, _where, _hangup });
+        Controls.AddRange(new Control[] { _signal, _status, _where, _phone, _hangup });
+        _phone.Click += (_, _) => PhoneCamClicked?.Invoke();
         _where.LinkClicked += (_, _) => ReturnClicked?.Invoke();
         _hangup.Click += (_, _) => DisconnectClicked?.Invoke();
         Resize += (_, _) => DoLayout(); DoLayout();
@@ -868,8 +870,9 @@ internal sealed class VoiceStatusPanel : Panel
     void DoLayout()
     {
         _signal.SetBounds(8, 9, 20, 20);
-        _status.SetBounds(30, 9, Width - 80, 20);
-        _where.SetBounds(10, 29, Width - 60, 18);
+        _status.SetBounds(30, 9, Width - 116, 20);
+        _where.SetBounds(10, 29, Width - 96, 18);
+        _phone.Location = new Point(Width - 78, 12);
         _hangup.Location = new Point(Width - 42, 12);
     }
 

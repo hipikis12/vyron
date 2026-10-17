@@ -149,6 +149,7 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
     send({ kind: "promise", message: String((r && r.message) || r || "promessa rejeitada"), stack: r && r.stack ? String(r.stack).slice(0, 4000) : "" }); });
 })();
 </script>
+<script>/*VYPHONECAM*/</script>
 <script src="vendor/livekit-client.umd.js"></script>
 <script>
 "use strict";
@@ -657,6 +658,7 @@ function mediaChanged() {
 async function toggleCamera() {
   if (!room || !connected) return;
   if (camPub) {
+    if (camIsPhone) { camIsPhone = false; try { PhoneCam.stop(); } catch (e) {} }
     const t = camPub.track; camPub = null;
     try { await room.localParticipant.unpublishTrack(t, true); } catch (e) {}
     setTileVideo(tileOf(me.identity), null); mediaChanged(); return;
@@ -670,6 +672,34 @@ async function toggleCamera() {
   } catch (e) { camPub = null; if (e && e.name !== "NotAllowedError") toast("Não foi possível ligar a câmera: " + e.message); }
   mediaChanged();
 }
+
+// ── v6.31: câmera do celular (pareada pelo QR Code no app) no lugar da câmera do PC ──
+let camIsPhone = false;
+PhoneCam.onTrack = async (track, again) => {
+  if (!room || !connected) { PhoneCam.stop(); return; }
+  if (ent && ent.camera === false) { toast("A câmera não está liberada no seu plano."); PhoneCam.stop(); if (ent.plansOn) post({ type: "openPremium" }); return; }
+  if (!videoMode) { toast("Para usar câmera, a sala precisa ir para o modo vídeo. Ligue a câmera do celular de novo depois que a sala mudar."); PhoneCam.stop(); post({ type: "wantVideo", kind: "camera" }); return; }
+  if (camPub && camIsPhone) {   // o celular reconectou: troca só a imagem
+    try { await camPub.track.replaceTrack(track); setTileVideo(tileOf(me.identity), camPub.track, PhoneCam.facing === "user"); return; } catch (e) {}
+  }
+  if (!camPub) { const chk = await askVideoOk("camera"); if (!chk.ok) { videoRefused(chk, "camera"); PhoneCam.stop(); return; } }
+  if (camPub) { const old = camPub.track; camPub = null; try { await room.localParticipant.unpublishTrack(old, !camIsPhone); } catch (e) {} }
+  try {
+    try { track.contentHint = "motion"; } catch (e) {}
+    camPub = await room.localParticipant.publishTrack(track, { source: LK.Track.Source.Camera, name: "camera", simulcast: true });
+    camIsPhone = true; $("bCam").disabled = false;
+    setTileVideo(tileOf(me.identity), camPub.track, PhoneCam.facing === "user");
+    toast("Câmera do celular ligada.");
+  } catch (e) { camPub = null; camIsPhone = false; toast("Não deu para usar a câmera do celular: " + e.message); PhoneCam.stop(); }
+  mediaChanged();
+};
+PhoneCam.onEnd = async why => {
+  if (!camPub || !camIsPhone) return;
+  const t = camPub.track; camPub = null; camIsPhone = false;
+  try { await room.localParticipant.unpublishTrack(t, true); } catch (e) {}
+  setTileVideo(tileOf(me.identity), null); mediaChanged();
+  if (why === "lost") toast("O celular desconectou.");
+};
 
 function screenConstraints() {
   return { width: { ideal: quality.w, max: quality.w }, height: { ideal: quality.h, max: quality.h }, frameRate: { ideal: quality.fps, max: quality.fps } };
@@ -1114,6 +1144,7 @@ document.querySelectorAll(".btn").forEach(b => {
 // ── mensagens do app ────────────────────────────────────────
 chrome.webview.addEventListener("message", async ev => {
   const m = ev.data;
+  if (PhoneCam.handle(m)) return;   // v6.31
   switch (m.type) {
     case "init":
       if (!LK) { setStatus("Biblioteca de voz não carregou", "err"); post({ type: "failed", message: "A biblioteca de voz (LiveKit) não carregou." }); return; }

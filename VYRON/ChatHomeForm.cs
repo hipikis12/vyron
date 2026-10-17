@@ -99,6 +99,7 @@ public sealed partial class ChatHomeForm : Form
         _sidebar.Channels.VoiceUserDropped += async (u, from, to) => await DropVoiceUser(u, to);
         _sidebar.Voice.ReturnClicked += ShowVoiceSurface;
         _sidebar.Voice.DisconnectClicked += LeaveVoice;   // v6.14: saiu de propósito (não volta sozinho)
+        _sidebar.Voice.PhoneCamClicked += OpenPhoneCam;   // v6.31
 
         // Usuário
         _sidebar.User.MicClicked += ToggleMic;
@@ -826,6 +827,7 @@ public sealed partial class ChatHomeForm : Form
         ModernTheme.Item(m, "Editar perfil", async (_, __) => await OpenProfileSettings());
         ModernTheme.Item(m, "Configurações de usuário", (_, __) => OpenSettings());
         ModernTheme.Item(m, "Estúdio (gravar tela e câmera)", (_, __) => OpenStudio());   // v6.26
+        if (_voice is IPhoneCamTarget) ModernTheme.Item(m, "Usar o celular como câmera na chamada", (_, __) => OpenPhoneCam());   // v6.31
         ModernTheme.Item(m, "Copiar nome de usuário", (_, __) => { try { Clipboard.SetText(ClientSession.Username); } catch { } });
         m.Items.Add(new ToolStripSeparator());
         ModernTheme.Item(m, "Sair", (_, __) => SignOut(null), danger: true);

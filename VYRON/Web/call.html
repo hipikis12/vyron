@@ -120,6 +120,7 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
     send({ kind: "promise", message: String((r && r.message) || r || "promessa rejeitada"), stack: r && r.stack ? String(r.stack).slice(0, 4000) : "" }); });
 })();
 </script>
+<script>/*VYPHONECAM*/</script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -576,7 +577,32 @@ function renderScreen() {
 }
 
 // ── câmera e tela ──
+// ── v6.31: câmera do celular (pareada pelo QR Code no app) no lugar da câmera do PC ──
+let camIsPhone = false;
+PhoneCam.onTrack = async track => {
+  if (camTrack && !camIsPhone) camTrack.stop();
+  camTrack = track; camIsPhone = true;
+  try { track.contentHint = "motion"; } catch (e) {}
+  try { if (tC) await tC.sender.replaceTrack(track); } catch (e) {}
+  $("meVideo").srcObject = new MediaStream([track]); $("meTile").classList.add("has-video");
+  $("meVideo").style.transform = PhoneCam.facing === "user" ? "" : "none";
+  camUi(); toast("Câmera do celular ligada.");
+};
+PhoneCam.onEnd = async why => {
+  if (!camIsPhone) return;
+  camIsPhone = false; camTrack = null;
+  if (tC) { try { await tC.sender.replaceTrack(null); } catch (e) {} }
+  $("meVideo").srcObject = null; $("meVideo").style.transform = ""; $("meTile").classList.remove("has-video");
+  camUi(); if (why === "lost") toast("O celular desconectou.");
+};
+function camUi() {
+  $("bCam").classList.toggle("on", !!camTrack);
+  $("bCam").dataset.tip = camTrack ? "Desligar câmera" : "Ligar câmera";
+  sendState(); post({ type: "media", video: !!camTrack, screen: !!screenTrack });
+}
+
 async function toggleCam() {
+  if (camTrack && camIsPhone) { camIsPhone = false; try { PhoneCam.stop(); } catch (e) {} $("meVideo").style.transform = ""; }
   if (camTrack) {
     camTrack.stop(); camTrack = null;
     if (tC) { try { await tC.sender.replaceTrack(null); } catch (e) {} }
@@ -779,6 +805,7 @@ function leave() {
 // ── mensagens do app ──
 chrome.webview.addEventListener("message", async ev => {
   const m = ev.data;
+  if (PhoneCam.handle(m)) return;   // v6.31
   switch (m.type) {
     case "init":
       me = m.me; peer = m.peer; offerer = me.id < peer.id;

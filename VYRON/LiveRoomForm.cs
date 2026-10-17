@@ -18,7 +18,7 @@ namespace Vyron;
 /// a página publica a câmera/tela no LiveKit, cada um clica em "Assistir" para ver uma tela, e o som da tela
 /// sai só dos programas da janela/monitor escolhido (capturado pelo app e mandado em blocos para a página).
 /// </summary>
-internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
+internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamTarget
 {
     const string PageHost = "room.vyron.example";
     readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
@@ -57,6 +57,9 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
     public void StopMedia() => Post(new { type = "stopMedia" });
     /// <summary>v6.24: abre a transmissão de tela da sala (o player de TV pede; a pessoa escolhe a janela "VYRON TV").</summary>
     public void StartScreenShare() => Post(new { type = "shareScreen" });
+    // v6.31: celular como câmera (a página publica a imagem do celular como a sua câmera)
+    public string? PhoneCamCheck() => _closed ? "A sala já foi fechada." : !_ready ? "A sala ainda está conectando. Tente de novo em alguns segundos." : null;
+    public void PhoneCamPost(object message) => Post(message);
     ScreenAudioCapture? _screenAudio;
     public event Action<IReadOnlyCollection<string>>? SpeakingChanged;
     /// <summary>Clique direito no bloco de alguém (userId, posição na tela).</summary>
@@ -130,7 +133,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
         using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("room.html")
             ?? throw new InvalidOperationException("Recurso room.html não encontrado no executável.");
         using var r = new StreamReader(s, Encoding.UTF8);
-        var html = MessageView.Themed(r.ReadToEnd());
+        var html = MessageView.Themed(MessageView.WithPhoneCam(r.ReadToEnd()));
         var path = Path.Combine(dir, "room.html");
         try { if (!File.Exists(path) || File.ReadAllText(path, Encoding.UTF8) != html) File.WriteAllText(path, html, Encoding.UTF8); }
         catch (IOException) { }
@@ -217,6 +220,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
                         TileMenuRequested?.Invoke(uid, new Point((int?)d["x"] ?? Cursor.Position.X, (int?)d["y"] ?? Cursor.Position.Y));
                     break;
                 case "mic": MicStateChanged?.Invoke((bool?)d!["muted"] == true || (bool?)d["deaf"] == true); break;
+                case "phoneAnswer": case "phoneState": PhoneCamDialog.FromPage(this, d!); break;   // v6.31
                 case "wantVideo": VideoRequested?.Invoke((string?)d!["kind"] == "screen" ? "screen" : "camera"); break;
                 case "hangup": DisconnectRequested?.Invoke(); break;
                 case "openPremium": PremiumRequested?.Invoke(); break;   // v6.0
@@ -488,6 +492,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
     {
         if (_closed) return;
         _closed = true;
+        PhoneCamDialog.TargetGone(this);   // v6.31
         AppSettings.Changed -= OnSettingsChanged;
         _pttTimer.Stop();
         _dragTimer.Stop();   // v6.6

@@ -36,7 +36,7 @@
         if (!token) { reject(new Error("Sem sessão.")); return; }
         const proto = location.protocol === "https:" ? "wss:" : "ws:";
         // v6.2: com a sessão em cookie o navegador manda o cookie sozinho (token "cookie" = não vai na URL)
-        const url = proto + "//" + location.host + this.path + "?" + (token !== "cookie" ? "access_token=" + encodeURIComponent(token) + "&" : "") + "client=web&v=6.30.0-web";   // v5.9.2: o servidor sabe que é a web
+        const url = proto + "//" + location.host + this.path + "?" + (token !== "cookie" ? "access_token=" + encodeURIComponent(token) + "&" : "") + "client=web&v=6.31.0-web";   // v5.9.2: o servidor sabe que é a web
         this._set("connecting");
         let ws;
         try { ws = new WebSocket(url); } catch (e) { this._retry(); reject(e); return; }

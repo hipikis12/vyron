@@ -188,6 +188,7 @@ internal static class ModernTheme
         public const string Warning = "\uE7BA", Compass = "\uE707", Edit = "\uE70F", Play = "\uE768";
         public const string FullScreen = "\uE740", BackToWindow = "\uE73F", Upload = "\uE898", Mute = "\uE74F", Game = "\uE7FC";
         public const string Tv = "\uE7F4", Star = "\uE734", StarFilled = "\uE735", Pause = "\uE769", Stop = "\uE71A", Back = "\uE72B", Refresh = "\uE72C", More = "\uE712";   // v6.23
+        public const string Phone = "\uE8EA";   // v6.31: celular como câmera
     }
 
     // ── Desenho ─────────────────────────────────────────────────

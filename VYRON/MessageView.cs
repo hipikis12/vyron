@@ -171,6 +171,15 @@ internal sealed class MessageView : UserControl
         return _webDir = dir;
     }
 
+    /// <summary>v6.31: põe o módulo da câmera do celular (Web/phonecam.js) dentro da página (o CSP só aceita script embutido).</summary>
+    internal static string WithPhoneCam(string html)
+    {
+        using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("phonecam.js");
+        if (s == null) return html;
+        using var r = new StreamReader(s, Encoding.UTF8);
+        return html.Replace("<script>/*VYPHONECAM*/</script>", "<script>\n" + r.ReadToEnd().Replace("</script", "<\\/script") + "\n</script>");
+    }
+
     /// <summary>
     /// v3.9: troca as cores originais da página (paleta do Discord) pelas do tema VYRON atual.
     /// Uma passada só (Regex), para uma cor trocada não ser trocada de novo.

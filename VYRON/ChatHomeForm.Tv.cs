@@ -90,6 +90,13 @@ public sealed partial class ChatHomeForm
         return "Esta sala não permite transmitir a tela.";
     }
 
+    /// <summary>v6.31: celular como câmera na sala de voz ou chamada em que você está.</summary>
+    void OpenPhoneCam()
+    {
+        if (_voice is IPhoneCamTarget t && !_voice.IsDisposed) PhoneCamDialog.Open(t, this);
+        else ModernDialog.ShowInfo(this, "Câmera do celular", "Entre numa sala de voz ou numa chamada primeiro. Para gravar com a câmera do celular, use o Estúdio (Câmera → Câmera do celular).");
+    }
+
     void RegisterTvHandlers(HubConnection hub)
     {
         // um admin mudou as listas do canal ou o "esconder +18"

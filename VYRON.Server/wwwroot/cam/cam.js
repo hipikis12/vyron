@@ -1,9 +1,9 @@
-// VYRON v6.30 — câmera do celular para o Estúdio do app no PC.
+// VYRON v6.30 — câmera do celular para o app no PC (Estúdio; v6.31: também salas de voz e chamadas).
 // O QR Code traz /cam/#id.chave: a chave fica depois do "#" (não vai para o servidor no endereço) e segue só no
 // cabeçalho X-Cam-Key. O servidor só repassa a oferta e a resposta do WebRTC; a imagem vai direto para o PC.
 "use strict";
 (function () {
-  const VERSION = "6.30.0-web";
+  const VERSION = "6.31.0-web";
   const $ = id => document.getElementById(id);
   const prev = $("prev");
 
@@ -28,7 +28,7 @@
   function fail(text) { setState(text, "err"); }
 
   if (!pair) {
-    $("introMsg").textContent = "Abra esta página pelo QR Code do Estúdio do VYRON no PC (Câmera → Câmera do celular).";
+    $("introMsg").textContent = "Abra esta página pelo QR Code do VYRON no PC: no Estúdio (Câmera → Câmera do celular) ou, numa chamada, no botão do celular ao lado de Desconectar.";
     $("go").classList.add("hide");
     setState("Sem código", "err");
     return;
@@ -119,7 +119,7 @@
     const my = ++gen;
     clearTimeout(retryT); clearTimeout(discT);
     if (pc) { try { pc.close(); } catch (e) {} pc = null; dc = null; sender = null; }
-    setState("Conectando ao Estúdio…", "wait");
+    setState("Conectando ao PC…", "wait");
     try {
       if (!ice) { const r = await api("GET", "/ice"); ice = (await r.json()).iceServers || []; }
       const p = new RTCPeerConnection({ iceServers: ice, bundlePolicy: "max-bundle" });
@@ -131,7 +131,7 @@
       p.onconnectionstatechange = () => {
         if (my !== gen) return;
         const s = p.connectionState;
-        if (s === "connected") { clearTimeout(discT); setState("Conectado ao Estúdio", "on"); setBitrate(); }
+        if (s === "connected") { clearTimeout(discT); setState("Conectado ao PC", "on"); setBitrate(); }
         else if (s === "failed") { setState("A conexão caiu. Tentando de novo…", "wait"); retryT = setTimeout(connect, 1500); }
         else if (s === "disconnected") { setState("Sinal fraco…", "wait"); clearTimeout(discT); discT = setTimeout(() => { if (my === gen && p.connectionState !== "connected") connect(); }, 6000); }
       };
@@ -141,7 +141,7 @@
       const r = await api("POST", "/offer", { sdp: p.localDescription.sdp, device: deviceName() });
       if (!r.ok) throw new Error("HTTP " + r.status);
       seq = (await r.json()).seq;
-      setState("Esperando o Estúdio aceitar…", "wait");
+      setState("Esperando o PC aceitar…", "wait");
       const until = Date.now() + 120000;
       while (my === gen && Date.now() < until) {
         await new Promise(res => setTimeout(res, 1000));
@@ -150,10 +150,10 @@
         if (a.status === 409) return;   // outra tentativa assumiu
         if (a.status === 200) { const j = await a.json(); await p.setRemoteDescription({ type: "answer", sdp: j.sdp }); return; }
       }
-      if (my === gen) { setState("O Estúdio não respondeu. Está aberto no PC?", "err"); retryT = setTimeout(connect, 5000); }
+      if (my === gen) { setState("O VYRON no PC não respondeu. Ele está aberto?", "err"); retryT = setTimeout(connect, 5000); }
     } catch (e) {
       if (my !== gen) return;
-      if (e.expired) { fail("Este código venceu. Gere outro QR Code no Estúdio."); stopAll(true); return; }
+      if (e.expired) { fail("Este código venceu. Gere outro QR Code no VYRON."); stopAll(true); return; }
       setState("Sem conexão. Tentando de novo…", "wait");
       retryT = setTimeout(connect, 4000);
     }
@@ -163,7 +163,7 @@
     if (m.cmd === "flip") flip();
     else if (m.cmd === "torch") torch(!!m.on);
     else if (m.cmd === "quality" && (m.q === "720" || m.q === "1080")) { $("quality").value = m.q; setQuality(m.q); }
-    else if (m.cmd === "bye") { stopAll(false); setState("O Estúdio desligou a câmera do celular", ""); }
+    else if (m.cmd === "bye") { stopAll(false); setState("O PC desligou a câmera do celular", ""); }
   }
 
   async function flip() {
@@ -192,7 +192,7 @@
     $("intro").classList.remove("hide");
     $("go").textContent = "Ligar de novo";
     $("go").classList.toggle("hide", !!expired);
-    if (expired) { try { sessionStorage.removeItem("vyron-cam"); } catch (e) {} $("introMsg").textContent = "Este código venceu. No Estúdio, escolha \"Câmera do celular\" de novo para gerar outro QR Code."; }
+    if (expired) { try { sessionStorage.removeItem("vyron-cam"); } catch (e) {} $("introMsg").textContent = "Este código venceu. No VYRON, clique em \"Novo QR Code\" para gerar outro."; }
   }
 
   $("go").onclick = async () => {

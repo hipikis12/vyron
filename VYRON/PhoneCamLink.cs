@@ -4,11 +4,11 @@ using QRCoder;
 namespace Vyron;
 
 /// <summary>
-/// v6.30 — Câmera do celular no Estúdio. Cria o pareamento no servidor, faz o QR Code (https://…/cam/#id.chave) e
+/// v6.30 — Câmera do celular (Estúdio; v6.31: também nas salas e chamadas). Cria o pareamento no servidor, faz o QR Code (https://…/cam/#id.chave) e
 /// repassa a oferta do celular para a página e a resposta da página para o servidor. A imagem vai direto do celular
 /// para a página do Estúdio pelo WebRTC (ou pelo TURN do VYRON); aqui só passam esses dois textos.
 /// </summary>
-internal sealed class StudioPhone : IDisposable
+internal sealed class PhoneCamLink : IDisposable
 {
     readonly Action<object> _post;
     readonly ApiClient _api = new();
@@ -16,7 +16,7 @@ internal sealed class StudioPhone : IDisposable
     string? _id;
     volatile bool _connected;
 
-    public StudioPhone(Action<object> post) => _post = post;
+    public PhoneCamLink(Action<object> post) => _post = post;
 
     public async Task StartAsync()
     {

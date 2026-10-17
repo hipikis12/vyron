@@ -8,7 +8,7 @@ namespace Vyron;
 /// "Assistir transmissão", anel verde em quem está falando e controles redondos embaixo.
 /// Também roda sozinha (modo de teste com SDKAppID/SecretKey) e como chamada de DM.
 /// </summary>
-public sealed class MainForm : Form, ICallSurface, IServerRoom
+public sealed partial class MainForm : Form, ICallSurface, IServerRoom, IPhoneCamTarget
 {
     private ITRTCCloud? _trtc;   // v3.8: instância única do app (TrtcEngine)
     private readonly VoiceSession? _voiceSession;
@@ -578,6 +578,7 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
     private void ToggleCamera()
     {
         if (_trtc == null || !_inRoom || _localTile == null) return;
+        if (_phoneCam) { StopPhoneIfOn(); return; }   // v6.31: a câmera ligada é a do celular
         if (BlockMedia && !_cameraOn) { ModernDialog.ShowInfo(this, "Sala Ausente", "Na sala Ausente não dá para ligar a câmera."); return; }
         if (!_cameraOn && PlanBlocks("camera")) return;   // v6.0
         if (!_cameraOn && !CameraProbe.HasCamera()) { btnCam.Enabled = false; ModernDialog.ShowInfo(this, "Câmera", "Nenhuma câmera foi encontrada neste computador. Conecte uma câmera e tente de novo."); return; }
@@ -1008,7 +1009,11 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
         ModernTheme.Item(m, _stage.FocusedTile == tile && _stage.Theater ? "Voltar para a grade" : "Ocupar todo o espaço (duplo clique)", (_, _) => _stage.ToggleTheater(tile));   // v5.7.2
         if (tile.IsLocal)
         {
-            if (!tile.IsScreenShare) ModernTheme.Item(m, _cameraOn ? "Desligar câmera" : "Ligar câmera", (_, _) => ToggleCamera());
+            if (!tile.IsScreenShare)
+            {
+                ModernTheme.Item(m, _cameraOn ? "Desligar câmera" : "Ligar câmera", (_, _) => ToggleCamera());
+                if (!_phoneCam) ModernTheme.Item(m, "Usar o celular como câmera", (_, _) => PhoneCamDialog.Open(this, this));   // v6.31
+            }
             else
             {
                 // v5.6: qualidade da transmissão sem parar de compartilhar
@@ -1238,6 +1243,7 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
     private void ResetRoomUi()
     {
         bool hadMedia = _cameraOn || _screenOn;
+        ClosePhone();   // v6.31
         StopSystemAudio();
         StopScreenAudioLink();   // v5.2
         _inRoom = false; _speakTimer.Stop(); _foreignTimer.Stop();
@@ -1271,6 +1277,7 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
         AppSettings.Changed -= OnSettingsChanged; _speakTimer.Stop(); _pttTimer.Stop(); _foreignTimer.Stop();
         StopScreenAudioLink();   // v5.2
         bool hadMedia = _cameraOn || _screenOn;
+        try { ClosePhone(); } catch { }   // v6.31
         _cameraOn = _screenOn = false;
         foreach (var v in _viewers.Values.ToArray()) { try { if (!v.IsDisposed) v.Close(); } catch { } }
         ClosePip(false);   // v5.8.1
