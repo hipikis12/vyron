@@ -71,6 +71,15 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 #ffmpegBox{display:none;background:var(--rail);border-radius:10px;padding:12px;margin-top:10px;font-size:13px;line-height:1.45}
 #ffBar{height:6px;background:var(--panel);border-radius:3px;overflow:hidden;margin-top:8px;display:none}#ffBar i{display:block;height:100%;width:0;background:var(--accent)}
 #liveBadge{position:absolute;right:12px;top:44px;background:var(--red);color:#fff;font-size:12px;font-weight:700;padding:3px 9px;border-radius:6px;display:none}
+.part{display:flex;align-items:center;gap:6px;background:var(--rail);border-radius:6px;padding:6px 8px;margin-top:6px;cursor:pointer;border:1px solid transparent}
+.part.on{border-color:var(--accent)} .part .nm{flex:1;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .part small{color:var(--muted);font-size:11px}
+.part button{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:14px;padding:2px 4px;border-radius:4px} .part button:hover{background:var(--hover);color:var(--text)}
+.cap{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-top:4px} .cap span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#cropBox{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;align-items:center;justify-content:center;z-index:8}
+#cropBox.on{display:flex}
+.cropIn{background:var(--panel);border-radius:12px;padding:16px;width:min(1100px,94vw);display:flex;flex-direction:column;gap:10px}
+#cropWrap{background:#000;border-radius:8px;overflow:hidden;display:flex;justify-content:center}
+#cropCv{max-width:100%;max-height:62vh;cursor:crosshair}
 #toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);background:var(--panel);color:var(--text);padding:9px 15px;border-radius:8px;font-size:13px;display:none;box-shadow:0 6px 20px rgba(0,0,0,.45);max-width:70%;text-align:center;z-index:9}
 /* só o vídeo (para transmitir a janela na sala ou num programa de live) */
 body.present #side,body.present #controls,body.present #hint{display:none}
@@ -85,7 +94,7 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <div id="viewWrap">
       <canvas id="out" width="1920" height="1080"></canvas>
       <canvas id="ui" width="1920" height="1080"></canvas>
-      <div id="hint">Arraste a câmera para mover • puxe o canto para mudar o tamanho</div>
+      <div id="hint">Arraste a câmera ou os pedaços para mover • puxe o canto para mudar o tamanho</div>
       <div id="recBadge"><i></i><span id="recBadgeT">00:00</span></div>
       <div id="liveBadge">● AO VIVO <span id="liveBadgeT"></span></div>
       <button class="btn sm" id="exitPresent">Mostrar os controles (Esc)</button>
@@ -95,6 +104,7 @@ body.present #viewWrap:hover #exitPresent{display:block}
         <button data-scene="both" title="Atalho: 1 (ou Ctrl+Shift+1 de qualquer programa)">Tela + câmera</button>
         <button data-scene="screen" title="Atalho: 2">Só a tela</button>
         <button data-scene="cam" title="Atalho: 3">Só a câmera</button>
+        <button data-scene="parts" title="Atalho: 4 — junte pedaços de telas e janelas">Pedaços</button>
       </div>
       <div class="seg" id="corners" title="Canto da câmera">
         <button data-corner="tl">↖</button><button data-corner="tr">↗</button><button data-corner="bl">↙</button><button data-corner="br">↘</button>
@@ -111,7 +121,19 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <h3>Imagem</h3>
     <button class="btn wide" id="pickScreen">🖥️ Escolher tela ou janela</button>
     <div class="src" id="screenLabel">Nenhuma tela escolhida</div>
-    <label class="l">Câmera</label>
+    <label class="l">Zoom que segue o mouse <span style="color:var(--muted)">(Ctrl+Shift+Z)</span></label>
+    <select id="zoomSel"><option value="0">Desligado</option><option value="1.5">1,5×</option><option value="2">2×</option><option value="3">3×</option></select>
+
+    <h3>Pedaços da tela</h3>
+    <div id="caps"></div>
+    <button class="btn sm" id="addCap" style="margin-top:6px">＋ Outra tela ou janela</button>
+    <button class="btn pri wide" id="addPart" style="margin-top:8px">＋ Pedaço da tela</button>
+    <div id="parts"></div>
+    <label class="l">Arrumar os pedaços</label>
+    <div class="seg" id="layouts"><button data-l="side">Lado a lado</button><button data-l="big">Grande + pequenos</button><button data-l="grid">Grade</button></div>
+
+    <h3>Câmera</h3>
+    <label class="l">Qual câmera</label>
     <select id="camSel"><option value="">Sem câmera</option></select>
     <label class="chk"><input type="checkbox" id="mirror"> Espelhar a câmera</label>
     <label class="chk"><input type="checkbox" id="border"> Borda na câmera</label>
@@ -198,6 +220,12 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <div class="keys">De qualquer programa: <b>Ctrl+Shift+R</b> grava/para • <b>Ctrl+Shift+P</b> pausa • <b>Ctrl+Shift+L</b> ao vivo • <b>Ctrl+Shift+1/2/3</b> trocam a cena.</div>
   </div>
 </div>
+<div id="cropBox"><div class="cropIn">
+  <div class="row" style="justify-content:space-between"><b id="cropTitle">Marque o pedaço da tela</b><select id="cropSrc" style="width:auto"></select></div>
+  <div class="src">Arraste por cima da imagem para marcar só a parte que você quer mostrar.</div>
+  <div id="cropWrap"><canvas id="cropCv" width="1280" height="720"></canvas></div>
+  <div class="row"><input type="text" id="cropName" maxlength="30" placeholder="Nome (ex.: Chat, Código, Mapa)" style="flex:1;width:auto"><button class="btn pri" id="cropOk">Usar este pedaço</button><button class="btn" id="cropCancel">Cancelar</button></div>
+</div></div>
 <div id="toast"></div>
 <script>
 "use strict";
@@ -205,7 +233,7 @@ const $ = id => document.getElementById(id);
 const post = m => { try { chrome.webview.postMessage(m); } catch (e) {} };
 const toast = (t, ms) => { const el = $("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = "none", ms || 4000); };
 const Q = { "720p30": { w: 1280, h: 720, fps: 30, kbps: 5000 }, "1080p30": { w: 1920, h: 1080, fps: 30, kbps: 8000 }, "1080p60": { w: 1920, h: 1080, fps: 60, kbps: 12000 } };
-let cfg = { camBg: "none", logoCorner: "tr", logoSize: 12, logoAlpha: 85, splitAudio: false, quality: "1080p30", scene: "both", cam: { x: 0.77, y: 0.68, w: 0.2 }, shape: "circle", mirror: true, border: true, camId: "", micId: "", micGain: 100, pcGain: 100, pcMode: "captured", noise: true, text: "", textOn: false };
+let cfg = { layers: [], layout: "side", zoom: 0, zoomLast: 2, camBg: "none", logoCorner: "tr", logoSize: 12, logoAlpha: 85, splitAudio: false, quality: "1080p30", scene: "both", cam: { x: 0.77, y: 0.68, w: 0.2 }, shape: "circle", mirror: true, border: true, camId: "", micId: "", micGain: 100, pcGain: 100, pcMode: "captured", noise: true, text: "", textOn: false };
 const st = { screen: null, cam: null, screenEl: null, camEl: null, screenTrack: null, camTrack: null, micStream: null, screenInfo: null, rec: null, recStart: 0, recPausedAt: 0, recPausedTotal: 0, recBytes: 0, chunkQ: Promise.resolve(), opened: null, drag: null, hover: false };
 const out = $("out"), ctx = out.getContext("2d", { alpha: false }), ui = $("ui"), uctx = ui.getContext("2d");
 const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#e5222e";
@@ -221,6 +249,7 @@ function applyCfgUi() {
   $("micGain").value = cfg.micGain; $("pcGain").value = cfg.pcGain; $("pcMode").value = cfg.pcMode;
   $("textIn").value = cfg.text; $("textOn").checked = cfg.textOn; $("quality").value = cfg.quality;
   $("pcProg").style.display = cfg.pcMode === "program" ? "" : "none";
+  $("zoomSel").value = String(cfg.zoom || 0);
   $("camBg").value = cfg.camBg || "none"; $("logoSize").value = cfg.logoSize; $("logoAlpha").value = cfg.logoAlpha; $("splitAudio").checked = !!cfg.splitAudio;
   document.querySelectorAll("#logoCorner button").forEach(b => b.classList.toggle("on", b.dataset.c === cfg.logoCorner));
 }
@@ -274,16 +303,57 @@ function drawCover(c, im, r, mirror) {
   else c.drawImage(im.src, r.x + (r.w - w) / 2, r.y + (r.h - h) / 2, w, h);
   c.restore();
 }
+// ── v6.29: pedaços da tela (camadas) e zoom que segue o mouse ──
+const SLOT_NAMES = { screen: "Tela principal", cap1: "Captura 2", cap2: "Captura 3" };
+st.cur = { x: 0.5, y: 0.5, ok: false }; st.zc = { x: 0.5, y: 0.5 }; st.zl = 1; st.capLabels = {}; st.sel = null; st.hoverIt = null;
+function layerRect(L, W, H) {
+  const im = img(L.src);
+  const cw = (im ? im.w : 1920) * L.crop.w, ch = (im ? im.h : 1080) * L.crop.h;
+  const w = L.rect.w * W, h = w * ch / Math.max(1, cw);
+  const x = Math.max(-w + 40, Math.min(W - 40, L.rect.x * W)), y = Math.max(-h + 40, Math.min(H - 40, L.rect.y * H));
+  return { x, y, w, h };
+}
+function drawScreen(scr, W, H) {
+  let sx = 0, sy = 0, sw = scr.w, sh = scr.h;
+  const want = cfg.zoom > 1 ? cfg.zoom : 1;
+  st.zl += (want - st.zl) * 0.12;
+  if (st.cur.ok) { st.zc.x += (st.cur.x - st.zc.x) * 0.12; st.zc.y += (st.cur.y - st.zc.y) * 0.12; }
+  if (st.zl > 1.01) {
+    sw = scr.w / st.zl; sh = scr.h / st.zl;
+    sx = Math.max(0, Math.min(scr.w - sw, st.zc.x * scr.w - sw / 2));
+    sy = Math.max(0, Math.min(scr.h - sh, st.zc.y * scr.h - sh / 2));
+  }
+  const k = Math.min(W / sw, H / sh), w = sw * k, h = sh * k;
+  ctx.drawImage(scr.src, sx, sy, sw, sh, (W - w) / 2, (H - h) / 2, w, h);
+}
+function drawParts(W, H) {
+  const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, "#0c0d11"); g.addColorStop(1, "#1b1c24");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  if (!cfg.layers.length) {
+    ctx.fillStyle = "#6d6f78"; ctx.font = `600 ${H * 0.032}px Segoe UI`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("Adicione pedaços da tela em \"＋ Pedaço da tela\"", W / 2, H / 2); return;
+  }
+  const rad = W * 0.006;
+  for (const L of cfg.layers) {
+    const im = img(L.src), r = layerRect(L, W, H);
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.55)"; ctx.shadowBlur = W * 0.012; ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, rad); ctx.fillStyle = "#000"; ctx.fill(); ctx.restore();
+    ctx.save(); ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, rad); ctx.clip();
+    if (im) ctx.drawImage(im.src, L.crop.x * im.w, L.crop.y * im.h, L.crop.w * im.w, L.crop.h * im.h, r.x, r.y, r.w, r.h);
+    else { ctx.fillStyle = "#6d6f78"; ctx.font = `600 ${Math.max(14, r.h * 0.07)}px Segoe UI`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText((SLOT_NAMES[L.src] || "") + ": escolha a captura de novo", r.x + r.w / 2, r.y + r.h / 2); }
+    ctx.restore();
+  }
+}
 function draw() {
   const W = out.width, H = out.height;
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
   const scr = img("screen"), cam = camImage();
-  if (cfg.scene !== "cam") {
-    if (scr) { const s = Math.min(W / scr.w, H / scr.h), w = scr.w * s, h = scr.h * s; ctx.drawImage(scr.src, (W - w) / 2, (H - h) / 2, w, h); }
-    else { ctx.fillStyle = "#16171b"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#6d6f78"; ctx.font = `600 ${H * 0.035}px Segoe UI`; ctx.textAlign = "center"; ctx.fillText("Escolha uma tela ou janela", W / 2, H / 2); }
+  if (cfg.scene === "parts") drawParts(W, H);
+  else if (cfg.scene !== "cam") {
+    if (scr) drawScreen(scr, W, H);
+    else { ctx.fillStyle = "#16171b"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#6d6f78"; ctx.font = `600 ${H * 0.035}px Segoe UI`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("Escolha uma tela ou janela", W / 2, H / 2); }
   }
   if (cam && cfg.scene === "cam") drawCover(ctx, cam, { x: 0, y: 0, w: W, h: H }, cfg.mirror);
-  else if (cam && cfg.scene === "both") {
+  else if (cam && (cfg.scene === "both" || cfg.scene === "parts")) {
     const r = camRect(W, H);
     ctx.save(); shapePath(ctx, r); ctx.clip(); drawCover(ctx, cam, r, cfg.mirror); ctx.restore();
     if (cfg.border) { ctx.save(); shapePath(ctx, r); ctx.lineWidth = Math.max(3, W * 0.003); ctx.strokeStyle = accent; ctx.stroke(); ctx.restore(); }
@@ -307,15 +377,42 @@ function draw() {
   }
   drawUi();
 }
+/** O que dá para arrastar na prévia (o de cima primeiro): a câmera e, na cena "Pedaços", cada pedaço. */
+function items(W, H) {
+  const list = [];
+  if (img("cam") && (cfg.scene === "both" || cfg.scene === "parts")) list.push({ kind: "cam", r: camRect(W, H) });
+  if (cfg.scene === "parts") for (let i = cfg.layers.length - 1; i >= 0; i--) list.push({ kind: "layer", L: cfg.layers[i], r: layerRect(cfg.layers[i], W, H) });
+  return list;
+}
+function hit(p, W, H) {
+  const k = Math.max(26, W * 0.02);
+  for (const it of items(W, H)) {
+    const r = it.r;
+    if (p.x >= r.x + r.w - k && p.x <= r.x + r.w + k / 2 && p.y >= r.y + r.h - k && p.y <= r.y + r.h + k / 2) return { it, corner: true };
+    if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) return { it, corner: false };
+  }
+  return null;
+}
 function drawUi() {
   const W = ui.width, H = ui.height;
   uctx.clearRect(0, 0, W, H);
-  if (cfg.scene !== "both" || !img("cam") || document.body.classList.contains("present")) return;
-  if (!st.hover && !st.drag) return;
-  const r = camRect(W, H);
-  uctx.save(); uctx.setLineDash([12, 8]); uctx.lineWidth = 3; uctx.strokeStyle = "rgba(255,255,255,.85)"; uctx.strokeRect(r.x - 4, r.y - 4, r.w + 8, r.h + 8); uctx.restore();
-  const k = Math.max(22, W * 0.016);
-  uctx.fillStyle = "#fff"; uctx.fillRect(r.x + r.w - k / 2, r.y + r.h - k / 2, k, k);
+  if (document.body.classList.contains("present")) return;
+  const show = st.drag ? st.drag.it : st.hoverIt;
+  const marks = [];
+  if (cfg.scene === "parts" && st.sel && cfg.layers.includes(st.sel)) marks.push({ kind: "layer", L: st.sel, dim: true });
+  if (show && (show.kind === "cam" ? (img("cam") && (cfg.scene === "both" || cfg.scene === "parts")) : cfg.scene === "parts")) marks.push(show);
+  for (const it of marks) {
+    const r = it.kind === "cam" ? camRect(W, H) : layerRect(it.L, W, H);
+    uctx.save(); uctx.setLineDash([12, 8]); uctx.lineWidth = 3; uctx.strokeStyle = it.dim ? "rgba(255,255,255,.45)" : "rgba(255,255,255,.9)"; uctx.strokeRect(r.x - 4, r.y - 4, r.w + 8, r.h + 8); uctx.restore();
+    const k = Math.max(22, W * 0.016);
+    uctx.fillStyle = "#fff"; uctx.fillRect(r.x + r.w - k / 2, r.y + r.h - k / 2, k, k);
+    if (it.kind === "layer") {
+      const fs = Math.max(16, W * 0.011), t = it.L.name || "Pedaço";
+      uctx.font = `600 ${fs}px Segoe UI`; const tw = uctx.measureText(t).width;
+      uctx.fillStyle = "rgba(0,0,0,.75)"; uctx.fillRect(r.x, r.y - fs * 1.7, tw + 16, fs * 1.5);
+      uctx.fillStyle = "#fff"; uctx.textBaseline = "middle"; uctx.textAlign = "left"; uctx.fillText(t, r.x + 8, r.y - fs * 0.95);
+    }
+  }
 }
 
 // relógio num Worker: continua batendo com a janela atrás de outras
@@ -335,24 +432,33 @@ function setupOutput() {
 // ── mover / redimensionar a câmera na prévia ───────────────
 function toCanvas(e) { const b = ui.getBoundingClientRect(); return { x: (e.clientX - b.left) / b.width * ui.width, y: (e.clientY - b.top) / b.height * ui.height }; }
 ui.addEventListener("mousedown", e => {
-  if (cfg.scene !== "both" || !img("cam")) return;
-  const p = toCanvas(e), r = camRect(ui.width, ui.height), k = Math.max(26, ui.width * 0.02);
-  if (p.x >= r.x + r.w - k && p.x <= r.x + r.w + k / 2 && p.y >= r.y + r.h - k && p.y <= r.y + r.h + k / 2) st.drag = { mode: "size", x0: p.x, w0: r.w, r };
-  else if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) st.drag = { mode: "move", dx: p.x - r.x, dy: p.y - r.y };
+  const p = toCanvas(e), h = hit(p, ui.width, ui.height);
+  if (!h) { if (cfg.scene === "parts" && st.sel) { st.sel = null; renderParts(); } return; }
+  const r = h.it.r;
+  if (h.it.kind === "layer") { st.sel = h.it.L; renderParts(); }
+  st.drag = h.corner ? { it: h.it, mode: "size", x0: p.x, w0: r.w } : { it: h.it, mode: "move", dx: p.x - r.x, dy: p.y - r.y };
 });
 window.addEventListener("mousemove", e => {
   const p = toCanvas(e), W = ui.width, H = ui.height;
   if (st.drag) {
-    if (st.drag.mode === "move") { cfg.cam.x = Math.max(0, Math.min(1, (p.x - st.drag.dx) / W)); cfg.cam.y = Math.max(0, Math.min(1, (p.y - st.drag.dy) / H)); }
-    else { const w = Math.max(W * 0.08, Math.min(W * 0.6, st.drag.w0 + (p.x - st.drag.x0))); cfg.cam.w = w / W; }
-    applyCfgUi(); return;
+    const d = st.drag;
+    if (d.it.kind === "cam") {
+      if (d.mode === "move") { cfg.cam.x = Math.max(0, Math.min(1, (p.x - d.dx) / W)); cfg.cam.y = Math.max(0, Math.min(1, (p.y - d.dy) / H)); }
+      else { const w = Math.max(W * 0.08, Math.min(W * 0.6, d.w0 + (p.x - d.x0))); cfg.cam.w = w / W; }
+      applyCfgUi();
+    } else {
+      const L = d.it.L;
+      if (d.mode === "move") { L.rect.x = (p.x - d.dx) / W; L.rect.y = (p.y - d.dy) / H; }
+      else L.rect.w = Math.max(0.06, Math.min(1.2, (d.w0 + (p.x - d.x0)) / W));
+    }
+    return;
   }
-  const r = camRect(W, H), inside = p.x >= r.x - 10 && p.x <= r.x + r.w + 10 && p.y >= r.y - 10 && p.y <= r.y + r.h + 10;
-  st.hover = inside && cfg.scene === "both";
-  const k = Math.max(26, W * 0.02), corner = p.x >= r.x + r.w - k && p.y >= r.y + r.h - k && inside;
-  ui.style.cursor = !st.hover ? "default" : corner ? "nwse-resize" : "move";
+  const h = e.target === ui ? hit(p, W, H) : null;
+  st.hoverIt = h ? h.it : null;
+  ui.style.cursor = !h ? "default" : h.corner ? "nwse-resize" : "move";
 });
 window.addEventListener("mouseup", () => { if (st.drag) { st.drag = null; save(); } });
+ui.addEventListener("mouseleave", () => { if (!st.drag) st.hoverIt = null; });
 
 document.querySelectorAll("#scenes button").forEach(b => b.onclick = () => setScene(b.dataset.scene));
 function setScene(s) { cfg.scene = s; applyCfgUi(); save(); }
@@ -393,6 +499,7 @@ $("pickScreen").onclick = async () => {
   $("screenLabel").textContent = (st.screenInfo.surface === "window" ? "Janela: " : "Tela: ") + (t.label || "capturando");
   t.onended = () => { if (st.screenTrack === t) { stopSlot("screen"); $("screenLabel").textContent = "A captura parou (a janela foi fechada?)"; } };
   if (cfg.pcMode === "captured") pcAudio();
+  st.capLabels.screen = t.label || "tela"; renderParts(); syncCursor();
 };
 
 // ── câmera e microfone ─────────────────────────────────────
@@ -588,7 +695,7 @@ $("shareBtn").onclick = () => post({ type: "shareRoom" });
 window.addEventListener("keydown", e => {
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
   if (e.key === "Escape") present(false);
-  else if (e.key === "1") setScene("both"); else if (e.key === "2") setScene("screen"); else if (e.key === "3") setScene("cam");
+  else if (e.key === "1") setScene("both"); else if (e.key === "2") setScene("screen"); else if (e.key === "3") setScene("cam"); else if (e.key === "4") setScene("parts");
 });
 
 
@@ -668,6 +775,130 @@ document.querySelectorAll("#logoCorner button").forEach(b => b.onclick = () => {
 $("logoSize").oninput = e => { cfg.logoSize = +e.target.value; save(); };
 $("logoAlpha").oninput = e => { cfg.logoAlpha = +e.target.value; save(); };
 $("splitAudio").onchange = e => { if (st.rec) { e.target.checked = cfg.splitAudio; toast("Pare a gravação para mudar isso."); return; } cfg.splitAudio = e.target.checked; save(); };
+// ── v6.29: capturas extras, pedaços e zoom ─────────────────
+function escP(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function slotLabel(slot) { return st.capLabels[slot] || ""; }
+function renderCaps() {
+  const caps = ["cap1", "cap2"].filter(sl => st[sl + "Track"]);
+  $("caps").innerHTML = caps.map(sl => '<div class="cap"><span>' + escP(SLOT_NAMES[sl]) + ": " + escP(st.capLabels[sl] || "") + '</span><button class="btn sm" data-rm="' + sl + '">✕</button></div>').join("");
+  $("addCap").disabled = caps.length >= 2;
+}
+$("caps").addEventListener("click", e => { const sl = e.target.dataset && e.target.dataset.rm; if (!sl) return; stopSlot(sl); delete st.capLabels[sl]; renderCaps(); renderParts(); });
+async function captureInto(slot) {
+  const q = Q[cfg.quality];
+  let media;
+  try { media = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: q.fps, width: { max: 3840 }, height: { max: 2160 } }, audio: false }); }
+  catch (e) { if (e && e.name !== "NotAllowedError") toast("Não deu para capturar: " + e.message); return false; }
+  const t = media.getVideoTracks()[0];
+  frameSource(t, slot);
+  st.capLabels[slot] = t.label || "captura";
+  t.onended = () => { if (st[slot + "Track"] === t) { stopSlot(slot); delete st.capLabels[slot]; renderCaps(); renderParts(); } };
+  renderCaps(); renderParts();
+  return true;
+}
+$("addCap").onclick = async () => { const free = ["cap1", "cap2"].find(sl => !st[sl + "Track"]); if (free) await captureInto(free); };
+function renderParts() {
+  $("parts").innerHTML = cfg.layers.map((L, i) => '<div class="part' + (st.sel === L ? " on" : "") + '" data-i="' + i + '"><span class="nm">' + escP(L.name || "Pedaço " + (i + 1)) + "<br><small>" + escP(SLOT_NAMES[L.src] || "") + (img(L.src) || st[L.src + "Track"] ? "" : " • escolha a captura") + '</small></span><button data-a="up" title="Para a frente">⤒</button><button data-a="edit" title="Mudar o recorte">✎</button><button data-a="del" title="Tirar">✕</button></div>').join("");
+}
+$("parts").addEventListener("click", e => {
+  const row = e.target.closest(".part"); if (!row) return;
+  const i = +row.dataset.i, L = cfg.layers[i]; if (!L) return;
+  const a = e.target.dataset && e.target.dataset.a;
+  if (a === "del") { cfg.layers.splice(i, 1); if (st.sel === L) st.sel = null; }
+  else if (a === "up") { cfg.layers.splice(i, 1); cfg.layers.push(L); }
+  else if (a === "edit") { openCrop(L); return; }
+  else { st.sel = L; if (cfg.scene !== "parts") setScene("parts"); }
+  renderParts(); save();
+});
+
+// editor do recorte
+let crop = null;
+function cropSources() { return ["screen", "cap1", "cap2"].filter(sl => img(sl)); }
+function openCrop(editing) {
+  const srcs = cropSources();
+  if (!srcs.length) { toast("Escolha uma tela ou janela primeiro (em \"Escolher tela ou janela\")."); return; }
+  const src = editing && srcs.includes(editing.src) ? editing.src : srcs[0];
+  crop = { editing, src, r: editing ? Object.assign({}, editing.crop) : null, drag: null, timer: 0 };
+  $("cropSrc").innerHTML = srcs.map(sl => '<option value="' + sl + '"' + (sl === src ? " selected" : "") + ">" + escP(SLOT_NAMES[sl] + ": " + (slotLabel(sl) || "")) + "</option>").join("");
+  $("cropName").value = editing ? (editing.name || "") : "";
+  $("cropTitle").textContent = editing ? "Mudar o recorte" : "Marque o pedaço da tela";
+  $("cropBox").classList.add("on");
+  crop.timer = setInterval(drawCrop, 120); drawCrop();
+}
+function closeCrop() { if (crop) clearInterval(crop.timer); crop = null; $("cropBox").classList.remove("on"); }
+function drawCrop() {
+  if (!crop) return;
+  const cv = $("cropCv"), c = cv.getContext("2d"), im = img(crop.src);
+  if (im) { const h = Math.max(1, Math.round(1280 * im.h / im.w)); if (cv.height !== h) cv.height = h; c.drawImage(im.src, 0, 0, cv.width, cv.height); }
+  else { c.fillStyle = "#111"; c.fillRect(0, 0, cv.width, cv.height); }
+  const r = crop.r; if (!r) return;
+  const W = cv.width, H = cv.height;
+  c.save(); c.fillStyle = "rgba(0,0,0,.55)"; c.beginPath(); c.rect(0, 0, W, H); c.rect(r.x * W, r.y * H, r.w * W, r.h * H); c.fill("evenodd"); c.restore();
+  c.save(); c.strokeStyle = accent; c.lineWidth = 3; c.strokeRect(r.x * W, r.y * H, r.w * W, r.h * H); c.restore();
+}
+function cropPt(e) { const cv = $("cropCv"), b = cv.getBoundingClientRect(); return { x: Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)), y: Math.max(0, Math.min(1, (e.clientY - b.top) / b.height)) }; }
+$("cropCv").addEventListener("mousedown", e => { if (!crop) return; const p = cropPt(e); crop.drag = p; crop.r = { x: p.x, y: p.y, w: 0, h: 0 }; drawCrop(); });
+window.addEventListener("mousemove", e => {
+  if (!crop || !crop.drag) return;
+  const p = cropPt(e), a = crop.drag;
+  crop.r = { x: Math.min(a.x, p.x), y: Math.min(a.y, p.y), w: Math.abs(p.x - a.x), h: Math.abs(p.y - a.y) }; drawCrop();
+});
+window.addEventListener("mouseup", () => { if (crop) crop.drag = null; });
+$("cropSrc").onchange = e => { if (crop) { crop.src = e.target.value; drawCrop(); } };
+$("cropCancel").onclick = closeCrop;
+$("cropOk").onclick = () => {
+  if (!crop) return;
+  const r = crop.r;
+  if (!r || r.w < 0.03 || r.h < 0.03) { toast("Arraste por cima da imagem para marcar o pedaço."); return; }
+  const name = $("cropName").value.trim();
+  if (crop.editing) { Object.assign(crop.editing, { src: crop.src, crop: r, name: name || crop.editing.name }); st.sel = crop.editing; }
+  else {
+    if (cfg.layers.length >= 6) { toast("No máximo 6 pedaços."); return; }
+    const L = { src: crop.src, crop: r, name: name || "Pedaço " + (cfg.layers.length + 1), rect: { x: 0.05, y: 0.08, w: 0.4 } };
+    cfg.layers.push(L); st.sel = L;
+    arrange(cfg.layout || "side");
+  }
+  closeCrop(); renderParts(); save();
+  if (cfg.scene !== "parts") setScene("parts");
+};
+$("addPart").onclick = () => openCrop(null);
+
+/** Arruma os pedaços em caixas (cada um cabe inteiro na sua caixa, sem esticar). */
+function arrange(kind) {
+  cfg.layout = kind;
+  const n = cfg.layers.length; if (!n) return;
+  const W = out.width, H = out.height, m = 0.03, my = m * 16 / 9;
+  const boxes = [];
+  if (kind === "big" && n > 1) {
+    boxes.push({ x: m, y: my, w: 0.66 - m * 1.5, h: 1 - 2 * my });
+    const k = n - 1, bh = (1 - my * (k + 1)) / k;
+    for (let i = 0; i < k; i++) boxes.push({ x: 0.66 + m * 0.5, y: my + i * (bh + my), w: 0.34 - m * 1.5, h: bh });
+  } else if (kind === "grid") {
+    const cols = n <= 1 ? 1 : n <= 4 ? 2 : 3, rows = Math.ceil(n / cols);
+    const bw = (1 - m * (cols + 1)) / cols, bh = (1 - my * (rows + 1)) / rows;
+    for (let i = 0; i < n; i++) boxes.push({ x: m + (i % cols) * (bw + m), y: my + Math.floor(i / cols) * (bh + my), w: bw, h: bh });
+  } else {
+    const bw = (1 - m * (n + 1)) / n;
+    for (let i = 0; i < n; i++) boxes.push({ x: m + i * (bw + m), y: my, w: bw, h: 1 - 2 * my });
+  }
+  cfg.layers.forEach((L, i) => {
+    const b = boxes[i], im = img(L.src);
+    const aspect = ((im ? im.w : 1920) * L.crop.w) / Math.max(1, (im ? im.h : 1080) * L.crop.h);   // largura/altura do pedaço
+    let w = b.w * W, h = w / aspect;
+    if (h > b.h * H) { h = b.h * H; w = h * aspect; }
+    L.rect = { x: (b.x * W + (b.w * W - w) / 2) / W, y: (b.y * H + (b.h * H - h) / 2) / H, w: w / W };
+  });
+}
+document.querySelectorAll("#layouts button").forEach(b => b.onclick = () => { arrange(b.dataset.l); save(); if (cfg.scene !== "parts") setScene("parts"); });
+
+// zoom que segue o mouse (o VYRON manda onde o mouse está, dentro da tela/janela capturada)
+function syncCursor() {
+  if (cfg.zoom > 1 && st.screenInfo) post(Object.assign({ type: "trackCursor", on: true }, st.screenInfo));
+  else post({ type: "trackCursor", on: false });
+}
+function setZoom(z) { cfg.zoom = z; if (z > 1) cfg.zoomLast = z; applyCfgUi(); save(); syncCursor(); }
+$("zoomSel").onchange = e => setZoom(+e.target.value);
+
 // ── v6.27: ao vivo ─────────────────────────────────────────
 let dests = [], live = null, liveStart = 0, liveQ = Promise.resolve(), liveWantStart = false;
 function escH(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
@@ -790,7 +1021,9 @@ chrome.webview.addEventListener("message", async e => {
       if (cfg.liveKbps) $("liveQ").value = String(cfg.liveKbps); else $("liveQ").value = "4500";
       updateLiveUp();
       if (!m.pcAudio) { $("pcMode").value = "off"; cfg.pcMode = "off"; $("pcMode").disabled = true; $("pcMode").title = "Precisa do Windows 10 versão 2004 ou mais novo."; }
-      applyCfgUi(); setupOutput();
+      if (!Array.isArray(cfg.layers)) cfg.layers = [];
+      cfg.layers = cfg.layers.filter(L => L && L.crop && L.rect && ["screen", "cap1", "cap2"].includes(L.src)).slice(0, 6);
+      applyCfgUi(); setupOutput(); renderParts(); renderCaps();
       try { const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); s.getTracks().forEach(t => t.stop()); } catch (err) {}
       await listDevices();
       await ensureAudio(); await startMic(); await startCam();
@@ -800,6 +1033,7 @@ chrome.webview.addEventListener("message", async e => {
     case "programs":
       $("pcProg").innerHTML = '<option value="">Escolha o programa…</option>' + (m.items || []).map(p => '<option value="' + p.hwnd + '">' + String(p.title).replace(/</g, "&lt;") + "</option>").join("");
       break;
+    case "cursor": st.cur = { x: m.x, y: m.y, ok: !!m.inside }; break;
     case "blurReady": if (blurReady) { blurReady(!!m.ok); blurReady = null; } break;
     case "recOpened": if (st.openedRes) st.openedRes(!!m.ok); if (!m.ok) toast(m.error || "Não deu para criar o arquivo."); break;
     case "recSaved": $("recInfo").textContent = "Salvo: " + (m.name || "") + " • " + mb(m.size || 0); $("timer").textContent = "00:00"; toast("Vídeo salvo: " + (m.name || ""), 6000); break;
@@ -810,6 +1044,8 @@ chrome.webview.addEventListener("message", async e => {
       if (m.k === "rec") st.rec ? stopRec() : startRec();
       else if (m.k === "pause") togglePause();
       else if (m.k === "live") (live || liveWantStart) ? stopLive() : startLive();
+      else if (m.k === "zoom") setZoom(cfg.zoom > 1 ? 0 : (cfg.zoomLast || 2));
+      else if (m.k === "s4") setScene("parts");
       else if (m.k === "s1") setScene("both"); else if (m.k === "s2") setScene("screen"); else if (m.k === "s3") setScene("cam");
       break;
     case "closing": if (st.rec) stopRec(); if (live) stopLive(true); break;

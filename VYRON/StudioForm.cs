@@ -196,6 +196,7 @@ internal sealed class StudioForm : Form
                 case "destSave": case "destToggle": case "liveStart": case "liveChunk": case "liveStop": case "ffmpegDownload": case "ffmpegPick":
                     OnLive(d!); break;
                 case "living": _living = (bool?)d!["on"] == true; UpdateTitle(); break;
+                case "trackCursor": TrackCursor(d!); break;
                 case "save": StudioSettings.Save(d!["cfg"]?.ToJsonString() ?? "{}"); break;
                 case "programs": Post(new { type = "programs", items = Programs() }); break;
                 case "pcAudio": StartPcAudio(d!); break;
@@ -217,6 +218,61 @@ internal sealed class StudioForm : Form
             }
         }
         catch (Exception ex) { ErrorReporter.Crumb("estudio", "mensagem: " + ex.Message); }
+    }
+
+    // ── v6.29: onde está o mouse (para o zoom que segue o mouse) ──
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; }
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO mi);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int size);
+    System.Windows.Forms.Timer? _cursorTimer;
+    IntPtr _cursorHwnd, _cursorMon;
+    int _lastCx = -1, _lastCy = -1;
+
+    void TrackCursor(JsonNode d)
+    {
+        _cursorTimer?.Stop();
+        if ((bool?)d["on"] != true) return;
+        string surface = (string?)d["surface"] ?? "", label = (string?)d["label"] ?? "";
+        int w = (int?)d["width"] ?? 0, h = (int?)d["height"] ?? 0;
+        _cursorHwnd = IntPtr.Zero; _cursorMon = IntPtr.Zero;
+        if (surface == "window" || label.StartsWith("window:", StringComparison.Ordinal)) _cursorHwnd = ScreenAudioSources.WindowForDisplayMedia(label);
+        else _cursorMon = ScreenAudioSources.MonitorForDisplayMedia(label, w, h);
+        if (_cursorTimer == null)
+        {
+            _cursorTimer = new System.Windows.Forms.Timer { Interval = 33 };
+            _cursorTimer.Tick += (_, _) => CursorTick();
+        }
+        _lastCx = _lastCy = -1;
+        _cursorTimer.Start();
+    }
+
+    void CursorTick()
+    {
+        if (!GetCursorPos(out var p)) return;
+        Rectangle area;
+        if (_cursorHwnd != IntPtr.Zero && IsWindow(_cursorHwnd))
+        {
+            if (DwmGetWindowAttribute(_cursorHwnd, 9 /* DWMWA_EXTENDED_FRAME_BOUNDS */, out var r, Marshal.SizeOf<RECT>()) != 0 && !GetWindowRect(_cursorHwnd, out r)) return;
+            area = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+        }
+        else if (_cursorMon != IntPtr.Zero)
+        {
+            var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            if (!GetMonitorInfo(_cursorMon, ref mi)) return;
+            area = Rectangle.FromLTRB(mi.rcMonitor.Left, mi.rcMonitor.Top, mi.rcMonitor.Right, mi.rcMonitor.Bottom);
+        }
+        else area = Screen.PrimaryScreen?.Bounds ?? Rectangle.Empty;
+        if (area.Width <= 0 || area.Height <= 0) return;
+        if (p.X == _lastCx && p.Y == _lastCy) return;
+        _lastCx = p.X; _lastCy = p.Y;
+        bool inside = area.Contains(p.X, p.Y);
+        double x = Math.Clamp((p.X - area.Left) / (double)area.Width, 0, 1), y = Math.Clamp((p.Y - area.Top) / (double)area.Height, 0, 1);
+        Post(new { type = "cursor", x, y, inside });
     }
 
     void UpdateTitle() => Text = (_living ? "● AO VIVO — " : "") + (_recording ? "● Gravando — " : "") + "Estúdio — VYRON";
@@ -350,7 +406,7 @@ internal sealed class StudioForm : Form
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
     const int WM_HOTKEY = 0x0312;
     const uint MOD_CONTROL = 0x2, MOD_SHIFT = 0x4, MOD_NOREPEAT = 0x4000;
-    static readonly (int Id, uint Vk, string Key)[] HotKeys = { (1, 0x52, "rec"), (2, 0x50, "pause"), (3, 0x31, "s1"), (4, 0x32, "s2"), (5, 0x33, "s3"), (6, 0x4C, "live") };
+    static readonly (int Id, uint Vk, string Key)[] HotKeys = { (1, 0x52, "rec"), (2, 0x50, "pause"), (3, 0x31, "s1"), (4, 0x32, "s2"), (5, 0x33, "s3"), (6, 0x4C, "live"), (7, 0x5A, "zoom"), (8, 0x34, "s4") };
 
     void RegisterHotkeys()
     {
@@ -394,6 +450,7 @@ internal sealed class StudioForm : Form
         StopPcAudio();
         CloseFile(true);
         _live.Dispose();
+        _cursorTimer?.Dispose();
         try { _web.Dispose(); } catch { }
         if (ReferenceEquals(_open, this)) _open = null;
         base.OnFormClosed(e);

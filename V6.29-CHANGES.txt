@@ -1,0 +1,21 @@
+VYRON v6.29 — Estúdio: pedaços da tela juntos e zoom que segue o mouse
+
+PEDAÇOS DA TELA
+- "＋ Pedaço da tela": abre a imagem da captura e você arrasta por cima para marcar só a parte que interessa
+  (ex.: só o código, só o chat, só o mapa do jogo). Dá um nome a cada pedaço.
+- Até 6 pedaços, de até 3 capturas ao mesmo tempo: a tela principal + "＋ Outra tela ou janela" (2 extras).
+- Nova cena "Pedaços" (tecla 4 ou Ctrl+Shift+4 de qualquer programa): fundo escuro e os pedaços por cima, com cantos
+  arredondados e sombra; a câmera continua na telinha por cima.
+- Arrumar: Lado a lado, Grande + pequenos (o primeiro grande) ou Grade — cada pedaço cabe inteiro na sua caixa, sem
+  esticar. Depois é só arrastar na prévia para mover e puxar o canto para mudar o tamanho.
+- Na lista: clicar seleciona, ⤒ traz para a frente, ✎ muda o recorte (ou a captura), ✕ tira.
+- Os pedaços ficam salvos; ao abrir o Estúdio de novo, escolha as capturas e eles voltam no lugar.
+
+ZOOM QUE SEGUE O MOUSE
+- "Zoom que segue o mouse": Desligado, 1,5×, 2× ou 3× (cenas Tela + câmera e Só a tela). A imagem aproxima e anda
+  suavemente até onde está o mouse — bom para mostrar detalhes numa videoaula.
+- Ctrl+Shift+Z liga/desliga de qualquer programa (volta no último nível usado).
+- Funciona com tela inteira e com janela (o VYRON acompanha o mouse dentro da tela/janela capturada).
+
+VERSÕES
+- App para Windows 6.29.0 • servidor 6.29.0 • web 6.29.0-web.
