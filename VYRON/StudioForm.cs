@@ -28,6 +28,9 @@ internal sealed class StudioForm : Form
     bool _recording, _closing, _hotkeys, _living;
     readonly StudioLive _live;   // v6.27: ao vivo (FFmpeg)
     readonly PhoneCamLink _phone;   // v6.30: câmera do celular (QR Code)
+    ScreenInk? _ink;                 // v6.32: caneta na tela
+    CountdownOverlay? _countdown;    // v6.32: contagem antes de gravar
+    string? _pendingMarks;           // v6.32: capítulos da gravação (gravados ao fechar o arquivo)
 
     /// <summary>Transmitir esta janela na sala de voz. Devolve o aviso (null = começou).</summary>
     public static Func<IntPtr, string?>? ShareHandler { get; set; }
@@ -199,6 +202,25 @@ internal sealed class StudioForm : Form
                     OnLive(d!); break;
                 case "living": _living = (bool?)d!["on"] == true; UpdateTitle(); break;
                 case "trackCursor": TrackCursor(d!); break;
+                case "inkStart": Ink().Start(); break;
+                case "inkStop": _ink?.Stop(); break;
+                case "inkClear": _ink?.Clear(); break;
+                case "inkCfg":
+                    {
+                        var ink = Ink();
+                        ink.CurrentColor = ScreenInk.Colors[Math.Clamp((int?)d!["color"] ?? 0, 0, ScreenInk.Colors.Length - 1)].Color;
+                        ink.SizeLevel = Math.Clamp((int?)d["size"] ?? 1, 0, 2);
+                        ink.KeepOnExit = (bool?)d["keep"] == true;
+                        break;
+                    }
+                case "countdown":
+                    {
+                        int n = (int?)d!["n"] ?? 0;
+                        if (n <= 0) _countdown?.HideNow();
+                        else (_countdown ??= new CountdownOverlay()).ShowNumber(n, (string?)d["label"] ?? "");
+                        break;
+                    }
+                case "marks": SaveMarks((string?)d!["kind"], (string?)d["text"]); break;
                 case "phoneStart": await _phone.StartAsync(); break;
                 case "phoneStop": _phone.Stop(); break;
                 case "phoneAnswer": await _phone.AnswerAsync((int?)d!["seq"] ?? 0, (string?)d!["sdp"] ?? ""); break;
@@ -396,7 +418,35 @@ internal sealed class StudioForm : Form
             if (!keep || len == 0) { try { File.Delete(f.Path); } catch { } }
         }
         if (keep && File.Exists(main.Path))
+        {
             Post(new { type = "recSaved", name = Path.GetFileName(main.Path) + (files.Count > 1 ? $" (+ {files.Count - 1} de áudio)" : ""), size = _fileBytes });
+            if (_pendingMarks is string marks)   // v6.32: capítulos ao lado do vídeo
+                try { File.WriteAllText(Path.Combine(Path.GetDirectoryName(main.Path)!, Path.GetFileNameWithoutExtension(main.Path) + " - capítulos.txt"), marks, new UTF8Encoding(true)); } catch { }
+        }
+        _pendingMarks = null;
+    }
+
+    // ── v6.32: caneta, contagem e marcadores ──────────────────
+    ScreenInk Ink()
+    {
+        if (_ink != null) return _ink;
+        _ink = new ScreenInk();
+        _ink.DrawingChanged += on => Post(new { type = "ink", on });
+        return _ink;
+    }
+
+    void SaveMarks(string? kind, string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 200_000) return;
+        if (kind == "rec") { _pendingMarks = text; return; }
+        try
+        {
+            Directory.CreateDirectory(StudioSettings.Folder);
+            var path = Path.Combine(StudioSettings.Folder, $"VYRON ao vivo {DateTime.Now:yyyy-MM-dd HH-mm} - capítulos.txt");
+            File.WriteAllText(path, text, new UTF8Encoding(true));
+            Post(new { type = "toast", text = "Capítulos do ao vivo salvos: " + Path.GetFileName(path) });
+        }
+        catch (Exception ex) { Post(new { type = "toast", text = "Não deu para salvar os capítulos: " + ex.Message }); }
     }
 
     void ChooseFolder()
@@ -412,7 +462,7 @@ internal sealed class StudioForm : Form
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
     const int WM_HOTKEY = 0x0312;
     const uint MOD_CONTROL = 0x2, MOD_SHIFT = 0x4, MOD_NOREPEAT = 0x4000;
-    static readonly (int Id, uint Vk, string Key)[] HotKeys = { (1, 0x52, "rec"), (2, 0x50, "pause"), (3, 0x31, "s1"), (4, 0x32, "s2"), (5, 0x33, "s3"), (6, 0x4C, "live"), (7, 0x5A, "zoom"), (8, 0x34, "s4") };
+    static readonly (int Id, uint Vk, string Key)[] HotKeys = { (1, 0x52, "rec"), (2, 0x50, "pause"), (3, 0x31, "s1"), (4, 0x32, "s2"), (5, 0x33, "s3"), (6, 0x4C, "live"), (7, 0x5A, "zoom"), (8, 0x34, "s4"), (9, 0x44, "draw"), (10, 0x58, "inkClear"), (11, 0x4D, "mark") };
 
     void RegisterHotkeys()
     {
@@ -424,7 +474,13 @@ internal sealed class StudioForm : Form
         if (m.Msg == WM_HOTKEY)
         {
             int id = m.WParam.ToInt32();
-            foreach (var k in HotKeys) if (k.Id == id) Post(new { type = "hotkey", k = k.Key });
+            foreach (var k in HotKeys)
+            {
+                if (k.Id != id) continue;
+                if (k.Key == "draw") Ink().Toggle();           // v6.32: a caneta é toda do app
+                else if (k.Key == "inkClear") _ink?.Clear();
+                else Post(new { type = "hotkey", k = k.Key });
+            }
             return;
         }
         base.WndProc(ref m);
@@ -457,6 +513,8 @@ internal sealed class StudioForm : Form
         CloseFile(true);
         _live.Dispose();
         _phone.Dispose();
+        try { _ink?.Dispose(); } catch { }
+        try { _countdown?.Dispose(); } catch { }
         _cursorTimer?.Dispose();
         try { _web.Dispose(); } catch { }
         if (ReferenceEquals(_open, this)) _open = null;

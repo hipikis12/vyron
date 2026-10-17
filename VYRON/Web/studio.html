@@ -37,8 +37,8 @@ html,body{margin:0;height:100%;background:var(--rail);color:var(--text);overflow
 h3{margin:16px 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
 h3:first-child{margin-top:0}
 label.l{display:block;font-size:12px;color:var(--muted);margin:8px 0 4px}
-select,input[type=text]{width:100%;background:var(--rail);color:var(--text);border:1px solid transparent;border-radius:6px;padding:7px 9px;font:inherit;outline:none}
-select:focus,input[type=text]:focus{border-color:var(--accent)}
+select,input[type=text],input[type=number]{width:100%;background:var(--rail);color:var(--text);border:1px solid transparent;border-radius:6px;padding:7px 9px;font:inherit;outline:none}
+select:focus,input[type=text]:focus,input[type=number]:focus{border-color:var(--accent)}
 input[type=range]{width:100%;accent-color:var(--accent)}
 .btn{border:0;border-radius:6px;padding:8px 12px;background:var(--sec);color:#fefefe;cursor:pointer;font:inherit;font-weight:600}
 .btn:hover{filter:brightness(1.12)} .btn:disabled{opacity:.4;cursor:not-allowed;filter:none}
@@ -82,6 +82,10 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 #cropCv{max-width:100%;max-height:62vh;cursor:crosshair}
 #phoneBox .qr{background:#fff;border-radius:10px;padding:8px;width:184px;margin-top:8px} #phoneBox .qr img{display:block;width:168px;height:168px;image-rendering:pixelated}
 .src.wrap{white-space:normal}
+#cdBig{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,.45);color:#fff;pointer-events:none}
+#cdBig b{font-size:140px;line-height:1;text-shadow:0 4px 30px rgba(0,0,0,.6)} #cdBig span{font-size:20px;font-weight:600;opacity:.85}
+.seg.ink button{padding:5px 8px} .seg.ink i{display:block;width:18px;height:18px;border-radius:50%;border:2px solid rgba(255,255,255,.25)}
+.mark{font-size:12px;color:var(--text-normal);background:var(--rail);border-radius:6px;padding:5px 8px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .mark b{color:var(--accent);margin-right:6px}
 #toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);background:var(--panel);color:var(--text);padding:9px 15px;border-radius:8px;font-size:13px;display:none;box-shadow:0 6px 20px rgba(0,0,0,.45);max-width:70%;text-align:center;z-index:9}
 /* só o vídeo (para transmitir a janela na sala ou num programa de live) */
 body.present #side,body.present #controls,body.present #hint{display:none}
@@ -98,6 +102,7 @@ body.present #viewWrap:hover #exitPresent{display:block}
       <canvas id="ui" width="1920" height="1080"></canvas>
       <div id="hint">Arraste a câmera ou os pedaços para mover • puxe o canto para mudar o tamanho</div>
       <div id="recBadge"><i></i><span id="recBadgeT">00:00</span></div>
+      <div id="cdBig"><b id="cdN">3</b><span id="cdL"></span></div>
       <div id="liveBadge">● AO VIVO <span id="liveBadgeT"></span></div>
       <button class="btn sm" id="exitPresent">Mostrar os controles (Esc)</button>
     </div>
@@ -187,6 +192,33 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <input type="text" id="textIn" maxlength="80" placeholder="Ex.: Aula 3 — Funções em C#">
     <label class="chk"><input type="checkbox" id="textOn"> Mostrar o texto</label>
 
+    <h3>Caneta na tela</h3>
+    <button class="btn pri wide" id="inkBtn">✏️ Desenhar na tela</button>
+    <div class="seg ink" id="inkColors" style="margin-top:8px"></div>
+    <div class="seg" id="inkSizes" style="margin-top:6px"><button data-s="0">Fina</button><button data-s="1">Média</button><button data-s="2">Grossa</button></div>
+    <label class="chk"><input type="checkbox" id="inkKeep"> Manter o desenho na tela ao sair</label>
+    <button class="btn sm" id="inkClear">Apagar o desenho</button>
+    <div class="src wrap">Desenha por cima de qualquer programa, no monitor do mouse. Para sair no vídeo, capture a <b>tela inteira</b>. Na tela: P caneta • H marca-texto • A seta • Q retângulo • C círculo • R Y G B W K cores • 1 2 3 espessura • Ctrl+Z ou botão direito desfaz • E apaga • Esc sai.</div>
+
+    <h3>Cronômetro na tela</h3>
+    <select id="clockMode"><option value="off">Desligado</option><option value="down">Contagem regressiva (ex.: "Começa em 05:00")</option><option value="up">Cronômetro (conta o tempo)</option></select>
+    <div id="clockOpts">
+      <div class="row" style="margin-top:6px">
+        <span id="clockMinWrap" style="display:flex;align-items:center;gap:6px"><input type="number" id="clockMin" min="1" max="600" style="width:70px"> min</span>
+        <input type="text" id="clockLabel" maxlength="40" placeholder="Texto (ex.: Começa em)" style="flex:1;width:auto">
+      </div>
+      <div class="row" style="margin-top:6px"><button class="btn sm" id="clockGo">▶ Começar</button><button class="btn sm" id="clockReset">↺ Zerar</button>
+        <div class="seg" id="clockCorner" title="Onde aparece"><button data-c="tl">↖</button><button data-c="tr">↗</button><button data-c="c">●</button><button data-c="bl">↙</button><button data-c="br">↘</button></div></div>
+    </div>
+
+    <h3>Contagem e marcadores</h3>
+    <label class="l">Contagem antes de gravar / entrar ao vivo</label>
+    <select id="countdown"><option value="0">Sem contagem</option><option value="3">3 segundos</option><option value="5">5 segundos</option><option value="10">10 segundos</option></select>
+    <button class="btn wide" id="markBtn" style="margin-top:8px" disabled>🔖 Marcar este momento</button>
+    <input type="text" id="markName" maxlength="60" placeholder="Nome do marcador (opcional, Enter marca)" style="margin-top:6px">
+    <div id="marks"></div>
+    <div class="src wrap">Gravando ou ao vivo, cada marcador vira um capítulo num arquivo "capítulos" ao lado do vídeo, no formato do YouTube (é só colar na descrição).</div>
+
     <h3>Gravação</h3>
     <label class="l">Qualidade</label>
     <select id="quality">
@@ -232,7 +264,7 @@ body.present #viewWrap:hover #exitPresent{display:block}
       <div id="liveStatus">Escolha os destinos acima.</div>
       <button class="btn red wide" id="liveBtn" style="margin-top:10px">● Entrar ao vivo</button>
     </div>
-    <div class="keys">De qualquer programa: <b>Ctrl+Shift+R</b> grava/para • <b>Ctrl+Shift+P</b> pausa • <b>Ctrl+Shift+L</b> ao vivo • <b>Ctrl+Shift+1/2/3</b> trocam a cena.</div>
+    <div class="keys">De qualquer programa: <b>Ctrl+Shift+R</b> grava/para • <b>Ctrl+Shift+P</b> pausa • <b>Ctrl+Shift+L</b> ao vivo • <b>Ctrl+Shift+1/2/3/4</b> trocam a cena • <b>Ctrl+Shift+Z</b> zoom • <b>Ctrl+Shift+D</b> desenhar na tela • <b>Ctrl+Shift+X</b> apaga o desenho • <b>Ctrl+Shift+M</b> marcador.</div>
   </div>
 </div>
 <div id="cropBox"><div class="cropIn">
@@ -248,7 +280,7 @@ const $ = id => document.getElementById(id);
 const post = m => { try { chrome.webview.postMessage(m); } catch (e) {} };
 const toast = (t, ms) => { const el = $("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = "none", ms || 4000); };
 const Q = { "720p30": { w: 1280, h: 720, fps: 30, kbps: 5000 }, "1080p30": { w: 1920, h: 1080, fps: 30, kbps: 8000 }, "1080p60": { w: 1920, h: 1080, fps: 60, kbps: 12000 } };
-let cfg = { layers: [], layout: "side", zoom: 0, zoomLast: 2, camBg: "none", logoCorner: "tr", logoSize: 12, logoAlpha: 85, splitAudio: false, quality: "1080p30", scene: "both", cam: { x: 0.77, y: 0.68, w: 0.2 }, shape: "circle", mirror: true, border: true, camId: "", micId: "", micGain: 100, pcGain: 100, pcMode: "captured", noise: true, text: "", textOn: false };
+let cfg = { inkColor: 0, inkSize: 1, inkKeep: false, countdown: 0, clock: { mode: "off", min: 5, label: "Começa em", corner: "tr" }, layers: [], layout: "side", zoom: 0, zoomLast: 2, camBg: "none", logoCorner: "tr", logoSize: 12, logoAlpha: 85, splitAudio: false, quality: "1080p30", scene: "both", cam: { x: 0.77, y: 0.68, w: 0.2 }, shape: "circle", mirror: true, border: true, camId: "", micId: "", micGain: 100, pcGain: 100, pcMode: "captured", noise: true, text: "", textOn: false };
 const st = { screen: null, cam: null, screenEl: null, camEl: null, screenTrack: null, camTrack: null, micStream: null, screenInfo: null, rec: null, recStart: 0, recPausedAt: 0, recPausedTotal: 0, recBytes: 0, chunkQ: Promise.resolve(), opened: null, drag: null, hover: false };
 const out = $("out"), ctx = out.getContext("2d", { alpha: false }), ui = $("ui"), uctx = ui.getContext("2d");
 const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#e5222e";
@@ -265,6 +297,7 @@ function applyCfgUi() {
   $("textIn").value = cfg.text; $("textOn").checked = cfg.textOn; $("quality").value = cfg.quality;
   $("pcProg").style.display = cfg.pcMode === "program" ? "" : "none";
   $("zoomSel").value = String(cfg.zoom || 0);
+  $("countdown").value = String(cfg.countdown || 0); inkUi(); clockUi();
   $("phoneQ").value = cfg.phoneQ === "1080" ? "1080" : "720";
   $("camBg").value = cfg.camBg || "none"; $("logoSize").value = cfg.logoSize; $("logoAlpha").value = cfg.logoAlpha; $("splitAudio").checked = !!cfg.splitAudio;
   document.querySelectorAll("#logoCorner button").forEach(b => b.classList.toggle("on", b.dataset.c === cfg.logoCorner));
@@ -387,6 +420,7 @@ function draw() {
     ctx.fillStyle = accent; ctx.fillRect(bx, by, fs * 0.25, bh);
     ctx.fillStyle = "#fff"; ctx.fillText(cfg.text, bx + pad + fs * 0.25, by + bh / 2);
   }
+  drawClock(W, H);   // v6.32
   // saída para a gravação
   if (genWriter && genWriter.desiredSize > 0) {
     try { genWriter.write(new VideoFrame(out, { timestamp: Math.round(performance.now() * 1000) })).catch(() => {}); } catch (e) {}
@@ -646,7 +680,12 @@ setInterval(() => {
 }, 250);
 function b64(blob) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => { const u = String(r.result), i = u.indexOf(";base64,"); res(i >= 0 ? u.slice(i + 8) : ""); }; /* o tipo "mp4;codecs=avc1,mp4a" tem vírgula */ r.onerror = rej; r.readAsDataURL(blob); }); }
 
-async function startRec() {
+function startRec() {   // v6.32: com a contagem antes
+  if (st.rec) return;
+  if (!st.cd && !img("screen") && !img("cam")) { toast("Escolha uma tela, uma janela ou uma câmera antes de gravar."); return; }
+  withCountdown("rec", startRecNow);
+}
+async function startRecNow() {
   if (st.rec) return;
   if (!img("screen") && !img("cam")) { toast("Escolha uma tela, uma janela ou uma câmera antes de gravar."); return; }
   await ensureAudio();
@@ -668,6 +707,7 @@ async function startRec() {
   let recs;
   try { recs = streams.map(x => new MediaRecorder(x.s, x.o)); }
   catch (e) { post({ type: "recAbort" }); toast("Não deu para começar a gravar: " + e.message); return; }
+  st.recMarks = [];
   st.recs = recs; st.rec = recs[0]; st.recBytes = 0; st.recStart = performance.now(); st.recPausedAt = 0; st.recPausedTotal = 0;
   const done = recs.map((rec, f) => new Promise(res => {
     let q2 = Promise.resolve();
@@ -686,10 +726,12 @@ async function startRec() {
   $("recBadge").style.display = "flex"; $("recBadge").classList.remove("paused");
   $("quality").disabled = true;
   post({ type: "recording", on: true });
+  renderMarks();
 }
 function stopRec() {
   const recs = st.recs || (st.rec ? [st.rec] : []); if (!st.rec) return;
-  st.rec = null; st.recs = null;
+  flushMarks("rec");   // v6.32: antes do arquivo fechar
+  st.rec = null; st.recs = null; renderMarks();
   let failed = false;
   recs.forEach(r => { try { r.stop(); } catch (e) { failed = true; } });
   if (failed && recs.length === 1) post({ type: "recStop" });
@@ -702,7 +744,7 @@ function togglePause() {
   if (rec.state === "recording") { (st.recs || [rec]).forEach(r => { try { r.pause(); } catch (e) {} }); st.recPausedAt = performance.now(); $("pauseBtn").textContent = "▶ Continuar"; $("recBadge").classList.add("paused"); }
   else if (rec.state === "paused") { (st.recs || [rec]).forEach(r => { try { r.resume(); } catch (e) {} }); st.recPausedTotal += performance.now() - st.recPausedAt; st.recPausedAt = 0; $("pauseBtn").textContent = "❚❚ Pausar"; $("recBadge").classList.remove("paused"); }
 }
-$("recBtn").onclick = () => st.rec ? stopRec() : startRec();
+$("recBtn").onclick = () => st.cd && st.cd.kind === "rec" ? cancelCountdown() : st.rec ? stopRec() : startRec();
 $("pauseBtn").onclick = togglePause;
 $("chooseFolder").onclick = () => post({ type: "chooseFolder" });
 $("openFolder").onclick = () => post({ type: "openFolder" });
@@ -1017,6 +1059,131 @@ $("phoneFlip").onclick = () => phoneCmd({ cmd: "flip" });
 $("phoneTorch").onclick = () => phoneCmd({ cmd: "torch", on: !phone.torchOn });
 $("phoneQ").onchange = e => { cfg.phoneQ = e.target.value; save(); phoneCmd({ cmd: "quality", q: e.target.value }); };
 
+// ── v6.32: caneta na tela, cronômetro, contagem antes de gravar e marcadores ──
+const INK_COLORS = ["#ef4444", "#facc15", "#22c55e", "#3b82f6", "#ffffff", "#111111"];
+function inkCfg() { post({ type: "inkCfg", color: cfg.inkColor | 0, size: cfg.inkSize | 0, keep: !!cfg.inkKeep }); }
+function inkUi() {
+  $("inkColors").innerHTML = INK_COLORS.map((c, i) => '<button data-i="' + i + '" class="' + (i === (cfg.inkColor | 0) ? "on" : "") + '" title="Cor"><i style="background:' + c + '"></i></button>').join("");
+  document.querySelectorAll("#inkSizes button").forEach(b => b.classList.toggle("on", +b.dataset.s === (cfg.inkSize | 0)));
+  $("inkKeep").checked = !!cfg.inkKeep;
+  $("inkBtn").textContent = st.inkOn ? "■ Parar de desenhar (Esc)" : "✏️ Desenhar na tela";
+  $("inkBtn").className = "btn wide " + (st.inkOn ? "red" : "pri");
+}
+$("inkColors").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; cfg.inkColor = +b.dataset.i; save(); inkUi(); inkCfg(); });
+document.querySelectorAll("#inkSizes button").forEach(b => b.onclick = () => { cfg.inkSize = +b.dataset.s; save(); inkUi(); inkCfg(); });
+$("inkKeep").onchange = e => { cfg.inkKeep = e.target.checked; save(); inkCfg(); };
+$("inkBtn").onclick = () => post({ type: st.inkOn ? "inkStop" : "inkStart" });
+$("inkClear").onclick = () => post({ type: "inkClear" });
+
+// cronômetro na tela
+st.clock = { running: false, since: 0, acc: 0 };
+function clockMs() { const c = st.clock; return c.acc + (c.running ? performance.now() - c.since : 0); }
+function clockText() {
+  const k = cfg.clock;
+  if (k.mode === "down") { const left = Math.max(0, k.min * 60000 - clockMs()); if (left <= 0 && st.clock.running) clockPause(true); return fmt(Math.ceil(left / 1000) * 1000); }
+  return fmt(clockMs());
+}
+function clockPause(done) { const c = st.clock; if (!c.running) return; c.acc += performance.now() - c.since; c.running = false; clockBtns(); if (done) toast("A contagem chegou a zero."); }
+function clockBtns() { $("clockGo").textContent = st.clock.running ? "❚❚ Pausar" : (st.clock.acc > 0 ? "▶ Continuar" : "▶ Começar"); }
+function clockUi() {
+  const k = cfg.clock;
+  $("clockMode").value = k.mode; $("clockMin").value = k.min; $("clockLabel").value = k.label;
+  $("clockMinWrap").style.display = k.mode === "down" ? "" : "none";
+  $("clockOpts").style.display = k.mode === "off" ? "none" : "";
+  document.querySelectorAll("#clockCorner button").forEach(b => b.classList.toggle("on", b.dataset.c === k.corner));
+  clockBtns();
+}
+$("clockMode").onchange = e => { cfg.clock.mode = e.target.value; clockReset(); save(); clockUi(); };
+$("clockMin").oninput = e => { cfg.clock.min = Math.max(1, Math.min(600, +e.target.value || 1)); save(); };
+$("clockLabel").oninput = e => { cfg.clock.label = e.target.value.slice(0, 40); save(); };
+document.querySelectorAll("#clockCorner button").forEach(b => b.onclick = () => { cfg.clock.corner = b.dataset.c; save(); clockUi(); });
+$("clockGo").onclick = () => { const c = st.clock; if (c.running) clockPause(); else { if (cfg.clock.mode === "down" && clockMs() >= cfg.clock.min * 60000) c.acc = 0; c.since = performance.now(); c.running = true; clockBtns(); } };
+function clockReset() { st.clock = { running: false, since: 0, acc: 0 }; clockBtns(); }
+$("clockReset").onclick = clockReset;
+function drawClock(W, H) {
+  const k = cfg.clock; if (k.mode === "off") return;
+  const t = clockText(), label = (k.label || "").trim();
+  const fs = H * 0.06, ls = H * 0.024, pad = fs * 0.45;
+  ctx.save();
+  ctx.font = `700 ${fs}px Segoe UI`; const tw = ctx.measureText(t).width;
+  ctx.font = `600 ${ls}px Segoe UI`; const lw = label ? ctx.measureText(label).width : 0;
+  const bw = Math.max(tw, lw) + pad * 2, bh = fs * 1.15 + (label ? ls * 1.4 : 0) + pad, m = W * 0.025;
+  let x = k.corner.endsWith("l") ? m : W - m - bw, y = k.corner.startsWith("t") ? m : H - m - bh;
+  if (k.corner === "c") { x = (W - bw) / 2; y = (H - bh) / 2; }
+  if (k.corner === "tr" && logoImg && cfg.logoCorner === "tr") y += W * cfg.logoSize / 100 * logoImg.height / logoImg.width + m * 0.5;
+  ctx.fillStyle = "rgba(0,0,0,.68)"; ctx.beginPath(); ctx.roundRect(x, y, bw, bh, fs * 0.22); ctx.fill();
+  ctx.fillStyle = accent; ctx.fillRect(x, y + bh - fs * 0.08, bw, fs * 0.08);
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  if (label) { ctx.fillStyle = "rgba(255,255,255,.8)"; ctx.font = `600 ${ls}px Segoe UI`; ctx.fillText(label, x + bw / 2, y + pad * 0.6); }
+  ctx.fillStyle = "#fff"; ctx.font = `700 ${fs}px Segoe UI`; ctx.fillText(t, x + bw / 2, y + pad * 0.5 + (label ? ls * 1.35 : 0));
+  ctx.restore();
+}
+
+// contagem antes de gravar / entrar ao vivo
+st.cd = null;
+function withCountdown(kind, go) {
+  if (st.cd) { cancelCountdown(); return; }
+  const n = +cfg.countdown || 0;
+  if (!n) { go(); return; }
+  const label = kind === "rec" ? "Gravando em…" : "Ao vivo em…";
+  st.cd = { kind, n, go, t: 0 };
+  const step = () => {
+    const c = st.cd; if (!c) return;
+    if (c.n <= 0) { st.cd = null; $("cdBig").style.display = "none"; post({ type: "countdown", n: 0 }); cdButtons(); setTimeout(go, 200); return; }
+    $("cdBig").style.display = "flex"; $("cdN").textContent = c.n; $("cdL").textContent = label;
+    post({ type: "countdown", n: c.n, label: kind === "rec" ? "gravando em" : "ao vivo em" });
+    cdButtons();
+    c.n--; c.t = setTimeout(step, 1000);
+  };
+  step();
+}
+function cancelCountdown() {
+  const c = st.cd; if (!c) return;
+  clearTimeout(c.t); st.cd = null; $("cdBig").style.display = "none"; post({ type: "countdown", n: 0 }); cdButtons();
+  toast("Contagem cancelada.");
+}
+function cdButtons() {
+  const c = st.cd;
+  if (c && c.kind === "rec") $("recBtn").textContent = "✕ Cancelar (" + c.n + ")";
+  else if (!st.rec) $("recBtn").textContent = "● Gravar";
+  if (c && c.kind === "live") $("liveBtn").textContent = "✕ Cancelar (" + c.n + ")";
+  else if (!live && !liveWantStart) $("liveBtn").textContent = "● Entrar ao vivo";
+}
+$("countdown").onchange = e => { cfg.countdown = +e.target.value; save(); };
+
+// marcadores (viram "capítulos" num arquivo ao lado do vídeo)
+st.recMarks = []; st.liveMarks = [];
+function chapters(list) {
+  const lines = [];
+  if (!list.length || list[0].t >= 1000) lines.push("00:00 Início");
+  list.forEach((m, i) => lines.push(fmt(m.t) + " " + (m.name || "Marcador " + (i + 1))));
+  return lines.join("\r\n") + "\r\n";
+}
+function renderMarks() {
+  const list = st.rec ? st.recMarks : st.liveMarks;
+  $("marks").innerHTML = list.map(m => '<div class="mark"><b>' + fmt(m.t) + "</b> " + escP(m.name || "") + "</div>").join("");
+  $("markBtn").disabled = !st.rec && !live;
+}
+function addMark() {
+  if (!st.rec && !live) { toast("Os marcadores funcionam gravando ou ao vivo."); return; }
+  const name = $("markName").value.trim().slice(0, 60); $("markName").value = "";
+  let shown = 0;
+  if (st.rec) { const t = elapsed(); st.recMarks.push({ t, name: name || "Marcador " + (st.recMarks.length + 1) }); shown = t; }
+  if (live) { const t = performance.now() - liveStart; st.liveMarks.push({ t, name: name || "Marcador " + (st.liveMarks.length + 1) }); if (!st.rec) shown = t; }
+  renderMarks(); toast("🔖 Marcado em " + fmt(shown));
+}
+$("markBtn").onclick = addMark;
+$("markName").addEventListener("keydown", e => { if (e.key === "Enter") addMark(); });
+function flushMarks(kind) {
+  const list = kind === "rec" ? st.recMarks : st.liveMarks;
+  if (list.length) post({ type: "marks", kind, text: chapters(list) });
+  if (kind === "rec") st.recMarks = []; else st.liveMarks = [];
+}
+function onInkMessage(m) {
+  if (m.type === "ink") { st.inkOn = !!m.on; inkUi(); return true; }
+  return false;
+}
+
 // ── v6.27: ao vivo ─────────────────────────────────────────
 let dests = [], live = null, liveStart = 0, liveQ = Promise.resolve(), liveWantStart = false;
 function escH(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
@@ -1060,7 +1227,15 @@ function pickLiveMime() {
   const c = ["video/x-matroska;codecs=avc1,opus", "video/webm;codecs=h264,opus", "video/webm;codecs=avc1,opus", "video/webm;codecs=vp8,opus", "video/webm;codecs=vp9,opus", "video/webm"];
   return c.find(m => { try { return MediaRecorder.isTypeSupported(m); } catch (e) { return false; } }) || "";
 }
-async function startLive() {
+function startLive() {   // v6.32: com a contagem antes
+  if (live || liveWantStart) return;
+  if (!st.cd) {
+    if (!dests.some(d => d.enabled)) { toast("Marque pelo menos um destino (e coloque a chave de transmissão)."); return; }
+    if (!img("screen") && !img("cam")) { toast("Escolha uma tela, uma janela ou uma câmera antes de entrar ao vivo."); return; }
+  }
+  withCountdown("live", startLiveNow);
+}
+async function startLiveNow() {
   if (live || liveWantStart) return;
   if (!dests.some(d => d.enabled)) { toast("Marque pelo menos um destino (e coloque a chave de transmissão)."); return; }
   if (!img("screen") && !img("cam")) { toast("Escolha uma tela, uma janela ou uma câmera antes de entrar ao vivo."); return; }
@@ -1081,12 +1256,14 @@ function beginLiveRecorder() {
   rec.ondataavailable = e => { if (!e.data || !e.data.size) return; const blob = e.data; liveQ = liveQ.then(() => b64(blob)).then(d => post({ type: "liveChunk", d })).catch(() => {}); };
   rec.onstop = () => { liveQ = liveQ.then(() => post({ type: "liveStop" })); };
   rec.start(500);
-  liveUi(true);
+  st.liveMarks = [];
+  liveUi(true); renderMarks();
   post({ type: "living", on: true });
 }
 function stopLive(silent) {
   liveWantStart = false;
-  const rec = live; live = null;
+  if (live) flushMarks("live");   // v6.32
+  const rec = live; live = null; renderMarks();
   if (rec) { try { rec.stop(); } catch (e) { post({ type: "liveStop" }); } }
   else post({ type: "liveStop" });
   liveUi(false);
@@ -1102,7 +1279,7 @@ function liveUi(on) {
   if (!on) $("liveTimer").textContent = "Fora do ar";
 }
 setInterval(() => { if (!live) return; const t = fmt(performance.now() - liveStart); $("liveTimer").textContent = "AO VIVO • " + t; $("liveBadgeT").textContent = t; }, 500);
-$("liveBtn").onclick = () => (live || liveWantStart) ? stopLive() : startLive();
+$("liveBtn").onclick = () => st.cd && st.cd.kind === "live" ? cancelCountdown() : (live || liveWantStart) ? stopLive() : startLive();
 $("ffDl").onclick = () => { $("ffDl").disabled = true; $("ffBar").style.display = "block"; $("ffMsg").textContent = "Baixando…"; post({ type: "ffmpegDownload" }); };
 $("ffPick").onclick = () => post({ type: "ffmpegPick" });
 function onLiveMessage(m) {
@@ -1130,6 +1307,7 @@ chrome.webview.addEventListener("message", async e => {
   const m = e.data || {};
   if (onLiveMessage(m)) return;
   if (onPhoneMessage(m)) return;
+  if (onInkMessage(m)) return;
   switch (m.type) {
     case "init":
       if (m.cfg) { try { cfg = Object.assign(cfg, typeof m.cfg === "string" ? JSON.parse(m.cfg) : m.cfg); } catch (err) {} }
@@ -1142,7 +1320,8 @@ chrome.webview.addEventListener("message", async e => {
       if (!m.pcAudio) { $("pcMode").value = "off"; cfg.pcMode = "off"; $("pcMode").disabled = true; $("pcMode").title = "Precisa do Windows 10 versão 2004 ou mais novo."; }
       if (!Array.isArray(cfg.layers)) cfg.layers = [];
       cfg.layers = cfg.layers.filter(L => L && L.crop && L.rect && ["screen", "cap1", "cap2"].includes(L.src)).slice(0, 6);
-      applyCfgUi(); setupOutput(); renderParts(); renderCaps();
+      if (!cfg.clock || typeof cfg.clock !== "object") cfg.clock = { mode: "off", min: 5, label: "Começa em", corner: "tr" };
+      applyCfgUi(); setupOutput(); renderParts(); renderCaps(); inkCfg();
       try { const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); s.getTracks().forEach(t => t.stop()); } catch (err) {}
       await listDevices();
       await ensureAudio(); await startMic(); await startCam();
@@ -1160,14 +1339,15 @@ chrome.webview.addEventListener("message", async e => {
     case "toast": toast(m.text || "", 6000); break;
     case "pcAudioFailed": toast(m.message || "Não deu para capturar o som do PC."); break;
     case "hotkey":
-      if (m.k === "rec") st.rec ? stopRec() : startRec();
+      if (m.k === "rec") st.cd && st.cd.kind === "rec" ? cancelCountdown() : st.rec ? stopRec() : startRec();
+      else if (m.k === "mark") addMark();
       else if (m.k === "pause") togglePause();
-      else if (m.k === "live") (live || liveWantStart) ? stopLive() : startLive();
+      else if (m.k === "live") st.cd && st.cd.kind === "live" ? cancelCountdown() : (live || liveWantStart) ? stopLive() : startLive();
       else if (m.k === "zoom") setZoom(cfg.zoom > 1 ? 0 : (cfg.zoomLast || 2));
       else if (m.k === "s4") setScene("parts");
       else if (m.k === "s1") setScene("both"); else if (m.k === "s2") setScene("screen"); else if (m.k === "s3") setScene("cam");
       break;
-    case "closing": if (st.rec) stopRec(); if (live) stopLive(true); break;
+    case "closing": cancelCountdown(); if (st.rec) stopRec(); if (live) stopLive(true); break;
   }
 });
 navigator.mediaDevices.addEventListener("devicechange", () => listDevices());
