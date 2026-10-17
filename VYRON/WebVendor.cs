@@ -50,6 +50,34 @@ internal static class WebVendor
         finally { Gate.Release(); }
     }
 
+    /// <summary>v6.28: recorte do fundo da câmera no Estúdio (MediaPipe Selfie Segmentation, vem do servidor do VYRON).</summary>
+    public static bool HasBlur => File.Exists(Path.Combine(Dir, "selfie_segmentation.js"));
+    static readonly System.Text.RegularExpressions.Regex BlurFile = new("^selfie_segmentation[a-z0-9_.-]{0,60}$");
+
+    public static async Task<bool> EnsureBlurAsync()
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            var api = new ApiClient();
+            string version;
+            try { version = System.Text.Encoding.UTF8.GetString(await api.VendorFile("mp-version")).Trim(); }
+            catch { return HasBlur; }
+            Directory.CreateDirectory(Dir);
+            var stamp = Path.Combine(Dir, "mp-version");
+            if (HasBlur && File.Exists(stamp) && File.ReadAllText(stamp).Trim() == version) return true;
+            var names = System.Text.Encoding.UTF8.GetString(await api.VendorFile("mp-files"))
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(n => BlurFile.IsMatch(n)).Distinct().ToList();
+            if (names.Count == 0) return HasBlur;
+            foreach (var n in names) await Save(api, n);
+            File.WriteAllText(stamp, version);
+            return HasBlur;
+        }
+        catch { return HasBlur; }
+        finally { Gate.Release(); }
+    }
+
     static async Task Save(ApiClient api, string file)
     {
         var bytes = await api.VendorFile(file);

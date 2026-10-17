@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; media-src blob: mediastream:; style-src 'unsafe-inline'; script-src 'unsafe-inline' blob:; worker-src blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; media-src blob: mediastream:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src 'self' blob: data:">
 <title>VYRON - Estúdio</title>
 <!--
   v6.26 — Estúdio do VYRON: tela (ou janela) ao fundo + câmera numa telinha que dá para arrastar e redimensionar,
@@ -115,6 +115,19 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <select id="camSel"><option value="">Sem câmera</option></select>
     <label class="chk"><input type="checkbox" id="mirror"> Espelhar a câmera</label>
     <label class="chk"><input type="checkbox" id="border"> Borda na câmera</label>
+    <label class="l">Fundo da câmera</label>
+    <select id="camBg">
+      <option value="none">Normal</option>
+      <option value="blur">Desfocado</option>
+      <option value="color">Cor sólida (some o fundo)</option>
+    </select>
+    <div class="src" id="bgMsg"></div>
+
+    <h3>Logo / marca d'água</h3>
+    <div class="row"><button class="btn sm" id="logoPick">Escolher imagem…</button><button class="btn sm" id="logoClear">Tirar</button><input type="file" id="logoFile" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none"></div>
+    <div class="seg" id="logoCorner" style="margin-top:8px" title="Canto do logo"><button data-c="tl">↖</button><button data-c="tr">↗</button><button data-c="bl">↙</button><button data-c="br">↘</button></div>
+    <label class="l">Tamanho</label><input type="range" id="logoSize" min="5" max="30" value="12">
+    <label class="l">Transparência</label><input type="range" id="logoAlpha" min="15" max="100" value="85">
 
     <h3>Áudio</h3>
     <label class="l">Microfone</label>
@@ -144,6 +157,7 @@ body.present #viewWrap:hover #exitPresent{display:block}
       <option value="1080p30">1080p • 30 quadros (recomendado)</option>
       <option value="1080p60">1080p • 60 quadros (jogos; pesa mais)</option>
     </select>
+    <label class="chk" title="Além do vídeo, salva a voz e o som do PC em arquivos separados (.webm) — bom para editar depois"><input type="checkbox" id="splitAudio"> Salvar também o áudio separado</label>
     <div class="folder" id="folder"></div>
     <div class="row" style="margin-top:6px"><button class="btn sm" id="chooseFolder">Trocar pasta</button><button class="btn sm" id="openFolder">Abrir pasta</button></div>
     <div id="recBox">
@@ -191,7 +205,7 @@ const $ = id => document.getElementById(id);
 const post = m => { try { chrome.webview.postMessage(m); } catch (e) {} };
 const toast = (t, ms) => { const el = $("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = "none", ms || 4000); };
 const Q = { "720p30": { w: 1280, h: 720, fps: 30, kbps: 5000 }, "1080p30": { w: 1920, h: 1080, fps: 30, kbps: 8000 }, "1080p60": { w: 1920, h: 1080, fps: 60, kbps: 12000 } };
-let cfg = { quality: "1080p30", scene: "both", cam: { x: 0.77, y: 0.68, w: 0.2 }, shape: "circle", mirror: true, border: true, camId: "", micId: "", micGain: 100, pcGain: 100, pcMode: "captured", noise: true, text: "", textOn: false };
+let cfg = { camBg: "none", logoCorner: "tr", logoSize: 12, logoAlpha: 85, splitAudio: false, quality: "1080p30", scene: "both", cam: { x: 0.77, y: 0.68, w: 0.2 }, shape: "circle", mirror: true, border: true, camId: "", micId: "", micGain: 100, pcGain: 100, pcMode: "captured", noise: true, text: "", textOn: false };
 const st = { screen: null, cam: null, screenEl: null, camEl: null, screenTrack: null, camTrack: null, micStream: null, screenInfo: null, rec: null, recStart: 0, recPausedAt: 0, recPausedTotal: 0, recBytes: 0, chunkQ: Promise.resolve(), opened: null, drag: null, hover: false };
 const out = $("out"), ctx = out.getContext("2d", { alpha: false }), ui = $("ui"), uctx = ui.getContext("2d");
 const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#e5222e";
@@ -207,6 +221,8 @@ function applyCfgUi() {
   $("micGain").value = cfg.micGain; $("pcGain").value = cfg.pcGain; $("pcMode").value = cfg.pcMode;
   $("textIn").value = cfg.text; $("textOn").checked = cfg.textOn; $("quality").value = cfg.quality;
   $("pcProg").style.display = cfg.pcMode === "program" ? "" : "none";
+  $("camBg").value = cfg.camBg || "none"; $("logoSize").value = cfg.logoSize; $("logoAlpha").value = cfg.logoAlpha; $("splitAudio").checked = !!cfg.splitAudio;
+  document.querySelectorAll("#logoCorner button").forEach(b => b.classList.toggle("on", b.dataset.c === cfg.logoCorner));
 }
 
 // ── quadros: tela e câmera ─────────────────────────────────
@@ -261,7 +277,7 @@ function drawCover(c, im, r, mirror) {
 function draw() {
   const W = out.width, H = out.height;
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
-  const scr = img("screen"), cam = img("cam");
+  const scr = img("screen"), cam = camImage();
   if (cfg.scene !== "cam") {
     if (scr) { const s = Math.min(W / scr.w, H / scr.h), w = scr.w * s, h = scr.h * s; ctx.drawImage(scr.src, (W - w) / 2, (H - h) / 2, w, h); }
     else { ctx.fillStyle = "#16171b"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#6d6f78"; ctx.font = `600 ${H * 0.035}px Segoe UI`; ctx.textAlign = "center"; ctx.fillText("Escolha uma tela ou janela", W / 2, H / 2); }
@@ -271,6 +287,11 @@ function draw() {
     const r = camRect(W, H);
     ctx.save(); shapePath(ctx, r); ctx.clip(); drawCover(ctx, cam, r, cfg.mirror); ctx.restore();
     if (cfg.border) { ctx.save(); shapePath(ctx, r); ctx.lineWidth = Math.max(3, W * 0.003); ctx.strokeStyle = accent; ctx.stroke(); ctx.restore(); }
+  }
+  if (logoImg) {
+    const lw = W * cfg.logoSize / 100, lh = lw * logoImg.height / logoImg.width, m = W * 0.02;
+    const lx = cfg.logoCorner.endsWith("l") ? m : W - m - lw, ly = cfg.logoCorner.startsWith("t") ? m : H - m - lh;
+    ctx.save(); ctx.globalAlpha = cfg.logoAlpha / 100; ctx.drawImage(logoImg, lx, ly, lw, lh); ctx.restore();
   }
   if (cfg.textOn && cfg.text.trim()) {
     const fs = H * 0.04, pad = fs * 0.6;
@@ -393,10 +414,12 @@ async function startCam() {
   try {
     const s = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: cfg.camId }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, audio: false });
     frameSource(s.getVideoTracks()[0], "cam");
+    applyCamBg();
   } catch (e) { toast("A câmera não abriu: " + e.message); }
 }
 $("camSel").onchange = e => { cfg.camId = e.target.value; save(); startCam(); };
 
+let micDest = null, pcDest = null;
 let ac = null, dest = null, micGainN = null, pcGainN = null, micAn = null, pcAn = null, micSrc = null, pcmNode = null;
 const PCM_WORKLET = `
 class PcmPlayer extends AudioWorkletProcessor {
@@ -426,6 +449,8 @@ async function ensureAudio() {
   micGainN = ac.createGain(); pcGainN = ac.createGain();
   micAn = ac.createAnalyser(); pcAn = ac.createAnalyser(); micAn.fftSize = pcAn.fftSize = 512;
   micGainN.connect(dest); micGainN.connect(micAn); pcGainN.connect(dest); pcGainN.connect(pcAn);
+  micDest = ac.createMediaStreamDestination(); pcDest = ac.createMediaStreamDestination(); pcDest.channelCount = 2;   // v6.28: áudio separado
+  micGainN.connect(micDest); pcGainN.connect(pcDest);
   micGainN.gain.value = cfg.micGain / 100; pcGainN.gain.value = cfg.pcGain / 100;
   try {
     const url = URL.createObjectURL(new Blob([PCM_WORKLET], { type: "application/javascript" }));
@@ -502,42 +527,53 @@ async function startRec() {
   const mime = pickMime();
   if (!mime) { toast("Este computador não consegue gravar vídeo aqui."); return; }
   const ext = mime.startsWith("video/mp4") ? "mp4" : "webm";
+  const split = !!cfg.splitAudio && MediaRecorder.isTypeSupported("audio/webm;codecs=opus");
   st.opened = new Promise(res => st.openedRes = res);
-  post({ type: "recStart", ext });
+  post({ type: "recStart", ext, extras: split ? ["microfone", "som do PC"] : [] });
   const ok = await st.opened;
   if (!ok) return;
   const q = Q[cfg.quality];
-  const stream = new MediaStream([genTrack, dest.stream.getAudioTracks()[0]]);
-  let rec;
-  try { rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: q.kbps * 1000, audioBitsPerSecond: 192000 }); }
+  const streams = [{ s: new MediaStream([genTrack, dest.stream.getAudioTracks()[0]]), o: { mimeType: mime, videoBitsPerSecond: q.kbps * 1000, audioBitsPerSecond: 192000 } }];
+  if (split) {
+    streams.push({ s: micDest.stream, o: { mimeType: "audio/webm;codecs=opus", audioBitsPerSecond: 128000 } });
+    streams.push({ s: pcDest.stream, o: { mimeType: "audio/webm;codecs=opus", audioBitsPerSecond: 192000 } });
+  }
+  let recs;
+  try { recs = streams.map(x => new MediaRecorder(x.s, x.o)); }
   catch (e) { post({ type: "recAbort" }); toast("Não deu para começar a gravar: " + e.message); return; }
-  st.rec = rec; st.recBytes = 0; st.recStart = performance.now(); st.recPausedAt = 0; st.recPausedTotal = 0; st.chunkQ = Promise.resolve();
-  rec.ondataavailable = e => {
-    if (!e.data || !e.data.size) return;
-    st.recBytes += e.data.size;
-    const blob = e.data;
-    st.chunkQ = st.chunkQ.then(() => b64(blob)).then(d => post({ type: "recChunk", d })).catch(() => {});
-  };
-  rec.onstop = () => { st.chunkQ = st.chunkQ.then(() => post({ type: "recStop" })); };
-  rec.onerror = e => toast("A gravação parou com erro: " + ((e.error && e.error.message) || "desconhecido"));
-  rec.start(1000);
+  st.recs = recs; st.rec = recs[0]; st.recBytes = 0; st.recStart = performance.now(); st.recPausedAt = 0; st.recPausedTotal = 0;
+  const done = recs.map((rec, f) => new Promise(res => {
+    let q2 = Promise.resolve();
+    rec.ondataavailable = e => {
+      if (!e.data || !e.data.size) return;
+      st.recBytes += e.data.size;
+      const blob = e.data;
+      q2 = q2.then(() => b64(blob)).then(d => post({ type: "recChunk", f, d })).catch(() => {});
+    };
+    rec.onstop = () => { q2.then(res); };
+    rec.onerror = e => toast("A gravação parou com erro: " + ((e.error && e.error.message) || "desconhecido"));
+  }));
+  Promise.all(done).then(() => post({ type: "recStop" }));
+  recs.forEach(r => r.start(1000));
   $("recBtn").textContent = "■ Parar"; $("pauseBtn").disabled = false; $("pauseBtn").textContent = "❚❚ Pausar";
   $("recBadge").style.display = "flex"; $("recBadge").classList.remove("paused");
   $("quality").disabled = true;
   post({ type: "recording", on: true });
 }
 function stopRec() {
-  const rec = st.rec; if (!rec) return;
-  st.rec = null;
-  try { rec.stop(); } catch (e) { post({ type: "recStop" }); }
+  const recs = st.recs || (st.rec ? [st.rec] : []); if (!st.rec) return;
+  st.rec = null; st.recs = null;
+  let failed = false;
+  recs.forEach(r => { try { r.stop(); } catch (e) { failed = true; } });
+  if (failed && recs.length === 1) post({ type: "recStop" });
   $("recBtn").textContent = "● Gravar"; $("pauseBtn").disabled = true; $("recBadge").style.display = "none"; $("quality").disabled = false;
   $("recInfo").textContent = "Salvando…";
   post({ type: "recording", on: false });
 }
 function togglePause() {
   const rec = st.rec; if (!rec) return;
-  if (rec.state === "recording") { rec.pause(); st.recPausedAt = performance.now(); $("pauseBtn").textContent = "▶ Continuar"; $("recBadge").classList.add("paused"); }
-  else if (rec.state === "paused") { rec.resume(); st.recPausedTotal += performance.now() - st.recPausedAt; st.recPausedAt = 0; $("pauseBtn").textContent = "❚❚ Pausar"; $("recBadge").classList.remove("paused"); }
+  if (rec.state === "recording") { (st.recs || [rec]).forEach(r => { try { r.pause(); } catch (e) {} }); st.recPausedAt = performance.now(); $("pauseBtn").textContent = "▶ Continuar"; $("recBadge").classList.add("paused"); }
+  else if (rec.state === "paused") { (st.recs || [rec]).forEach(r => { try { r.resume(); } catch (e) {} }); st.recPausedTotal += performance.now() - st.recPausedAt; st.recPausedAt = 0; $("pauseBtn").textContent = "❚❚ Pausar"; $("recBadge").classList.remove("paused"); }
 }
 $("recBtn").onclick = () => st.rec ? stopRec() : startRec();
 $("pauseBtn").onclick = togglePause;
@@ -556,6 +592,82 @@ window.addEventListener("keydown", e => {
 });
 
 
+
+// ── v6.28: fundo da câmera (desfocado / cor) e logo ───────
+let seg = null, segMask = null, segBusy = false, segLoading = null, nativeBlur = false, logoImg = null;
+const camIn = document.createElement("canvas"), camOutCv = document.createElement("canvas"), personCv = document.createElement("canvas");
+function camImage() {
+  const raw = img("cam");
+  if (!raw || cfg.camBg === "none" || nativeBlur) return raw;
+  if (!seg) return raw;
+  const w = 640, h = Math.round(640 * raw.h / Math.max(1, raw.w));
+  for (const c of [camIn, camOutCv, personCv]) if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  const ic = camIn.getContext("2d"); ic.drawImage(raw.src, 0, 0, w, h);
+  if (!segBusy) { segBusy = true; seg.send({ image: camIn }).catch(() => { segBusy = false; }); }
+  if (!segMask) return raw;
+  const oc = camOutCv.getContext("2d"), pc = personCv.getContext("2d");
+  oc.save();
+  if (cfg.camBg === "blur") { oc.filter = "blur(14px)"; oc.drawImage(camIn, -20, -20, w + 40, h + 40); oc.filter = "none"; }
+  else { oc.fillStyle = accent; oc.fillRect(0, 0, w, h); const g = oc.createLinearGradient(0, 0, 0, h); g.addColorStop(0, "rgba(0,0,0,.15)"); g.addColorStop(1, "rgba(0,0,0,.55)"); oc.fillStyle = g; oc.fillRect(0, 0, w, h); }
+  oc.restore();
+  pc.globalCompositeOperation = "copy"; pc.drawImage(segMask, 0, 0, w, h);
+  pc.globalCompositeOperation = "source-in"; pc.drawImage(camIn, 0, 0, w, h);
+  pc.globalCompositeOperation = "source-over";
+  oc.drawImage(personCv, 0, 0);
+  return { src: camOutCv, w, h };
+}
+function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("não carregou " + src)); document.head.appendChild(s); }); }
+let blurReady = null;
+async function ensureSeg() {
+  if (seg) return true;
+  if (segLoading) return segLoading;
+  segLoading = (async () => {
+    $("bgMsg").textContent = "Preparando o recorte do fundo…";
+    const ok = await new Promise(res => { blurReady = res; post({ type: "needBlur" }); });
+    if (!ok) { $("bgMsg").textContent = "O recorte do fundo ainda não está disponível no servidor do VYRON."; return false; }
+    try {
+      await loadScript("vendor/selfie_segmentation.js");
+      const s = new SelfieSegmentation({ locateFile: f => "vendor/" + f });
+      s.setOptions({ modelSelection: 1, selfieMode: false });
+      s.onResults(r => { segMask = r.segmentationMask; segBusy = false; });
+      await s.initialize();
+      seg = s; $("bgMsg").textContent = "";
+      return true;
+    } catch (e) { $("bgMsg").textContent = "Não deu para recortar o fundo neste computador (" + e.message + ")."; return false; }
+    finally { segLoading = null; }
+  })();
+  return segLoading;
+}
+async function applyCamBg() {
+  const t = st.camTrack;
+  // desfoque do próprio Windows (Efeitos do Windows Studio), quando a câmera tem: quase não usa o PC
+  nativeBlur = false;
+  try {
+    const caps = t && t.getCapabilities ? t.getCapabilities() : {};
+    if (t && caps.backgroundBlur && caps.backgroundBlur.length) {
+      const want = cfg.camBg === "blur";
+      if (caps.backgroundBlur.includes(want)) { await t.applyConstraints({ backgroundBlur: want }); nativeBlur = want; }
+    }
+  } catch (e) { nativeBlur = false; }
+  if (cfg.camBg !== "none" && !nativeBlur) await ensureSeg();
+  else $("bgMsg").textContent = nativeBlur ? "Desfoque do próprio Windows." : "";
+}
+$("camBg").onchange = e => { cfg.camBg = e.target.value; save(); applyCamBg(); };
+function setLogo(dataUrl) {
+  if (!dataUrl) { logoImg = null; return; }
+  const im = new Image(); im.onload = () => { logoImg = im; }; im.src = dataUrl;
+}
+$("logoPick").onclick = () => $("logoFile").click();
+$("logoFile").onchange = e => {
+  const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return;
+  if (f.size > 1536 * 1024) { toast("A imagem do logo precisa ter até 1,5 MB."); return; }
+  const r = new FileReader(); r.onload = () => { setLogo(String(r.result)); post({ type: "logo", data: String(r.result) }); }; r.readAsDataURL(f);
+};
+$("logoClear").onclick = () => { setLogo(""); post({ type: "logo", data: "" }); };
+document.querySelectorAll("#logoCorner button").forEach(b => b.onclick = () => { cfg.logoCorner = b.dataset.c; applyCfgUi(); save(); });
+$("logoSize").oninput = e => { cfg.logoSize = +e.target.value; save(); };
+$("logoAlpha").oninput = e => { cfg.logoAlpha = +e.target.value; save(); };
+$("splitAudio").onchange = e => { if (st.rec) { e.target.checked = cfg.splitAudio; toast("Pare a gravação para mudar isso."); return; } cfg.splitAudio = e.target.checked; save(); };
 // ── v6.27: ao vivo ─────────────────────────────────────────
 let dests = [], live = null, liveStart = 0, liveQ = Promise.resolve(), liveWantStart = false;
 function escH(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
@@ -674,6 +786,7 @@ chrome.webview.addEventListener("message", async e => {
       if (!Q[cfg.quality]) cfg.quality = "1080p30";
       $("folder").textContent = "Salva em: " + (m.folder || "");
       dests = m.dests || []; renderDests();
+      if (m.logo) setLogo(m.logo);
       if (cfg.liveKbps) $("liveQ").value = String(cfg.liveKbps); else $("liveQ").value = "4500";
       updateLiveUp();
       if (!m.pcAudio) { $("pcMode").value = "off"; cfg.pcMode = "off"; $("pcMode").disabled = true; $("pcMode").title = "Precisa do Windows 10 versão 2004 ou mais novo."; }
@@ -687,6 +800,7 @@ chrome.webview.addEventListener("message", async e => {
     case "programs":
       $("pcProg").innerHTML = '<option value="">Escolha o programa…</option>' + (m.items || []).map(p => '<option value="' + p.hwnd + '">' + String(p.title).replace(/</g, "&lt;") + "</option>").join("");
       break;
+    case "blurReady": if (blurReady) { blurReady(!!m.ok); blurReady = null; } break;
     case "recOpened": if (st.openedRes) st.openedRes(!!m.ok); if (!m.ok) toast(m.error || "Não deu para criar o arquivo."); break;
     case "recSaved": $("recInfo").textContent = "Salvo: " + (m.name || "") + " • " + mb(m.size || 0); $("timer").textContent = "00:00"; toast("Vídeo salvo: " + (m.name || ""), 6000); break;
     case "folder": $("folder").textContent = "Salva em: " + (m.folder || ""); break;

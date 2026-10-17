@@ -183,6 +183,7 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
     // ── bibliotecas da página de voz ───────────────────────────
     static readonly Regex VendorFile = new("^[a-z0-9_.-]{1,64}$");
     static readonly HashSet<string> Needed = new() { "livekit-client.umd.js", "rnnoise-worklet.js", "rnnoise.wasm", "rnnoise_simd.wasm", "trtc.js" };   // v6.16: SDK web do Tencent (salas no modo vídeo pela web)
+    static readonly Regex BlurFile = new("^selfie_segmentation[a-z0-9_.-]{0,60}$");   // v6.28: recorte do fundo da câmera (Estúdio)
     string VendorDir() => Path.GetFullPath(cfg["Voice:VendorRoot"] ?? "Vendor");
     bool VendorReady() => System.IO.File.Exists(Path.Combine(VendorDir(), "livekit-client.umd.js"));
     string VendorVersion() { var f = Path.Combine(VendorDir(), "VERSION"); return System.IO.File.Exists(f) ? System.IO.File.ReadAllText(f).Trim() : "0"; }
@@ -190,10 +191,10 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
     [AllowAnonymous, HttpGet("vendor/{file}")]
     public IActionResult Vendor(string file)
     {
-        if (!VendorFile.IsMatch(file) || !(Needed.Contains(file) || file == "VERSION")) return NotFound();
+        if (!VendorFile.IsMatch(file) || !(Needed.Contains(file) || file == "VERSION" || file is "mp-version" or "mp-files" || BlurFile.IsMatch(file))) return NotFound();
         var path = Path.Combine(VendorDir(), file);
         if (!System.IO.File.Exists(path)) return NotFound();
-        var type = Path.GetExtension(file) switch { ".js" => "text/javascript", ".wasm" => "application/wasm", _ => "text/plain" };
+        var type = Path.GetExtension(file) switch { ".js" => "text/javascript", ".wasm" => "application/wasm", ".tflite" or ".binarypb" or ".data" => "application/octet-stream", _ => "text/plain" };
         Response.Headers.CacheControl = "no-cache";
         return PhysicalFile(path, type);
     }

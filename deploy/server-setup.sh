@@ -280,6 +280,37 @@ elif TV=$(npm_fetch trtc-sdk-v5 5.18.3 "$VTMP/trtc" trtc.js) && [ -s "$VTMP/trtc
 else
   echo "ATENÇÃO: falha ao baixar o SDK web do Tencent (na web, as salas no modo vídeo ficam indisponíveis até rodar o deploy de novo)"
 fi
+# v6.28: recorte do fundo da câmera no Estúdio do app (MediaPipe Selfie Segmentation). Falhar aqui não atrapalha o resto.
+MPV="selfie_segmentation@0.1.1675465747"
+if [ "$(cat "$APP/Vendor/mp-version" 2>/dev/null)" = "$MPV" ] && [ -f "$APP/Vendor/selfie_segmentation.js" ]; then
+  echo "    recorte do fundo já atualizado ($MPV)"
+elif MPGOT=$(python3 - "$VTMP/mp" <<'PY'
+import base64, hashlib, io, json, os, re, sys, tarfile, urllib.request
+dest = sys.argv[1]; os.makedirs(dest, exist_ok=True)
+d = json.load(urllib.request.urlopen("https://registry.npmjs.org/@mediapipe%2Fselfie_segmentation", timeout=30))
+want = "0.1.1675465747"
+if want not in d["versions"]: want = d["dist-tags"]["latest"]
+dist = d["versions"][want]["dist"]
+data = urllib.request.urlopen(dist["tarball"], timeout=120).read()
+algo, _, digest = dist["integrity"].partition("-")
+if algo != "sha512" or base64.b64encode(hashlib.sha512(data).digest()).decode() != digest: sys.exit("hash não confere")
+names = []
+with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as t:
+    for m in t.getmembers():
+        n = m.name[len("package/"):] if m.name.startswith("package/") else ""
+        if m.isfile() and re.fullmatch(r"selfie_segmentation[a-z0-9_.-]{0,60}", n) and not n.endswith(".d.ts"):
+            with open(os.path.join(dest, n), "wb") as f: f.write(t.extractfile(m).read())
+            names.append(n)
+if "selfie_segmentation.js" not in names: sys.exit("pacote sem o selfie_segmentation.js")
+open(os.path.join(dest, "mp-files"), "w").write("\n".join(names) + "\n")
+print(want)
+PY
+) && cp "$VTMP/mp/"selfie_segmentation* "$VTMP/mp/mp-files" "$APP/Vendor/"; then
+  echo "selfie_segmentation@$MPGOT" > "$APP/Vendor/mp-version"
+  echo "    recorte do fundo: selfie_segmentation@$MPGOT"
+else
+  echo "ATENÇÃO: falha ao baixar o recorte do fundo da câmera (o Estúdio funciona sem ele; rode o deploy de novo)"
+fi
 rm -rf "$VTMP"
 chown -R vyron:vyron "$APP/Vendor"
 

@@ -1,0 +1,27 @@
+VYRON v6.28 — Estúdio: fundo da câmera, logo e áudio separado
+
+FUNDO DA CÂMERA
+- "Fundo da câmera": Normal, Desfocado ou Cor sólida (o fundo some e fica a cor do tema, com degradê).
+- Se a câmera/PC tem o desfoque do próprio Windows (Efeitos do Windows Studio), usa ele — quase não pesa.
+  Senão, o recorte é feito no PC pela placa de vídeo (MediaPipe Selfie Segmentation), baixado do servidor do VYRON na
+  primeira vez que alguém liga (≈ 1 a 3 MB).
+- Vale na gravação, no ao vivo e na transmissão na sala.
+
+LOGO / MARCA D'ÁGUA
+- "Escolher imagem…" (PNG com transparência fica melhor; até 1,5 MB). Canto (↖ ↗ ↙ ↘), tamanho e transparência.
+  Fica guardado neste computador.
+
+ÁUDIO SEPARADO
+- "Salvar também o áudio separado": junto com o vídeo, grava a voz (microfone) e o som do PC em arquivos .webm à parte
+  ("… - microfone.webm" e "… - som do PC.webm"), já com o volume que você ajustou — para editar depois.
+
+SERVIDOR
+- O deploy baixa o @mediapipe/selfie_segmentation do npm (conferido pelo hash sha512) para a pasta Vendor e o
+  servidor entrega para o app. Rode o deploy normalmente.
+
+LOGIN DIRETO NO YOUTUBE (sem colar a chave)
+- Ficou de fora desta versão: precisa de um projeto no Google Cloud com a API do YouTube e da aprovação do Google para
+  o app usar a conta das pessoas. Enquanto isso, a chave de transmissão funciona do mesmo jeito.
+
+VERSÕES
+- App para Windows 6.28.0 • servidor 6.28.0 • web 6.28.0-web.

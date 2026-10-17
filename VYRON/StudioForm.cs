@@ -24,8 +24,6 @@ internal sealed class StudioForm : Form
     readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(17, 18, 22) };
     readonly Label _fallback = new() { Dock = DockStyle.Fill, Visible = false, ForeColor = ModernTheme.Interactive, BackColor = ModernTheme.Bg, TextAlign = ContentAlignment.MiddleCenter };
     ScreenAudioCapture? _pc;
-    FileStream? _file;
-    string _filePath = "";
     long _fileBytes;
     bool _recording, _closing, _hotkeys, _living;
     readonly StudioLive _live;   // v6.27: ao vivo (FFmpeg)
@@ -184,7 +182,7 @@ internal sealed class StudioForm : Form
         }
     }
 
-    void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    async void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         JsonNode? d;
         try { d = JsonNode.Parse(e.WebMessageAsJson); } catch { return; }
@@ -193,7 +191,7 @@ internal sealed class StudioForm : Form
             switch ((string?)d?["type"])
             {
                 case "ready":
-                    Post(new { type = "init", cfg = StudioSettings.Load(), folder = StudioSettings.Folder, pcAudio = ScreenAudioCapture.IsSupported, dests = StudioDestinations.ForPage(), ffmpeg = StudioLive.FfmpegPath() != null });
+                    Post(new { type = "init", cfg = StudioSettings.Load(), logo = StudioSettings.Logo, folder = StudioSettings.Folder, pcAudio = ScreenAudioCapture.IsSupported, dests = StudioDestinations.ForPage(), ffmpeg = StudioLive.FfmpegPath() != null });
                     break;
                 case "destSave": case "destToggle": case "liveStart": case "liveChunk": case "liveStop": case "ffmpegDownload": case "ffmpegPick":
                     OnLive(d!); break;
@@ -201,8 +199,10 @@ internal sealed class StudioForm : Form
                 case "save": StudioSettings.Save(d!["cfg"]?.ToJsonString() ?? "{}"); break;
                 case "programs": Post(new { type = "programs", items = Programs() }); break;
                 case "pcAudio": StartPcAudio(d!); break;
-                case "recStart": OpenFile((string?)d!["ext"] == "mp4" ? "mp4" : "webm"); break;
-                case "recChunk": WriteChunk((string?)d!["d"]); break;
+                case "recStart": OpenFile((string?)d!["ext"] == "mp4" ? "mp4" : "webm", (d!["extras"] as JsonArray)?.Select(x => (string?)x ?? "").ToArray() ?? Array.Empty<string>()); break;
+                case "recChunk": WriteChunk((int?)d!["f"] ?? 0, (string?)d!["d"]); break;
+                case "logo": StudioSettings.Logo = (string?)d!["data"] ?? ""; break;
+                case "needBlur": { var ok = await WebVendor.EnsureBlurAsync(); Post(new { type = "blurReady", ok }); break; }
                 case "recStop": CloseFile(true); break;
                 case "recAbort": CloseFile(false); break;
                 case "recording": _recording = (bool?)d!["on"] == true; UpdateTitle(); break;
@@ -281,30 +281,40 @@ internal sealed class StudioForm : Form
         ErrorReporter.Crumb("estudio", "som do PC: " + cap.Description);
     }
 
-    // ── arquivo ────────────────────────────────────────────────
-    void OpenFile(string ext)
+    // ── arquivos (vídeo + áudio separado opcional) ────────────
+    readonly List<(FileStream Stream, string Path)> _files = new();
+
+    void OpenFile(string ext, string[] extras)
     {
         CloseFile(true);
         try
         {
             Directory.CreateDirectory(StudioSettings.Folder);
-            var name = $"VYRON {DateTime.Now:yyyy-MM-dd HH-mm-ss}.{ext}";
-            _filePath = Path.Combine(StudioSettings.Folder, name);
-            _file = new FileStream(_filePath, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 1 << 20);
+            var baseName = $"VYRON {DateTime.Now:yyyy-MM-dd HH-mm-ss}";
+            var path = Path.Combine(StudioSettings.Folder, baseName + "." + ext);
+            _files.Add((new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 1 << 20), path));
+            foreach (var x in extras.Take(2))
+            {
+                var safe = string.Concat(x.Where(ch => char.IsLetterOrDigit(ch) || ch == ' ')).Trim();
+                if (safe.Length == 0) safe = "audio";
+                var pa = Path.Combine(StudioSettings.Folder, $"{baseName} - {safe}.webm");
+                _files.Add((new FileStream(pa, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 1 << 18), pa));
+            }
             _fileBytes = 0;
-            Post(new { type = "recOpened", ok = true, name });
+            Post(new { type = "recOpened", ok = true, name = Path.GetFileName(path) });
         }
         catch (Exception ex)
         {
-            _file = null;
+            foreach (var f in _files) { try { f.Stream.Dispose(); File.Delete(f.Path); } catch { } }
+            _files.Clear();
             Post(new { type = "recOpened", ok = false, error = "Não deu para criar o arquivo na pasta escolhida: " + ex.Message });
         }
     }
 
-    void WriteChunk(string? b64)
+    void WriteChunk(int index, string? b64)
     {
-        if (_file == null || string.IsNullOrEmpty(b64)) return;
-        try { var bytes = Convert.FromBase64String(b64); _file.Write(bytes, 0, bytes.Length); _fileBytes += bytes.Length; }
+        if (index < 0 || index >= _files.Count || string.IsNullOrEmpty(b64)) return;
+        try { var bytes = Convert.FromBase64String(b64); _files[index].Stream.Write(bytes, 0, bytes.Length); _fileBytes += bytes.Length; }
         catch (Exception ex)
         {
             Post(new { type = "toast", text = "Erro ao gravar no disco (" + ex.Message + "). O disco pode estar cheio." });
@@ -314,11 +324,17 @@ internal sealed class StudioForm : Form
 
     void CloseFile(bool keep)
     {
-        var f = _file; _file = null;
-        if (f == null) return;
-        try { f.Flush(true); f.Dispose(); } catch { }
-        if (!keep || _fileBytes == 0) { try { File.Delete(_filePath); } catch { } return; }
-        Post(new { type = "recSaved", name = Path.GetFileName(_filePath), size = _fileBytes });
+        if (_files.Count == 0) return;
+        var files = _files.ToList(); _files.Clear();
+        var main = files[0];
+        foreach (var f in files)
+        {
+            long len = 0;
+            try { f.Stream.Flush(true); len = f.Stream.Length; f.Stream.Dispose(); } catch { }
+            if (!keep || len == 0) { try { File.Delete(f.Path); } catch { } }
+        }
+        if (keep && File.Exists(main.Path))
+            Post(new { type = "recSaved", name = Path.GetFileName(main.Path) + (files.Count > 1 ? $" (+ {files.Count - 1} de áudio)" : ""), size = _fileBytes });
     }
 
     void ChooseFolder()
@@ -400,6 +416,22 @@ internal static class StudioSettings
     {
         if (json.Length > 20_000) return;
         try { Directory.CreateDirectory(Dir); File.WriteAllText(CfgPath, json, Encoding.UTF8); } catch { }
+    }
+
+    /// <summary>v6.28: logo do Estúdio (imagem em data URL, até 1,5 MB).</summary>
+    public static string Logo
+    {
+        get { try { var s = File.ReadAllText(Path.Combine(Dir, "studio-logo.txt"), Encoding.UTF8); return s.StartsWith("data:image/") ? s : ""; } catch { return ""; } }
+        set
+        {
+            try
+            {
+                var path = Path.Combine(Dir, "studio-logo.txt");
+                if (string.IsNullOrEmpty(value) || !value.StartsWith("data:image/") || value.Length > 2_200_000) { File.Delete(path); return; }
+                Directory.CreateDirectory(Dir); File.WriteAllText(path, value, Encoding.UTF8);
+            }
+            catch { }
+        }
     }
 
     public static string Folder
