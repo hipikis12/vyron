@@ -1,0 +1,37 @@
+VYRON v6.23 — Canal de TV (tocador IPTV no app para Windows)
+
+CANAL DE TV
+- Tipo novo de canal: 📺 TV (Criar canal › TV). Tem o chat normal do canal + o tocador de TV.
+- No app para Windows, abrir o canal abre a janela da TV (dá para pôr em outro monitor). Clicar no canal de novo traz a
+  TV para a frente; botão direito no canal › "Abrir a TV".
+- Cada pessoa usa a PRÓPRIA lista: "＋ Adicionar minha lista…" → servidor IPTV (endereço + porta + usuário + senha, padrão
+  Xtream) ou endereço de uma lista M3U. Testa antes de salvar ("Salvar mesmo assim" se o teste falhar).
+  O login fica só no computador da pessoa (%LocalAppData%\VYRON\tv.dat, criptografado pelo Windows) e o vídeo vem direto
+  da lista para o computador: nada passa pelo servidor do VYRON.
+- Ao vivo, Filmes, Séries (temporadas e episódios) e ★ Favoritos; categorias com contagem; busca (sem acento);
+  guia "Agora / Depois" quando o servidor IPTV tem; situação da assinatura (vencimento e telas).
+- Tocador LibVLC: toca TS, HLS, MP4, MKV, áudio AC3/MP2, HEVC e listas http. Áudio e legendas (faixas), proporção
+  (automática, 16:9, 4:3, esticar), tempo de carregamento (0,8 s a 6 s), volume até 125%.
+- Sinal caiu: reconecta sozinho (até 5 vezes).
+- Teclado: Espaço pausa, F ou F11 tela cheia (Esc sai), M sem som, +/− volume, PageUp/PageDown troca de canal,
+  Ctrl+←/→ volta/avança 10 s nos filmes. Dois cliques no vídeo = tela cheia.
+- Esconder +18: ligado por padrão para cada pessoa (menu ⋯ da lista).
+
+CONFIGURAÇÃO DOS ADMINS (quem pode gerenciar canais) — ⚙ na TV, ou botão direito no canal na web
+- Esconder categorias +18 para todos no canal (vem ligado).
+- Listas públicas para todos (Nome | endereço): só https e só listas abertas. O servidor recusa endereço com usuário e
+  senha (get.php, player_api.php, /live/usuário/senha/…): assinatura é pessoal, cada um coloca a sua no app.
+
+WEB E CELULAR
+- O canal de TV mostra uma faixa explicando que o tocador fica no app para Windows, com "Baixar o app".
+- Navegadores que tocam TV ao vivo sozinhos (iPhone/iPad, Safari, Android) assistem as listas públicas do canal
+  ("Assistir aqui"). Listas da pessoa (com login) só no app: o navegador não abre a maioria delas.
+
+TÉCNICO
+- Servidor: tabela TvConfigs (criada sozinha), API GET/PUT /api/servers/{id}/channels/{id}/tv, evento "TvChanged".
+- App: LibVLCSharp.WinForms 3.9 + VideoLAN.LibVLC.Windows 3.0 (só 64 bits, sem módulos que o VYRON não usa), na pasta
+  libvlc\win-x64 ao lado do VYRON.exe. O instalador fica maior (o tocador vai junto).
+- A compilação do GitHub confere que o LibVLC de 64 bits foi junto do app (e mostra o tamanho).
+
+VERSÕES
+- App para Windows 6.23.0 • servidor 6.23.0 • web 6.23.0-web.

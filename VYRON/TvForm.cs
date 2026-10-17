@@ -53,6 +53,7 @@ internal sealed class TvForm : Form
     // ── controles ──────────────────────────────────────────────
     readonly Panel _left = new() { Dock = DockStyle.Left, Width = 340, BackColor = ModernTheme.Panel };
     readonly Panel _stage = new() { Dock = DockStyle.Fill, BackColor = Color.Black };
+    readonly Panel _screen = new() { Dock = DockStyle.Fill, BackColor = Color.Black };   // vídeo + aviso por cima (separado das barras: a ordem de encaixe não muda)
     readonly Panel _top = new() { Dock = DockStyle.Top, Height = 52, BackColor = ModernTheme.Bg };
     readonly Panel _bar = new() { Dock = DockStyle.Bottom, Height = 52, BackColor = ModernTheme.Bg };
     readonly VideoView _video = new() { Dock = DockStyle.Fill, BackColor = Color.Black };
@@ -91,7 +92,7 @@ internal sealed class TvForm : Form
     TvItem? _current;
     int _retries;
     DateTime _playingSince;
-    bool _started, _filling, _closing, _stopped, _fullscreen;
+    bool _started, _filling, _closing, _stopped, _fullscreen, _askedAdd;
     Rectangle _restoreBounds;
     FormWindowState _restoreState;
     Point _lastMouse;
@@ -132,7 +133,8 @@ internal sealed class TvForm : Form
         _vol.Value = TvStore.Current.Volume;
 
         _overlay.Font = ModernTheme.F(11f);
-        _stage.Controls.Add(_video); _stage.Controls.Add(_overlay); _stage.Controls.Add(_bar); _stage.Controls.Add(_top);
+        _screen.Controls.Add(_video); _screen.Controls.Add(_overlay);
+        _stage.Controls.Add(_screen); _stage.Controls.Add(_bar); _stage.Controls.Add(_top);
         _overlay.BringToFront();
         Controls.Add(_stage); Controls.Add(_left);
         ShowOverlay("Escolha um canal na lista.");
@@ -235,9 +237,10 @@ internal sealed class TvForm : Form
             _status.Text = "";
             _list.SetRows(new(), "Adicione a sua lista para começar: em \"＋ Adicionar minha lista…\" logo acima, coloque o endereço, a porta, o usuário e a senha da sua assinatura IPTV (ou o endereço de uma lista M3U).\n\nO login fica só neste computador.");
             _filling = true; _source.SelectedIndex = -1; _filling = false;
+            if (!_askedAdd) { _askedAdd = true; BeginInvoke(new Action(() => { if (!IsDisposed && _currentEntry == null) AddAccount(); })); }   // primeira vez: já abre o "adicionar"
             return;
         }
-        if (pick.Key == _currentEntry?.Key && _prov != null) { _filling = true; _source.SelectedItem = pick; _filling = false; return; }
+        if (pick.Key == _currentEntry?.Key && _prov != null) { _currentEntry = pick; _filling = true; _source.SelectedItem = pick; _filling = false; return; }
         _filling = true; _source.SelectedItem = pick; _filling = false;
         _ = SelectSource(pick);
     }
@@ -247,7 +250,10 @@ internal sealed class TvForm : Form
         if (_source.SelectedItem is not SourceEntry e) return;
         if (e.Add)
         {
-            _filling = true; _source.SelectedItem = _currentEntry; if (_currentEntry == null) _source.SelectedIndex = -1; _filling = false;
+            _filling = true;
+            var back = _source.Items.Cast<SourceEntry>().FirstOrDefault(x => !x.Add && x.Key == _currentEntry?.Key);
+            if (back != null) _source.SelectedItem = back; else _source.SelectedIndex = -1;
+            _filling = false;
             AddAccount();
             return;
         }
@@ -662,7 +668,7 @@ internal sealed class TvForm : Form
         return t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss");
     }
 
-    void ShowOverlay(string text) { _overlay.Text = text; _overlay.Visible = true; _overlay.BringToFront(); _top.BringToFront(); _bar.BringToFront(); }
+    void ShowOverlay(string text) { _overlay.Text = text; _overlay.Visible = true; _overlay.BringToFront(); }
     void HideOverlay() => _overlay.Visible = false;
 
     // ── menus ──────────────────────────────────────────────────
@@ -785,7 +791,7 @@ internal sealed class TvForm : Form
     {
         if (!_fullscreen) return;
         var p = Cursor.Position;
-        if (p != _lastMouse) { _lastMouse = p; _lastMove = Environment.TickCount64; if (!_bar.Visible) { _bar.Visible = true; _bar.BringToFront(); } return; }
+        if (p != _lastMouse) { _lastMouse = p; _lastMove = Environment.TickCount64; if (!_bar.Visible) _bar.Visible = true; return; }
         if (_bar.Visible && Environment.TickCount64 - _lastMove > 2500 && !_bar.ClientRectangle.Contains(_bar.PointToClient(p))) _bar.Visible = false;
     }
 

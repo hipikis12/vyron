@@ -109,7 +109,7 @@
       [], { wide: true });
     back.classList.add("tv-modal");
     const video = $("#tvVideo", back), items = $("#tvItems", back), q = $("#tvQ", back), now = $("#tvNow", back);
-    let all = [];
+    let all = [], playing = "";
     const render = () => {
       const t = q.value.trim().toLowerCase();
       const f = all.filter(x => !t || x.name.toLowerCase().includes(t)).slice(0, 600);
@@ -135,11 +135,11 @@
       const it = e.target.closest(".tv-item"); if (!it) return;
       const x = all[+it.dataset.i]; if (!x) return;
       items.querySelectorAll(".tv-item.on").forEach(n => n.classList.remove("on")); it.classList.add("on");
-      now.textContent = x.name;
+      now.textContent = playing = x.name;
       video.src = x.url;
       video.play().catch(() => {});
     };
-    video.onerror = () => { now.textContent = "Não deu para tocar este canal aqui. Tente outro, ou use o app para Windows."; };
+    video.onerror = () => { if (video.getAttribute("src")) now.textContent = playing + " — não deu para tocar aqui. Tente outro, ou use o app para Windows."; };
     // fechar o modal para o vídeo
     new MutationObserver((_, obs) => { if (!document.body.contains(back)) { try { video.pause(); video.removeAttribute("src"); video.load(); } catch (e) {} obs.disconnect(); } }).observe(document.body, { childList: true });
     load();
