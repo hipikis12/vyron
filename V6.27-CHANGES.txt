@@ -1,0 +1,25 @@
+VYRON v6.27 — Estúdio ao vivo: YouTube, Twitch, Kick, TikTok, Facebook (e RTMP próprio)
+
+AO VIVO
+- Nova seção "Ao vivo" no Estúdio. Cada destino tem "Configurar": endereço do servidor (rtmp:// ou rtmps://) e a
+  chave de transmissão. YouTube, Twitch e Facebook já vêm com o endereço; Kick e TikTok mostram o endereço de cada
+  conta no painel deles (o TikTok só libera a chave para algumas contas).
+- A chave fica só neste computador, criptografada pelo Windows (studio-live.dat). A página do Estúdio nunca recebe
+  a chave de volta — só "chave salva".
+- Marque um ou vários destinos e clique em "● Entrar ao vivo": vai para todos ao mesmo tempo (se um cair, os outros
+  continuam). Dá para gravar no PC junto.
+- Qualidade do ao vivo: 2,5 / 4,5 / 6 / 9 Mbps, com a estimativa de upload que vai usar.
+- Durante a live: selo "● AO VIVO" com o tempo na prévia, velocidade de envio e aviso se a internet não der conta.
+  Caiu? O Estúdio avisa o motivo (chave recusada, servidor fora, internet).
+- Ctrl+Shift+L entra/sai do ao vivo de qualquer programa. Fechar o Estúdio ao vivo pergunta antes.
+
+COMO FUNCIONA
+- A montagem do Estúdio (tela + câmera + texto + áudio mixado) vira vídeo em pedaços de 0,5 s e vai para o FFmpeg,
+  que manda para as plataformas por RTMP/RTMPS. Vídeo já em H.264 é só copiado (quase não usa o processador);
+  senão o FFmpeg codifica pela placa de vídeo (NVIDIA, Intel ou AMD — testada na hora) ou pelo x264. Som em AAC.
+- O FFmpeg (gratuito) é baixado na primeira vez (≈ 130 MB, BtbN/FFmpeg-Builds no GitHub) para
+  %LocalAppData%\VYRON\tools — ou escolha um ffmpeg.exe que você já tenha.
+- Tudo sai do seu PC direto para a plataforma; nada passa pelas VPS do VYRON.
+
+VERSÕES
+- App para Windows 6.27.0 • servidor 6.27.0 • web 6.27.0-web.

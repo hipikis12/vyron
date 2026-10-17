@@ -55,6 +55,22 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .folder{font-size:12px;color:var(--muted);word-break:break-all;margin-top:6px}
 .keys{font-size:12px;color:var(--muted);line-height:1.6;margin-top:6px}
 .keys b{color:var(--text);font-weight:600}
+.dest{background:var(--rail);border-radius:8px;padding:8px 10px;margin-top:6px}
+.dest .top{display:flex;align-items:center;gap:8px}
+.dest .top .nm{flex:1;font-weight:600}
+.dest .st{font-size:11px;color:var(--muted)}
+.dest .st.ok{color:var(--green)}
+.dest form{display:none;margin-top:8px}
+.dest.open form{display:block}
+.dest .hint{font-size:11px;color:var(--muted);margin:4px 0 6px;line-height:1.4}
+.dest .err{font-size:12px;color:var(--red);min-height:0}
+#liveBox{background:var(--rail);border-radius:10px;padding:12px;margin-top:10px}
+#liveTimer{font-size:20px;font-weight:700;color:var(--head);font-variant-numeric:tabular-nums}
+#liveStatus{font-size:12px;color:var(--muted);margin-top:2px;min-height:16px}
+#liveStatus.bad{color:#f0b232}
+#ffmpegBox{display:none;background:var(--rail);border-radius:10px;padding:12px;margin-top:10px;font-size:13px;line-height:1.45}
+#ffBar{height:6px;background:var(--panel);border-radius:3px;overflow:hidden;margin-top:8px;display:none}#ffBar i{display:block;height:100%;width:0;background:var(--accent)}
+#liveBadge{position:absolute;right:12px;top:44px;background:var(--red);color:#fff;font-size:12px;font-weight:700;padding:3px 9px;border-radius:6px;display:none}
 #toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);background:var(--panel);color:var(--text);padding:9px 15px;border-radius:8px;font-size:13px;display:none;box-shadow:0 6px 20px rgba(0,0,0,.45);max-width:70%;text-align:center;z-index:9}
 /* só o vídeo (para transmitir a janela na sala ou num programa de live) */
 body.present #side,body.present #controls,body.present #hint{display:none}
@@ -71,6 +87,7 @@ body.present #viewWrap:hover #exitPresent{display:block}
       <canvas id="ui" width="1920" height="1080"></canvas>
       <div id="hint">Arraste a câmera para mover • puxe o canto para mudar o tamanho</div>
       <div id="recBadge"><i></i><span id="recBadgeT">00:00</span></div>
+      <div id="liveBadge">● AO VIVO <span id="liveBadgeT"></span></div>
       <button class="btn sm" id="exitPresent">Mostrar os controles (Esc)</button>
     </div>
     <div class="row" id="controls">
@@ -143,7 +160,28 @@ body.present #viewWrap:hover #exitPresent{display:block}
       <button class="btn" id="presentBtn" style="flex:1" title="Esconde os controles: a janela mostra só o vídeo">Só o vídeo</button>
       <button class="btn pri" id="shareBtn" style="flex:1" title="Transmite esta janela na sala de voz em que você está">Transmitir na sala</button>
     </div>
-    <div class="keys">De qualquer programa: <b>Ctrl+Shift+R</b> grava/para • <b>Ctrl+Shift+P</b> pausa • <b>Ctrl+Shift+1/2/3</b> trocam a cena.</div>
+
+    <h3>Ao vivo (YouTube, Twitch, Kick, TikTok…)</h3>
+    <div id="dests"></div>
+    <label class="l">Qualidade do ao vivo</label>
+    <select id="liveQ">
+      <option value="2500">Leve • 2,5 Mbps (internet fraca)</option>
+      <option value="4500">Recomendado • 4,5 Mbps</option>
+      <option value="6000">Alta • 6 Mbps (1080p)</option>
+      <option value="9000">Máxima • 9 Mbps (1080p 60)</option>
+    </select>
+    <div class="src" id="liveUp"></div>
+    <div id="ffmpegBox">
+      Para entrar ao vivo, o VYRON usa o <b>FFmpeg</b> (gratuito, ≈ 130 MB). Ele é baixado uma vez só, para este computador.
+      <div class="row" style="margin-top:8px"><button class="btn pri sm" id="ffDl">Baixar o FFmpeg</button><button class="btn sm" id="ffPick">Já tenho o ffmpeg.exe</button></div>
+      <div id="ffBar"><i></i></div><div class="src" id="ffMsg"></div>
+    </div>
+    <div id="liveBox">
+      <div id="liveTimer">Fora do ar</div>
+      <div id="liveStatus">Escolha os destinos acima.</div>
+      <button class="btn red wide" id="liveBtn" style="margin-top:10px">● Entrar ao vivo</button>
+    </div>
+    <div class="keys">De qualquer programa: <b>Ctrl+Shift+R</b> grava/para • <b>Ctrl+Shift+P</b> pausa • <b>Ctrl+Shift+L</b> ao vivo • <b>Ctrl+Shift+1/2/3</b> trocam a cena.</div>
   </div>
 </div>
 <div id="toast"></div>
@@ -517,14 +555,127 @@ window.addEventListener("keydown", e => {
   else if (e.key === "1") setScene("both"); else if (e.key === "2") setScene("screen"); else if (e.key === "3") setScene("cam");
 });
 
+
+// ── v6.27: ao vivo ─────────────────────────────────────────
+let dests = [], live = null, liveStart = 0, liveQ = Promise.resolve(), liveWantStart = false;
+function escH(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function renderDests() {
+  const box = $("dests");
+  const open = new Set([...box.querySelectorAll(".dest.open")].map(d => d.dataset.id));
+  box.innerHTML = dests.map(d => '<div class="dest' + (open.has(d.id) ? " open" : "") + '" data-id="' + d.id + '"><div class="top">' +
+    '<input type="checkbox" class="den"' + (d.enabled ? " checked" : "") + (d.hasKey ? "" : " disabled") + ' title="' + (d.hasKey ? "Transmitir para cá" : "Configure a chave primeiro") + '">' +
+    '<span class="nm">' + escH(d.name) + '</span><span class="st' + (d.hasKey ? " ok" : "") + '">' + (d.hasKey ? "chave salva" : "sem chave") + '</span>' +
+    '<button class="btn sm dcfg" type="button">Configurar</button></div>' +
+    '<form autocomplete="off"><div class="hint">' + escH(d.hint) + '</div>' +
+    '<label class="l">Servidor (rtmp:// ou rtmps://)</label><input type="text" class="dsrv" value="' + escH(d.server) + '" placeholder="rtmp://…">' +
+    '<label class="l">Chave de transmissão</label><input type="password" class="dkey" placeholder="' + (d.hasKey ? "•••••• (salva — deixe vazio para manter)" : "cole a chave aqui") + '" style="width:100%;background:var(--rail);color:var(--text);border:1px solid transparent;border-radius:6px;padding:7px 9px;font:inherit">' +
+    '<div class="err"></div><div class="row" style="margin-top:8px"><button class="btn pri sm dsave" type="submit">Salvar</button>' + (d.hasKey ? '<button class="btn sm dclr" type="button">Apagar a chave</button>' : "") + "</div></form></div>").join("");
+  updateLiveUp();
+}
+function updateLiveUp() {
+  const n = dests.filter(d => d.enabled).length, k = +$("liveQ").value;
+  $("liveUp").textContent = n ? `Vai usar ≈ ${((k + 160) * n / 1000).toFixed(1).replace(".", ",")} Mbps de upload (${n} destino${n > 1 ? "s" : ""}).` : "Nenhum destino marcado.";
+}
+$("dests").addEventListener("click", e => {
+  const d = e.target.closest(".dest"); if (!d) return;
+  if (e.target.classList.contains("dcfg")) d.classList.toggle("open");
+  else if (e.target.classList.contains("dclr")) post({ type: "destSave", id: d.dataset.id, server: d.querySelector(".dsrv").value, key: "", clearKey: true, enabled: false });
+});
+$("dests").addEventListener("change", e => {
+  if (!e.target.classList.contains("den")) return;
+  const d = e.target.closest(".dest");
+  post({ type: "destToggle", id: d.dataset.id, enabled: e.target.checked });
+});
+$("dests").addEventListener("submit", e => {
+  e.preventDefault();
+  const d = e.target.closest(".dest");
+  const key = d.querySelector(".dkey").value.trim();
+  const cur = dests.find(x => x.id === d.dataset.id) || {};
+  post({ type: "destSave", id: d.dataset.id, server: d.querySelector(".dsrv").value.trim(), key, enabled: key.length > 0 || cur.enabled || cur.hasKey });
+  d.classList.remove("open");
+});
+$("liveQ").onchange = e => { cfg.liveKbps = +e.target.value; save(); updateLiveUp(); };
+function pickLiveMime() {
+  const c = ["video/x-matroska;codecs=avc1,opus", "video/webm;codecs=h264,opus", "video/webm;codecs=avc1,opus", "video/webm;codecs=vp8,opus", "video/webm;codecs=vp9,opus", "video/webm"];
+  return c.find(m => { try { return MediaRecorder.isTypeSupported(m); } catch (e) { return false; } }) || "";
+}
+async function startLive() {
+  if (live || liveWantStart) return;
+  if (!dests.some(d => d.enabled)) { toast("Marque pelo menos um destino (e coloque a chave de transmissão)."); return; }
+  if (!img("screen") && !img("cam")) { toast("Escolha uma tela, uma janela ou uma câmera antes de entrar ao vivo."); return; }
+  const mime = pickLiveMime(); if (!mime) { toast("Este computador não consegue gerar o vídeo do ao vivo aqui."); return; }
+  await ensureAudio(); setupOutput();
+  liveWantStart = true;
+  $("liveBtn").disabled = true; $("liveStatus").className = ""; $("liveStatus").textContent = "Conectando…";
+  post({ type: "liveStart", h264: /avc1|h264/.test(mime), kbps: +$("liveQ").value, fps: (Q[cfg.quality] || Q["1080p30"]).fps });
+}
+function beginLiveRecorder() {
+  liveWantStart = false;
+  const mime = pickLiveMime(), kbps = +$("liveQ").value;
+  const stream = new MediaStream([genTrack, dest.stream.getAudioTracks()[0]]);
+  const opts = { mimeType: mime, videoBitsPerSecond: kbps * 1000, audioBitsPerSecond: 160000, videoKeyFrameIntervalDuration: 2000 };
+  let rec;
+  try { rec = new MediaRecorder(stream, opts); } catch (e) { post({ type: "liveStop" }); liveUi(false); toast("Não deu para começar o ao vivo: " + e.message); return; }
+  live = rec; liveStart = performance.now(); liveQ = Promise.resolve();
+  rec.ondataavailable = e => { if (!e.data || !e.data.size) return; const blob = e.data; liveQ = liveQ.then(() => b64(blob)).then(d => post({ type: "liveChunk", d })).catch(() => {}); };
+  rec.onstop = () => { liveQ = liveQ.then(() => post({ type: "liveStop" })); };
+  rec.start(500);
+  liveUi(true);
+  post({ type: "living", on: true });
+}
+function stopLive(silent) {
+  liveWantStart = false;
+  const rec = live; live = null;
+  if (rec) { try { rec.stop(); } catch (e) { post({ type: "liveStop" }); } }
+  else post({ type: "liveStop" });
+  liveUi(false);
+  post({ type: "living", on: false });
+  if (!silent) $("liveStatus").textContent = "Ao vivo encerrado.";
+}
+function liveUi(on) {
+  $("liveBtn").disabled = false;
+  $("liveBtn").textContent = on ? "■ Encerrar o ao vivo" : "● Entrar ao vivo";
+  $("liveBtn").className = "btn wide " + (on ? "" : "red");
+  $("liveBadge").style.display = on ? "block" : "none";
+  $("liveQ").disabled = on;
+  if (!on) $("liveTimer").textContent = "Fora do ar";
+}
+setInterval(() => { if (!live) return; const t = fmt(performance.now() - liveStart); $("liveTimer").textContent = "AO VIVO • " + t; $("liveBadgeT").textContent = t; }, 500);
+$("liveBtn").onclick = () => (live || liveWantStart) ? stopLive() : startLive();
+$("ffDl").onclick = () => { $("ffDl").disabled = true; $("ffBar").style.display = "block"; $("ffMsg").textContent = "Baixando…"; post({ type: "ffmpegDownload" }); };
+$("ffPick").onclick = () => post({ type: "ffmpegPick" });
+function onLiveMessage(m) {
+  switch (m.type) {
+    case "dests": dests = m.items || []; renderDests(); return true;
+    case "destError": { const d = document.querySelector('.dest[data-id="' + m.id + '"]'); if (d) { d.classList.add("open"); d.querySelector(".err").textContent = m.error; } return true; }
+    case "liveNeedFfmpeg": liveWantStart = false; liveUi(false); $("ffmpegBox").style.display = "block"; $("liveStatus").textContent = "Falta o FFmpeg (veja acima)."; return true;
+    case "ffmpegProgress": $("ffBar").querySelector("i").style.width = m.pct + "%"; $("ffMsg").textContent = "Baixando… " + m.pct + "%"; return true;
+    case "ffmpegReady": $("ffmpegBox").style.display = "none"; $("ffDl").disabled = false; toast("FFmpeg pronto. Já dá para entrar ao vivo."); return true;
+    case "ffmpegFailed": $("ffDl").disabled = false; $("ffMsg").textContent = m.error || "Não deu para baixar."; return true;
+    case "liveFailed": liveWantStart = false; liveUi(false); $("liveStatus").textContent = m.error || "Não deu para começar."; toast(m.error || "Não deu para começar o ao vivo.", 7000); return true;
+    case "liveStarted": beginLiveRecorder(); $("liveStatus").textContent = "Conectado. Mandando o vídeo…"; return true;
+    case "liveStatus": $("liveStatus").className = m.ok ? "" : "bad"; $("liveStatus").textContent = m.text || ""; return true;
+    case "liveWarn": toast(m.text || "", 7000); return true;
+    case "liveEnded":
+      if (live || liveWantStart) { const rec = live; live = null; liveWantStart = false; if (rec) { try { rec.ondataavailable = null; rec.onstop = null; rec.stop(); } catch (e) {} } liveUi(false); post({ type: "living", on: false }); }
+      $("liveStatus").className = m.error ? "bad" : ""; $("liveStatus").textContent = m.error ? "Caiu: " + m.error : "Ao vivo encerrado.";
+      if (m.error) toast("O ao vivo caiu: " + m.error, 8000);
+      return true;
+  }
+  return false;
+}
 // ── mensagens do VYRON ─────────────────────────────────────
 chrome.webview.addEventListener("message", async e => {
   const m = e.data || {};
+  if (onLiveMessage(m)) return;
   switch (m.type) {
     case "init":
       if (m.cfg) { try { cfg = Object.assign(cfg, typeof m.cfg === "string" ? JSON.parse(m.cfg) : m.cfg); } catch (err) {} }
       if (!Q[cfg.quality]) cfg.quality = "1080p30";
       $("folder").textContent = "Salva em: " + (m.folder || "");
+      dests = m.dests || []; renderDests();
+      if (cfg.liveKbps) $("liveQ").value = String(cfg.liveKbps); else $("liveQ").value = "4500";
+      updateLiveUp();
       if (!m.pcAudio) { $("pcMode").value = "off"; cfg.pcMode = "off"; $("pcMode").disabled = true; $("pcMode").title = "Precisa do Windows 10 versão 2004 ou mais novo."; }
       applyCfgUi(); setupOutput();
       try { const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); s.getTracks().forEach(t => t.stop()); } catch (err) {}
@@ -544,9 +695,10 @@ chrome.webview.addEventListener("message", async e => {
     case "hotkey":
       if (m.k === "rec") st.rec ? stopRec() : startRec();
       else if (m.k === "pause") togglePause();
+      else if (m.k === "live") (live || liveWantStart) ? stopLive() : startLive();
       else if (m.k === "s1") setScene("both"); else if (m.k === "s2") setScene("screen"); else if (m.k === "s3") setScene("cam");
       break;
-    case "closing": if (st.rec) stopRec(); break;
+    case "closing": if (st.rec) stopRec(); if (live) stopLive(true); break;
   }
 });
 navigator.mediaDevices.addEventListener("devicechange", () => listDevices());

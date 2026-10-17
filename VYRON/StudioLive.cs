@@ -1,0 +1,350 @@
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading.Channels;
+
+namespace Vyron;
+
+/// <summary>
+/// v6.27 — Destinos do ao vivo (YouTube, Twitch, Kick, TikTok, Facebook, personalizado): endereço + chave de
+/// transmissão. Ficam só neste computador, criptografados pelo Windows (DPAPI). A página do Estúdio nunca recebe a chave.
+/// </summary>
+internal static class StudioDestinations
+{
+    [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+    public sealed class Dest
+    {
+        public string Id { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string Server { get; set; } = "";
+        public string Key { get; set; } = "";
+        public bool Enabled { get; set; }
+    }
+
+    [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+    public sealed class Data
+    {
+        public List<Dest> Dests { get; set; } = new();
+        public string FfmpegPath { get; set; } = "";
+        public string Encoder { get; set; } = "";
+    }
+
+    /// <summary>Endereços que já vêm preenchidos (Kick e TikTok mostram o endereço de cada conta no painel deles).</summary>
+    public static readonly (string Id, string Name, string Server, string Hint)[] Known =
+    {
+        ("youtube", "YouTube", "rtmp://a.rtmp.youtube.com/live2", "YouTube Studio › Transmitir ao vivo › Chave da transmissão."),
+        ("twitch", "Twitch", "rtmp://live.twitch.tv/app", "Painel do criador › Configurações › Transmissão › Chave de transmissão principal."),
+        ("kick", "Kick", "", "Kick › Configurações › Chave de transmissão: copie o URL do servidor e a chave."),
+        ("tiktok", "TikTok", "", "TikTok LIVE Producer: URL do servidor + chave. Só aparece para contas que o TikTok liberou."),
+        ("facebook", "Facebook", "rtmps://live-api-s.facebook.com:443/rtmp/", "Facebook › Criar transmissão ao vivo › Software de transmissão › Chave."),
+        ("custom", "Personalizado (RTMP)", "", "Qualquer servidor RTMP/RTMPS (ex.: outro site ou o seu próprio servidor)."),
+    };
+
+    static readonly byte[] Entropy = Encoding.UTF8.GetBytes("VYRON.studio.live.v1");
+    static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON", "studio-live.dat");
+    static Data? _data;
+
+    public static Data Current
+    {
+        get
+        {
+            if (_data != null) return _data;
+            try
+            {
+                if (File.Exists(FilePath))
+                    _data = JsonSerializer.Deserialize<Data>(ProtectedData.Unprotect(File.ReadAllBytes(FilePath), Entropy, DataProtectionScope.CurrentUser));
+            }
+            catch { _data = null; }
+            _data ??= new Data();
+            foreach (var k in Known)
+                if (_data.Dests.All(d => d.Id != k.Id)) _data.Dests.Add(new Dest { Id = k.Id, Name = k.Name, Server = k.Server });
+            return _data;
+        }
+    }
+
+    public static void Save()
+    {
+        try
+        {
+            var bytes = ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(Current), Entropy, DataProtectionScope.CurrentUser);
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            File.WriteAllBytes(FilePath, bytes);
+        }
+        catch { }
+    }
+
+    /// <summary>O que a página pode ver (sem a chave).</summary>
+    public static object[] ForPage() => Current.Dests.Select(d =>
+    {
+        var k = Known.FirstOrDefault(x => x.Id == d.Id);
+        return (object)new { id = d.Id, name = d.Name, server = d.Server, hasKey = d.Key.Length > 0, enabled = d.Enabled, hint = k.Hint ?? "" };
+    }).ToArray();
+
+    /// <summary>rtmp(s)://servidor/… + chave → endereço final. Null se o endereço não for RTMP.</summary>
+    public static string? UrlOf(Dest d)
+    {
+        var server = d.Server.Trim();
+        if (!Uri.TryCreate(server, UriKind.Absolute, out var u) || (u.Scheme != "rtmp" && u.Scheme != "rtmps") || u.Host.Length == 0) return null;
+        var key = d.Key.Trim();
+        if (key.Length == 0) return null;
+        return server.TrimEnd('/') + "/" + key;
+    }
+}
+
+/// <summary>
+/// v6.27 — Transmissão ao vivo do Estúdio. A página grava a montagem em pedaços (WebM H.264 + Opus, ~0,5 s) e manda;
+/// aqui eles vão para o FFmpeg, que manda para o(s) destino(s) em RTMP/RTMPS (vídeo copiado quando já vem em H.264 —
+/// quase sem uso do processador —, senão codificado pela placa de vídeo: NVIDIA/Intel/AMD, ou x264). O som vira AAC.
+/// O FFmpeg é baixado na primeira vez (BtbN/FFmpeg-Builds, GitHub) para %LocalAppData%\VYRON\tools.
+/// </summary>
+internal sealed class StudioLive : IDisposable
+{
+    const string DownloadUrl = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip";
+    static string ToolsDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON", "tools");
+    static string BundledPath => Path.Combine(ToolsDir, "ffmpeg.exe");
+
+    readonly Action<object> _post;
+    Process? _proc;
+    Channel<byte[]>? _queue;
+    Task? _writer;
+    bool _stopping;
+    string _lastError = "";
+    readonly List<string> _names = new();
+    long _sentBytes, _pending;
+    DateTime _startedAt;
+
+    public bool Running => _proc is { HasExited: false };
+
+    public StudioLive(Action<object> post) { _post = post; }
+
+    // ── FFmpeg ────────────────────────────────────────────────
+    public static string? FfmpegPath()
+    {
+        var custom = StudioDestinations.Current.FfmpegPath;
+        if (custom.Length > 0 && File.Exists(custom)) return custom;
+        return File.Exists(BundledPath) ? BundledPath : null;
+    }
+
+    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(20) };
+    static bool _downloading;
+
+    /// <summary>Baixa o FFmpeg (≈ 130 MB) com progresso. Devolve o erro, ou null.</summary>
+    public async Task<string?> Download(Action<int> progress)
+    {
+        if (_downloading) return "Já está baixando.";
+        _downloading = true;
+        var tmp = Path.Combine(ToolsDir, "ffmpeg-download.zip");
+        try
+        {
+            Directory.CreateDirectory(ToolsDir);
+            using (var r = await Http.GetAsync(DownloadUrl, HttpCompletionOption.ResponseHeadersRead))
+            {
+                if (!r.IsSuccessStatusCode) return $"O download respondeu {(int)r.StatusCode}.";
+                var total = r.Content.Headers.ContentLength ?? 140L * 1024 * 1024;
+                if (total > 400L * 1024 * 1024) return "O arquivo do FFmpeg veio grande demais.";
+                await using var src = await r.Content.ReadAsStreamAsync();
+                await using var dst = File.Create(tmp);
+                var buf = new byte[1 << 16]; long got = 0; int n, last = -1;
+                while ((n = await src.ReadAsync(buf)) > 0)
+                {
+                    await dst.WriteAsync(buf.AsMemory(0, n)); got += n;
+                    if (got > 400L * 1024 * 1024) return "O arquivo do FFmpeg veio grande demais.";
+                    int pct = (int)Math.Min(99, got * 100 / Math.Max(1, total));
+                    if (pct != last) { last = pct; progress(pct); }
+                }
+            }
+            using (var zip = ZipFile.OpenRead(tmp))
+            {
+                var entry = zip.Entries.FirstOrDefault(e => e.FullName.EndsWith("/bin/ffmpeg.exe", StringComparison.OrdinalIgnoreCase));
+                if (entry == null) return "O arquivo baixado não tem o ffmpeg.exe.";
+                var part = BundledPath + ".part";
+                entry.ExtractToFile(part, true);
+                using (var f = File.OpenRead(part)) { if (f.ReadByte() != 'M' || f.ReadByte() != 'Z') return "O ffmpeg.exe baixado não é um programa do Windows."; }
+                File.Move(part, BundledPath, true);
+            }
+            var ver = await RunQuick(BundledPath, "-hide_banner -version", 15000);
+            if (!ver.StartsWith("ffmpeg version", StringComparison.OrdinalIgnoreCase)) return "O FFmpeg baixado não abriu.";
+            StudioDestinations.Current.Encoder = ""; StudioDestinations.Save();
+            progress(100);
+            return null;
+        }
+        catch (Exception ex) { return "Não deu para baixar o FFmpeg: " + ex.Message; }
+        finally { _downloading = false; try { File.Delete(tmp); } catch { } }
+    }
+
+    static async Task<string> RunQuick(string exe, string args, int timeoutMs)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(exe, args) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+            using var p = Process.Start(psi)!;
+            var outTask = p.StandardOutput.ReadToEndAsync(); var errTask = p.StandardError.ReadToEndAsync();
+            if (!p.WaitForExit(timeoutMs)) { try { p.Kill(true); } catch { } return ""; }
+            return (await outTask) + (await errTask);
+        }
+        catch { return ""; }
+    }
+
+    /// <summary>Codificador de vídeo para quando precisa recodificar: placa de vídeo primeiro (testada de verdade), senão x264.</summary>
+    static async Task<string> PickEncoder(string exe)
+    {
+        var cached = StudioDestinations.Current.Encoder;
+        if (cached.Length > 0) return cached;
+        foreach (var enc in new[] { "h264_nvenc", "h264_qsv", "h264_amf" })
+        {
+            var r = await RunQuick(exe, $"-hide_banner -loglevel error -f lavfi -i color=c=black:s=1280x720:r=30 -t 0.3 -c:v {enc} -f null -", 15000);
+            if (r.Trim().Length == 0) { StudioDestinations.Current.Encoder = enc; StudioDestinations.Save(); return enc; }
+        }
+        StudioDestinations.Current.Encoder = "libx264"; StudioDestinations.Save();
+        return "libx264";
+    }
+
+    // ── transmitir ─────────────────────────────────────────────
+    /// <summary>Começa. codec = "h264" quando a página já manda H.264 (só copia). Devolve o erro, ou null.</summary>
+    public async Task<string?> Start(bool h264, int kbps, int fps)
+    {
+        if (Running) return null;
+        var exe = FfmpegPath();
+        if (exe == null) return "need-ffmpeg";
+        var dests = StudioDestinations.Current.Dests.Where(d => d.Enabled).ToList();
+        if (dests.Count == 0) return "Escolha pelo menos um destino (YouTube, Twitch…) e coloque a chave de transmissão.";
+        var urls = new List<string>(); _names.Clear();
+        foreach (var d in dests)
+        {
+            var u = StudioDestinations.UrlOf(d);
+            if (u == null) return $"{d.Name}: falta o endereço (rtmp:// ou rtmps://) ou a chave de transmissão.";
+            urls.Add(u); _names.Add(d.Name);
+        }
+        kbps = Math.Clamp(kbps, 1000, 12000); fps = fps >= 50 ? 60 : 30;
+
+        var a = new List<string> { "-hide_banner", "-loglevel", "warning", "-stats", "-fflags", "+genpts", "-thread_queue_size", "1024", "-f", "matroska", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0?" };
+        if (h264) a.AddRange(new[] { "-c:v", "copy" });
+        else
+        {
+            var enc = await PickEncoder(exe);
+            a.AddRange(new[] { "-c:v", enc, "-b:v", kbps + "k", "-maxrate", kbps + "k", "-bufsize", (kbps * 2) + "k", "-g", (fps * 2).ToString(), "-pix_fmt", "yuv420p" });
+            if (enc == "libx264") a.AddRange(new[] { "-preset", "veryfast", "-tune", "zerolatency" });
+            else if (enc == "h264_nvenc") a.AddRange(new[] { "-preset", "p4", "-tune", "ll", "-rc", "cbr" });
+        }
+        a.AddRange(new[] { "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-flags:a", "+global_header" });
+        if (urls.Count == 1) a.AddRange(new[] { "-f", "flv", urls[0] });
+        else
+        {
+            static string Esc(string s) => Regex.Replace(s, @"([\\|\[\]'])", @"\$1");
+            a.AddRange(new[] { "-f", "tee", string.Join("|", urls.Select(u => "[f=flv:onfail=ignore]" + Esc(u))) });
+        }
+
+        try
+        {
+            var psi = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardError = true, CreateNoWindow = true };
+            foreach (var x in a) psi.ArgumentList.Add(x);
+            var p = Process.Start(psi);
+            if (p == null) return "O FFmpeg não abriu.";
+            _proc = p; _stopping = false; _lastError = ""; _sentBytes = 0; _startedAt = DateTime.UtcNow;
+            // sem jogar pedaços fora (o vídeo quebraria): se a internet não der conta e acumular demais, para com aviso
+            var q = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
+            _pending = 0;
+            _queue = q;
+            var stdin = p.StandardInput.BaseStream;
+            _writer = Task.Run(async () =>
+            {
+                try { await foreach (var chunk in q.Reader.ReadAllAsync()) { await stdin.WriteAsync(chunk); await stdin.FlushAsync(); Interlocked.Add(ref _pending, -chunk.Length); } }
+                catch { }
+                try { stdin.Close(); } catch { }
+            });
+            _ = Task.Run(() => ReadStatus(p));
+            _ = Task.Run(async () =>
+            {
+                try { await p.WaitForExitAsync(); } catch { }
+                var expected = _stopping;
+                _post(new { type = "liveEnded", error = expected ? "" : Friendly(_lastError, p.ExitCode) });
+            });
+            return null;
+        }
+        catch (Exception ex) { return "O FFmpeg não abriu: " + ex.Message; }
+    }
+
+    public void Push(byte[] chunk)
+    {
+        if (_queue == null || !Running) return;
+        _sentBytes += chunk.Length;
+        if (Interlocked.Add(ref _pending, chunk.Length) > 48L * 1024 * 1024)
+        {
+            _lastError = "A internet não está dando conta de mandar o vídeo (acumulou demais). Baixe a qualidade do ao vivo e tente de novo.";
+            _post(new { type = "liveWarn", text = _lastError });
+            try { _proc?.Kill(true); } catch { }
+            return;
+        }
+        _queue.Writer.TryWrite(chunk);
+    }
+
+    /// <summary>Para: fecha a entrada (o FFmpeg termina de mandar e sai); se travar, encerra em 6 s.</summary>
+    public void Stop()
+    {
+        var p = _proc; if (p == null) return;
+        _stopping = true;
+        _queue?.Writer.TryComplete();
+        _ = Task.Run(async () =>
+        {
+            try { if (!p.WaitForExit(6000)) p.Kill(true); } catch { }
+            await Task.CompletedTask;
+        });
+    }
+
+    void ReadStatus(Process p)
+    {
+        try
+        {
+            var r = p.StandardError;
+            var sb = new StringBuilder();
+            int c; long lastPost = 0;
+            while ((c = r.Read()) >= 0)
+            {
+                if (c != '\r' && c != '\n') { sb.Append((char)c); continue; }
+                var line = sb.ToString().Trim(); sb.Clear();
+                if (line.Length == 0) continue;
+                if (line.StartsWith("frame=") || line.Contains("bitrate="))
+                {
+                    var now = Environment.TickCount64;
+                    if (now - lastPost < 1000) continue;
+                    lastPost = now;
+                    var br = Regex.Match(line, @"bitrate=\s*([\d.]+)kbits/s"); var sp = Regex.Match(line, @"speed=\s*([\d.]+)x");
+                    double kb = br.Success ? double.Parse(br.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
+                    double speed = sp.Success ? double.Parse(sp.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 1;
+                    bool ok = speed >= 0.9 || (DateTime.UtcNow - _startedAt).TotalSeconds < 8;
+                    _post(new { type = "liveStatus", ok, text = $"{string.Join(" + ", _names)} • {(kb / 1000).ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))} Mbps" + (ok ? "" : " • a internet não está dando conta (baixe a qualidade do ao vivo)") });
+                }
+                else
+                {
+                    _lastError = line;
+                    if (Regex.IsMatch(line, "Slave muxer #\\d+ failed|Connection refused|Input/output error|Broken pipe|Server returned|Failed to|Unable to|error", RegexOptions.IgnoreCase))
+                        _post(new { type = "liveWarn", text = Friendly(line, 0) });
+                }
+            }
+        }
+        catch { }
+    }
+
+    static string Friendly(string line, int code)
+    {
+        if (line.Length == 0) return code == 0 ? "" : $"O FFmpeg parou (código {code}).";
+        if (line.StartsWith("A internet", StringComparison.Ordinal)) return line;
+        if (Regex.IsMatch(line, "Connection refused|Connection timed out|No route|Network is unreachable", RegexOptions.IgnoreCase)) return "Não deu para conectar no servidor da plataforma. Confira a internet e o endereço do servidor.";
+        if (Regex.IsMatch(line, "Server returned 4|403|401|Forbidden|Unauthorized", RegexOptions.IgnoreCase)) return "A plataforma recusou a transmissão. Confira a chave de transmissão (e se a live está liberada na sua conta).";
+        if (Regex.IsMatch(line, "Slave muxer #(\\d+) failed", RegexOptions.IgnoreCase)) return "Um dos destinos caiu (os outros continuam). " + line;
+        if (Regex.IsMatch(line, "Broken pipe|Input/output error", RegexOptions.IgnoreCase)) return "A conexão com a plataforma caiu.";
+        return line.Length > 200 ? line[..200] : line;
+    }
+
+    public void Dispose()
+    {
+        try { _queue?.Writer.TryComplete(); } catch { }
+        var p = _proc; _proc = null;
+        if (p != null) try { if (!p.HasExited) { _stopping = true; if (!p.WaitForExit(3000)) p.Kill(true); } } catch { }
+    }
+}

@@ -27,7 +27,8 @@ internal sealed class StudioForm : Form
     FileStream? _file;
     string _filePath = "";
     long _fileBytes;
-    bool _recording, _closing, _hotkeys;
+    bool _recording, _closing, _hotkeys, _living;
+    readonly StudioLive _live;   // v6.27: ao vivo (FFmpeg)
 
     /// <summary>Transmitir esta janela na sala de voz. Devolve o aviso (null = começou).</summary>
     public static Func<IntPtr, string?>? ShareHandler { get; set; }
@@ -52,6 +53,7 @@ internal sealed class StudioForm : Form
         DarkWindow.Apply(this);
         _fallback.Font = ModernTheme.F(11f);
         Controls.Add(_web); Controls.Add(_fallback);
+        _live = new StudioLive(PostAny);
         HandleCreated += async (_, _) => { RegisterHotkeys(); await InitAsync(); };
     }
 
@@ -114,6 +116,74 @@ internal sealed class StudioForm : Form
         try { _web.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(message)); } catch { }
     }
 
+    /// <summary>Post de qualquer thread (o ao vivo avisa de threads de fundo).</summary>
+    void PostAny(object message)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        if (InvokeRequired) { try { BeginInvoke(new Action(() => Post(message))); } catch { } }
+        else Post(message);
+    }
+
+    async void OnLive(JsonNode d)
+    {
+        switch ((string?)d["type"])
+        {
+            case "destSave":
+                {
+                    var id = (string?)d["id"] ?? "";
+                    var dest = StudioDestinations.Current.Dests.FirstOrDefault(x => x.Id == id); if (dest == null) return;
+                    var server = ((string?)d["server"] ?? "").Trim();
+                    if (server.Length > 0 && !(Uri.TryCreate(server, UriKind.Absolute, out var u) && (u.Scheme == "rtmp" || u.Scheme == "rtmps")))
+                    { Post(new { type = "destError", id, error = "O endereço do servidor precisa começar com rtmp:// ou rtmps://" }); return; }
+                    dest.Server = server.Length > 600 ? server[..600] : server;
+                    var key = ((string?)d["key"] ?? "").Trim();
+                    if (key.Length > 0) dest.Key = key.Length > 500 ? key[..500] : key;
+                    if ((bool?)d["clearKey"] == true) dest.Key = "";
+                    dest.Enabled = (bool?)d["enabled"] == true && dest.Key.Length > 0;
+                    StudioDestinations.Save();
+                    Post(new { type = "dests", items = StudioDestinations.ForPage() });
+                    break;
+                }
+            case "destToggle":
+                {
+                    var dest = StudioDestinations.Current.Dests.FirstOrDefault(x => x.Id == (string?)d["id"]); if (dest == null) return;
+                    dest.Enabled = (bool?)d["enabled"] == true && dest.Key.Length > 0;
+                    StudioDestinations.Save();
+                    Post(new { type = "dests", items = StudioDestinations.ForPage() });
+                    break;
+                }
+            case "liveStart":
+                {
+                    var err = await _live.Start((bool?)d["h264"] == true, (int?)d["kbps"] ?? 4500, (int?)d["fps"] ?? 30);
+                    if (err == "need-ffmpeg") Post(new { type = "liveNeedFfmpeg" });
+                    else if (err != null) Post(new { type = "liveFailed", error = err });
+                    else { _living = true; Post(new { type = "liveStarted" }); }
+                    break;
+                }
+            case "liveChunk":
+                {
+                    var b64 = (string?)d["d"];
+                    if (!string.IsNullOrEmpty(b64)) try { _live.Push(Convert.FromBase64String(b64)); } catch { }
+                    break;
+                }
+            case "liveStop": _living = false; _live.Stop(); break;
+            case "ffmpegDownload":
+                {
+                    var err = await _live.Download(pct => PostAny(new { type = "ffmpegProgress", pct }));
+                    Post(err == null ? new { type = "ffmpegReady", error = "" } : new { type = "ffmpegFailed", error = err });
+                    break;
+                }
+            case "ffmpegPick":
+                {
+                    using var dlg = new OpenFileDialog { Title = "Escolha o ffmpeg.exe", Filter = "ffmpeg.exe|ffmpeg.exe", CheckFileExists = true };
+                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                    StudioDestinations.Current.FfmpegPath = dlg.FileName; StudioDestinations.Current.Encoder = ""; StudioDestinations.Save();
+                    Post(new { type = "ffmpegReady", error = "" });
+                    break;
+                }
+        }
+    }
+
     void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         JsonNode? d;
@@ -123,8 +193,11 @@ internal sealed class StudioForm : Form
             switch ((string?)d?["type"])
             {
                 case "ready":
-                    Post(new { type = "init", cfg = StudioSettings.Load(), folder = StudioSettings.Folder, pcAudio = ScreenAudioCapture.IsSupported });
+                    Post(new { type = "init", cfg = StudioSettings.Load(), folder = StudioSettings.Folder, pcAudio = ScreenAudioCapture.IsSupported, dests = StudioDestinations.ForPage(), ffmpeg = StudioLive.FfmpegPath() != null });
                     break;
+                case "destSave": case "destToggle": case "liveStart": case "liveChunk": case "liveStop": case "ffmpegDownload": case "ffmpegPick":
+                    OnLive(d!); break;
+                case "living": _living = (bool?)d!["on"] == true; UpdateTitle(); break;
                 case "save": StudioSettings.Save(d!["cfg"]?.ToJsonString() ?? "{}"); break;
                 case "programs": Post(new { type = "programs", items = Programs() }); break;
                 case "pcAudio": StartPcAudio(d!); break;
@@ -132,7 +205,7 @@ internal sealed class StudioForm : Form
                 case "recChunk": WriteChunk((string?)d!["d"]); break;
                 case "recStop": CloseFile(true); break;
                 case "recAbort": CloseFile(false); break;
-                case "recording": _recording = (bool?)d!["on"] == true; Text = _recording ? "● Gravando — Estúdio — VYRON" : "Estúdio — VYRON"; break;
+                case "recording": _recording = (bool?)d!["on"] == true; UpdateTitle(); break;
                 case "chooseFolder": ChooseFolder(); break;
                 case "openFolder": try { Directory.CreateDirectory(StudioSettings.Folder); Process.Start(new ProcessStartInfo("explorer.exe", $"\"{StudioSettings.Folder}\"") { UseShellExecute = true }); } catch { } break;
                 case "shareRoom":
@@ -145,6 +218,8 @@ internal sealed class StudioForm : Form
         }
         catch (Exception ex) { ErrorReporter.Crumb("estudio", "mensagem: " + ex.Message); }
     }
+
+    void UpdateTitle() => Text = (_living ? "● AO VIVO — " : "") + (_recording ? "● Gravando — " : "") + "Estúdio — VYRON";
 
     // ── som do PC ──────────────────────────────────────────────
     static object[] Programs()
@@ -259,7 +334,7 @@ internal sealed class StudioForm : Form
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
     const int WM_HOTKEY = 0x0312;
     const uint MOD_CONTROL = 0x2, MOD_SHIFT = 0x4, MOD_NOREPEAT = 0x4000;
-    static readonly (int Id, uint Vk, string Key)[] HotKeys = { (1, 0x52, "rec"), (2, 0x50, "pause"), (3, 0x31, "s1"), (4, 0x32, "s2"), (5, 0x33, "s3") };
+    static readonly (int Id, uint Vk, string Key)[] HotKeys = { (1, 0x52, "rec"), (2, 0x50, "pause"), (3, 0x31, "s1"), (4, 0x32, "s2"), (5, 0x33, "s3"), (6, 0x4C, "live") };
 
     void RegisterHotkeys()
     {
@@ -280,8 +355,8 @@ internal sealed class StudioForm : Form
     // ── fechar ─────────────────────────────────────────────────
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (_recording && e.CloseReason == CloseReason.UserClosing &&
-            !ModernDialog.Confirm(this, "Estúdio", "Você está gravando. Parar a gravação e fechar o Estúdio?", "Parar e fechar", danger: true))
+        if ((_recording || _living) && e.CloseReason == CloseReason.UserClosing && !_closing &&
+            !ModernDialog.Confirm(this, "Estúdio", _living ? "Você está AO VIVO" + (_recording ? " e gravando" : "") + ". Encerrar e fechar o Estúdio?" : "Você está gravando. Parar a gravação e fechar o Estúdio?", "Encerrar e fechar", danger: true))
         { e.Cancel = true; return; }
         if (_recording && !_closing)
         {
@@ -302,6 +377,7 @@ internal sealed class StudioForm : Form
         if (_hotkeys) foreach (var k in HotKeys) try { UnregisterHotKey(Handle, k.Id); } catch { }
         StopPcAudio();
         CloseFile(true);
+        _live.Dispose();
         try { _web.Dispose(); } catch { }
         if (ReferenceEquals(_open, this)) _open = null;
         base.OnFormClosed(e);
