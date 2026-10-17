@@ -86,6 +86,9 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 #cdBig b{font-size:140px;line-height:1;text-shadow:0 4px 30px rgba(0,0,0,.6)} #cdBig span{font-size:20px;font-weight:600;opacity:.85}
 .seg.ink button{padding:5px 8px} .seg.ink i{display:block;width:18px;height:18px;border-radius:50%;border:2px solid rgba(255,255,255,.25)}
 .mark{font-size:12px;color:var(--text-normal);background:var(--rail);border-radius:6px;padding:5px 8px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .mark b{color:var(--accent);margin-right:6px}
+#quick{background:var(--rail);border:1px solid var(--accent);border-radius:10px;padding:12px;margin-bottom:12px}
+.qstep{display:flex;gap:10px;margin-top:10px} .qstep>b{flex:none;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;margin-top:4px} .qstep>div{flex:1;min-width:0}
+#qScreen.ok{color:#23a55a}
 #toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);background:var(--panel);color:var(--text);padding:9px 15px;border-radius:8px;font-size:13px;display:none;box-shadow:0 6px 20px rgba(0,0,0,.45);max-width:70%;text-align:center;z-index:9}
 /* só o vídeo (para transmitir a janela na sala ou num programa de live) */
 body.present #side,body.present #controls,body.present #hint{display:none}
@@ -125,6 +128,16 @@ body.present #viewWrap:hover #exitPresent{display:block}
     </div>
   </div>
   <div id="side">
+    <div id="quick" style="display:none">
+      <div class="row" style="justify-content:space-between"><h3 style="margin:0">Tela + câmera na sala</h3><button class="btn sm" id="qClose" title="Fechar">✕</button></div>
+      <div class="qstep"><b>1</b><div><button class="btn wide" id="qPick">🖥️ Escolher tela ou janela</button><div class="src" id="qScreen">Nenhuma tela escolhida</div></div></div>
+      <div class="qstep"><b>2</b><div><label class="l" style="margin-top:0">Câmera (do PC ou do celular)</label><select id="qCam"></select><div id="qPhone"></div></div></div>
+      <div class="qstep"><b>3</b><div><label class="l" style="margin-top:0">Onde fica a câmera</label>
+        <div class="row"><div class="seg" id="qCorner"><button data-c="tl">↖</button><button data-c="tr">↗</button><button data-c="bl">↙</button><button data-c="br">↘</button></div>
+        <div class="seg" id="qSize"><button data-s="0.14">P</button><button data-s="0.2">M</button><button data-s="0.3">G</button></div></div>
+        <div class="src wrap">Ou arraste a câmera na prévia.</div></div></div>
+      <div class="qstep"><b>4</b><div><button class="btn pri wide" id="qGo">▶ Transmitir na sala</button><div class="src wrap">Vai só o vídeo (a janela "Saída"); ninguém vê as configurações. Seu microfone continua pela sala.</div></div></div>
+    </div>
     <h3>Imagem</h3>
     <button class="btn wide" id="pickScreen">🖥️ Escolher tela ou janela</button>
     <div class="src" id="screenLabel">Nenhuma tela escolhida</div>
@@ -142,7 +155,7 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <h3>Câmera</h3>
     <label class="l">Qual câmera</label>
     <select id="camSel"><option value="">Sem câmera</option></select>
-    <div id="phoneBox" style="display:none">
+    <div id="phoneHome"><div id="phoneBox" style="display:none">
       <div id="phoneQrWrap">
         <div class="qr"><img id="phoneQr" alt="QR Code da câmera do celular"></div>
         <button class="btn sm" id="phoneNew" style="margin-top:6px">Novo QR Code</button>
@@ -154,7 +167,7 @@ body.present #viewWrap:hover #exitPresent{display:block}
         <label class="l">Qualidade do celular</label>
         <select id="phoneQ"><option value="720">720p (mais leve)</option><option value="1080">1080p</option></select>
       </div>
-    </div>
+    </div></div>
     <label class="chk"><input type="checkbox" id="mirror"> Espelhar a câmera</label>
     <label class="chk"><input type="checkbox" id="border"> Borda na câmera</label>
     <label class="l">Fundo da câmera</label>
@@ -238,10 +251,14 @@ body.present #viewWrap:hover #exitPresent{display:block}
       </div>
     </div>
 
-    <h3>Transmitir</h3>
-    <div class="row">
-      <button class="btn" id="presentBtn" style="flex:1" title="Esconde os controles: a janela mostra só o vídeo">Só o vídeo</button>
-      <button class="btn pri" id="shareBtn" style="flex:1" title="Transmite esta janela na sala de voz em que você está">Transmitir na sala</button>
+    <h3>Transmitir na sala</h3>
+    <label class="l">O que a sala vê</label>
+    <div class="seg" id="shareMode"><button data-m="video">Só o vídeo</button><button data-m="window">Janela inteira (com as configurações)</button></div>
+    <div class="src wrap" id="shareHint"></div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn pri" id="shareBtn" style="flex:1" title="Transmite na sala de voz em que você está">Transmitir na sala</button>
+      <button class="btn" id="outBtn" title="Abre/fecha a janela que mostra só o vídeo">Janela de saída</button>
+      <button class="btn" id="presentBtn" title="Esconde os controles desta janela">Tela cheia do vídeo</button>
     </div>
 
     <h3>Ao vivo (YouTube, Twitch, Kick, TikTok…)</h3>
@@ -280,7 +297,7 @@ const $ = id => document.getElementById(id);
 const post = m => { try { chrome.webview.postMessage(m); } catch (e) {} };
 const toast = (t, ms) => { const el = $("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = "none", ms || 4000); };
 const Q = { "720p30": { w: 1280, h: 720, fps: 30, kbps: 5000 }, "1080p30": { w: 1920, h: 1080, fps: 30, kbps: 8000 }, "1080p60": { w: 1920, h: 1080, fps: 60, kbps: 12000 } };
-let cfg = { inkColor: 0, inkSize: 1, inkKeep: false, countdown: 0, clock: { mode: "off", min: 5, label: "Começa em", corner: "tr" }, layers: [], layout: "side", zoom: 0, zoomLast: 2, camBg: "none", logoCorner: "tr", logoSize: 12, logoAlpha: 85, splitAudio: false, quality: "1080p30", scene: "both", cam: { x: 0.77, y: 0.68, w: 0.2 }, shape: "circle", mirror: true, border: true, camId: "", micId: "", micGain: 100, pcGain: 100, pcMode: "captured", noise: true, text: "", textOn: false };
+let cfg = { shareMode: "video", inkColor: 0, inkSize: 1, inkKeep: false, countdown: 0, clock: { mode: "off", min: 5, label: "Começa em", corner: "tr" }, layers: [], layout: "side", zoom: 0, zoomLast: 2, camBg: "none", logoCorner: "tr", logoSize: 12, logoAlpha: 85, splitAudio: false, quality: "1080p30", scene: "both", cam: { x: 0.77, y: 0.68, w: 0.2 }, shape: "circle", mirror: true, border: true, camId: "", micId: "", micGain: 100, pcGain: 100, pcMode: "captured", noise: true, text: "", textOn: false };
 const st = { screen: null, cam: null, screenEl: null, camEl: null, screenTrack: null, camTrack: null, micStream: null, screenInfo: null, rec: null, recStart: 0, recPausedAt: 0, recPausedTotal: 0, recBytes: 0, chunkQ: Promise.resolve(), opened: null, drag: null, hover: false };
 const out = $("out"), ctx = out.getContext("2d", { alpha: false }), ui = $("ui"), uctx = ui.getContext("2d");
 const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#e5222e";
@@ -297,7 +314,7 @@ function applyCfgUi() {
   $("textIn").value = cfg.text; $("textOn").checked = cfg.textOn; $("quality").value = cfg.quality;
   $("pcProg").style.display = cfg.pcMode === "program" ? "" : "none";
   $("zoomSel").value = String(cfg.zoom || 0);
-  $("countdown").value = String(cfg.countdown || 0); inkUi(); clockUi();
+  $("countdown").value = String(cfg.countdown || 0); inkUi(); clockUi(); renderShareMode();
   $("phoneQ").value = cfg.phoneQ === "1080" ? "1080" : "720";
   $("camBg").value = cfg.camBg || "none"; $("logoSize").value = cfg.logoSize; $("logoAlpha").value = cfg.logoAlpha; $("splitAudio").checked = !!cfg.splitAudio;
   document.querySelectorAll("#logoCorner button").forEach(b => b.classList.toggle("on", b.dataset.c === cfg.logoCorner));
@@ -753,7 +770,7 @@ $("openFolder").onclick = () => post({ type: "openFolder" });
 function present(on) { document.body.classList.toggle("present", on); }
 $("presentBtn").onclick = () => present(true);
 $("exitPresent").onclick = () => present(false);
-$("shareBtn").onclick = () => post({ type: "shareRoom" });
+
 window.addEventListener("keydown", e => {
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
   if (e.key === "Escape") present(false);
@@ -1184,6 +1201,84 @@ function onInkMessage(m) {
   return false;
 }
 
+// ── v6.34: janela de saída (só o vídeo vai para a sala) e "Tela + câmera na sala" (modo rápido) ──
+let outWin = null;
+function outOpen() { return outWin && !outWin.closed; }
+function openOut() {
+  if (outOpen()) return outWin;
+  setupOutput();
+  const w = window.open("", "vyron-out");
+  if (!w) { toast("A janela de saída não abriu."); return null; }
+  outWin = w;
+  try {
+    const d = w.document;
+    d.title = "VYRON Estúdio — Saída (o que a sala vê)";
+    d.body.style.cssText = "margin:0;background:#000;overflow:hidden";
+    const v = d.createElement("video");
+    v.muted = true; v.autoplay = true; v.playsInline = true;
+    v.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:#000";
+    d.body.appendChild(v);
+    v.srcObject = new w.MediaStream([genTrack.clone()]);
+    v.play().catch(() => {});
+    w.addEventListener("beforeunload", () => { if (outWin === w) outWin = null; renderShareMode(); });
+  } catch (e) { toast("A janela de saída não abriu: " + e.message); }
+  renderShareMode();
+  return w;
+}
+function closeOut() { if (outOpen()) { try { outWin.close(); } catch (e) {} } outWin = null; renderShareMode(); }
+function renderShareMode() {
+  document.querySelectorAll("#shareMode button").forEach(b => b.classList.toggle("on", b.dataset.m === (cfg.shareMode || "video")));
+  $("shareHint").textContent = (cfg.shareMode || "video") === "video"
+    ? "Só o vídeo: abre a janela \"VYRON Estúdio — Saída\" e ela vai para a sala. Pode deixar a saída atrás do Estúdio (só não minimize)."
+      + (outOpen() ? " A saída está aberta." : "")
+    : "Janela inteira: a sala vê o Estúdio com as configurações do lado. Use \"Só o vídeo\" aqui em cima para esconder.";
+}
+document.querySelectorAll("#shareMode button").forEach(b => b.onclick = () => { cfg.shareMode = b.dataset.m; save(); renderShareMode(); });
+async function shareRoom(mode) {
+  mode = mode || cfg.shareMode || "video";
+  if (!img("screen") && !img("cam")) { toast("Escolha uma tela, uma janela ou uma câmera antes de transmitir."); return; }
+  if (mode === "video") {
+    if (!openOut()) return;
+    await new Promise(r => setTimeout(r, 400));   // a janela de saída aparecer antes de a sala capturar
+  }
+  post({ type: "shareRoom", mode });
+}
+$("shareBtn").onclick = () => shareRoom();
+$("outBtn").onclick = () => outOpen() ? closeOut() : openOut();
+
+// cartão rápido: escolher tela, câmera (do PC ou do celular), canto e transmitir
+function quickShow(on) {
+  $("quick").style.display = on ? "" : "none";
+  if (on) {
+    if (cfg.scene !== "both") setScene("both");
+    quickSync();
+    $("side").scrollTop = 0;
+  } else quickPhoneBack();
+}
+function quickSync() {
+  if ($("quick").style.display === "none") return;
+  $("qCam").innerHTML = $("camSel").innerHTML; $("qCam").value = $("camSel").value;
+  $("qScreen").textContent = img("screen") ? ($("screenLabel").textContent || "Tela escolhida") : "Nenhuma tela escolhida";
+  $("qScreen").classList.toggle("ok", !!img("screen"));
+  document.querySelectorAll("#qCorner button").forEach(b => {
+    const r = camRect(out.width, out.height), right = r.x + r.w / 2 > out.width / 2, bottom = r.y + r.h / 2 > out.height / 2;
+    b.classList.toggle("on", b.dataset.c === (bottom ? "b" : "t") + (right ? "r" : "l"));
+  });
+  document.querySelectorAll("#qSize button").forEach(b => b.classList.toggle("on", Math.abs(+b.dataset.s - cfg.cam.w) < 0.005));
+  // a caixa do QR Code do celular vem para cá enquanto o cartão está aberto
+  const pb = $("phoneBox");
+  if (cfg.camId === "phone") { if (pb.parentNode !== $("qPhone")) $("qPhone").appendChild(pb); }
+  else quickPhoneBack();
+}
+function quickPhoneBack() { const pb = $("phoneBox"); if (pb.parentNode !== $("phoneHome")) $("phoneHome").appendChild(pb); }
+$("qPick").onclick = () => $("pickScreen").click();
+$("qCam").onchange = e => { $("camSel").value = e.target.value; $("camSel").dispatchEvent(new Event("change")); setTimeout(quickSync, 50); };
+document.querySelectorAll("#qCorner button").forEach(b => b.onclick = () => { const x = document.querySelector('#corners button[data-corner="' + b.dataset.c + '"]'); if (x) x.click(); quickSync(); });
+document.querySelectorAll("#qSize button").forEach(b => b.onclick = () => { const x = document.querySelector('#sizes button[data-size="' + b.dataset.s + '"]'); if (x) x.click(); quickSync(); });
+$("qGo").onclick = () => shareRoom("video");
+$("qClose").onclick = () => quickShow(false);
+setInterval(quickSync, 1000);
+
 // ── v6.27: ao vivo ─────────────────────────────────────────
 let dests = [], live = null, liveStart = 0, liveQ = Promise.resolve(), liveWantStart = false;
 function escH(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
@@ -1321,10 +1416,12 @@ chrome.webview.addEventListener("message", async e => {
       if (!Array.isArray(cfg.layers)) cfg.layers = [];
       cfg.layers = cfg.layers.filter(L => L && L.crop && L.rect && ["screen", "cap1", "cap2"].includes(L.src)).slice(0, 6);
       if (!cfg.clock || typeof cfg.clock !== "object") cfg.clock = { mode: "off", min: 5, label: "Começa em", corner: "tr" };
+      if (cfg.shareMode !== "window") cfg.shareMode = "video";
       applyCfgUi(); setupOutput(); renderParts(); renderCaps(); inkCfg();
       try { const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); s.getTracks().forEach(t => t.stop()); } catch (err) {}
       await listDevices();
       await ensureAudio(); await startMic(); await startCam();
+      if (m.quick) quickShow(true);   // v6.34: aberto pelo "Tela + câmera" da sala
       if (cfg.pcMode === "program") post({ type: "programs" });
       else if (cfg.pcMode === "all") pcAudio();
       break;
@@ -1347,7 +1444,8 @@ chrome.webview.addEventListener("message", async e => {
       else if (m.k === "s4") setScene("parts");
       else if (m.k === "s1") setScene("both"); else if (m.k === "s2") setScene("screen"); else if (m.k === "s3") setScene("cam");
       break;
-    case "closing": cancelCountdown(); if (st.rec) stopRec(); if (live) stopLive(true); break;
+    case "quick": quickShow(true); break;
+    case "closing": closeOut(); cancelCountdown(); if (st.rec) stopRec(); if (live) stopLive(true); break;
   }
 });
 navigator.mediaDevices.addEventListener("devicechange", () => listDevices());

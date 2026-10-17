@@ -32,20 +32,25 @@ internal sealed class StudioForm : Form
     CountdownOverlay? _countdown;    // v6.32: contagem antes de gravar
     string? _pendingMarks;           // v6.32: capítulos da gravação (gravados ao fechar o arquivo)
 
-    /// <summary>Transmitir esta janela na sala de voz. Devolve o aviso (null = começou).</summary>
-    public static Func<IntPtr, string?>? ShareHandler { get; set; }
+    /// <summary>Transmitir uma janela na sala de voz (janela, só o vídeo?). Devolve o aviso (null = começou).</summary>
+    public static Func<IntPtr, bool, string?>? ShareHandler { get; set; }
 
-    public static void Open(IWin32Window? owner)
+    /// <param name="quick">v6.34: abre o cartão "Tela + câmera na sala" (vindo da sala de voz).</param>
+    public static void Open(IWin32Window? owner, bool quick = false)
     {
         if (_open != null && !_open.IsDisposed)
         {
             if (_open.WindowState == FormWindowState.Minimized) _open.WindowState = FormWindowState.Normal;
             _open.Activate();
+            if (quick) _open.Post(new { type = "quick" });
             return;
         }
-        _open = new StudioForm();
+        _open = new StudioForm { _quick = quick };
         _open.Show();
     }
+
+    bool _quick;
+    StudioOutputForm? _out;   // v6.34: janela que mostra só o vídeo (é ela que vai para a sala)
 
     StudioForm()
     {
@@ -96,7 +101,7 @@ internal sealed class StudioForm : Form
                 e.State = ours && allowed ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
                 e.Handled = true;
             };
-            core.NewWindowRequested += (_, e) => e.Handled = true;
+            core.NewWindowRequested += OnNewWindow;   // v6.34: só a janela de saída (o resto é bloqueado)
             core.NavigationStarting += (_, e) =>
             {
                 if (e.Uri.StartsWith($"https://{PageHost}/", StringComparison.OrdinalIgnoreCase) || (_closing && e.Uri == "about:blank")) return;
@@ -196,7 +201,8 @@ internal sealed class StudioForm : Form
             switch ((string?)d?["type"])
             {
                 case "ready":
-                    Post(new { type = "init", cfg = StudioSettings.Load(), logo = StudioSettings.Logo, folder = StudioSettings.Folder, pcAudio = ScreenAudioCapture.IsSupported, dests = StudioDestinations.ForPage(), ffmpeg = StudioLive.FfmpegPath() != null });
+                    Post(new { type = "init", cfg = StudioSettings.Load(), logo = StudioSettings.Logo, folder = StudioSettings.Folder, pcAudio = ScreenAudioCapture.IsSupported, dests = StudioDestinations.ForPage(), ffmpeg = StudioLive.FfmpegPath() != null, quick = _quick });
+                    _quick = false;
                     break;
                 case "destSave": case "destToggle": case "liveStart": case "liveChunk": case "liveStop": case "ffmpegDownload": case "ffmpegPick":
                     OnLive(d!); break;
@@ -239,8 +245,19 @@ internal sealed class StudioForm : Form
                 case "openFolder": try { Directory.CreateDirectory(StudioSettings.Folder); Process.Start(new ProcessStartInfo("explorer.exe", $"\"{StudioSettings.Folder}\"") { UseShellExecute = true }); } catch { } break;
                 case "shareRoom":
                     {
-                        var msg = ShareHandler?.Invoke(Handle) ?? "Abra o VYRON e entre numa sala de voz para transmitir.";
-                        Post(new { type = "toast", text = msg ?? "Transmitindo esta janela na sala. Dica: use \"Só o vídeo\" para esconder os controles." });
+                        bool video = (string?)d!["mode"] != "window";
+                        IntPtr target = Handle;
+                        if (video)
+                        {
+                            if (_out == null || _out.IsDisposed) { Post(new { type = "toast", text = "A janela de saída não abriu. Tente de novo." }); break; }
+                            if (_out.WindowState == FormWindowState.Minimized) _out.WindowState = FormWindowState.Normal;
+                            target = _out.Handle;
+                        }
+                        var msg = ShareHandler?.Invoke(target, video) ?? "Abra o VYRON e entre numa sala de voz para transmitir.";
+                        Post(new { type = "toast", text = msg ?? (video
+                            ? "Transmitindo só o vídeo na sala. Pode deixar a janela \"Saída\" atrás do Estúdio — só não minimize."
+                            : "Transmitindo a janela inteira do Estúdio na sala.") });
+                        Activate();
                         break;
                     }
             }
@@ -449,6 +466,28 @@ internal sealed class StudioForm : Form
         catch (Exception ex) { Post(new { type = "toast", text = "Não deu para salvar os capítulos: " + ex.Message }); }
     }
 
+    // ── v6.34: janela de saída (a página abre com window.open("", "vyron-out")) ──
+    async void OnNewWindow(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
+    {
+        if (e.Name != "vyron-out" || (e.Uri.Length > 0 && e.Uri != "about:blank") || _closing) { e.Handled = true; return; }
+        var def = e.GetDeferral();
+        try
+        {
+            _out?.Close();
+            var f = new StudioOutputForm(this);
+            _out = f;
+            f.FormClosed += (_, _) => { if (ReferenceEquals(_out, f)) _out = null; };
+            f.Show();
+            await f.Web.EnsureCoreWebView2Async(_web.CoreWebView2.Environment);
+            f.Prepare();
+            e.NewWindow = f.Web.CoreWebView2;
+            e.Handled = true;
+            BeginInvoke(new Action(() => { if (!IsDisposed) Activate(); }));   // o Estúdio fica na frente; a saída atrás
+        }
+        catch (Exception ex) { ErrorReporter.Crumb("estudio", "saída: " + ex.Message); e.Handled = true; }
+        finally { def.Complete(); }
+    }
+
     void ChooseFolder()
     {
         using var d = new FolderBrowserDialog { Description = "Pasta onde os vídeos do Estúdio são salvos", UseDescriptionForTitle = true, SelectedPath = StudioSettings.Folder, ShowNewFolderButton = true };
@@ -508,6 +547,7 @@ internal sealed class StudioForm : Form
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        try { _out?.Close(); } catch { }
         if (_hotkeys) foreach (var k in HotKeys) try { UnregisterHotKey(Handle, k.Id); } catch { }
         StopPcAudio();
         CloseFile(true);
@@ -565,4 +605,43 @@ internal static class StudioSettings
         }
         set { try { Directory.CreateDirectory(Dir); File.WriteAllText(FolderPath, value, Encoding.UTF8); } catch { } }
     }
+}
+
+/// <summary>
+/// v6.34 — "VYRON Estúdio — Saída": mostra só o vídeo montado (a página do Estúdio abre e preenche esta janela).
+/// É esta janela que vai para a sala no "Só o vídeo": ninguém vê as configurações. Pode ficar atrás do Estúdio.
+/// </summary>
+internal sealed class StudioOutputForm : Form
+{
+    public readonly WebView2 Web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
+
+    public StudioOutputForm(Form studio)
+    {
+        Text = "VYRON Estúdio — Saída (o que a sala vê)";
+        BackColor = Color.Black; ShowInTaskbar = true; MinimumSize = new Size(480, 300);
+        DarkWindow.Apply(this);
+        var area = Screen.FromControl(studio).WorkingArea;
+        var size = new Size(1280, 720);
+        if (size.Width > area.Width * 0.8 || size.Height > area.Height * 0.8) size = new Size((int)(area.Width * 0.6), (int)(area.Width * 0.6 * 9 / 16));
+        StartPosition = FormStartPosition.Manual;
+        ClientSize = size;
+        Location = new Point(area.Right - Width - 20, area.Bottom - Height - 20);
+        Controls.Add(Web);
+    }
+
+    public void Prepare()
+    {
+        var core = Web.CoreWebView2;
+        core.Settings.AreDefaultContextMenusEnabled = false;
+        core.Settings.AreDevToolsEnabled = false;
+        core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        core.Settings.IsStatusBarEnabled = false;
+        core.Settings.IsZoomControlEnabled = false;
+        core.NewWindowRequested += (_, e) => e.Handled = true;
+        core.NavigationStarting += (_, e) => { if (e.Uri != "about:blank") e.Cancel = true; };
+        core.DocumentTitleChanged += (_, _) => { var t = core.DocumentTitle; if (!string.IsNullOrWhiteSpace(t) && t != "about:blank") Text = t; };
+        core.WindowCloseRequested += (_, _) => Close();
+    }
+
+    protected override void Dispose(bool disposing) { if (disposing) Web.Dispose(); base.Dispose(disposing); }
 }

@@ -623,7 +623,7 @@ public sealed partial class MainForm : Form, ICallSurface, IServerRoom, IPhoneCa
             var sources = _trtc.getScreenCaptureSources(thumb, icon) ?? Array.Empty<TRTCScreenCaptureSourceInfo>();
             TRTCScreenCaptureSourceInfo? found = null;
             foreach (var s in sources) if (s.type == TRTCScreenCaptureSourceType.TRTCScreenCaptureSourceTypeWindow && s.sourceId == hwnd) { found = s; break; }
-            if (found == null) return "A janela da TV não apareceu para transmitir. Deixe o player aberto (não minimizado) e tente de novo.";
+            if (found == null) return "A janela não apareceu para transmitir. Deixe-a aberta (não minimizada) e tente de novo.";
             var max = Plan?.MaxQuality;
             int maxIdx = max == null ? -1 : Array.FindIndex(ScreenQuality.All, q => q.Id == max);
             var allowed = maxIdx < 0 ? ScreenQuality.All : ScreenQuality.All.Take(maxIdx + 1).ToArray();

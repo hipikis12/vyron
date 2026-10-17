@@ -97,8 +97,16 @@ public sealed partial class ChatHomeForm
         StudioForm.Open(this);
     }
 
+    /// <summary>v6.34: "Tela + câmera" da sala de voz — abre o Estúdio no cartão rápido (tela, câmera do PC ou do celular, canto, transmitir).</summary>
+    void OpenStudioQuick()
+    {
+        if (_voice == null) { ModernDialog.ShowInfo(this, "Tela + câmera", "Entre numa sala de voz primeiro."); return; }
+        StudioForm.ShareHandler = ShareStudioWindow;
+        StudioForm.Open(this, quick: true);
+    }
+
     /// <summary>Transmite a janela do Estúdio na sala (só a imagem: o Estúdio é o próprio VYRON, o som da sala voltaria).</summary>
-    string? ShareStudioWindow(IntPtr hwnd)
+    string? ShareStudioWindow(IntPtr hwnd, bool videoOnly)
     {
         if (_voice == null) return "Entre numa sala de voz do servidor para transmitir.";
         if (_voice is MainForm mf) return mf.ShareWindow(hwnd, audio: false);
@@ -108,7 +116,9 @@ public sealed partial class ChatHomeForm
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
             Activate();
             lr.StartScreenShare();
-            return "Na janela do VYRON, escolha a janela \"Estúdio — VYRON\" e desmarque o som do PC (a sua voz já vai pelo microfone da sala).";
+            return videoOnly
+                ? "Na janela do VYRON, escolha a janela \"VYRON Estúdio — Saída\" e desmarque o som do PC (a sua voz já vai pelo microfone da sala)."
+                : "Na janela do VYRON, escolha a janela \"Estúdio — VYRON\" e desmarque o som do PC (a sua voz já vai pelo microfone da sala).";
         }
         return "Esta sala não permite transmitir a tela.";
     }
