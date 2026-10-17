@@ -230,7 +230,8 @@ internal sealed class StudioLive : IDisposable
         foreach (var u in urls) { _secrets.Add(u); var slash = u.LastIndexOf('/'); if (slash > 0 && slash < u.Length - 4) _secrets.Add(u[(slash + 1)..]); }
         kbps = Math.Clamp(kbps, 1000, 12000); fps = fps >= 50 ? 60 : 30;
 
-        var a = new List<string> { "-hide_banner", "-loglevel", "warning", "-stats", "-fflags", "+genpts", "-thread_queue_size", "1024", "-f", "matroska", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0?" };
+        // v6.36: sem -thread_queue_size (o FFmpeg mais novo só aceita na saída e recusava o comando inteiro)
+        var a = new List<string> { "-hide_banner", "-loglevel", "warning", "-stats", "-fflags", "+genpts", "-f", "matroska", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0?" };
         _h264 = h264; _encoder = h264 ? "copy" : "";
         if (h264) a.AddRange(new[] { "-c:v", "copy" });
         else
@@ -276,11 +277,13 @@ internal sealed class StudioLive : IDisposable
                 var expected = _stopping;
                 int code = -1; try { code = p.ExitCode; } catch { }
                 bool early = !expected && !_gotFrames && (DateTime.UtcNow - _startedAt).TotalSeconds < 30;
-                var friendly = expected ? "" : Friendly(_lastError, code);
+                string why = _lastError;   // a linha que explica (o FFmpeg termina com uma genérica: "Error opening input files")
+                lock (_log) why = _log.FirstOrDefault(l => Regex.IsMatch(l, "Error parsing options|Unrecognized option|cannot be applied|Server returned|Connection refused|Connection timed out|Invalid data found|Could not write header", RegexOptions.IgnoreCase)) ?? why;
+                var friendly = expected ? "" : Friendly(why, code);
                 if (!expected) SaveDiag(friendly, code, early);
                 bool codec;   // o erro foi com o vídeo de entrada (formato), não com a plataforma/chave
-                lock (_log) codec = _log.Any(l => Regex.IsMatch(l, "Error opening input|Invalid data found|EBML|Could not write header|incorrect codec parameters|Invalid argument|extradata|matroska", RegexOptions.IgnoreCase))
-                                    && !_log.Any(l => Regex.IsMatch(l, "Server returned|Connection refused|Connection timed out|Forbidden|Unauthorized|403|401", RegexOptions.IgnoreCase));
+                lock (_log) codec = _log.Any(l => Regex.IsMatch(l, "Invalid data found|EBML|Could not write header|incorrect codec parameters|extradata", RegexOptions.IgnoreCase))
+                                    && !_log.Any(l => Regex.IsMatch(l, "Error parsing options|Unrecognized option|Server returned|Connection refused|Connection timed out|Forbidden|Unauthorized|403|401", RegexOptions.IgnoreCase));
                 _post(new { type = "liveEnded", error = friendly, early, h264 = _h264, codec });
             });
             return null;
@@ -388,7 +391,9 @@ internal sealed class StudioLive : IDisposable
         if (Regex.IsMatch(line, "Server returned 4|403|401|Forbidden|Unauthorized", RegexOptions.IgnoreCase)) return "A plataforma recusou a transmissão. Confira a chave de transmissão (e se a live está liberada na sua conta).";
         if (Regex.IsMatch(line, "Slave muxer #(\\d+) failed", RegexOptions.IgnoreCase)) return "Um dos destinos caiu (os outros continuam). " + line;
         if (Regex.IsMatch(line, "Broken pipe|Input/output error", RegexOptions.IgnoreCase)) return "A conexão com a plataforma caiu.";
-        if (Regex.IsMatch(line, "Error opening input|Invalid data found|EBML header|Could not write header|incorrect codec parameters", RegexOptions.IgnoreCase))
+        if (Regex.IsMatch(line, "Error parsing options|Unrecognized option|Option .* cannot be applied", RegexOptions.IgnoreCase))
+            return "Esta versão do FFmpeg não aceitou o comando do VYRON. Atualize o VYRON ou use outro ffmpeg.exe (\"Já tenho o ffmpeg.exe\").";
+        if (Regex.IsMatch(line, "Invalid data found|EBML header|Could not write header|incorrect codec parameters", RegexOptions.IgnoreCase))
             return "O FFmpeg não aceitou o vídeo do Estúdio (" + (line.Length > 120 ? line[..120] : line) + ").";
         return line.Length > 200 ? line[..200] : line;
     }
