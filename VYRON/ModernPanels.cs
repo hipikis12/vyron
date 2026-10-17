@@ -900,11 +900,12 @@ internal sealed class UserPanel : Panel
     readonly IconButton _settings = new(ModernTheme.Glyph.Settings, "Configurações de usuário") { GlyphSize = 13f };
     readonly IconButton _deafen = new(ModernTheme.Glyph.Headphone, "Desativar áudio") { GlyphSize = 13f };
     readonly IconButton _mic = new(ModernTheme.Glyph.Mic, "Silenciar") { GlyphSize = 13f };
+    readonly IconButton _studio = new(ModernTheme.Glyph.Video, "Estúdio — gravar a tela com a câmera") { GlyphSize = 13f };   // v6.26
     readonly ToolTip _tip = ModernTheme.Tooltip();
     string _name = ClientSession.Username, _status = "Online", _avatar = "";
     bool _hover;
 
-    public event Action? MicClicked, DeafenClicked, SettingsClicked;
+    public event Action? MicClicked, DeafenClicked, SettingsClicked, StudioClicked;
     public event Action<Point>? ProfileClicked;
 
     // Mantido para compatibilidade com a v2.7.
@@ -914,8 +915,9 @@ internal sealed class UserPanel : Panel
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         Dock = DockStyle.Bottom; Height = 52; BackColor = ModernTheme.UserBar;
-        foreach (var b in new[] { _mic, _deafen, _settings }) b.HoverBack = ModernTheme.Selected;
-        Controls.AddRange(new Control[] { _mic, _deafen, _settings });
+        foreach (var b in new[] { _mic, _deafen, _settings, _studio }) b.HoverBack = ModernTheme.Selected;
+        Controls.AddRange(new Control[] { _mic, _deafen, _settings, _studio });
+        _studio.Click += (_, _) => StudioClicked?.Invoke();
         _mic.Click += (_, _) => MicClicked?.Invoke();
         _deafen.Click += (_, _) => DeafenClicked?.Invoke();
         _settings.Click += (_, _) => SettingsClicked?.Invoke();
@@ -931,6 +933,7 @@ internal sealed class UserPanel : Panel
         _settings.Location = new Point(Width - 40, 10);
         _deafen.Location = new Point(Width - 72, 10);
         _mic.Location = new Point(Width - 104, 10);
+        _studio.Location = new Point(Width - 136, 10);
     }
 
     public void SetUser(string displayName, string status, string? avatarUrl)
@@ -947,7 +950,7 @@ internal sealed class UserPanel : Panel
         _deafen.SetTooltip(deafened ? "Reativar áudio" : "Desativar áudio");
     }
 
-    Rectangle ProfileRect => new(4, 6, Math.Max(40, Width - 112), 40);
+    Rectangle ProfileRect => new(4, 6, Math.Max(40, Width - 144), 40);
 
     protected override void OnMouseMove(MouseEventArgs e)
     {

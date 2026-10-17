@@ -67,6 +67,29 @@ public sealed partial class ChatHomeForm
         return "Esta sala não permite transmitir a tela.";
     }
 
+    /// <summary>v6.26: Estúdio (gravar a tela com a câmera e transmitir na sala).</summary>
+    void OpenStudio()
+    {
+        StudioForm.ShareHandler = ShareStudioWindow;
+        StudioForm.Open(this);
+    }
+
+    /// <summary>Transmite a janela do Estúdio na sala (só a imagem: o Estúdio é o próprio VYRON, o som da sala voltaria).</summary>
+    string? ShareStudioWindow(IntPtr hwnd)
+    {
+        if (_voice == null) return "Entre numa sala de voz do servidor para transmitir.";
+        if (_voice is MainForm mf) return mf.ShareWindow(hwnd, audio: false);
+        if (_voice is LiveRoomForm lr)
+        {
+            ShowVoiceSurface();
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Activate();
+            lr.StartScreenShare();
+            return "Na janela do VYRON, escolha a janela \"Estúdio — VYRON\" e desmarque o som do PC (a sua voz já vai pelo microfone da sala).";
+        }
+        return "Esta sala não permite transmitir a tela.";
+    }
+
     void RegisterTvHandlers(HubConnection hub)
     {
         // um admin mudou as listas do canal ou o "esconder +18"

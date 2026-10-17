@@ -610,7 +610,7 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
     /// v6.24: transmite direto a janela do player de TV (sem o seletor), com o som do player — ele roda num processo
     /// próprio, então o som da sala não volta. Qualidade: a das configurações (até a do plano). Devolve o erro, ou null.
     /// </summary>
-    public string? ShareWindow(IntPtr hwnd)
+    public string? ShareWindow(IntPtr hwnd, bool audio = true)
     {
         if (_trtc == null || !_inRoom) return "Entre numa sala de voz primeiro.";
         if (BlockMedia) return "Na sala Ausente não dá para transmitir.";
@@ -628,7 +628,7 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
             var allowed = maxIdx < 0 ? ScreenQuality.All : ScreenQuality.All.Take(maxIdx + 1).ToArray();
             var want = ScreenQuality.Get(AppSettings.Current.ScreenQuality);
             var quality = allowed.Contains(want) ? want : allowed[^1];
-            BeginShare(found.Value, quality, ScreenSharePickerForm.AudioSupported);
+            BeginShare(found.Value, quality, audio && ScreenSharePickerForm.AudioSupported);
             return null;
         }
         catch (Exception ex) { Log($"Erro ao transmitir a TV: {ex.Message}"); return ex.Message; }

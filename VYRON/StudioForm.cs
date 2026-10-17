@@ -1,0 +1,338 @@
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace Vyron;
+
+/// <summary>
+/// v6.26 — Estúdio do VYRON: grava (e transmite na sala) a tela com a câmera numa telinha, cenas, texto e mistura de áudio
+/// (microfone + som do PC de tudo ou de um programa só). A montagem e o gravador rodam na página (Web/studio.html);
+/// aqui ficam o som do PC (captura por programa), o arquivo no disco, a pasta, os atalhos de qualquer programa
+/// (Ctrl+Shift+R/P/1/2/3) e o "Transmitir na sala". Uma janela para o app inteiro.
+/// </summary>
+internal sealed class StudioForm : Form
+{
+    const string PageHost = "studio.vyron.example";
+    static StudioForm? _open;
+
+    readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(17, 18, 22) };
+    readonly Label _fallback = new() { Dock = DockStyle.Fill, Visible = false, ForeColor = ModernTheme.Interactive, BackColor = ModernTheme.Bg, TextAlign = ContentAlignment.MiddleCenter };
+    ScreenAudioCapture? _pc;
+    FileStream? _file;
+    string _filePath = "";
+    long _fileBytes;
+    bool _recording, _closing, _hotkeys;
+
+    /// <summary>Transmitir esta janela na sala de voz. Devolve o aviso (null = começou).</summary>
+    public static Func<IntPtr, string?>? ShareHandler { get; set; }
+
+    public static void Open(IWin32Window? owner)
+    {
+        if (_open != null && !_open.IsDisposed)
+        {
+            if (_open.WindowState == FormWindowState.Minimized) _open.WindowState = FormWindowState.Normal;
+            _open.Activate();
+            return;
+        }
+        _open = new StudioForm();
+        _open.Show();
+    }
+
+    StudioForm()
+    {
+        Text = "Estúdio — VYRON";
+        StartPosition = FormStartPosition.CenterScreen; Size = new Size(1400, 860); MinimumSize = new Size(1000, 640);
+        BackColor = ModernTheme.Bg; ShowInTaskbar = true;
+        DarkWindow.Apply(this);
+        _fallback.Font = ModernTheme.F(11f);
+        Controls.Add(_web); Controls.Add(_fallback);
+        HandleCreated += async (_, _) => { RegisterHotkeys(); await InitAsync(); };
+    }
+
+    // ── página ─────────────────────────────────────────────────
+    static string PageDir()
+    {
+        var dir = MessageView.WebDir();
+        using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("studio.html")
+            ?? throw new InvalidOperationException("Recurso studio.html não encontrado no executável.");
+        using var r = new StreamReader(s, Encoding.UTF8);
+        var html = MessageView.Themed(r.ReadToEnd());
+        var path = Path.Combine(dir, "studio.html");
+        try { if (!File.Exists(path) || File.ReadAllText(path, Encoding.UTF8) != html) File.WriteAllText(path, html, Encoding.UTF8); }
+        catch (IOException) { }
+        return dir;
+    }
+
+    async Task InitAsync()
+    {
+        try
+        {
+            var env = await MessageView.SharedEnvironment();
+            await _web.EnsureCoreWebView2Async(env);
+            if (_closing) return;
+            var core = _web.CoreWebView2;
+            core.Settings.AreDefaultContextMenusEnabled = false;
+            core.Settings.AreDevToolsEnabled = Debugger.IsAttached;
+            core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+            core.Settings.IsStatusBarEnabled = false;
+            core.Settings.IsZoomControlEnabled = false;
+            core.Settings.AreHostObjectsAllowed = false;
+            core.SetVirtualHostNameToFolderMapping(PageHost, PageDir(), CoreWebView2HostResourceAccessKind.Deny);
+            core.PermissionRequested += (_, e) =>
+            {
+                bool ours = e.Uri.StartsWith($"https://{PageHost}/", StringComparison.OrdinalIgnoreCase);
+                bool allowed = e.PermissionKind is CoreWebView2PermissionKind.Microphone or CoreWebView2PermissionKind.Camera or CoreWebView2PermissionKind.Autoplay;
+                e.State = ours && allowed ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
+                e.Handled = true;
+            };
+            core.NewWindowRequested += (_, e) => e.Handled = true;
+            core.NavigationStarting += (_, e) =>
+            {
+                if (e.Uri.StartsWith($"https://{PageHost}/", StringComparison.OrdinalIgnoreCase) || (_closing && e.Uri == "about:blank")) return;
+                e.Cancel = true;
+            };
+            core.WebMessageReceived += OnWebMessage;
+            core.Navigate($"https://{PageHost}/studio.html");
+        }
+        catch (Exception ex)
+        {
+            ErrorReporter.Capture("erro", "estudio:abrir", ex);
+            _web.Visible = false;
+            _fallback.Text = "Não foi possível abrir o Estúdio.\n\n" + ex.Message;
+            _fallback.Visible = true;
+        }
+    }
+
+    void Post(object message)
+    {
+        try { _web.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(message)); } catch { }
+    }
+
+    void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        JsonNode? d;
+        try { d = JsonNode.Parse(e.WebMessageAsJson); } catch { return; }
+        try
+        {
+            switch ((string?)d?["type"])
+            {
+                case "ready":
+                    Post(new { type = "init", cfg = StudioSettings.Load(), folder = StudioSettings.Folder, pcAudio = ScreenAudioCapture.IsSupported });
+                    break;
+                case "save": StudioSettings.Save(d!["cfg"]?.ToJsonString() ?? "{}"); break;
+                case "programs": Post(new { type = "programs", items = Programs() }); break;
+                case "pcAudio": StartPcAudio(d!); break;
+                case "recStart": OpenFile((string?)d!["ext"] == "mp4" ? "mp4" : "webm"); break;
+                case "recChunk": WriteChunk((string?)d!["d"]); break;
+                case "recStop": CloseFile(true); break;
+                case "recAbort": CloseFile(false); break;
+                case "recording": _recording = (bool?)d!["on"] == true; Text = _recording ? "● Gravando — Estúdio — VYRON" : "Estúdio — VYRON"; break;
+                case "chooseFolder": ChooseFolder(); break;
+                case "openFolder": try { Directory.CreateDirectory(StudioSettings.Folder); Process.Start(new ProcessStartInfo("explorer.exe", $"\"{StudioSettings.Folder}\"") { UseShellExecute = true }); } catch { } break;
+                case "shareRoom":
+                    {
+                        var msg = ShareHandler?.Invoke(Handle) ?? "Abra o VYRON e entre numa sala de voz para transmitir.";
+                        Post(new { type = "toast", text = msg ?? "Transmitindo esta janela na sala. Dica: use \"Só o vídeo\" para esconder os controles." });
+                        break;
+                    }
+            }
+        }
+        catch (Exception ex) { ErrorReporter.Crumb("estudio", "mensagem: " + ex.Message); }
+    }
+
+    // ── som do PC ──────────────────────────────────────────────
+    static object[] Programs()
+    {
+        var me = Environment.ProcessId;
+        var list = new List<object>();
+        foreach (var p in Process.GetProcesses())
+        {
+            try
+            {
+                if (p.Id == me || p.MainWindowHandle == IntPtr.Zero || string.IsNullOrWhiteSpace(p.MainWindowTitle)) continue;
+                var title = p.MainWindowTitle.Length > 70 ? p.MainWindowTitle[..70] + "…" : p.MainWindowTitle;
+                list.Add(new { hwnd = p.MainWindowHandle.ToInt64().ToString(), title = $"{title} ({p.ProcessName})" });
+            }
+            catch { }
+            finally { p.Dispose(); }
+        }
+        return list.ToArray();
+    }
+
+    void StopPcAudio()
+    {
+        var cap = _pc; _pc = null;
+        if (cap != null) try { cap.Dispose(); } catch { }
+    }
+
+    void StartPcAudio(JsonNode d)
+    {
+        StopPcAudio();
+        var mode = (string?)d["mode"] ?? "off";
+        if (mode == "off" || !ScreenAudioCapture.IsSupported) return;
+        var cap = new ScreenAudioCapture();
+        cap.PcmReady += (data, len, rate) => { if (!_closing && ReferenceEquals(_pc, cap)) WebPcm.Send(_web.CoreWebView2, data, len, rate, Post); };
+        cap.Failed += msg => { if (!ReferenceEquals(_pc, cap)) return; StopPcAudio(); Post(new { type = "pcAudioFailed", message = "Não deu para capturar o som do PC: " + msg }); };
+        _pc = cap;
+        switch (mode)
+        {
+            case "window":
+                if (long.TryParse((string?)d["hwnd"], out var h) && h != 0) cap.StartWindow(new IntPtr(h)); else cap.StartEverythingButSelf();
+                break;
+            case "captured":
+                {
+                    string surface = (string?)d["surface"] ?? "", label = (string?)d["label"] ?? "";
+                    int w = (int?)d["width"] ?? 0, hh = (int?)d["height"] ?? 0;
+                    if (surface == "window" || label.StartsWith("window:", StringComparison.Ordinal))
+                    {
+                        var hwnd = ScreenAudioSources.WindowForDisplayMedia(label);
+                        if (hwnd != IntPtr.Zero) cap.StartWindow(hwnd); else cap.StartEverythingButSelf();
+                    }
+                    else
+                    {
+                        var mon = ScreenAudioSources.MonitorForDisplayMedia(label, w, hh);
+                        if (mon != IntPtr.Zero) cap.StartMonitor(() => ScreenAudioSources.ForMonitorHandle(mon)); else cap.StartEverythingButSelf();
+                    }
+                    break;
+                }
+            default: cap.StartEverythingButSelf(); break;
+        }
+        ErrorReporter.Crumb("estudio", "som do PC: " + cap.Description);
+    }
+
+    // ── arquivo ────────────────────────────────────────────────
+    void OpenFile(string ext)
+    {
+        CloseFile(true);
+        try
+        {
+            Directory.CreateDirectory(StudioSettings.Folder);
+            var name = $"VYRON {DateTime.Now:yyyy-MM-dd HH-mm-ss}.{ext}";
+            _filePath = Path.Combine(StudioSettings.Folder, name);
+            _file = new FileStream(_filePath, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 1 << 20);
+            _fileBytes = 0;
+            Post(new { type = "recOpened", ok = true, name });
+        }
+        catch (Exception ex)
+        {
+            _file = null;
+            Post(new { type = "recOpened", ok = false, error = "Não deu para criar o arquivo na pasta escolhida: " + ex.Message });
+        }
+    }
+
+    void WriteChunk(string? b64)
+    {
+        if (_file == null || string.IsNullOrEmpty(b64)) return;
+        try { var bytes = Convert.FromBase64String(b64); _file.Write(bytes, 0, bytes.Length); _fileBytes += bytes.Length; }
+        catch (Exception ex)
+        {
+            Post(new { type = "toast", text = "Erro ao gravar no disco (" + ex.Message + "). O disco pode estar cheio." });
+            CloseFile(true);
+        }
+    }
+
+    void CloseFile(bool keep)
+    {
+        var f = _file; _file = null;
+        if (f == null) return;
+        try { f.Flush(true); f.Dispose(); } catch { }
+        if (!keep || _fileBytes == 0) { try { File.Delete(_filePath); } catch { } return; }
+        Post(new { type = "recSaved", name = Path.GetFileName(_filePath), size = _fileBytes });
+    }
+
+    void ChooseFolder()
+    {
+        using var d = new FolderBrowserDialog { Description = "Pasta onde os vídeos do Estúdio são salvos", UseDescriptionForTitle = true, SelectedPath = StudioSettings.Folder, ShowNewFolderButton = true };
+        if (d.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(d.SelectedPath)) return;
+        StudioSettings.Folder = d.SelectedPath;
+        Post(new { type = "folder", folder = StudioSettings.Folder });
+    }
+
+    // ── atalhos de qualquer programa ───────────────────────────
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mods, uint vk);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+    const int WM_HOTKEY = 0x0312;
+    const uint MOD_CONTROL = 0x2, MOD_SHIFT = 0x4, MOD_NOREPEAT = 0x4000;
+    static readonly (int Id, uint Vk, string Key)[] HotKeys = { (1, 0x52, "rec"), (2, 0x50, "pause"), (3, 0x31, "s1"), (4, 0x32, "s2"), (5, 0x33, "s3") };
+
+    void RegisterHotkeys()
+    {
+        foreach (var k in HotKeys) if (RegisterHotKey(Handle, k.Id, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, k.Vk)) _hotkeys = true;
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WM_HOTKEY)
+        {
+            int id = m.WParam.ToInt32();
+            foreach (var k in HotKeys) if (k.Id == id) Post(new { type = "hotkey", k = k.Key });
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
+    // ── fechar ─────────────────────────────────────────────────
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (_recording && e.CloseReason == CloseReason.UserClosing &&
+            !ModernDialog.Confirm(this, "Estúdio", "Você está gravando. Parar a gravação e fechar o Estúdio?", "Parar e fechar", danger: true))
+        { e.Cancel = true; return; }
+        if (_recording && !_closing)
+        {
+            // termina o arquivo antes de fechar: a página manda os últimos pedaços e o "recStop"
+            _closing = true; e.Cancel = true;
+            Post(new { type = "closing" });
+            var t = new System.Windows.Forms.Timer { Interval = 2500 };
+            t.Tick += (_, _) => { t.Stop(); t.Dispose(); _recording = false; Close(); };
+            t.Start();
+            return;
+        }
+        _closing = true;
+        base.OnFormClosing(e);
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        if (_hotkeys) foreach (var k in HotKeys) try { UnregisterHotKey(Handle, k.Id); } catch { }
+        StopPcAudio();
+        CloseFile(true);
+        try { _web.Dispose(); } catch { }
+        if (ReferenceEquals(_open, this)) _open = null;
+        base.OnFormClosed(e);
+    }
+}
+
+/// <summary>v6.26 — Configurações do Estúdio (layout, câmera, áudio, qualidade) e a pasta dos vídeos.</summary>
+internal static class StudioSettings
+{
+    static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON");
+    static string CfgPath => Path.Combine(Dir, "studio.json");
+    static string FolderPath => Path.Combine(Dir, "studio-folder.txt");
+
+    public static string Load()
+    {
+        try { var s = File.ReadAllText(CfgPath, Encoding.UTF8); JsonNode.Parse(s); return s; } catch { return "{}"; }
+    }
+
+    public static void Save(string json)
+    {
+        if (json.Length > 20_000) return;
+        try { Directory.CreateDirectory(Dir); File.WriteAllText(CfgPath, json, Encoding.UTF8); } catch { }
+    }
+
+    public static string Folder
+    {
+        get
+        {
+            try { var f = File.ReadAllText(FolderPath, Encoding.UTF8).Trim(); if (f.Length > 0) return f; } catch { }
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "VYRON");
+        }
+        set { try { Directory.CreateDirectory(Dir); File.WriteAllText(FolderPath, value, Encoding.UTF8); } catch { } }
+    }
+}

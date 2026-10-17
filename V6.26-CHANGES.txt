@@ -1,0 +1,33 @@
+VYRON v6.26 — Estúdio: gravar a tela com a câmera (videoaula) no próprio PC
+
+ONDE FICA
+- App para Windows: botão da câmera ao lado do microfone (painel do usuário, embaixo à esquerda), ou no menu do seu
+  perfil › "Estúdio (gravar tela e câmera)". Abre numa janela própria.
+
+IMAGEM
+- Fundo: a tela inteira ou uma janela (escolhida no seletor do Windows/WebView2).
+- Câmera numa telinha: arraste para mover, puxe o canto para mudar o tamanho; atalhos de canto (↖ ↗ ↙ ↘) e tamanho
+  (P/M/G); formato redondo, arredondado ou reto; espelhar; borda na cor do tema.
+- Cenas: Tela + câmera, Só a tela, Só a câmera (tela cheia). Teclas 1/2/3.
+- Texto na tela (faixa embaixo à esquerda), ex.: "Aula 3 — Funções".
+- Continua montando e gravando com a janela do Estúdio atrás de outras (o relógio da montagem não é freado).
+
+ÁUDIO
+- Microfone: escolher qual, volume (até 200%), redução de ruído, medidor.
+- Som do PC: da tela/janela escolhida (só os programas dela), tudo menos o VYRON, ou só um programa da lista;
+  volume e medidor próprios. Usa a mesma captura por programa da sala de voz (Windows 10 2004 ou mais novo).
+
+GRAVAÇÃO
+- MP4 (H.264 + AAC; WebM se o computador não tiver o codificador), 720p30, 1080p30 ou 1080p60, na pasta
+  Vídeos\VYRON (dá para trocar e abrir a pasta). Nome com data e hora.
+- Pausar/continuar, tempo e tamanho do arquivo na hora. Fechar o Estúdio gravando pergunta antes e termina o arquivo.
+- Atalhos de qualquer programa: Ctrl+Shift+R grava/para, Ctrl+Shift+P pausa, Ctrl+Shift+1/2/3 trocam a cena.
+
+TRANSMITIR
+- "Só o vídeo" esconde os controles (a janela mostra só a montagem; Esc volta).
+- "Transmitir na sala" mostra a montagem na sala de voz em que você está (só a imagem; a sua voz vai pelo microfone
+  da sala). Servidor próprio: escolha a janela "Estúdio — VYRON" no seletor.
+- Próxima etapa: ao vivo no YouTube/Twitch/Kick (e TikTok para quem tem a chave de transmissão).
+
+VERSÕES
+- App para Windows 6.26.0 • servidor 6.26.0 • web 6.26.0-web.

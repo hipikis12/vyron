@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; media-src blob: mediastream:; style-src 'unsafe-inline'; script-src 'unsafe-inline' blob:; worker-src blob:">
+<title>VYRON - Estúdio</title>
+<!--
+  v6.26 — Estúdio do VYRON: tela (ou janela) ao fundo + câmera numa telinha que dá para arrastar e redimensionar,
+  cenas (tela + câmera / só tela / só câmera), texto na tela, mistura de áudio (microfone + som do PC, de tudo ou de um
+  programa só) e gravação em MP4 no próprio PC. A montagem roda aqui (canvas) e continua gravando com a janela atrás de
+  outras: os quadros chegam por MediaStreamTrackProcessor e o relógio é um Worker (não é freado como a página).
+  As cores abaixo são trocadas pelas do tema VYRON quando o app grava a página.
+-->
+<style>
+:root{
+  --bg:#313338;--panel:#2b2d31;--rail:#1e1f22;--hover:#35373c;--text:#dbdee1;--head:#f2f3f5;--muted:#949ba4;
+  --accent:#5865f2;--accent2:#4752c4;--red:#f23f43;--green:#23a55a;--sec:#4e5058;--input:#383a40;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--rail);color:var(--text);overflow:hidden;font-family:"Segoe UI","Noto Sans",Arial,sans-serif;font-size:14px}
+#app{position:absolute;inset:0;display:flex}
+#stage{flex:1;min-width:0;display:flex;flex-direction:column;padding:14px;gap:10px}
+#viewWrap{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;background:#000;border-radius:10px;overflow:hidden}
+#out,#ui{position:absolute;max-width:100%;max-height:100%;aspect-ratio:16/9;width:100%}
+#ui{cursor:default}
+#hint{position:absolute;left:12px;top:10px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;padding:4px 9px;border-radius:6px;pointer-events:none}
+#recBadge{position:absolute;right:12px;top:10px;background:rgba(0,0,0,.65);color:#fff;font-size:13px;font-weight:600;padding:4px 10px;border-radius:6px;display:none;align-items:center;gap:7px}
+#recBadge i{width:10px;height:10px;border-radius:50%;background:var(--red);display:inline-block;animation:blink 1s infinite}
+#recBadge.paused i{animation:none;background:#f0b232}
+@keyframes blink{50%{opacity:.25}}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.seg{display:flex;background:var(--panel);border-radius:8px;padding:3px;gap:2px}
+.seg button{border:0;background:transparent;color:var(--muted);padding:7px 12px;border-radius:6px;cursor:pointer;font:inherit}
+.seg button:hover{background:var(--hover);color:var(--text)}
+.seg button.on{background:var(--accent);color:#fff}
+#side{width:340px;flex:none;background:var(--panel);overflow:auto;padding:14px 16px 20px}
+h3{margin:16px 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+h3:first-child{margin-top:0}
+label.l{display:block;font-size:12px;color:var(--muted);margin:8px 0 4px}
+select,input[type=text]{width:100%;background:var(--rail);color:var(--text);border:1px solid transparent;border-radius:6px;padding:7px 9px;font:inherit;outline:none}
+select:focus,input[type=text]:focus{border-color:var(--accent)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.btn{border:0;border-radius:6px;padding:8px 12px;background:var(--sec);color:#fefefe;cursor:pointer;font:inherit;font-weight:600}
+.btn:hover{filter:brightness(1.12)} .btn:disabled{opacity:.4;cursor:not-allowed;filter:none}
+.btn.pri{background:var(--accent);color:#fff} .btn.red{background:var(--red);color:#fff} .btn.wide{width:100%}
+.btn.sm{padding:5px 9px;font-size:12px}
+.chk{display:flex;align-items:center;gap:8px;margin:8px 0;cursor:pointer;font-size:13px}
+.chk input{accent-color:var(--accent);width:16px;height:16px}
+.meter{height:6px;border-radius:3px;background:var(--rail);overflow:hidden;margin-top:6px}
+.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--green) 70%,#f0b232 85%,var(--red));transition:width .08s}
+.src{font-size:12px;color:var(--muted);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#recBox{background:var(--rail);border-radius:10px;padding:12px;margin-top:8px}
+#timer{font-size:26px;font-weight:700;color:var(--head);font-variant-numeric:tabular-nums}
+#recInfo{font-size:12px;color:var(--muted);margin-top:2px;min-height:16px}
+.folder{font-size:12px;color:var(--muted);word-break:break-all;margin-top:6px}
+.keys{font-size:12px;color:var(--muted);line-height:1.6;margin-top:6px}
+.keys b{color:var(--text);font-weight:600}
+#toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);background:var(--panel);color:var(--text);padding:9px 15px;border-radius:8px;font-size:13px;display:none;box-shadow:0 6px 20px rgba(0,0,0,.45);max-width:70%;text-align:center;z-index:9}
+/* só o vídeo (para transmitir a janela na sala ou num programa de live) */
+body.present #side,body.present #controls,body.present #hint{display:none}
+body.present #stage{padding:0} body.present #viewWrap{border-radius:0}
+#exitPresent{position:absolute;right:12px;bottom:12px;display:none}
+body.present #viewWrap:hover #exitPresent{display:block}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <div id="viewWrap">
+      <canvas id="out" width="1920" height="1080"></canvas>
+      <canvas id="ui" width="1920" height="1080"></canvas>
+      <div id="hint">Arraste a câmera para mover • puxe o canto para mudar o tamanho</div>
+      <div id="recBadge"><i></i><span id="recBadgeT">00:00</span></div>
+      <button class="btn sm" id="exitPresent">Mostrar os controles (Esc)</button>
+    </div>
+    <div class="row" id="controls">
+      <div class="seg" id="scenes">
+        <button data-scene="both" title="Atalho: 1 (ou Ctrl+Shift+1 de qualquer programa)">Tela + câmera</button>
+        <button data-scene="screen" title="Atalho: 2">Só a tela</button>
+        <button data-scene="cam" title="Atalho: 3">Só a câmera</button>
+      </div>
+      <div class="seg" id="corners" title="Canto da câmera">
+        <button data-corner="tl">↖</button><button data-corner="tr">↗</button><button data-corner="bl">↙</button><button data-corner="br">↘</button>
+      </div>
+      <div class="seg" id="sizes" title="Tamanho da câmera">
+        <button data-size="0.14">P</button><button data-size="0.2">M</button><button data-size="0.3">G</button>
+      </div>
+      <div class="seg" id="shapes" title="Formato da câmera">
+        <button data-shape="circle">● Redonda</button><button data-shape="round">▢ Arredondada</button><button data-shape="square">■ Reta</button>
+      </div>
+    </div>
+  </div>
+  <div id="side">
+    <h3>Imagem</h3>
+    <button class="btn wide" id="pickScreen">🖥️ Escolher tela ou janela</button>
+    <div class="src" id="screenLabel">Nenhuma tela escolhida</div>
+    <label class="l">Câmera</label>
+    <select id="camSel"><option value="">Sem câmera</option></select>
+    <label class="chk"><input type="checkbox" id="mirror"> Espelhar a câmera</label>
+    <label class="chk"><input type="checkbox" id="border"> Borda na câmera</label>
+
+    <h3>Áudio</h3>
+    <label class="l">Microfone</label>
+    <select id="micSel"><option value="">Sem microfone</option></select>
+    <input type="range" id="micGain" min="0" max="200" value="100" title="Volume do microfone">
+    <div class="meter"><i id="micMeter"></i></div>
+    <label class="chk"><input type="checkbox" id="noise"> Reduzir ruído do microfone</label>
+    <label class="l">Som do PC</label>
+    <select id="pcMode">
+      <option value="captured">Da tela/janela escolhida</option>
+      <option value="all">Tudo (menos o VYRON)</option>
+      <option value="program">Só um programa…</option>
+      <option value="off">Sem som do PC</option>
+    </select>
+    <select id="pcProg" style="margin-top:6px;display:none"></select>
+    <input type="range" id="pcGain" min="0" max="200" value="100" title="Volume do som do PC">
+    <div class="meter"><i id="pcMeter"></i></div>
+
+    <h3>Texto na tela</h3>
+    <input type="text" id="textIn" maxlength="80" placeholder="Ex.: Aula 3 — Funções em C#">
+    <label class="chk"><input type="checkbox" id="textOn"> Mostrar o texto</label>
+
+    <h3>Gravação</h3>
+    <label class="l">Qualidade</label>
+    <select id="quality">
+      <option value="720p30">720p • 30 quadros (arquivo menor)</option>
+      <option value="1080p30">1080p • 30 quadros (recomendado)</option>
+      <option value="1080p60">1080p • 60 quadros (jogos; pesa mais)</option>
+    </select>
+    <div class="folder" id="folder"></div>
+    <div class="row" style="margin-top:6px"><button class="btn sm" id="chooseFolder">Trocar pasta</button><button class="btn sm" id="openFolder">Abrir pasta</button></div>
+    <div id="recBox">
+      <div id="timer">00:00</div>
+      <div id="recInfo">Pronto para gravar</div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn red" id="recBtn" style="flex:1">● Gravar</button>
+        <button class="btn" id="pauseBtn" disabled>❚❚ Pausar</button>
+      </div>
+    </div>
+
+    <h3>Transmitir</h3>
+    <div class="row">
+      <button class="btn" id="presentBtn" style="flex:1" title="Esconde os controles: a janela mostra só o vídeo">Só o vídeo</button>
+      <button class="btn pri" id="shareBtn" style="flex:1" title="Transmite esta janela na sala de voz em que você está">Transmitir na sala</button>
+    </div>
+    <div class="keys">De qualquer programa: <b>Ctrl+Shift+R</b> grava/para • <b>Ctrl+Shift+P</b> pausa • <b>Ctrl+Shift+1/2/3</b> trocam a cena.</div>
+  </div>
+</div>
+<div id="toast"></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const post = m => { try { chrome.webview.postMessage(m); } catch (e) {} };
+const toast = (t, ms) => { const el = $("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = "none", ms || 4000); };
+const Q = { "720p30": { w: 1280, h: 720, fps: 30, kbps: 5000 }, "1080p30": { w: 1920, h: 1080, fps: 30, kbps: 8000 }, "1080p60": { w: 1920, h: 1080, fps: 60, kbps: 12000 } };
+let cfg = { quality: "1080p30", scene: "both", cam: { x: 0.77, y: 0.68, w: 0.2 }, shape: "circle", mirror: true, border: true, camId: "", micId: "", micGain: 100, pcGain: 100, pcMode: "captured", noise: true, text: "", textOn: false };
+const st = { screen: null, cam: null, screenEl: null, camEl: null, screenTrack: null, camTrack: null, micStream: null, screenInfo: null, rec: null, recStart: 0, recPausedAt: 0, recPausedTotal: 0, recBytes: 0, chunkQ: Promise.resolve(), opened: null, drag: null, hover: false };
+const out = $("out"), ctx = out.getContext("2d", { alpha: false }), ui = $("ui"), uctx = ui.getContext("2d");
+const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#e5222e";
+
+// ── configurações (o VYRON guarda) ─────────────────────────
+let saveT = 0;
+function save() { clearTimeout(saveT); saveT = setTimeout(() => post({ type: "save", cfg }), 400); }
+function applyCfgUi() {
+  document.querySelectorAll("#scenes button").forEach(b => b.classList.toggle("on", b.dataset.scene === cfg.scene));
+  document.querySelectorAll("#shapes button").forEach(b => b.classList.toggle("on", b.dataset.shape === cfg.shape));
+  document.querySelectorAll("#sizes button").forEach(b => b.classList.toggle("on", Math.abs(+b.dataset.size - cfg.cam.w) < 0.005));
+  $("mirror").checked = cfg.mirror; $("border").checked = cfg.border; $("noise").checked = cfg.noise;
+  $("micGain").value = cfg.micGain; $("pcGain").value = cfg.pcGain; $("pcMode").value = cfg.pcMode;
+  $("textIn").value = cfg.text; $("textOn").checked = cfg.textOn; $("quality").value = cfg.quality;
+  $("pcProg").style.display = cfg.pcMode === "program" ? "" : "none";
+}
+
+// ── quadros: tela e câmera ─────────────────────────────────
+function frameSource(track, slot) {
+  stopSlot(slot);
+  if (!track) return;
+  st[slot + "Track"] = track;
+  if ("MediaStreamTrackProcessor" in window) {
+    const reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
+    st[slot + "Reader"] = reader;
+    (async () => {
+      try { for (;;) { const { value, done } = await reader.read(); if (done) break; const old = st[slot]; st[slot] = value; if (old) old.close(); } }
+      catch (e) {}
+    })();
+  } else {
+    const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = new MediaStream([track]); v.play().catch(() => {});
+    st[slot + "El"] = v;
+  }
+}
+function stopSlot(slot) {
+  const r = st[slot + "Reader"]; if (r) { try { r.cancel(); } catch (e) {} st[slot + "Reader"] = null; }
+  const f = st[slot]; if (f) { try { f.close(); } catch (e) {} st[slot] = null; }
+  const el = st[slot + "El"]; if (el) { el.srcObject = null; st[slot + "El"] = null; }
+  const t = st[slot + "Track"]; if (t) { try { t.stop(); } catch (e) {} st[slot + "Track"] = null; }
+}
+function img(slot) {
+  const f = st[slot]; if (f) return { src: f, w: f.displayWidth, h: f.displayHeight };
+  const el = st[slot + "El"]; if (el && el.videoWidth) return { src: el, w: el.videoWidth, h: el.videoHeight };
+  return null;
+}
+
+// ── montagem ───────────────────────────────────────────────
+function camRect(W, H) {
+  const w = cfg.cam.w * W, h = cfg.shape === "circle" ? w : w * 0.75;
+  let x = cfg.cam.x * W, y = cfg.cam.y * H;
+  x = Math.max(0, Math.min(W - w, x)); y = Math.max(0, Math.min(H - h, y));
+  return { x, y, w, h };
+}
+function shapePath(c, r) {
+  c.beginPath();
+  if (cfg.shape === "circle") c.arc(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, 0, Math.PI * 2);
+  else if (cfg.shape === "round") { const k = Math.min(r.w, r.h) * 0.12; c.roundRect(r.x, r.y, r.w, r.h, k); }
+  else c.rect(r.x, r.y, r.w, r.h);
+}
+function drawCover(c, im, r, mirror) {
+  const s = Math.max(r.w / im.w, r.h / im.h), w = im.w * s, h = im.h * s;
+  c.save();
+  if (mirror) { c.translate(r.x + r.w, 0); c.scale(-1, 1); c.drawImage(im.src, (r.w - w) / 2, r.y + (r.h - h) / 2, w, h); }
+  else c.drawImage(im.src, r.x + (r.w - w) / 2, r.y + (r.h - h) / 2, w, h);
+  c.restore();
+}
+function draw() {
+  const W = out.width, H = out.height;
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+  const scr = img("screen"), cam = img("cam");
+  if (cfg.scene !== "cam") {
+    if (scr) { const s = Math.min(W / scr.w, H / scr.h), w = scr.w * s, h = scr.h * s; ctx.drawImage(scr.src, (W - w) / 2, (H - h) / 2, w, h); }
+    else { ctx.fillStyle = "#16171b"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#6d6f78"; ctx.font = `600 ${H * 0.035}px Segoe UI`; ctx.textAlign = "center"; ctx.fillText("Escolha uma tela ou janela", W / 2, H / 2); }
+  }
+  if (cam && cfg.scene === "cam") drawCover(ctx, cam, { x: 0, y: 0, w: W, h: H }, cfg.mirror);
+  else if (cam && cfg.scene === "both") {
+    const r = camRect(W, H);
+    ctx.save(); shapePath(ctx, r); ctx.clip(); drawCover(ctx, cam, r, cfg.mirror); ctx.restore();
+    if (cfg.border) { ctx.save(); shapePath(ctx, r); ctx.lineWidth = Math.max(3, W * 0.003); ctx.strokeStyle = accent; ctx.stroke(); ctx.restore(); }
+  }
+  if (cfg.textOn && cfg.text.trim()) {
+    const fs = H * 0.04, pad = fs * 0.6;
+    ctx.font = `700 ${fs}px Segoe UI`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    const tw = ctx.measureText(cfg.text).width, bx = W * 0.03, bh = fs + pad * 1.4, by = H - H * 0.05 - bh;
+    ctx.fillStyle = "rgba(0,0,0,.65)"; ctx.beginPath(); ctx.roundRect(bx, by, tw + pad * 2 + fs * 0.25, bh, fs * 0.25); ctx.fill();
+    ctx.fillStyle = accent; ctx.fillRect(bx, by, fs * 0.25, bh);
+    ctx.fillStyle = "#fff"; ctx.fillText(cfg.text, bx + pad + fs * 0.25, by + bh / 2);
+  }
+  // saída para a gravação
+  if (genWriter && genWriter.desiredSize > 0) {
+    try { genWriter.write(new VideoFrame(out, { timestamp: Math.round(performance.now() * 1000) })).catch(() => {}); } catch (e) {}
+  }
+  drawUi();
+}
+function drawUi() {
+  const W = ui.width, H = ui.height;
+  uctx.clearRect(0, 0, W, H);
+  if (cfg.scene !== "both" || !img("cam") || document.body.classList.contains("present")) return;
+  if (!st.hover && !st.drag) return;
+  const r = camRect(W, H);
+  uctx.save(); uctx.setLineDash([12, 8]); uctx.lineWidth = 3; uctx.strokeStyle = "rgba(255,255,255,.85)"; uctx.strokeRect(r.x - 4, r.y - 4, r.w + 8, r.h + 8); uctx.restore();
+  const k = Math.max(22, W * 0.016);
+  uctx.fillStyle = "#fff"; uctx.fillRect(r.x + r.w - k / 2, r.y + r.h - k / 2, k, k);
+}
+
+// relógio num Worker: continua batendo com a janela atrás de outras
+const tick = new Worker(URL.createObjectURL(new Blob(["let t=null;onmessage=e=>{clearInterval(t);t=setInterval(()=>postMessage(0),e.data)}"], { type: "application/javascript" })));
+tick.onmessage = draw;
+let genTrack = null, genWriter = null;
+function setupOutput() {
+  const q = Q[cfg.quality] || Q["1080p30"];
+  if (out.width !== q.w) { out.width = ui.width = q.w; out.height = ui.height = q.h; }
+  tick.postMessage(Math.round(1000 / q.fps));
+  if (!genTrack) {
+    if ("MediaStreamTrackGenerator" in window) { genTrack = new MediaStreamTrackGenerator({ kind: "video" }); genWriter = genTrack.writable.getWriter(); }
+    else genTrack = out.captureStream(q.fps).getVideoTracks()[0];
+  }
+}
+
+// ── mover / redimensionar a câmera na prévia ───────────────
+function toCanvas(e) { const b = ui.getBoundingClientRect(); return { x: (e.clientX - b.left) / b.width * ui.width, y: (e.clientY - b.top) / b.height * ui.height }; }
+ui.addEventListener("mousedown", e => {
+  if (cfg.scene !== "both" || !img("cam")) return;
+  const p = toCanvas(e), r = camRect(ui.width, ui.height), k = Math.max(26, ui.width * 0.02);
+  if (p.x >= r.x + r.w - k && p.x <= r.x + r.w + k / 2 && p.y >= r.y + r.h - k && p.y <= r.y + r.h + k / 2) st.drag = { mode: "size", x0: p.x, w0: r.w, r };
+  else if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) st.drag = { mode: "move", dx: p.x - r.x, dy: p.y - r.y };
+});
+window.addEventListener("mousemove", e => {
+  const p = toCanvas(e), W = ui.width, H = ui.height;
+  if (st.drag) {
+    if (st.drag.mode === "move") { cfg.cam.x = Math.max(0, Math.min(1, (p.x - st.drag.dx) / W)); cfg.cam.y = Math.max(0, Math.min(1, (p.y - st.drag.dy) / H)); }
+    else { const w = Math.max(W * 0.08, Math.min(W * 0.6, st.drag.w0 + (p.x - st.drag.x0))); cfg.cam.w = w / W; }
+    applyCfgUi(); return;
+  }
+  const r = camRect(W, H), inside = p.x >= r.x - 10 && p.x <= r.x + r.w + 10 && p.y >= r.y - 10 && p.y <= r.y + r.h + 10;
+  st.hover = inside && cfg.scene === "both";
+  const k = Math.max(26, W * 0.02), corner = p.x >= r.x + r.w - k && p.y >= r.y + r.h - k && inside;
+  ui.style.cursor = !st.hover ? "default" : corner ? "nwse-resize" : "move";
+});
+window.addEventListener("mouseup", () => { if (st.drag) { st.drag = null; save(); } });
+
+document.querySelectorAll("#scenes button").forEach(b => b.onclick = () => setScene(b.dataset.scene));
+function setScene(s) { cfg.scene = s; applyCfgUi(); save(); }
+document.querySelectorAll("#corners button").forEach(b => b.onclick = () => {
+  const r = camRect(out.width, out.height), m = 0.03, W = out.width, H = out.height;
+  const c = b.dataset.corner;
+  cfg.cam.x = c.endsWith("l") ? m : 1 - m - r.w / W;
+  cfg.cam.y = c.startsWith("t") ? m * 16 / 9 : 1 - m * 16 / 9 - r.h / H;
+  applyCfgUi(); save();
+});
+document.querySelectorAll("#sizes button").forEach(b => b.onclick = () => {
+  const W = out.width, H = out.height, old = camRect(W, H), cx = old.x + old.w / 2, cy = old.y + old.h / 2;
+  cfg.cam.w = +b.dataset.size;
+  const n = camRect(W, H); cfg.cam.x = (cx - n.w / 2) / W; cfg.cam.y = (cy - n.h / 2) / H;
+  applyCfgUi(); save();
+});
+document.querySelectorAll("#shapes button").forEach(b => b.onclick = () => { cfg.shape = b.dataset.shape; applyCfgUi(); save(); });
+$("mirror").onchange = e => { cfg.mirror = e.target.checked; save(); };
+$("border").onchange = e => { cfg.border = e.target.checked; save(); };
+$("textIn").oninput = e => { cfg.text = e.target.value; save(); };
+$("textOn").onchange = e => { cfg.textOn = e.target.checked; save(); };
+$("quality").onchange = e => {
+  if (st.rec) { e.target.value = cfg.quality; toast("Pare a gravação para trocar a qualidade."); return; }
+  cfg.quality = e.target.value; save(); setupOutput();
+  if (st.screenTrack) { const q = Q[cfg.quality]; st.screenTrack.applyConstraints({ frameRate: q.fps }).catch(() => {}); }
+};
+
+// ── tela ───────────────────────────────────────────────────
+$("pickScreen").onclick = async () => {
+  const q = Q[cfg.quality];
+  let media;
+  try { media = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: q.fps, width: { max: 3840 }, height: { max: 2160 } }, audio: false }); }
+  catch (e) { if (e && e.name !== "NotAllowedError") toast("Não deu para capturar a tela: " + e.message); return; }
+  const t = media.getVideoTracks()[0];
+  try { t.contentHint = q.fps >= 60 ? "motion" : "detail"; } catch (e) {}
+  frameSource(t, "screen");
+  try { const s = t.getSettings() || {}; st.screenInfo = { surface: s.displaySurface || "", label: t.label || "", width: s.width || 0, height: s.height || 0 }; } catch (e) { st.screenInfo = {}; }
+  $("screenLabel").textContent = (st.screenInfo.surface === "window" ? "Janela: " : "Tela: ") + (t.label || "capturando");
+  t.onended = () => { if (st.screenTrack === t) { stopSlot("screen"); $("screenLabel").textContent = "A captura parou (a janela foi fechada?)"; } };
+  if (cfg.pcMode === "captured") pcAudio();
+};
+
+// ── câmera e microfone ─────────────────────────────────────
+async function listDevices() {
+  let devs = [];
+  try { devs = await navigator.mediaDevices.enumerateDevices(); } catch (e) {}
+  const fill = (sel, kind, none, cur) => {
+    const list = devs.filter(d => d.kind === kind);
+    sel.innerHTML = '<option value="">' + none + "</option>" + list.map((d, i) => '<option value="' + d.deviceId + '">' + (d.label || (kind === "videoinput" ? "Câmera " : "Microfone ") + (i + 1)).replace(/</g, "&lt;") + "</option>").join("");
+    sel.value = list.some(d => d.deviceId === cur) ? cur : "";
+  };
+  fill($("camSel"), "videoinput", "Sem câmera", cfg.camId);
+  fill($("micSel"), "audioinput", "Sem microfone", cfg.micId === "" && !cfg.micSet ? "default" : cfg.micId);
+  if (!$("micSel").value && !cfg.micSet && devs.some(d => d.kind === "audioinput")) $("micSel").value = devs.find(d => d.kind === "audioinput").deviceId;
+}
+async function startCam() {
+  stopSlot("cam");
+  if (!cfg.camId) return;
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: cfg.camId }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, audio: false });
+    frameSource(s.getVideoTracks()[0], "cam");
+  } catch (e) { toast("A câmera não abriu: " + e.message); }
+}
+$("camSel").onchange = e => { cfg.camId = e.target.value; save(); startCam(); };
+
+let ac = null, dest = null, micGainN = null, pcGainN = null, micAn = null, pcAn = null, micSrc = null, pcmNode = null;
+const PCM_WORKLET = `
+class PcmPlayer extends AudioWorkletProcessor {
+  constructor() { super(); this.q = []; this.cur = null; this.pos = 0; this.rate = sampleRate; this.frames = 0; this.primed = false;
+    this.port.onmessage = e => { const d = e.data;
+      if (d.reset) { this.q = []; this.cur = null; this.frames = 0; this.primed = false; return; }
+      this.rate = d.rate; this.q.push(d.pcm); this.frames += d.pcm.length / 2;
+      while (this.frames > sampleRate * 0.4 && this.q.length > 1) { const x = this.q.shift(); this.frames -= x.length / 2; } };
+  }
+  process(inputs, outputs) {
+    const out = outputs[0], L = out[0], R = out[1] || out[0];
+    if (!this.primed && this.frames < sampleRate * 0.06) { L.fill(0); R.fill(0); return true; }
+    this.primed = true; const step = this.rate / sampleRate;
+    for (let i = 0; i < L.length; i++) {
+      if (!this.cur || this.pos >= this.cur.length / 2) { this.cur = this.q.shift() || null; this.pos = 0;
+        if (!this.cur) { this.primed = false; L[i] = 0; R[i] = 0; continue; } this.frames -= this.cur.length / 2; }
+      const k = Math.floor(this.pos) * 2; L[i] = this.cur[k] / 32768; R[i] = this.cur[k + 1] / 32768; this.pos += step;
+    }
+    return true;
+  }
+}
+registerProcessor("pcm-player", PcmPlayer);`;
+async function ensureAudio() {
+  if (ac) { if (ac.state === "suspended") await ac.resume().catch(() => {}); return; }
+  ac = new AudioContext({ sampleRate: 48000 });
+  dest = ac.createMediaStreamDestination(); dest.channelCount = 2;
+  micGainN = ac.createGain(); pcGainN = ac.createGain();
+  micAn = ac.createAnalyser(); pcAn = ac.createAnalyser(); micAn.fftSize = pcAn.fftSize = 512;
+  micGainN.connect(dest); micGainN.connect(micAn); pcGainN.connect(dest); pcGainN.connect(pcAn);
+  micGainN.gain.value = cfg.micGain / 100; pcGainN.gain.value = cfg.pcGain / 100;
+  try {
+    const url = URL.createObjectURL(new Blob([PCM_WORKLET], { type: "application/javascript" }));
+    await ac.audioWorklet.addModule(url);
+    pcmNode = new AudioWorkletNode(ac, "pcm-player", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+    pcmNode.connect(pcGainN);
+  } catch (e) { toast("O som do PC não vai entrar nesta gravação (" + e.message + ")."); }
+  meters();
+}
+async function startMic() {
+  await ensureAudio();
+  if (micSrc) { try { micSrc.disconnect(); } catch (e) {} micSrc = null; }
+  if (st.micStream) { st.micStream.getTracks().forEach(t => t.stop()); st.micStream = null; }
+  const id = $("micSel").value; if (!id) return;
+  try {
+    st.micStream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: id }, noiseSuppression: cfg.noise, echoCancellation: false, autoGainControl: false, channelCount: 1 }, video: false });
+    micSrc = ac.createMediaStreamSource(st.micStream); micSrc.connect(micGainN);
+  } catch (e) { toast("O microfone não abriu: " + e.message); }
+}
+$("micSel").onchange = e => { cfg.micId = e.target.value; cfg.micSet = true; save(); startMic(); };
+$("noise").onchange = e => { cfg.noise = e.target.checked; save(); startMic(); };
+$("micGain").oninput = e => { cfg.micGain = +e.target.value; if (micGainN) micGainN.gain.value = cfg.micGain / 100; save(); };
+$("pcGain").oninput = e => { cfg.pcGain = +e.target.value; if (pcGainN) pcGainN.gain.value = cfg.pcGain / 100; save(); };
+function meters() {
+  const buf = new Uint8Array(512);
+  const lvl = an => { an.getByteTimeDomainData(buf); let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v - 128)); return Math.min(100, m / 128 * 140); };
+  setInterval(() => { if (micAn) $("micMeter").style.width = lvl(micAn) + "%"; if (pcAn) $("pcMeter").style.width = lvl(pcAn) + "%"; }, 80);
+}
+
+// ── som do PC (o VYRON captura e manda por memória compartilhada) ──
+function pcAudio() {
+  if (pcmNode) pcmNode.port.postMessage({ reset: true });
+  const mode = cfg.pcMode;
+  if (mode === "off") { post({ type: "pcAudio", mode: "off" }); return; }
+  if (mode === "program") { const h = $("pcProg").value; if (!h) { post({ type: "pcAudio", mode: "off" }); return; } post({ type: "pcAudio", mode: "window", hwnd: h }); return; }
+  if (mode === "captured") { if (!st.screenInfo) { post({ type: "pcAudio", mode: "off" }); return; } post(Object.assign({ type: "pcAudio", mode: "captured" }, st.screenInfo)); return; }
+  post({ type: "pcAudio", mode: "all" });
+}
+$("pcMode").onchange = e => { cfg.pcMode = e.target.value; save(); applyCfgUi(); if (cfg.pcMode === "program") post({ type: "programs" }); else pcAudio(); };
+$("pcProg").onchange = () => pcAudio();
+chrome.webview.addEventListener("sharedbufferreceived", e => {
+  let buf = null;
+  try {
+    buf = e.getBuffer();
+    const meta = e.additionalData || {};
+    if (meta.type !== "pcm" || !pcmNode) return;
+    const pcm = new Int16Array(buf.slice(0, buf.byteLength & ~1));
+    pcmNode.port.postMessage({ rate: meta.rate || 48000, pcm }, [pcm.buffer]);
+  } catch (err) {}
+  finally { if (buf) { try { chrome.webview.releaseBuffer(buf); } catch (err) {} } }
+});
+
+// ── gravação ───────────────────────────────────────────────
+function pickMime() {
+  const c = ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4;codecs=avc1.4d0028,mp4a.40.2", "video/mp4;codecs=avc1,mp4a", "video/mp4", "video/webm;codecs=h264,opus", "video/webm;codecs=vp9,opus", "video/webm"];
+  return c.find(m => { try { return MediaRecorder.isTypeSupported(m); } catch (e) { return false; } }) || "";
+}
+function fmt(ms) { const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ":" + String(m).padStart(2, "0") : String(m).padStart(2, "0")) + ":" + String(x).padStart(2, "0"); }
+function mb(b) { return b >= 1073741824 ? (b / 1073741824).toFixed(2) + " GB" : (b / 1048576).toFixed(1) + " MB"; }
+function elapsed() { if (!st.rec) return 0; const now = st.recPausedAt || performance.now(); return now - st.recStart - st.recPausedTotal; }
+setInterval(() => {
+  if (!st.rec) return;
+  const t = fmt(elapsed());
+  $("timer").textContent = t; $("recBadgeT").textContent = t;
+  $("recInfo").textContent = (st.recPausedAt ? "Pausado • " : "Gravando • ") + mb(st.recBytes);
+}, 250);
+function b64(blob) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => { const u = String(r.result), i = u.indexOf(";base64,"); res(i >= 0 ? u.slice(i + 8) : ""); }; /* o tipo "mp4;codecs=avc1,mp4a" tem vírgula */ r.onerror = rej; r.readAsDataURL(blob); }); }
+
+async function startRec() {
+  if (st.rec) return;
+  if (!img("screen") && !img("cam")) { toast("Escolha uma tela, uma janela ou uma câmera antes de gravar."); return; }
+  await ensureAudio();
+  setupOutput();
+  const mime = pickMime();
+  if (!mime) { toast("Este computador não consegue gravar vídeo aqui."); return; }
+  const ext = mime.startsWith("video/mp4") ? "mp4" : "webm";
+  st.opened = new Promise(res => st.openedRes = res);
+  post({ type: "recStart", ext });
+  const ok = await st.opened;
+  if (!ok) return;
+  const q = Q[cfg.quality];
+  const stream = new MediaStream([genTrack, dest.stream.getAudioTracks()[0]]);
+  let rec;
+  try { rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: q.kbps * 1000, audioBitsPerSecond: 192000 }); }
+  catch (e) { post({ type: "recAbort" }); toast("Não deu para começar a gravar: " + e.message); return; }
+  st.rec = rec; st.recBytes = 0; st.recStart = performance.now(); st.recPausedAt = 0; st.recPausedTotal = 0; st.chunkQ = Promise.resolve();
+  rec.ondataavailable = e => {
+    if (!e.data || !e.data.size) return;
+    st.recBytes += e.data.size;
+    const blob = e.data;
+    st.chunkQ = st.chunkQ.then(() => b64(blob)).then(d => post({ type: "recChunk", d })).catch(() => {});
+  };
+  rec.onstop = () => { st.chunkQ = st.chunkQ.then(() => post({ type: "recStop" })); };
+  rec.onerror = e => toast("A gravação parou com erro: " + ((e.error && e.error.message) || "desconhecido"));
+  rec.start(1000);
+  $("recBtn").textContent = "■ Parar"; $("pauseBtn").disabled = false; $("pauseBtn").textContent = "❚❚ Pausar";
+  $("recBadge").style.display = "flex"; $("recBadge").classList.remove("paused");
+  $("quality").disabled = true;
+  post({ type: "recording", on: true });
+}
+function stopRec() {
+  const rec = st.rec; if (!rec) return;
+  st.rec = null;
+  try { rec.stop(); } catch (e) { post({ type: "recStop" }); }
+  $("recBtn").textContent = "● Gravar"; $("pauseBtn").disabled = true; $("recBadge").style.display = "none"; $("quality").disabled = false;
+  $("recInfo").textContent = "Salvando…";
+  post({ type: "recording", on: false });
+}
+function togglePause() {
+  const rec = st.rec; if (!rec) return;
+  if (rec.state === "recording") { rec.pause(); st.recPausedAt = performance.now(); $("pauseBtn").textContent = "▶ Continuar"; $("recBadge").classList.add("paused"); }
+  else if (rec.state === "paused") { rec.resume(); st.recPausedTotal += performance.now() - st.recPausedAt; st.recPausedAt = 0; $("pauseBtn").textContent = "❚❚ Pausar"; $("recBadge").classList.remove("paused"); }
+}
+$("recBtn").onclick = () => st.rec ? stopRec() : startRec();
+$("pauseBtn").onclick = togglePause;
+$("chooseFolder").onclick = () => post({ type: "chooseFolder" });
+$("openFolder").onclick = () => post({ type: "openFolder" });
+
+// ── transmitir ─────────────────────────────────────────────
+function present(on) { document.body.classList.toggle("present", on); }
+$("presentBtn").onclick = () => present(true);
+$("exitPresent").onclick = () => present(false);
+$("shareBtn").onclick = () => post({ type: "shareRoom" });
+window.addEventListener("keydown", e => {
+  if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
+  if (e.key === "Escape") present(false);
+  else if (e.key === "1") setScene("both"); else if (e.key === "2") setScene("screen"); else if (e.key === "3") setScene("cam");
+});
+
+// ── mensagens do VYRON ─────────────────────────────────────
+chrome.webview.addEventListener("message", async e => {
+  const m = e.data || {};
+  switch (m.type) {
+    case "init":
+      if (m.cfg) { try { cfg = Object.assign(cfg, typeof m.cfg === "string" ? JSON.parse(m.cfg) : m.cfg); } catch (err) {} }
+      if (!Q[cfg.quality]) cfg.quality = "1080p30";
+      $("folder").textContent = "Salva em: " + (m.folder || "");
+      if (!m.pcAudio) { $("pcMode").value = "off"; cfg.pcMode = "off"; $("pcMode").disabled = true; $("pcMode").title = "Precisa do Windows 10 versão 2004 ou mais novo."; }
+      applyCfgUi(); setupOutput();
+      try { const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); s.getTracks().forEach(t => t.stop()); } catch (err) {}
+      await listDevices();
+      await ensureAudio(); await startMic(); await startCam();
+      if (cfg.pcMode === "program") post({ type: "programs" });
+      else if (cfg.pcMode === "all") pcAudio();
+      break;
+    case "programs":
+      $("pcProg").innerHTML = '<option value="">Escolha o programa…</option>' + (m.items || []).map(p => '<option value="' + p.hwnd + '">' + String(p.title).replace(/</g, "&lt;") + "</option>").join("");
+      break;
+    case "recOpened": if (st.openedRes) st.openedRes(!!m.ok); if (!m.ok) toast(m.error || "Não deu para criar o arquivo."); break;
+    case "recSaved": $("recInfo").textContent = "Salvo: " + (m.name || "") + " • " + mb(m.size || 0); $("timer").textContent = "00:00"; toast("Vídeo salvo: " + (m.name || ""), 6000); break;
+    case "folder": $("folder").textContent = "Salva em: " + (m.folder || ""); break;
+    case "toast": toast(m.text || "", 6000); break;
+    case "pcAudioFailed": toast(m.message || "Não deu para capturar o som do PC."); break;
+    case "hotkey":
+      if (m.k === "rec") st.rec ? stopRec() : startRec();
+      else if (m.k === "pause") togglePause();
+      else if (m.k === "s1") setScene("both"); else if (m.k === "s2") setScene("screen"); else if (m.k === "s3") setScene("cam");
+      break;
+    case "closing": if (st.rec) stopRec(); break;
+  }
+});
+navigator.mediaDevices.addEventListener("devicechange", () => listDevices());
+document.addEventListener("click", () => { if (ac && ac.state === "suspended") ac.resume().catch(() => {}); });
+post({ type: "ready" });
+</script>
+</body>
+</html>

@@ -104,6 +104,7 @@ public sealed partial class ChatHomeForm : Form
         _sidebar.User.MicClicked += ToggleMic;
         _sidebar.User.DeafenClicked += ToggleDeafen;
         _sidebar.User.SettingsClicked += () => OpenSettings();
+        _sidebar.User.StudioClicked += () => OpenStudio();   // v6.26
         _sidebar.User.ProfileClicked += _ => StatusMenu().Show(_sidebar.User, new Point(4, 0), ToolStripDropDownDirection.AboveRight);
 
         // Centro
@@ -824,6 +825,7 @@ public sealed partial class ChatHomeForm : Form
         m.Items.Add(new ToolStripSeparator());
         ModernTheme.Item(m, "Editar perfil", async (_, __) => await OpenProfileSettings());
         ModernTheme.Item(m, "Configurações de usuário", (_, __) => OpenSettings());
+        ModernTheme.Item(m, "Estúdio (gravar tela e câmera)", (_, __) => OpenStudio());   // v6.26
         ModernTheme.Item(m, "Copiar nome de usuário", (_, __) => { try { Clipboard.SetText(ClientSession.Username); } catch { } });
         m.Items.Add(new ToolStripSeparator());
         ModernTheme.Item(m, "Sair", (_, __) => SignOut(null), danger: true);
