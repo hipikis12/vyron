@@ -39,7 +39,8 @@ public sealed class TvController(AppDbContext db, ServerPermissionService perms,
         {
             hideAdult = cfg?.HideAdult ?? true,
             lists = Parse(cfg?.Lists),
-            canManage = await perms.CanManageChannels(serverId, Uid)
+            canManage = await perms.CanManageChannels(serverId, Uid),
+            canUse = await perms.Has(serverId, Uid, Perm.UseTv)   // v6.25: só quem tem "Usar a TV" escolhe e transmite
         });
     }
 
@@ -66,7 +67,7 @@ public sealed class TvController(AppDbContext db, ServerPermissionService perms,
         await db.SaveChangesAsync();
         await audit.Add(serverId, Uid, "Configurou canal de TV", null, $"📺 {ch.Name} • {lists.Count} lista(s){(r.HideAdult ? " • +18 escondido" : "")}");
         await events.Send(serverId, "TvChanged", channelId);
-        return Ok(new { hideAdult = cfg.HideAdult, lists, canManage = true });
+        return Ok(new { hideAdult = cfg.HideAdult, lists, canManage = true, canUse = await perms.Has(serverId, Uid, Perm.UseTv) });
     }
 
     static List<TvList> Parse(string? json)

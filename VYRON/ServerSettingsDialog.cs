@@ -23,7 +23,8 @@ internal sealed partial class ServerSettingsDialog : ModernModal
         (Perm.ManageMessages, "Gerenciar mensagens", "Excluir mensagens de outras pessoas e fixar mensagens."),
         (Perm.KickMembers, "Expulsar membros", "Remover pessoas do servidor (elas podem voltar com convite)."),
         (Perm.BanMembers, "Banir membros", "Remover e impedir a volta com convites."),
-        (Perm.ModerateVoice, "Moderar voz", "Silenciar, ensurdecer e desconectar pessoas nas salas de voz.")
+        (Perm.ModerateVoice, "Moderar voz", "Silenciar, ensurdecer e desconectar pessoas nas salas de voz."),
+        (Perm.UseTv, "Usar a TV", "Escolher canais, filmes e séries no canal de TV (app para Windows) e transmitir na sala de voz.")   // v6.25
     };
 
     readonly ApiClient _api = new();

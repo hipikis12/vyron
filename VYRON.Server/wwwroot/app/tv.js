@@ -53,6 +53,13 @@
   }
 
   function render(el, ch, cfg) {
+    if (cfg.canUse === false) {   // v6.25: sem a permissão "Usar a TV"
+      el.innerHTML = '<div class="tv-top"><div class="tv-txt"><b>📺 ' + esc(ch.name) + '</b><span class="muted small">Sem permissão para usar a TV neste servidor.</span></div><div class="tv-acts">' +
+        (cfg.canManage ? '<button class="btn sm" data-tv="cfg" title="Listas abertas e categorias +18">⚙ Configurar</button>' : "") + "</div></div>" +
+        '<div class="tv-grid"><div class="tv-empty"><div class="big">🔒</div><p>Para escolher canais, filmes e séries e transmitir na sala, você precisa de um cargo com a permissão <b>Usar a TV</b>. Peça a um admin do servidor.</p><p class="muted small">Quando alguém transmitir na sala de voz, você assiste por lá.</p></div></div>';
+      const c0 = $('[data-tv="cfg"]', el); if (c0) c0.onclick = () => configure(ch, cfg);
+      return;
+    }
     const lists = cfg.lists || [];
     const canWeb = lists.length > 0 && hlsNative();
     el.innerHTML = '<div class="tv-top">' +
@@ -94,21 +101,29 @@
     load();
   }
 
+  // iPhone: o Safari não deixa uma página inteira ir para tela cheia — só o vídeo, pelo player do próprio iPhone.
+  // Sem "playsinline", o iPhone já abre o vídeo em tela cheia quando ele começa a tocar (precisa ser no toque).
+  const iPhone = /iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 && !document.documentElement.requestFullscreen);
+  const pageFullscreen = () => !iPhone && !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+
   /** Abre o canal em tela cheia (no iPhone, o player do próprio aparelho). */
   function play(x, all) {
     let ov = $("#tvFull");
     if (!ov) {
       ov = document.createElement("div"); ov.id = "tvFull"; ov.className = "tv-full";
-      ov.innerHTML = '<video playsinline autoplay controls></video><div class="tv-full-bar"><b></b><span class="sp"></span><button class="icon-btn" data-prev title="Canal anterior">⏮</button><button class="icon-btn" data-next title="Próximo canal">⏭</button><button class="icon-btn" data-x title="Fechar">✕</button></div>';
+      ov.innerHTML = '<video autoplay controls' + (pageFullscreen() ? " playsinline" : "") + ' x-webkit-airplay="allow"></video><div class="tv-full-bar"><b></b><span class="sp"></span><button class="icon-btn" data-prev title="Canal anterior">⏮</button><button class="icon-btn" data-next title="Próximo canal">⏭</button>' +
+        (!pageFullscreen() ? '<button class="icon-btn" data-fs title="Tela cheia">⛶</button>' : "") + '<button class="icon-btn" data-x title="Fechar">✕</button></div>';
       document.body.appendChild(ov);
       const v = $("video", ov);
-      const close = () => { try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) {} ov.remove(); document.removeEventListener("fullscreenchange", onFs); document.removeEventListener("keydown", onKey); };
-      const onFs = () => { if (!document.fullscreenElement && document.body.contains(ov)) close(); };
-      const onKey = e => { if (e.key === "Escape" && !document.fullscreenElement) close(); };
+      const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+      const close = () => { try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) {} ov.remove(); document.removeEventListener("fullscreenchange", onFs); document.removeEventListener("webkitfullscreenchange", onFs); document.removeEventListener("keydown", onKey); try { screen.orientation && screen.orientation.unlock && screen.orientation.unlock(); } catch (e) {} };
+      const onFs = () => { if (!fsEl() && document.body.contains(ov)) close(); };
+      const onKey = e => { if (e.key === "Escape" && !fsEl()) close(); };
       document.addEventListener("fullscreenchange", onFs);
+      document.addEventListener("webkitfullscreenchange", onFs);
       document.addEventListener("keydown", onKey);
-      $("[data-x]", ov).onclick = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); close(); };
-      v.addEventListener("webkitendfullscreen", close);   // iPhone: saiu do player
+      $("[data-x]", ov).onclick = () => { if (fsEl()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); close(); };
+      const fs = $("[data-fs]", ov); if (fs) fs.onclick = () => nativeFull(v);
       v.onerror = () => { const b = $(".tv-full-bar b", ov); if (b && v.getAttribute("src")) b.textContent = (ov.dataset.name || "") + " — não deu para tocar aqui. Tente outro canal, ou use o app para Windows."; };
     }
     const v = $("video", ov);
@@ -118,11 +133,19 @@
     ov._cur = x; ov.dataset.name = x.name;
     $(".tv-full-bar b", ov).textContent = x.name;
     v.src = x.url;
-    v.play().catch(() => {});
-    if (!document.fullscreenElement) {
-      if (ov.requestFullscreen) ov.requestFullscreen().catch(() => {});
-      else if (v.webkitEnterFullscreen) { try { v.webkitEnterFullscreen(); } catch (e) {} }
-    }
+    const p = v.play(); if (p && p.catch) p.catch(() => {});   // no toque: no iPhone já abre em tela cheia
+    if (pageFullscreen()) {
+      if (!fsEl2()) {
+        const req = ov.requestFullscreen || ov.webkitRequestFullscreen;
+        try { const r = req.call(ov); if (r && r.then) r.then(lockLandscape, () => {}); else lockLandscape(); } catch (e) {}
+      }
+    } else nativeFull(v);
+  }
+  const fsEl2 = () => document.fullscreenElement || document.webkitFullscreenElement;
+  function lockLandscape() { try { if (screen.orientation && screen.orientation.lock && matchMedia("(pointer:coarse)").matches) screen.orientation.lock("landscape").catch(() => {}); } catch (e) {} }
+  function nativeFull(v) {
+    const go = () => { try { if (v.webkitEnterFullscreen) v.webkitEnterFullscreen(); else if (v.requestFullscreen) v.requestFullscreen().catch(() => {}); } catch (e) {} };
+    if (v.readyState >= 1) go(); else v.addEventListener("loadedmetadata", go, { once: true });
   }
 
   /** Um admin mudou a configuração: atualiza a TV se o canal está aberto. */

@@ -37,7 +37,7 @@ public record UploadResult(ChatMessage Message,AttachmentItem Attachment);
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record TvListInfo(string Name="",string Url="");   // v6.23: lista pública do canal de TV
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
-public record TvConfigInfo(bool HideAdult=true,List<TvListInfo>? Lists=null,bool CanManage=false);
+public record TvConfigInfo(bool HideAdult=true,List<TvListInfo>? Lists=null,bool CanManage=false,bool CanUse=false);   // v6.25: CanUse = permissão "Usar a TV"
 /// <summary>v6.22: o que o dono ligou no servidor e como você quer o aviso de sala.</summary>
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record ServerAlertsInfo(bool Enabled=false,List<int>? ChannelIds=null,string Mode="open",int RetentionDays=0,List<int>? RetentionChoices=null);
@@ -123,7 +123,7 @@ public record EmailResult(string Email);
 [Flags]
 public enum Perm : long
 {
-    None = 0, ManageChannels = 1, ManageMessages = 2, KickMembers = 4, BanMembers = 8, ModerateVoice = 16, ManageRoles = 32, ManageServer = 64, All = 127
+    None = 0, ManageChannels = 1, ManageMessages = 2, KickMembers = 4, BanMembers = 8, ModerateVoice = 16, ManageRoles = 32, ManageServer = 64, UseTv = 128, All = 255
 }
 // v3.5
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]

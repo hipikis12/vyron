@@ -1,0 +1,17 @@
+VYRON v6.25 — Permissão "Usar a TV" e tela cheia no iPhone
+
+PERMISSÃO "USAR A TV"
+- Nova permissão de cargo: "Usar a TV" (Configurações do servidor › Cargos, no app e na web).
+  Quem tem: escolhe canais, filmes e séries no canal de TV (app para Windows) e transmite na sala de voz.
+  Quem não tem: vê um cadeado no canal de TV ("peça a um admin") e assiste quando alguém transmitir na sala.
+- Dono e admins já têm. Moderadores e membros só com um cargo que tenha a permissão.
+- Vale na hora: ao voltar para o canal de TV, o VYRON confere de novo (se perdeu a permissão, o player fecha).
+- Quem pode gerenciar canais continua configurando o canal (⋯ › Configurar canal) mesmo sem "Usar a TV".
+
+IPHONE
+- O Safari do iPhone não deixa a página inteira ir para tela cheia — agora o vídeo abre no player do próprio
+  iPhone, em tela cheia, já ao tocar no canal. Saiu? O botão ⛶ volta para a tela cheia; ✕ fecha.
+- Android/computador: tela cheia da página; no celular, gira para paisagem quando dá.
+
+VERSÕES
+- App para Windows 6.25.0 • servidor 6.25.0 • web 6.25.0-web.

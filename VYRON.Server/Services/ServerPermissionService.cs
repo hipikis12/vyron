@@ -16,7 +16,8 @@ public enum Perm : long
     ModerateVoice = 16,      // silenciar/ensurdecer/desconectar na voz
     ManageRoles = 32,        // criar/editar cargos abaixo do seu e dar/tirar cargos
     ManageServer = 64,       // nome e ícone do servidor
-    All = 127
+    UseTv = 128,             // v6.25: escolher canais/filmes no canal de TV (app para Windows) e transmitir na sala
+    All = 255
 }
 
 public sealed class ServerPermissionService(AppDbContext db)

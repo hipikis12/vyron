@@ -109,7 +109,12 @@ internal sealed class TvPanel : Panel
         _host.Event += OnPlayerEvent;
         _host.Closed += OnPlayerClosed;
         Disposed += (_, _) => { _host.Event -= OnPlayerEvent; _host.Closed -= OnPlayerClosed; _searchTimer.Dispose(); _epgTimer.Dispose(); _loadCts.Cancel(); };
-        VisibleChanged += async (_, _) => { if (Visible && !_loaded) { _loaded = true; LayoutHead(); await ReloadConfig(first: true); } };
+        VisibleChanged += async (_, _) =>
+        {
+            if (!Visible) return;
+            if (!_loaded) { _loaded = true; LayoutHead(); await ReloadConfig(first: true); }
+            else await ReloadConfig();   // v6.25: a permissão "Usar a TV" pode ter mudado
+        };
     }
 
     /// <summary>Quem está usando o player agora (um player para o app inteiro).</summary>
@@ -148,8 +153,30 @@ internal sealed class TvPanel : Panel
         try { _cfg = await _api.GetTvConfig(_server.Id, _channel.Id); }
         catch (Exception ex) { if (first) _status.Text = "Não deu para ler as configurações do canal: " + ex.Message; }
         if (IsDisposed) return;
+        bool was = _canUse;
+        _canUse = _cfg.CanUse;
+        ApplyAccess();
+        if (!_canUse)
+        {
+            if (Mine) StopPlayback();
+            _loadCts.Cancel(); _prov = null; _currentEntry = null;
+            _status.Text = "Sem permissão para usar a TV";
+            ShowMessage("Para escolher canais, filmes e séries e transmitir na sala, você precisa de um cargo com a permissão \"Usar a TV\". Peça a um admin do servidor (Configurações do servidor › Cargos).\n\nQuando alguém transmitir na sala de voz, você assiste por lá." + (_cfg.CanManage ? "\n\nVocê pode configurar o canal pelo botão ⋯ no canto de cima." : ""));
+            return;
+        }
+        if (!was && !first) { _currentEntry = null; _prov = null; }
         FillSources(_currentEntry?.Key);
         if (!first && oldHide != HideAdult && _currentEntry != null) { var e = _currentEntry; _currentEntry = null; await SelectSource(e); }
+    }
+
+    bool _canUse;
+
+    /// <summary>v6.25: sem "Usar a TV" a pessoa não escolhe nem transmite (o ⋯ fica só para quem configura o canal).</summary>
+    void ApplyAccess()
+    {
+        foreach (var c in new Control[] { _source, _tabs, _category, _search }) c.Visible = _canUse;
+        _srcMenu.Visible = _canUse || _cfg.CanManage;
+        _nowShare.Visible = _canUse;
     }
 
     void FillSources(string? select)
@@ -413,6 +440,7 @@ internal sealed class TvPanel : Panel
     // ── tocar (player em tela cheia, processo próprio) ─────────
     void Play(TvItem it, TvProvider prov)
     {
+        if (!_canUse) return;
         var url = prov.StreamUrl(it);
         if (url == null || !Uri.TryCreate(url, UriKind.Absolute, out _)) { ModernDialog.ShowError(this, "TV", "Endereço do vídeo inválido."); return; }
         var top = TopLevelControl ?? this;
@@ -464,7 +492,7 @@ internal sealed class TvPanel : Panel
 
     void Share()
     {
-        if (!Mine || !_host.IsOpen) return;
+        if (!Mine || !_host.IsOpen || !_canUse) return;
         var msg = ShareHandler?.Invoke(_host.WindowHandle) ?? "A transmissão não está disponível aqui.";
         if (msg == null) { _host.Send(new { cmd = "sharing", on = true }); _nowShare.Text = "● Transmitindo"; }
         else if (msg.Length > 0) _host.Send(new { cmd = "toast", text = msg });
@@ -490,6 +518,7 @@ internal sealed class TvPanel : Panel
             case "fav": if (_current != null && _currentProv != null) ToggleFav(_currentProv.Key, _current); break;
             case "share":
                 {
+                    if (!_canUse) { _host.Send(new { cmd = "toast", text = "Você não tem a permissão \"Usar a TV\" para transmitir neste servidor." }); break; }
                     var msg = ShareHandler?.Invoke(_host.WindowHandle) ?? "A transmissão não está disponível aqui.";
                     if (msg == null) { _host.Send(new { cmd = "sharing", on = true }); _nowShare.Text = "● Transmitindo"; }
                     else if (msg.Length > 0) _host.Send(new { cmd = "toast", text = msg });
@@ -513,6 +542,11 @@ internal sealed class TvPanel : Panel
     ContextMenuStrip SourceMenu()
     {
         var m = ModernTheme.Menu(); m.MinimumSize = new Size(260, 0);
+        if (!_canUse)
+        {
+            if (_cfg.CanManage) ModernTheme.Item(m, "Configurar canal (admins)…", (_, _) => _ = ConfigureChannel());
+            return m;
+        }
         ModernTheme.Item(m, "Adicionar minha lista…", (_, _) => AddAccount());
         if (_currentEntry?.Acc is { } acc)
         {

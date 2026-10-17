@@ -6,7 +6,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
   const A = () => window.VyApp;
-  const P = { ManageChannels: 1, ManageMessages: 2, KickMembers: 4, BanMembers: 8, ModerateVoice: 16, ManageRoles: 32, ManageServer: 64 };
+  const P = { ManageChannels: 1, ManageMessages: 2, KickMembers: 4, BanMembers: 8, ModerateVoice: 16, ManageRoles: 32, ManageServer: 64, UseTv: 128 };
   const PERM_INFO = [
     [P.ManageServer, "Gerenciar servidor", "Nome, ícone, sala Ausente e emojis."],
     [P.ManageRoles, "Gerenciar cargos", "Criar/editar cargos abaixo do seu e dar ou tirar esses cargos."],
@@ -14,7 +14,8 @@
     [P.ManageMessages, "Gerenciar mensagens", "Apagar mensagens de outras pessoas e fixar."],
     [P.KickMembers, "Expulsar membros", "Tirar pessoas do servidor (podem voltar com convite)."],
     [P.BanMembers, "Banir membros", "Tirar e impedir a volta com convites."],
-    [P.ModerateVoice, "Moderar voz", "Silenciar, ensurdecer e desconectar nas salas de voz."]
+    [P.ModerateVoice, "Moderar voz", "Silenciar, ensurdecer e desconectar nas salas de voz."],
+    [P.UseTv, "Usar a TV", "Escolher canais, filmes e séries no canal de TV (app para Windows) e transmitir na sala de voz."]   // v6.25
   ];
   const ROLE_NAMES = { Owner: "Dono", Admin: "Admin", Moderator: "Moderador", Member: "Membro" };
   const rank = r => ({ Owner: 4, Admin: 3, Moderator: 2, Member: 1 }[r] || 0);
