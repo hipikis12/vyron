@@ -84,7 +84,7 @@ internal abstract class LayeredWin : NativeWindow, IDisposable
     {
         if (Handle == IntPtr.Zero) return;
         ShowWindow(Handle, activate ? 5 /* SW_SHOW */ : 4 /* SW_SHOWNOACTIVATE */);
-        SetWindowPos(Handle, new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 | (activate ? 0 : 0x0010) /* NOSIZE|NOMOVE|NOACTIVATE */);
+        SetWindowPos(Handle, new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0, 0x0001u | 0x0002u | (activate ? 0u : 0x0010u) /* NOSIZE|NOMOVE|NOACTIVATE */);
         if (activate) SetForegroundWindow(Handle);
     }
 
