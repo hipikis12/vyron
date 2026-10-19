@@ -102,16 +102,23 @@ public sealed partial class ChatHomeForm : Form
         _sidebar.Voice.PhoneCamClicked += OpenPhoneCam;   // v6.31
         _sidebar.Voice.ScreenCamClicked += OpenStudioQuick;   // v6.34
         // v6.38: processador no limite durante a sala/chamada → avisa (a voz já está com prioridade maior)
+        // v6.41: só uma mensagem curta no canto (some sozinha), sem janela com botões
         VoiceGuard.Overloaded += (pct, heavy, heavyPct) =>
         {
             if (_voice == null || IsDisposed) return;
-            var text = $"Processador no limite ({pct}%)" + (heavy.Length > 0 ? $" — {heavy} usa {heavyPct}%" : "") + ". Sua voz e a transmissão podem travar.";
-            _sidebar.Voice.Note("⚠ " + text, 20000);
-            if (_voice is LiveRoomForm lr) lr.CpuWarn(text);
-            CpuWarnForm.ShowFor(this, pct, heavy, heavyPct);
+            var text = $"Processador no limite ({pct}%)" + (heavy.Length > 0 ? $" — {heavy} usa {heavyPct}%" : "") + ".";
+            _sidebar.Voice.Note("⚠ " + text, 6000);
+            CornerToast.Show(this, "⚠ " + text);
         };
-        VoiceGuard.Recovered += () => { if (_voice != null && !IsDisposed) _sidebar.Voice.Note("Processador normal de novo.", 5000); };
-        VoiceGuard.Pressure += _ => { if (_voice is IVoiceRelief r && !_voice.IsDisposed) r.Relieve(); };   // v6.39: próxima etapa da escada
+        VoiceGuard.Recovered += () => { if (_voice != null && !IsDisposed) _sidebar.Voice.Note("Processador normal de novo.", 4000); };
+        VoiceGuard.Pressure += _ =>   // v6.39: próxima etapa da escada
+        {
+            if (_voice is not IVoiceRelief r || _voice.IsDisposed) return;
+            _lastPressure = DateTime.UtcNow; _ = SetHot(true);
+            r.Relieve();
+        };
+        _hotTimer.Tick += async (_, _) => await HotTick();   // v6.41: tira o selo e sobe a qualidade quando o PC normaliza
+        _hotTimer.Start();
 
         // Usuário
         _sidebar.User.MicClicked += ToggleMic;
@@ -642,8 +649,8 @@ public sealed partial class ChatHomeForm : Form
     void AfterVoiceClosed()
     {
         if (_keepVoiceSeat) return;   // v5.0: troca entre só áudio e vídeo — continua na mesma sala
-        VoiceGuard.Stop(); CpuWarnForm.CloseIfOpen();   // v6.38
-        _reliefLevel = 0; _hotSent = false;              // v6.39 (o servidor tira o selo junto com a saída da sala)
+        VoiceGuard.Stop(); CornerToast.CloseIfOpen();   // v6.38
+        _reliefLevel = 0; _hotSent = false; _lastPressure = DateTime.MinValue;   // v6.39 (o servidor tira o selo junto com a saída da sala)
         _voiceGen++;
         if (!SoundsMuted) VoiceSounds.Leave();   // v5.3: desconectou
         _roomPeople.Clear(); _roomPeopleChannel = 0;                  // v5.0: uma troca de modo em andamento não te coloca de volta na sala
@@ -698,20 +705,48 @@ public sealed partial class ChatHomeForm : Form
     int _reliefLevel;
     bool _hotSent;
 
+    // v6.41: o selo "⚠ PC no limite" = no limite AGORA (some ~30 s depois do PC normalizar), não "qualidade reduzida".
+    // E a qualidade volta sozinha: ~1 min tranquilo → sobe um degrau; depois um a cada ~30 s.
+    readonly System.Windows.Forms.Timer _hotTimer = new() { Interval = 5000 };
+    DateTime _lastPressure = DateTime.MinValue, _lastUp = DateTime.MinValue;
+
     async Task OnRelief(Form v, int level, string text)
     {
         if (!ReferenceEquals(_voice, v)) return;
+        bool down = level > _reliefLevel;   // desceu um degrau (a página também desce sozinha quando o navegador vê o PC no limite)
         _reliefLevel = level;
-        if (text.Length > 0) _sidebar.Voice.Note((level > 0 ? "⚠ " : "") + text, level > 0 ? 15000 : 5000);
-        bool hot = level > 0;
-        if (hot == _hotSent || _hub == null || _voiceChannel == null || _voiceChannel.Id <= 0 || _hub.State != HubConnectionState.Connected) return;
+        if (down) { _lastPressure = DateTime.UtcNow; await SetHot(true); }
+        if (text.Length > 0)
+        {
+            _sidebar.Voice.Note((down ? "⚠ " : "") + text, 5000);
+            if (down) CornerToast.Show(this, "⚠ " + text);
+        }
+    }
+
+    async Task HotTick()
+    {
+        if (_voice == null || IsDisposed) return;
+        var calm = DateTime.UtcNow - _lastPressure;
+        if (_hotSent && calm > TimeSpan.FromSeconds(30) && !VoiceGuard.IsHot) await SetHot(false);
+        if (_reliefLevel > 0 && calm > TimeSpan.FromSeconds(60) && !VoiceGuard.IsHot && DateTime.UtcNow - _lastUp > TimeSpan.FromSeconds(30) && _voice is IVoiceRelief r)
+        {
+            _lastUp = DateTime.UtcNow;
+            r.Recover();
+        }
+    }
+
+    async Task SetHot(bool hot)
+    {
+        if (hot == _hotSent) return;
         _hotSent = hot;
-        try { await _hub.InvokeAsync("VoiceHot", hot); } catch { }
+        if (_voice is IVoiceRelief r) r.SetHotNow(hot);   // chamada privada: o aviso para a outra pessoa
         if (_voiceChannel != null && _sidebar.Channels.VoiceUsers.TryGetValue(_voiceChannel.Id, out var users))
         {
             foreach (var u in users.Where(x => x.UserId == ClientSession.UserId)) u.Hot = hot;
             _sidebar.Channels.RefreshVoice();
         }
+        if (_hub == null || _voiceChannel == null || _voiceChannel.Id <= 0 || _hub.State != HubConnectionState.Connected) return;
+        try { await _hub.InvokeAsync("VoiceHot", hot); } catch { }
     }
 
     async Task PushVoiceState()
@@ -747,7 +782,7 @@ public sealed partial class ChatHomeForm : Form
     {
         Name = m.Name, Seed = m.UserId, AvatarUrl = string.IsNullOrWhiteSpace(m.AvatarUrl) ? null : m.AvatarUrl,
         Muted = m.Muted, Deafened = m.Deafened, Video = m.Video, Streaming = m.Streaming, Speaking = speaking,
-        ServerMuted = m.ServerMuted, ServerDeafened = m.ServerDeafened, Hot = m.Hot
+        ServerMuted = m.ServerMuted, ServerDeafened = m.ServerDeafened, Hot = m.Hot, Mobile = m.Mobile
     };
 
     void OnVoiceState(VoiceMemberItem m, bool joined)

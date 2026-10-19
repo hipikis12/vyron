@@ -322,6 +322,8 @@ internal sealed class P2PCallForm : Form, ICallSurface, IPhoneCamTarget, IVoiceR
     // v6.39: escada para proteger a voz (Web/relief.js)
     public void Relieve() => Post(new { type = "relieve" });
     public void RestoreQuality() => Post(new { type = "reliefRestore" });
+    public void Recover() => Post(new { type = "reliefUp" });             // v6.41
+    public void SetHotNow(bool on) => Post(new { type = "hotState", on });  // v6.41: o aviso para a outra pessoa
     public event Action<int, string>? ReliefChanged;
 
     public void SetMicMuted(bool muted) => Post(new { type = "mute", muted });

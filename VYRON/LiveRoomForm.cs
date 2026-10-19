@@ -67,6 +67,8 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
     public void Relieve() => Post(new { type = "relieve" });
     void OnGameChanged(GameInfo? g) { if (!IsDisposed && IsHandleCreated) try { BeginInvoke(new Action(() => Post(new { type = "gaming", name = g?.Name ?? "" }))); } catch { } }
     public void RestoreQuality() => Post(new { type = "reliefRestore" });
+    public void Recover() => Post(new { type = "reliefUp" });   // v6.41
+    public void SetHotNow(bool on) { }                          // sala do servidor: o selo vai pelo servidor (VoiceHot)
     public event Action<int, string>? ReliefChanged;
     public void SetUserHot(int userId, bool hot) { if (_identities.TryGetValue(userId, out var identity)) Post(new { type = "peerHot", identity, on = hot }); }
     /// <summary>v6.33: terminou a escolha da janela (true = começou a transmitir).</summary>

@@ -4,7 +4,11 @@ namespace Vyron.Server.Hubs;
 
 /// <summary>v3.0: quem está conectado em cada sala de voz (por conexão SignalR).</summary>
 public sealed record VoiceMember(int ServerId, int ChannelId, int UserId, string Name, string AvatarUrl, bool Muted, bool Deafened, bool Video, bool Streaming,
-    bool ServerMuted = false, bool ServerDeafened = false, bool Hot = false);   // v6.39: Hot = PC no limite (selo para quem assiste)
+    bool ServerMuted = false, bool ServerDeafened = false, bool Hot = false)   // v6.39: Hot = PC no limite (selo para quem assiste)
+{
+    /// <summary>v6.41: entrou pelo celular (📱 ao lado do nome na lista da sala).</summary>
+    public bool Mobile { get; init; }
+}
 
 public static class VoiceTracker
 {

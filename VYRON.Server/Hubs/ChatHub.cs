@@ -51,7 +51,7 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
         var p=await db.UserProfiles.AsNoTracking().FirstOrDefaultAsync(x=>x.UserId==Uid);
         var username=await db.Users.AsNoTracking().Where(x=>x.Id==Uid).Select(x=>x.Username).FirstOrDefaultAsync()??"";
         var mod=VoiceTracker.GetModeration(ch.ServerId,Uid);
-        var m=new VoiceMember(ch.ServerId,ch.Id,Uid,string.IsNullOrWhiteSpace(p?.DisplayName)?username:p!.DisplayName,p?.AvatarUrl??"",false,false,false,false,mod.Mute,mod.Deaf);
+        var m=new VoiceMember(ch.ServerId,ch.Id,Uid,string.IsNullOrWhiteSpace(p?.DisplayName)?username:p!.DisplayName,p?.AvatarUrl??"",false,false,false,false,mod.Mute,mod.Deaf){Mobile=VoiceSeats.IsMobile(Context.ConnectionId)};   // v6.41
         VoiceTracker.Set(Context.ConnectionId,m);
         VoiceTracker.ResetMuted(Context.ConnectionId);
         // v6.18: a mesma conta fica numa sala de cada vez (como no Discord). O outro aparelho (app ↔ web, outro PC) é avisado e

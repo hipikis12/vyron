@@ -387,6 +387,8 @@ internal sealed class VoiceUser
     public bool Streaming { get; set; }
     /// <summary>v6.39: PC no limite (selo amarelo).</summary>
     public bool Hot { get; set; }
+    /// <summary>v6.41: entrou pelo celular (📱 ao lado do nome).</summary>
+    public bool Mobile { get; set; }
     /// <summary>v3.1: silenciado / ensurdecido por um moderador (ícones em vermelho).</summary>
     public bool ServerMuted { get; set; }
     public bool ServerDeafened { get; set; }
@@ -811,12 +813,14 @@ internal sealed class ChannelList : ScrollCanvas
                     bool showMute = u.Muted || u.ServerMuted, showDeaf = u.Deafened || u.ServerDeafened;
                     int badges = (u.Streaming ? 44 : 0) + (u.Video ? 20 : 0) + (showMute ? 20 : 0) + (showDeaf ? 20 : 0) + (u.Hot ? 20 : 0);
                     var game = Activities.Of(u.UserId);   // v5.1: ícone do jogo ao lado do nome
-                    int nameMax = r.Width - 40 - badges - (game != null ? 20 : 0);
+                    int nameMax = r.Width - 40 - badges - (game != null ? 20 : 0) - (u.Mobile ? 18 : 0);
                     ModernTheme.DrawText(g, u.Name, ModernTheme.F(10f), new Rectangle(r.X + 34, r.Y, nameMax, r.Height), u.Speaking || hov ? ModernTheme.TextNormal : ModernTheme.Muted);
-                    if (game != null)
+                    if (game != null || u.Mobile)
                     {
                         int nw = Math.Min(nameMax, TextRenderer.MeasureText(u.Name, ModernTheme.F(10f), new Size(nameMax, r.Height), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis).Width);
-                        Activities.DrawIcon(g, game, new Rectangle(r.X + 34 + nw + 4, r.Y + (r.Height - 16) / 2, 16, 16));
+                        int ix = r.X + 34 + nw + 4;
+                        if (u.Mobile) { ModernTheme.DrawCenter(g, ModernTheme.Glyph.Phone, ModernTheme.Icon(10f), new Rectangle(ix, r.Y, 16, r.Height), ModernTheme.Muted); ix += 18; }   // v6.41: no celular
+                        if (game != null) Activities.DrawIcon(g, game, new Rectangle(ix, r.Y + (r.Height - 16) / 2, 16, 16));
                     }
                     int gx = r.Right - 22;
                     if (u.Streaming)

@@ -28,6 +28,8 @@ internal static class VoiceGuard
     public static event Action<int>? Pressure;
 
     public const int Threshold = 90;
+    /// <summary>v6.41: a última medida passou do limite.</summary>
+    public static bool IsHot { get; private set; }
 
     public static void Start()
     {
@@ -61,13 +63,14 @@ internal static class VoiceGuard
             _lastIdle = idle; _lastTotal = total;
             if (dTotal <= 0) return;
             int pct = (int)Math.Round(100.0 * (dTotal - dIdle) / dTotal);
+            IsHot = pct >= Threshold;
             if (pct >= Threshold) { _hot++; _cool = 0; } else { _cool++; _hot = Math.Max(0, _hot - 1); }
             if (_hot >= 5)
             {
                 _hot = 0;
                 int p0 = pct;
                 _ui?.Post(_ => Pressure?.Invoke(p0), null);   // v6.39: próxima etapa da escada (a cada ~10 s no limite)
-                if (DateTime.UtcNow - _lastWarn > TimeSpan.FromMinutes(3))   // aviso: no máximo um a cada 3 min
+                if (DateTime.UtcNow - _lastWarn > TimeSpan.FromMinutes(5))   // aviso: no máximo um a cada 5 min (v6.41)
                 {
                     _lastWarn = DateTime.UtcNow; _warned = true;
                     var (name, share) = HeaviestProcess();
@@ -172,49 +175,56 @@ internal static class VoiceGuard
         "• Se a \"Supressão de ruído com IA (RNNoise)\" estiver ligada (Configurações de usuário › Voz), ela também usa o processador.";
 }
 
-/// <summary>v6.38 — Aviso "processador no limite": aparece no canto, sem tirar o foco do jogo.</summary>
-internal sealed class CpuWarnForm : ModernModal
+/// <summary>
+/// v6.41 — Mensagem curta no canto da tela (some sozinha em ~5 s): não pega o mouse nem tira o foco do jogo.
+/// Substitui a janela de aviso com botões da v6.38.
+/// </summary>
+internal sealed class CornerToast : Form
 {
-    static CpuWarnForm? _cur;
-    readonly Label _text = new() { AutoSize = false, ForeColor = ModernTheme.TextNormal, BackColor = Color.Transparent };
+    static CornerToast? _cur;
+    readonly System.Windows.Forms.Timer _life = new();
+    readonly string _text;
 
-    public static void ShowFor(Form owner, int pct, string heavy, int heavyPct)
+    public static void Show(Form owner, string text, int ms = 5000)
     {
-        try { _cur?.Close(); } catch { }
         if (owner.IsDisposed) return;
-        var f = new CpuWarnForm(pct, heavy, heavyPct);
+        try { _cur?.Close(); } catch { }
+        var f = new CornerToast(text, ms);
         _cur = f;
-        f.StartPosition = FormStartPosition.Manual;
         var area = Screen.FromControl(owner).WorkingArea;
         f.Location = new Point(area.Right - f.Width - 16, area.Bottom - f.Height - 16);
-        f.Show(owner);
+        f.Show();
     }
 
     public static void CloseIfOpen() { try { _cur?.Close(); } catch { } }
 
-    protected override bool ShowWithoutActivation => true;   // não tira o foco do jogo
-
-    CpuWarnForm(int pct, string heavy, int heavyPct) : base("⚠ Processador no limite", $"{pct}% em uso" + (heavy.Length > 0 ? $" — o mais pesado: {heavy} ({heavyPct}%)" : ""), 460)
+    CornerToast(string text, int ms)
     {
-        _text.Font = ModernTheme.F(10f);
-        _text.Text = "Sua voz e a sua transmissão podem travar. O VYRON já deu prioridade para a sua voz, mas o processador está cheio.\n\n" + VoiceGuard.Tips;
-        _text.SetBounds(16, 0, Width - 32, 196);
-        Body.Controls.Add(_text);
-        if (AppSettings.Current.AiNoiseSuppression)
-        {
-            var off = AddFooterButton("Desligar a IA de ruído", ButtonKind.Secondary, DialogResult.None);
-            off.Click += (_, _) =>
-            {
-                var st = AppSettings.Current.Clone(); st.AiNoiseSuppression = false; AppSettings.Save(st);
-                off.Enabled = false; off.Text = "IA de ruído desligada";
-            };
-        }
-        var ok = AddFooterButton("Entendi", ButtonKind.Primary, DialogResult.OK);
-        ok.Click += (_, _) => Close();
-        SetBodyHeight(200);
+        _text = text;
+        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; TopMost = true;
+        BackColor = Color.FromArgb(24, 25, 31); ForeColor = Color.White; Font = ModernTheme.F(10f);
+        var size = TextRenderer.MeasureText(text, Font, new Size(380, 200), TextFormatFlags.WordBreak);
+        ClientSize = new Size(Math.Min(400, size.Width + 32), size.Height + 22);
+        DarkWindow.RoundCorners(this);
+        _life.Interval = Math.Clamp(ms, 1500, 15000);
+        _life.Tick += (_, _) => { _life.Stop(); Close(); };
+        _life.Start();
     }
 
-    protected override void OnFormClosed(FormClosedEventArgs e) { if (ReferenceEquals(_cur, this)) _cur = null; base.OnFormClosed(e); }
+    protected override bool ShowWithoutActivation => true;   // não tira o foco do jogo
+    protected override CreateParams CreateParams
+    {
+        get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 /* NOACTIVATE */ | 0x80 /* TOOLWINDOW */ | 0x20 /* TRANSPARENT: o clique passa */ | 0x08 /* TOPMOST */; return cp; }
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        using (var b = new SolidBrush(Color.FromArgb(240, 178, 50))) e.Graphics.FillRectangle(b, 0, 0, 4, Height);
+        TextRenderer.DrawText(e.Graphics, _text, Font, new Rectangle(16, 11, Width - 26, Height - 16), ForeColor, TextFormatFlags.WordBreak);
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e) { _life.Dispose(); if (ReferenceEquals(_cur, this)) _cur = null; base.OnFormClosed(e); }
 }
 
 /// <summary>v6.39 — Uma sala/chamada que sabe aliviar o PC (escada: IA de ruído → fps → resolução → pausa da tela).</summary>
@@ -224,6 +234,10 @@ internal interface IVoiceRelief
     void Relieve();
     /// <summary>Desfaz tudo ("Voltar à qualidade anterior").</summary>
     void RestoreQuality();
+    /// <summary>v6.41: o PC voltou ao normal → sobe UM degrau.</summary>
+    void Recover();
+    /// <summary>v6.41: "no limite agora" (o selo para quem assiste segue isto, não a escada).</summary>
+    void SetHotNow(bool on);
     /// <summary>Etapa atual (0 = normal) e o que foi feito.</summary>
     event Action<int, string>? ReliefChanged;
 }

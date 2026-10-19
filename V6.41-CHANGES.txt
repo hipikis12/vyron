@@ -1,0 +1,25 @@
+VYRON v6.41 — Avisos de processador curtos, selo que some sozinho, qualidade que volta sozinha e 📱 nas salas
+
+AVISOS CURTOS
+- O aviso de processador no limite agora é só uma mensagem pequena no canto da tela, por ~5 segundos: sem botões,
+  não pega o mouse e não tira o foco do jogo (antes era uma janelinha que ficava até ser fechada).
+- As etapas da escada ("baixei sua tela para 720p…") aparecem do mesmo jeito, curtinhas. Na sala e na chamada as
+  mensagens também ficaram curtas. No máximo um aviso de processador a cada 5 minutos.
+
+O SELO "⚠ PC NO LIMITE" SOME SOZINHO
+- Antes o selo ficava preso à qualidade reduzida (só saía clicando em "Voltar à qualidade anterior"), então
+  continuava amarelo mesmo com o PC já normal. Agora ele quer dizer "no limite AGORA": some ~30 segundos depois de o
+  processador ficar normal — para você e para quem assiste (salas do servidor do VYRON, do Tencent e chamada privada).
+
+A QUALIDADE VOLTA SOZINHA
+- Depois de ~1 minuto com o PC normal, o VYRON sobe um degrau, e outro a cada ~30 s, até a qualidade que você
+  escolheu: a imagem da tela volta → 720p → resolução normal → 30 fps → quadros normais → IA de ruído.
+  (A codificação pela placa de vídeo fica — é o melhor jeito.) Se o PC encher de novo, a escada desce outra vez.
+- "Voltar à qualidade anterior" (menu do seu status) continua voltando tudo de uma vez.
+
+📱 QUEM ESTÁ NO CELULAR
+- Na lista de quem está nas salas de voz (app para Windows e versão web), aparece 📱 ao lado do nome de quem entrou
+  pelo celular. Quem está no PC não tem ícone. (A versão web também mostra o ⚠ de PC no limite.)
+
+VERSÕES
+- App para Windows 6.41.0 • servidor 6.41.0 • web 6.41.0-web. (Precisa atualizar o SERVIDOR para o 📱.)

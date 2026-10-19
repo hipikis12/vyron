@@ -334,7 +334,8 @@ function applyMute() {
   $("screenAudio").muted = deaf || screenMuted;
 }
 
-function sendState() { signal("state", { muted: muted || deaf, deaf, cam: !!camTrack, screen: !!screenTrack, screenAudio: !!screenTrack && sysAudioOn, hot: Relief.level > 0, paused: Relief.paused }); }
+let hotNow = false;   // v6.41: "no limite AGORA" (o app tira ~30 s depois do PC normalizar)
+function sendState() { signal("state", { muted: muted || deaf, deaf, cam: !!camTrack, screen: !!screenTrack, screenAudio: !!screenTrack && sysAudioOn, hot: hotNow, paused: Relief.paused }); }
 
 // ── medidor de fala (anel na cor do tema) ──
 let localMeter = null, remoteMeter = null;
@@ -682,7 +683,7 @@ Relief.setup({
 });
 function reliefNote(text) {
   $("reliefText").textContent = text; $("relief").style.display = "flex";
-  clearTimeout(reliefNote.t); reliefNote.t = setTimeout(() => $("relief").style.display = "none", 20000);
+  clearTimeout(reliefNote.t); reliefNote.t = setTimeout(() => $("relief").style.display = "none", 6000);   // v6.41: só alguns segundos
   sendState();
 }
 /** A tela limitada pelo processador (o navegador diz) → próxima etapa da escada. */
@@ -695,7 +696,7 @@ function watchCallLoad() {
     try { (await tS.sender.getStats()).forEach(r => { if (r.type === "outbound-rtp" && (r.kind === "video" || r.mediaType === "video")) top = r; }); } catch (e) { return; }
     if (!top) return;
     if (top.qualityLimitationReason === "cpu" && (top.framesPerSecond || 0) < (quality.fps || 30) * 0.75) bad++; else bad = Math.max(0, bad - 1);
-    if (bad >= 3) { bad = 0; await Relief.step("tela limitada pelo PC"); }
+    if (bad >= 3) { bad = 0; hotNow = true; await Relief.step("tela limitada pelo PC"); sendState(); }
   }, 3000);
 }
 
@@ -929,8 +930,10 @@ chrome.webview.addEventListener("message", async ev => {
       break;
     }
     case "leave": leave(); break;
-    case "relieve": await Relief.step("processador do PC"); break;   // v6.39
+    case "relieve": hotNow = true; await Relief.step("processador do PC"); sendState(); break;   // v6.39
+    case "hotState": hotNow = !!m.on; sendState(); break;   // v6.41
     case "reliefRestore": await Relief.restore(); sendState(); break;
+    case "reliefUp": await Relief.up(); sendState(); break;   // v6.41
   }
 });
 window.addEventListener("beforeunload", leave);

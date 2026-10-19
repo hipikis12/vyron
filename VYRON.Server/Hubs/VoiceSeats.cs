@@ -17,7 +17,7 @@ namespace Vyron.Server.Hubs;
 /// </summary>
 public static class VoiceSeats
 {
-    public sealed record ClientInfo(bool Web, Version? Version);
+    public sealed record ClientInfo(bool Web, Version? Version, bool Mobile = false);   // v6.41: Mobile = navegador de celular/tablet
 
     /// <summary>A partir desta versão o app volta sozinho para a sala ao reconectar e informa a versão no tempo real.</summary>
     public static readonly Version SelfRejoins = new(5, 9, 2);
@@ -38,7 +38,10 @@ public static class VoiceSeats
         bool web = v.EndsWith("-web", StringComparison.OrdinalIgnoreCase)
                    || string.Equals(http?.Request.Query["client"].ToString(), "web", StringComparison.OrdinalIgnoreCase);
         Version.TryParse(v.Split('+', '-')[0], out var ver);
-        Clients[connectionId] = new ClientInfo(web, ver);
+        // v6.41: celular = a versão web aberta num navegador de celular/tablet (o app para Windows nunca é)
+        var ua = http?.Request.Headers.UserAgent.ToString() ?? "";
+        bool mobile = web && System.Text.RegularExpressions.Regex.IsMatch(ua, "Android|iPhone|iPad|iPod|Mobile|Windows Phone", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        Clients[connectionId] = new ClientInfo(web, ver, mobile);
     }
 
     public static void Forget(string connectionId) { Clients.TryRemove(connectionId, out _); RestoredSeats.TryRemove(connectionId, out _); }
@@ -48,6 +51,7 @@ public static class VoiceSeats
     /// <summary>Lugar devolvido depois do reinício que ainda não foi confirmado pelo app nem visto no áudio.</summary>
     public static bool IsUnconfirmedRestore(string connectionId) => RestoredSeats.ContainsKey(connectionId);
     public static ClientInfo? Info(string connectionId) => Clients.TryGetValue(connectionId, out var c) ? c : null;
+    public static bool IsMobile(string connectionId) => Info(connectionId)?.Mobile == true;   // v6.41
     public static bool IsWeb(string connectionId) => Info(connectionId)?.Web == true;
 
     /// <summary>Conexão de um app que volta sozinho para a sala (web ou app 5.9.2+).</summary>
@@ -111,7 +115,7 @@ public static class VoiceSeats
                 var p = await db.UserProfiles.AsNoTracking().FirstOrDefaultAsync(x => x.UserId == userId);
                 var username = await db.Users.AsNoTracking().Where(x => x.Id == userId).Select(x => x.Username).FirstOrDefaultAsync() ?? "";
                 m = new VoiceMember(ch.ServerId, ch.Id, userId, string.IsNullOrWhiteSpace(p?.DisplayName) ? username : p!.DisplayName, p?.AvatarUrl ?? "",
-                    false, false, false, false, mod.Mute, mod.Deaf);
+                    false, false, false, false, mod.Mute, mod.Deaf) { Mobile = IsMobile(connectionId) };
             }
             if (VoiceTracker.ConnectionsOf(userId).Count > 0) return false;   // entrou sozinho enquanto isso
             VoiceTracker.Set(connectionId, m);

@@ -7,7 +7,7 @@
 "use strict";
 (function () {
   const post = m => { try { chrome.webview.postMessage(m); } catch (e) {} };
-  const S = { cfg: null, level: 0, last: 0, holdUntil: 0, done: new Set(), fpsCap: 0, resCap: 0, orig: null, paused: false, aiWasOn: false };
+  const S = { cfg: null, level: 0, last: 0, holdUntil: 0, done: new Set(), stack: [], fpsCap: 0, resCap: 0, orig: null, paused: false, aiWasOn: false };
 
   async function editEnc(fn) {
     const c = S.cfg, sender = c && c.sender();
@@ -49,7 +49,7 @@
       try { text = await s.run(c); } catch (e) { text = null; }
       S.done.add(s.id);
       if (!text) continue;
-      S.level++;
+      S.stack.push(s.id); S.level = S.stack.length;
       post({ type: "relief", level: S.level, step: s.id, why: why || "", text });
       c.notify("PC no limite: " + text, s.id === "pause");
       return true;
@@ -63,22 +63,50 @@
     if (S.orig) await editEnc((e, o) => { e.scaleResolutionDownBy = o.scale; if (o.fps) e.maxFramerate = o.fps; else delete e.maxFramerate; });
     if (S.paused && c.pause) { try { await c.pause(false); } catch (e) {} }
     if (S.aiWasOn && c.aiBack) { try { await c.aiBack(); } catch (e) {} }
-    S.level = 0; S.done.clear(); S.fpsCap = 0; S.resCap = 0; S.orig = null; S.paused = false; S.aiWasOn = false;
+    S.level = 0; S.done.clear(); S.stack = []; S.fpsCap = 0; S.resCap = 0; S.orig = null; S.paused = false; S.aiWasOn = false;
     post({ type: "relief", level: 0, step: "restore", text: "Qualidade de volta ao normal." });
+  }
+
+  /**
+   * v6.41: o PC voltou ao normal → sobe UM degrau (o app chama depois de ~1 min tranquilo e de novo a cada ~30 s).
+   * A placa de vídeo fica (é o melhor jeito); a IA de ruído e a imagem pausada voltam; fps e resolução voltam um passo.
+   */
+  async function up() {
+    const c = S.cfg; if (!c || !S.stack.length) return false;
+    const id = S.stack.pop(); S.done.delete(id);
+    let text = "";
+    if (id === "pause") { S.paused = false; if (c.pause) await c.pause(false); text = "a imagem da sua tela voltou."; }
+    else if (id === "ai") { S.aiWasOn = false; if (c.aiBack) await c.aiBack(); text = "a supressão de ruído com IA voltou."; }
+    else if (id !== "hw") {
+      const has = x => S.stack.includes(x);
+      S.fpsCap = has("fps15") ? 15 : has("fps30") ? 30 : 0;
+      S.resCap = has("res540") ? 540 : has("res720") ? 720 : 0;
+      const src = c.height() || 0;
+      await editEnc((e, o) => {
+        e.scaleResolutionDownBy = S.resCap && src ? Math.max(o.scale, src / S.resCap) : o.scale;
+        if (S.fpsCap) e.maxFramerate = Math.min(o.fps || S.fpsCap, S.fpsCap); else if (o.fps) e.maxFramerate = o.fps; else delete e.maxFramerate;
+      });
+      text = id === "res540" ? "a sua tela voltou para 720p." : id === "res720" ? "a sua tela voltou para a resolução normal." :
+             id === "fps15" ? "a sua tela voltou para 30 quadros por segundo." : "a sua tela voltou para os quadros normais.";
+    }
+    S.level = S.stack.length;
+    post({ type: "relief", level: S.level, step: "up", text: text ? "PC normal: " + text : "" });
+    return true;
   }
 
   /** A tela parou ou começou de novo: as etapas da tela recomeçam (a IA continua desligada se já estava). */
   function screenChanged() {
     ["hw", "fps30", "fps15", "res720", "res540", "pause"].forEach(id => S.done.delete(id));
+    S.stack = S.stack.filter(id => id === "ai");
     S.fpsCap = 0; S.resCap = 0; S.orig = null; S.paused = false;
-    S.level = S.done.has("ai") ? 1 : 0;
+    S.level = S.stack.length;
     post({ type: "relief", level: S.level, step: "screen", text: "" });
   }
 
   window.Relief = {
     /** cfg: { sender(), fps(), height(), aiOn(), aiOff(), aiBack(), canHw(), toHw(), pause(on), notify(text, important) } */
     setup(cfg) { S.cfg = cfg; },
-    step, restore, screenChanged,
+    step, restore, screenChanged, up,
     get level() { return S.level; },
     get paused() { return S.paused; },
   };

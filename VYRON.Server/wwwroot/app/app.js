@@ -722,6 +722,7 @@
           const people = S.voice.filter(v => v.channelId === c.id);
           const dragOk = uid => uid === S.me.id || can(PERM.ModerateVoice);   // v6.11: arrastar para outra sala (o servidor confere o cargo)
           if (people.length) h += '<div class="voice-users">' + people.map(v => '<div class="voice-user' + (dragOk(v.userId) ? " drag" : "") + '" data-uid="' + v.userId + '" data-from="' + c.id + '"' + (dragOk(v.userId) ? ' title="Arraste para outra sala de voz"' : "") + ">" + avatar(v.userId, v.name, v.avatarUrl) + "<span>" + esc(v.name) + '</span><span class="flags">' +
+            (v.mobile ? '<span title="No celular">📱</span>' : "") + (v.hot ? '<span title="PC no limite">⚠️</span>' : "") +   // v6.41
             (v.streaming ? "🖥️" : "") + (v.video ? "📷" : "") + (v.muted || v.serverMuted ? "🔇" : "") + (v.deafened || v.serverDeafened ? "🎧" : "") + "</span></div>").join("") + "</div>";
         }
       }

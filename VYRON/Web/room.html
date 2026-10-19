@@ -850,7 +850,7 @@ Relief.setup({
   canHw: () => !!screenPub && !screenHw && hwCaps.h264 !== false,   // v6.40
   toHw: screenToHw,
   pause: async on => { if (!screenPub) return; try { if (on) await screenPub.mute(); else await screenPub.unmute(); } catch (e) {} },
-  notify: (text, important) => showNotice(text + (important ? " Sua voz continua normal." : ""), important ? "Voltar a transmitir" : "Voltar à qualidade anterior", () => Relief.restore()),
+  notify: (text, important) => toast(text + (important ? " Sua voz continua normal." : "")),   // v6.41: mensagem curta (a qualidade volta sozinha quando o PC normaliza)
 });
 function paintHot(identity) {
   const on = peerHot.has(identity);
@@ -1292,6 +1292,7 @@ chrome.webview.addEventListener("message", async ev => {
     case "gaming": gamingName = m.name || ""; break;   // v6.40
     case "relieve": await Relief.step("processador do PC"); break;   // v6.39: o app mediu o processador no limite
     case "reliefRestore": await Relief.restore(); break;
+    case "reliefUp": await Relief.up(); break;   // v6.41: PC normal de novo → sobe um degrau
     case "peerHot": if (m.on) peerHot.add(m.identity); else peerHot.delete(m.identity); paintHot(m.identity); break;
     case "cpuWarn": showNotice((m.text || "Processador no limite.") + " Se estiver transmitindo, escolha uma qualidade menor.", "Entendi", () => {}); break;   // v6.38
   }
