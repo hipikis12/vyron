@@ -101,6 +101,16 @@ public sealed partial class ChatHomeForm : Form
         _sidebar.Voice.DisconnectClicked += LeaveVoice;   // v6.14: saiu de propósito (não volta sozinho)
         _sidebar.Voice.PhoneCamClicked += OpenPhoneCam;   // v6.31
         _sidebar.Voice.ScreenCamClicked += OpenStudioQuick;   // v6.34
+        // v6.38: processador no limite durante a sala/chamada → avisa (a voz já está com prioridade maior)
+        VoiceGuard.Overloaded += (pct, heavy, heavyPct) =>
+        {
+            if (_voice == null || IsDisposed) return;
+            var text = $"Processador no limite ({pct}%)" + (heavy.Length > 0 ? $" — {heavy} usa {heavyPct}%" : "") + ". Sua voz e a transmissão podem travar.";
+            _sidebar.Voice.Note("⚠ " + text, 20000);
+            if (_voice is LiveRoomForm lr) lr.CpuWarn(text);
+            CpuWarnForm.ShowFor(this, pct, heavy, heavyPct);
+        };
+        VoiceGuard.Recovered += () => { if (_voice != null && !IsDisposed) _sidebar.Voice.Note("Processador normal de novo.", 5000); };
 
         // Usuário
         _sidebar.User.MicClicked += ToggleMic;
@@ -585,6 +595,7 @@ public sealed partial class ChatHomeForm : Form
         _video = _streaming = false; _serverMuted = _serverDeafened = false;
         _afkMuted = IsAfk(server, c);   // v5.2
         _voice = v; _voiceChannel = c; _voiceServer = server; _voiceServerName = where;
+        VoiceGuard.Start();   // v6.38: voz com prioridade + aviso de processador no limite
         if (c.Id > 0) SaveVoiceResume(); else ClearVoiceResume();   // v6.14: lembra a sala (chamada de DM não volta sozinha)
         _contentHost.Controls.Add(v);
         v.Show();
@@ -629,6 +640,7 @@ public sealed partial class ChatHomeForm : Form
     void AfterVoiceClosed()
     {
         if (_keepVoiceSeat) return;   // v5.0: troca entre só áudio e vídeo — continua na mesma sala
+        VoiceGuard.Stop(); CpuWarnForm.CloseIfOpen();   // v6.38
         _voiceGen++;
         if (!SoundsMuted) VoiceSounds.Leave();   // v5.3: desconectou
         _roomPeople.Clear(); _roomPeopleChannel = 0;                  // v5.0: uma troca de modo em andamento não te coloca de volta na sala

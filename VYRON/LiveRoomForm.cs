@@ -61,6 +61,8 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
     public void StartScreenShare(string quality, bool audio) => Post(new { type = "shareScreen", quality, audio });
     /// <summary>v6.33: parar a transmissão da tela (o player de TV pede).</summary>
     public void StopScreenShare() => Post(new { type = "stopScreen" });
+    /// <summary>v6.38: aviso de processador no limite dentro da sala.</summary>
+    public void CpuWarn(string text) => Post(new { type = "cpuWarn", text });
     /// <summary>v6.33: terminou a escolha da janela (true = começou a transmitir).</summary>
     public event Action<bool>? ScreenPickDone;
     // v6.31: celular como câmera (a página publica a imagem do celular como a sua câmera)

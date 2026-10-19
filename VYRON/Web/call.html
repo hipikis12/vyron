@@ -484,10 +484,22 @@ async function setSpeaker() {
   if (a.setSinkId) { try { await a.setSinkId(id || ""); } catch (e) {} }
 }
 
+/** v6.38: a voz passa na frente na rede (se a internet apertar, o vídeo perde qualidade primeiro). */
+async function voiceFirst(sender, level) {
+  if (!sender || !sender.getParameters) return;
+  try {
+    const p = sender.getParameters();
+    if (!p.encodings || !p.encodings.length) return;
+    p.encodings.forEach(e => { e.priority = level; e.networkPriority = level; });
+    await sender.setParameters(p);
+  } catch (e) {}
+}
 async function onConnState() {
   if (!pc) return;
   const st = pc.connectionState;
   if (st === "connected") {
+    if (tA) voiceFirst(tA.sender, "high");   // v6.38
+    if (tS) voiceFirst(tS.sender, "low");
     let relay = false;
     try {
       const stats = await pc.getStats();

@@ -352,6 +352,16 @@ async function setSinks() {
 
 let publishing = null;
 function publishMic() { if (!publishing) publishing = doPublishMic().finally(() => publishing = null); return publishing; }
+/** v6.38: a voz passa na frente na rede (se a internet apertar, o vídeo perde qualidade primeiro). */
+async function voiceFirst(sender, level) {
+  if (!sender || !sender.getParameters) return;
+  try {
+    const p = sender.getParameters();
+    if (!p.encodings || !p.encodings.length) return;
+    p.encodings.forEach(e => { e.priority = level; e.networkPriority = level; });
+    await sender.setParameters(p);
+  } catch (e) {}
+}
 async function doPublishMic() {
   if (!room || !sendTrack || micPub) return;
   if (room.localParticipant.permissions && room.localParticipant.permissions.canPublish === false) return;
@@ -363,6 +373,7 @@ async function doPublishMic() {
       source: LK.Track.Source.Microphone, name: "microphone",
       dtx: true, red: true, forceStereo: false, audioPreset: { maxBitrate: 40000 }
     });
+    voiceFirst(micPub.track && micPub.track.sender, "high");   // v6.38
     await applyMute();
   } catch (e) { toast("Não foi possível enviar seu microfone: " + e.message); }
 }
@@ -738,7 +749,7 @@ async function toggleScreen(quick) {
   const tries = game ? ((await hwH264(quality)) ? [h264, vp8] : [vp8]) : [vp9, vp8];
   let err = null; screenPub = null; screenCodec = "";
   for (const o of tries) {
-    try { screenPub = await room.localParticipant.publishTrack(mt, o); screenCodec = o.videoCodec; break; }
+    try { screenPub = await room.localParticipant.publishTrack(mt, o); screenCodec = o.videoCodec; voiceFirst(screenPub.track && screenPub.track.sender, "low"); break; }   // v6.38: tela atrás da voz
     catch (e) { err = e; logHost("tela: " + o.videoCodec + " indisponível (" + (e && e.message) + ")"); }
   }
   if (!screenPub) { mt.stop(); toast("Não foi possível transmitir a tela: " + (err && err.message)); mediaChanged(); return; }
@@ -1210,6 +1221,7 @@ chrome.webview.addEventListener("message", async ev => {
       }
       break;
     case "stopScreen": if (screenPub) await stopScreen(); break;   // v6.33
+    case "cpuWarn": showNotice((m.text || "Processador no limite.") + " Se estiver transmitindo, escolha uma qualidade menor.", "Entendi", () => {}); break;   // v6.38
   }
 });
 window.addEventListener("beforeunload", leave);

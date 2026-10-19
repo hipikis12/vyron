@@ -1,0 +1,26 @@
+VYRON v6.38 — Voz em primeiro lugar com jogo pesado (etapa 1) e aviso de processador no limite
+
+PRIORIDADE DA VOZ NO WINDOWS
+- Enquanto você está numa sala de voz ou chamada, o VYRON e as páginas dele (microfone, voz, transmissão — os
+  processos do WebView2 abertos pelo VYRON) ficam com prioridade "acima do normal". O jogo costuma ficar em
+  "normal": com o processador cheio, o Windows atende o seu microfone primeiro. Ao sair da sala volta ao normal.
+
+PRIORIDADE DA VOZ NA INTERNET
+- A trilha da sua voz vai com prioridade ALTA e a transmissão de tela com prioridade BAIXA (salas do servidor do
+  VYRON e chamadas privadas): se a internet apertar, a imagem perde qualidade antes, a voz não.
+  (A voz já ia com redundância RED/FEC, que reconstrói pedaços perdidos.)
+
+AVISO "PROCESSADOR NO LIMITE"
+- O VYRON mede o processador a cada 2 s durante a sala/chamada. Se ficar em 90% ou mais por ~10 s:
+  • aparece um aviso no canto da tela, SEM tirar o foco do jogo, com o uso (ex.: 96%) e o programa mais pesado
+    (ex.: "cs2.exe usa 71%"), dicas e o botão "Desligar a IA de ruído" (quando ela está ligada);
+  • o painel "Voz conectada" mostra o aviso, e na sala do servidor do VYRON ele aparece também dentro da sala;
+  • fica anotado nos relatórios de erro (Diagnósticos), área "voz:processador".
+- No máximo um aviso a cada 3 minutos. Quando o processador volta ao normal, o painel avisa.
+
+PRÓXIMAS ETAPAS (combinadas)
+- 2) Escada automática (IA de ruído → fps → resolução → H.264 pela placa de vídeo) e selo "PC no limite" para quem
+  assiste. 3) Placa de vídeo por padrão no modo "Jogo".
+
+VERSÕES
+- App para Windows 6.38.0 • servidor 6.38.0 • web 6.38.0-web.
