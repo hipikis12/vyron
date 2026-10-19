@@ -1,5 +1,6 @@
 // VYRON v6.39 — "escada" para proteger a voz quando o PC está no limite (jogo pesado). Uma etapa por vez, nunca corta a voz:
-//   1) desliga a supressão de ruído com IA (só nesta sala)  2) tela em 30 fps  3) 15 fps  4) 720p  5) 540p  6) pausa a tela.
+//   1) desliga a supressão de ruído com IA (só nesta sala)  2) tela pela placa de vídeo (v6.40)  3) 30 fps  4) 15 fps  5) 720p
+//   6) 540p  7) pausa a tela.
 // Quem chama: o app (processador ≥ 90% por ~10 s, a cada ~10 s enquanto continuar) e a própria página (o navegador diz
 // que a tela está limitada pelo processador). Mínimo de 8 s entre etapas. "Voltar à qualidade anterior" desfaz tudo e
 // segura a escada por 3 minutos. A página que usa chama Relief.setup({...}).
@@ -29,6 +30,7 @@
 
   const STEPS = [
     { id: "ai", ok: c => c.aiOn && c.aiOn(), run: async c => { S.aiWasOn = true; await c.aiOff(); return "Desliguei a supressão de ruído com IA nesta sala — ela usa o processador."; } },
+    { id: "hw", ok: c => c.sender() && c.canHw && c.canHw(), run: async c => { const ok = await c.toHw(); if (ok) S.orig = null; return ok && "A sua tela passou a ser codificada pela placa de vídeo (H.264), tirando o peso do processador."; } },   // v6.40
     { id: "fps30", ok: c => c.sender() && curFps() > 30, run: async () => (await capFps(30)) && "A sua tela passou para 30 quadros por segundo." },
     { id: "fps15", ok: c => c.sender() && curFps() > 15, run: async () => (await capFps(15)) && "A sua tela passou para 15 quadros por segundo." },
     { id: "res720", ok: c => c.sender() && curHeight() > 760, run: async () => (await capRes(720)) && "A sua tela passou para 720p." },
@@ -67,14 +69,14 @@
 
   /** A tela parou ou começou de novo: as etapas da tela recomeçam (a IA continua desligada se já estava). */
   function screenChanged() {
-    ["fps30", "fps15", "res720", "res540", "pause"].forEach(id => S.done.delete(id));
+    ["hw", "fps30", "fps15", "res720", "res540", "pause"].forEach(id => S.done.delete(id));
     S.fpsCap = 0; S.resCap = 0; S.orig = null; S.paused = false;
     S.level = S.done.has("ai") ? 1 : 0;
     post({ type: "relief", level: S.level, step: "screen", text: "" });
   }
 
   window.Relief = {
-    /** cfg: { sender(), fps(), height(), aiOn(), aiOff(), aiBack(), pause(on), notify(text, important) } */
+    /** cfg: { sender(), fps(), height(), aiOn(), aiOff(), aiBack(), canHw(), toHw(), pause(on), notify(text, important) } */
     setup(cfg) { S.cfg = cfg; },
     step, restore, screenChanged,
     get level() { return S.level; },

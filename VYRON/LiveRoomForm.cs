@@ -65,6 +65,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
     public void CpuWarn(string text) => Post(new { type = "cpuWarn", text });
     // v6.39: escada para proteger a voz (Web/relief.js) e selo de quem está com o PC no limite
     public void Relieve() => Post(new { type = "relieve" });
+    void OnGameChanged(GameInfo? g) { if (!IsDisposed && IsHandleCreated) try { BeginInvoke(new Action(() => Post(new { type = "gaming", name = g?.Name ?? "" }))); } catch { } }
     public void RestoreQuality() => Post(new { type = "reliefRestore" });
     public event Action<int, string>? ReliefChanged;
     public void SetUserHot(int userId, bool hot) { if (_identities.TryGetValue(userId, out var identity)) Post(new { type = "peerHot", identity, on = hot }); }
@@ -135,6 +136,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         _pttTimer.Tick += (_, _) => PushToTalkTick();
         _dragTimer.Tick += (_, _) => PipDragTick();   // v6.6
         AppSettings.Changed += OnSettingsChanged;
+        GameDetector.Changed += OnGameChanged;   // v6.40
         HandleCreated += async (_, _) => await InitAsync();
         FormClosing += (_, _) => Shutdown();
     }
@@ -332,6 +334,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         var init = new JsonObject
         {
             ["type"] = "init",
+            ["gaming"] = GameDetector.Current?.Name ?? "",   // v6.40: jogando → modo Jogo (placa de vídeo) já marcado
             ["me"] = JsonSerializer.SerializeToNode(new { id = ClientSession.UserId, name = _myName, identity = _info.Identity, avatar }),
             ["url"] = _info.Url,
             ["token"] = _info.Token,
@@ -508,6 +511,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         if (_closed) return;
         _closed = true;
         PhoneCamDialog.TargetGone(this);   // v6.31
+        GameDetector.Changed -= OnGameChanged;   // v6.40
         AppSettings.Changed -= OnSettingsChanged;
         _pttTimer.Stop();
         _dragTimer.Stop();   // v6.6

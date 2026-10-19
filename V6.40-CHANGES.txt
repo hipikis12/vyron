@@ -1,0 +1,28 @@
+VYRON v6.40 — Voz em primeiro lugar com jogo pesado (etapa 3): placa de vídeo por padrão no modo "Jogo"
+
+MODO "JOGO" = PLACA DE VÍDEO
+- Sala do servidor do VYRON, modo "Jogo e vídeo": a tela é codificada pela placa de vídeo — H.264 quando a placa
+  codifica H.264; senão VP9, se a placa tiver VP9 (Intel/AMD/NVIDIA mais novas); só então VP8 no processador.
+  Antes, sem H.264 pela placa ia direto para o VP8 no processador.
+- O selo da sua tela mostra o que está codificando: "placa de vídeo" ou "processador".
+
+JOGANDO? O MODO "JOGO" JÁ VEM MARCADO
+- O VYRON já detecta o jogo aberto (o mesmo do "Jogando…" do perfil). Ao transmitir a tela com um jogo aberto, a
+  janela de qualidade já vem com "Jogo e vídeo" marcado e mostra: "🎮 Você está jogando X: o modo Jogo usa a placa
+  de vídeo e deixa o processador para o jogo e a sua voz." Dá para trocar para "Texto e código" se quiser.
+
+ESCADA: NOVA ETAPA "PLACA DE VÍDEO"
+- Se o PC ficar no limite com a tela no processador, a 2ª etapa da escada passa a sua tela para H.264 pela placa
+  de vídeo SEM parar a transmissão (antes de baixar fps ou resolução). Ordem agora: IA de ruído → placa de vídeo →
+  30 fps → 15 fps → 720p → 540p → pausa da tela.
+
+CHAMADA PRIVADA
+- Cada lado diz se a placa de vídeo dele codifica H.264; quando os DOIS têm, a chamada usa H.264 pela placa nos dois
+  sentidos (tela e câmera). Se um dos dois não tiver, fica como antes (o navegador escolhe).
+
+SALA NO TENCENT E ESTÚDIO
+- Sem mudança: o Tencent escolhe a placa de vídeo sozinho quando ela está disponível, e o ao vivo do Estúdio já usa
+  a placa (NVIDIA/Intel/AMD) quando precisa converter o vídeo.
+
+VERSÕES
+- App para Windows 6.40.0 • servidor 6.40.0 • web 6.40.0-web.

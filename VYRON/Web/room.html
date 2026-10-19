@@ -27,6 +27,7 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
 .badge{padding:2px 8px;border-radius:10px;background:var(--panel);color:var(--text);font-size:11px;font-weight:600}
 #grid{flex:1;display:flex;flex-wrap:wrap;gap:12px;padding:10px 18px;align-content:center;justify-content:center;overflow:auto;min-height:0}
 .tile.hot::before{content:"⚠ PC no limite";position:absolute;left:8px;top:8px;z-index:3;background:rgba(240,178,50,.92);color:#111;font-size:11px;font-weight:700;padding:2px 7px;border-radius:5px;pointer-events:none}
+#gameHint{display:none;font-size:12px;color:#f0b232;margin:8px 0 2px;line-height:1.4}
 .tile{position:relative;width:clamp(180px,24vw,300px);aspect-ratio:16/10;background:var(--panel);border-radius:10px;
   display:flex;align-items:center;justify-content:center;outline:3px solid transparent;outline-offset:-3px;transition:outline-color .12s;cursor:default}
 .tile.speaking{outline-color:var(--accent)}
@@ -133,7 +134,8 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
 <div id="audios"></div>
 <div id="shareDlg"><div class="box"><h3>Transmitir a tela</h3><p>Escolha a qualidade. Depois o Windows pergunta qual tela ou janela.</p>
   <div id="qList"></div>
-  <div class="mode"><label><input type="radio" name="smode" value="text"><span><b>Texto e código</b><small>imagem sempre nítida</small></span></label><label><input type="radio" name="smode" value="game"><span><b>Jogo e vídeo</b><small>movimento mais fluido</small></span></label></div>
+  <div class="mode"><label><input type="radio" name="smode" value="text"><span><b>Texto e código</b><small>imagem sempre nítida</small></span></label><label><input type="radio" name="smode" value="game"><span><b>Jogo e vídeo</b><small>fluido, pela placa de vídeo</small></span></label></div>
+  <div id="gameHint"></div>
   <label class="aud"><input type="checkbox" id="qAudio"> Transmitir o som (só dos programas da tela/janela escolhida)</label>
   <div class="row"><button id="qCancel">Cancelar</button><button class="go" id="qGo">Transmitir</button></div></div></div>
 <div class="tip" id="tip"></div>
@@ -426,7 +428,8 @@ let quality = { id: "720p30", w: 1280, h: 720, fps: 30, kbps: 3500 };
 let pcmNode = null, screenAudioTrack = null;
 let qualities = [], audioCapable = true;   // v5.11: opções de qualidade (do app) e se dá para mandar o som
 let ent = null;                            // v6.0: o que o plano libera { camera, screen, maxQuality, watchHQ, plansOn }
-let shareMode = "text";                    // v6.9: "text" (nítido, VP9) ou "game" (fluido, VP8)
+let shareMode = "text";                    // v6.9: "text" (nítido, VP9) ou "game" (fluido; v6.40: placa de vídeo)
+let gamingName = "";                       // v6.40: o jogo aberto agora (o app detecta)
 try { if (localStorage.getItem("vyron.shareMode") === "game") shareMode = "game"; } catch (e) {}
 const qLocked = q => !!(ent && qualities.findIndex(x => x.id === ent.maxQuality) >= 0 && qualities.indexOf(q) > qualities.findIndex(x => x.id === ent.maxQuality));
 const screenVol = new Map();               // v5.11: identidade → { muted, v } do som da tela (só para você)
@@ -573,7 +576,10 @@ function shareDialog() {
       list.appendChild(l);
     }
     $("qAudio").checked = shareAudio && audioCapable; $("qAudio").disabled = !audioCapable;
-    document.querySelectorAll("input[name=smode]").forEach(r => r.checked = r.value === shareMode);   // v6.9
+    const mode = gamingName ? "game" : shareMode;   // v6.40: jogando → modo Jogo (placa de vídeo) já vem marcado
+    document.querySelectorAll("input[name=smode]").forEach(r => r.checked = r.value === mode);   // v6.9
+    $("gameHint").style.display = gamingName ? "block" : "none";
+    $("gameHint").textContent = "🎮 Você está jogando " + gamingName + ": o modo Jogo usa a placa de vídeo e deixa o processador para o jogo e a sua voz.";
     dlg.style.display = "flex";
     const done = ok => {
       dlg.style.display = "none";
@@ -749,10 +755,13 @@ async function toggleScreen(quick) {
   const h264 = Object.assign({}, base, simul, { videoCodec: "h264" });
   // v6.9: texto em VP9 (letras nítidas com menos internet); quem não abre VP9 recebe a cópia em VP8 (backupCodec)
   const vp9 = Object.assign({}, base, { videoCodec: "vp9", backupCodec: { codec: "vp8" } });
-  const tries = game ? ((await hwH264(quality)) ? [h264, vp8] : [vp8]) : [vp9, vp8];
-  let err = null; screenPub = null; screenCodec = "";
+  // v6.40: jogo = placa de vídeo primeiro (H.264; senão VP9 pela placa, quando ela tem); só então VP8 no processador
+  hwCaps = { h264: await hwH264(quality), vp9: await hwVp9(quality) };
+  const tries = game ? [...(hwCaps.h264 ? [h264] : []), ...(hwCaps.vp9 ? [vp9] : []), vp8] : [vp9, vp8];
+  lastScreenOpts = { base, simul };
+  let err = null; screenPub = null; screenCodec = ""; screenHw = false;
   for (const o of tries) {
-    try { screenPub = await room.localParticipant.publishTrack(mt, o); screenCodec = o.videoCodec; voiceFirst(screenPub.track && screenPub.track.sender, "low"); break; }   // v6.38: tela atrás da voz
+    try { screenPub = await room.localParticipant.publishTrack(mt, o); screenCodec = o.videoCodec; screenHw = !!hwCaps[o.videoCodec]; voiceFirst(screenPub.track && screenPub.track.sender, "low"); break; }   // v6.38: tela atrás da voz
     catch (e) { err = e; logHost("tela: " + o.videoCodec + " indisponível (" + (e && e.message) + ")"); }
   }
   if (!screenPub) { mt.stop(); toast("Não foi possível transmitir a tela: " + (err && err.message)); mediaChanged(); return; }
@@ -775,6 +784,38 @@ async function toggleScreen(quick) {
  * v6.10: a placa de vídeo codifica H.264 nesse tamanho? ("powerEfficient" = codificador de hardware: NVENC, AMF, Quick Sync).
  * Sem como saber → não (fica no VP8, que funciona em qualquer PC).
  */
+/** v6.40: a placa de vídeo codifica VP9 (algumas Intel/AMD/NVIDIA novas)? */
+async function hwVp9(q) {
+  try {
+    if (!navigator.mediaCapabilities || !navigator.mediaCapabilities.encodingInfo) return false;
+    const r = await navigator.mediaCapabilities.encodingInfo({ type: "webrtc", video: { contentType: "video/VP9", width: q.w, height: q.h, bitrate: q.kbps * 1000, framerate: q.fps } });
+    return !!(r && r.supported && r.powerEfficient);
+  } catch (e) { return false; }
+}
+// v6.40: o que codifica a tela agora (placa de vídeo ou processador) e as opções para publicar de novo
+let hwCaps = { h264: false, vp9: false }, screenHw = false, lastScreenOpts = null;
+/** v6.40 (escada): troca a tela para H.264 pela placa de vídeo sem parar de transmitir (publica a mesma imagem de novo). */
+async function screenToHw() {
+  if (!screenPub || !screenPub.track || screenHw || !lastScreenOpts) return false;
+  if (!hwCaps.h264 && !(hwCaps.h264 = await hwH264(quality))) return false;
+  const mt = screenPub.track.mediaStreamTrack, old = screenPub;
+  const opts = Object.assign({}, lastScreenOpts.base, lastScreenOpts.simul, { videoCodec: "h264" });
+  try {
+    await room.localParticipant.unpublishTrack(old.track, false);   // false = a captura continua
+    screenPub = await room.localParticipant.publishTrack(mt, opts);
+  } catch (e) {
+    logHost("escada: H.264 indisponível (" + (e && e.message) + ")");
+    if (screenPub === old || !screenPub) { try { screenPub = await room.localParticipant.publishTrack(mt, Object.assign({}, lastScreenOpts.base, lastScreenOpts.simul, { videoCodec: "vp8" })); } catch (e2) { screenPub = null; } }
+    return false;
+  }
+  screenCodec = "h264"; screenHw = true;
+  voiceFirst(screenPub.track && screenPub.track.sender, "low");
+  const t = ensureScreenTile(me.identity, me.name, true); setTileVideo(t, screenPub.track);
+  watchLoad(screenPub);
+  logHost("escada: tela em H.264 pela placa de vídeo");
+  return true;
+}
+
 async function hwH264(q) {
   try {
     const caps = window.RTCRtpSender && RTCRtpSender.getCapabilities && RTCRtpSender.getCapabilities("video");
@@ -793,7 +834,7 @@ let screenCodec = "";
 /** v6.15: o que está saindo de verdade (resolução e quadros medidos), com o motivo quando algo segura. */
 function outText(top) {
   if (!top || !top.frameWidth) return "";
-  const why = top.qualityLimitationReason === "bandwidth" ? " • limitado pela internet" : top.qualityLimitationReason === "cpu" ? " • limitado pelo PC" : "";
+  const why = (screenHw ? " • placa de vídeo" : " • processador") + (top.qualityLimitationReason === "bandwidth" ? " • limitado pela internet" : top.qualityLimitationReason === "cpu" ? " • limitado pelo PC" : "");
   return "Saindo: " + top.frameWidth + "×" + top.frameHeight + " • " + Math.round(top.framesPerSecond || 0) + " fps" + why;
 }
 // ── v6.39: escada para proteger a voz (Web/relief.js) e selo "PC no limite" de quem transmite ──
@@ -806,6 +847,8 @@ Relief.setup({
   aiOn: () => !!settings.ai && !aiSuspended,
   aiOff: async () => { aiSuspended = true; settings = Object.assign({}, settings, { ai: false }); await setupMic(); },
   aiBack: async () => { aiSuspended = false; settings = Object.assign({}, settings, { ai: true }); await setupMic(); },
+  canHw: () => !!screenPub && !screenHw && hwCaps.h264 !== false,   // v6.40
+  toHw: screenToHw,
   pause: async on => { if (!screenPub) return; try { if (on) await screenPub.mute(); else await screenPub.unmute(); } catch (e) {} },
   notify: (text, important) => showNotice(text + (important ? " Sua voz continua normal." : ""), important ? "Voltar a transmitir" : "Voltar à qualidade anterior", () => Relief.restore()),
 });
@@ -1189,6 +1232,7 @@ chrome.webview.addEventListener("message", async ev => {
       videoMode = !!m.video; if (m.quality) quality = m.quality; shareAudio = m.shareAudio !== false;   // v5.10
       if (Array.isArray(m.qualities)) qualities = m.qualities; audioCapable = m.audioCapable !== false;   // v5.11
       ent = m.ent || null;   // v6.0
+      gamingName = m.gaming || "";   // v6.40
       { const cur = qualities.find(x => x.id === quality.id); if (cur) quality = cur; }
       if (ent && qLocked(quality)) { const mx = qualities.find(x => x.id === ent.maxQuality); if (mx) quality = mx; }
       if (videoMode && ent && ent.camera === false) { $("bCam").dataset.tip = "Câmera no Premium 💎"; $("bCam").classList.add("locked"); }
@@ -1245,6 +1289,7 @@ chrome.webview.addEventListener("message", async ev => {
       }
       break;
     case "stopScreen": if (screenPub) await stopScreen(); break;   // v6.33
+    case "gaming": gamingName = m.name || ""; break;   // v6.40
     case "relieve": await Relief.step("processador do PC"); break;   // v6.39: o app mediu o processador no limite
     case "reliefRestore": await Relief.restore(); break;
     case "peerHot": if (m.on) peerHot.add(m.identity); else peerHot.delete(m.identity); paintHot(m.identity); break;

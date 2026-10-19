@@ -404,10 +404,35 @@ function tuneSdp(sdp) {
   }).join("");
 }
 
+// ── v6.40: tela pela placa de vídeo. Cada lado diz no "olá" se a placa dele codifica H.264; quando os DOIS têm,
+// o H.264 vai para a frente da lista dos dois (a chamada usa H.264 pela placa nos dois sentidos). ──
+let myHw = false, peerHw = false;
+async function hwH264(q) {
+  try {
+    const caps = window.RTCRtpSender && RTCRtpSender.getCapabilities && RTCRtpSender.getCapabilities("video");
+    if (!caps || !caps.codecs.some(c => /h264/i.test(c.mimeType))) return false;
+    if (!navigator.mediaCapabilities || !navigator.mediaCapabilities.encodingInfo) return false;
+    const r = await navigator.mediaCapabilities.encodingInfo({ type: "webrtc", video: { contentType: "video/H264", width: q.w, height: q.h, bitrate: q.kbps * 1000, framerate: q.fps } });
+    return !!(r && r.supported && r.powerEfficient);
+  } catch (e) { return false; }
+}
+function preferScreenCodec(tr) {
+  if (!tr || !tr.setCodecPreferences || !window.RTCRtpReceiver || !RTCRtpReceiver.getCapabilities) return;
+  try {
+    const all = RTCRtpReceiver.getCapabilities("video").codecs;
+    if (!(peerHw && myHw)) { tr.setCodecPreferences([]); return; }   // só quando os DOIS têm placa (H.264 nos dois sentidos, sem cair no processador)
+    const isH = c => /h264/i.test(c.mimeType);
+    const rank = c => (/packetization-mode=1/.test(c.sdpFmtpLine || "") ? 0 : 1) + (/profile-level-id=42e0/.test(c.sdpFmtpLine || "") ? 0 : 2);
+    const h = all.filter(isH).sort((a, b) => rank(a) - rank(b));
+    if (h.length) tr.setCodecPreferences(h.concat(all.filter(c => !isH(c))));
+  } catch (e) {}
+}
+
 async function makeOffer(iceRestart) {
   if (!pc || makingOffer) return;
   try {
     makingOffer = true;
+    preferScreenCodec(tS);   // v6.40
     const offer = await pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
     offer.sdp = tuneSdp(offer.sdp);
     await pc.setLocalDescription(offer);
@@ -428,6 +453,7 @@ async function onOffer(d) {
     if (tC) { tC.direction = "sendrecv"; await tC.sender.replaceTrack(camTrack); }
     if (tS) { tS.direction = "sendrecv"; await tS.sender.replaceTrack(screenTrack); }
     if (tSA) { tSA.direction = "sendrecv"; await tSA.sender.replaceTrack(screenAudioTrack); }
+    preferScreenCodec(tS);   // v6.40
     const answer = await pc.createAnswer();
     answer.sdp = tuneSdp(answer.sdp);
     await pc.setLocalDescription(answer);
@@ -535,14 +561,14 @@ async function onSignal(kind, payload) {
   let d = {}; try { d = JSON.parse(payload || "{}"); } catch (e) {}
   switch (kind) {
     case "hello":            // o outro abriu a chamada agora (ou reabriu)
-      peerPresent = true;
+      peerPresent = true; peerHw = !!d.hw;   // v6.40
       newPc();
-      signal("hello-ack", {});
+      signal("hello-ack", { hw: myHw });
       setStatus("Conectando com " + peer.name + "...", "warn");
       if (offerer) makeOffer(false);
       break;
     case "hello-ack":
-      peerPresent = true;
+      peerPresent = true; peerHw = !!d.hw;   // v6.40
       setStatus("Conectando com " + peer.name + "...", "warn");
       if (offerer && pc && pc.signalingState === "stable" && !pc.remoteDescription && !makingOffer) makeOffer(false);
       break;
@@ -881,7 +907,8 @@ chrome.webview.addEventListener("message", async ev => {
       await setupMic();
       newPc();
       startSpeaking();
-      signal("hello", {});
+      myHw = await hwH264({ w: 1920, h: 1080, fps: 30, kbps: 4000 });   // v6.40
+      signal("hello", { hw: myHw });
       break;
     case "signal": await onSignal(m.kind, m.payload); break;
     case "pcm": onPcm(m); break;
