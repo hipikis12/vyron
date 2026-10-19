@@ -26,6 +26,10 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
 #badge{padding:2px 8px;border-radius:10px;background:var(--panel);color:var(--text);font-size:11px;font-weight:600;display:none}
 #stage{flex:1;display:flex;gap:12px;padding:8px 16px;align-items:center;justify-content:center;min-height:0}
 #stage.focus{flex-direction:column}
+#relief{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:50;display:none;align-items:center;gap:10px;background:rgba(20,21,26,.96);border:1px solid #f0b232;color:#fff;border-radius:10px;padding:8px 10px 8px 14px;font-size:13px;max-width:92vw}
+#relief .rbtn{border:0;border-radius:6px;padding:6px 10px;background:#f0b232;color:#111;font-weight:700;cursor:pointer} #relief .rbtn.x{background:transparent;color:#bbb}
+#hotNote{position:fixed;left:50%;bottom:86px;transform:translateX(-50%);z-index:40;display:none;background:rgba(240,178,50,.95);color:#111;font-size:12px;font-weight:700;padding:5px 10px;border-radius:6px;pointer-events:none}
+.tile.hot::before{content:"⚠ PC no limite";position:absolute;left:8px;top:8px;z-index:3;background:rgba(240,178,50,.92);color:#111;font-size:11px;font-weight:700;padding:2px 7px;border-radius:5px;pointer-events:none}
 .tile{position:relative;flex:1;max-width:640px;aspect-ratio:16/9;background:var(--panel);border-radius:10px;overflow:hidden;
   display:flex;align-items:center;justify-content:center;outline:3px solid transparent;outline-offset:-3px;transition:outline-color .12s}
 .tile.speaking{outline-color:var(--accent)}
@@ -109,6 +113,8 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
 <div class="tip" id="tip"></div>
 <div id="toast"></div>
 <div id="qmenu"></div>
+<div id="relief"><span id="reliefText"></span><button class="rbtn" id="reliefBack">Voltar à qualidade anterior</button><button class="rbtn x" id="reliefX">✕</button></div>
+<div id="hotNote"></div>
 <script>
 // v5.6: erros desta página vão para os relatórios de erro do app (no máximo 20 por abertura)
 (function () {
@@ -121,6 +127,7 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
 })();
 </script>
 <script>/*VYPHONECAM*/</script>
+<script>/*VYRELIEF*/</script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -327,7 +334,7 @@ function applyMute() {
   $("screenAudio").muted = deaf || screenMuted;
 }
 
-function sendState() { signal("state", { muted: muted || deaf, deaf, cam: !!camTrack, screen: !!screenTrack, screenAudio: !!screenTrack && sysAudioOn }); }
+function sendState() { signal("state", { muted: muted || deaf, deaf, cam: !!camTrack, screen: !!screenTrack, screenAudio: !!screenTrack && sysAudioOn, hot: Relief.level > 0, paused: Relief.paused }); }
 
 // ── medidor de fala (anel na cor do tema) ──
 let localMeter = null, remoteMeter = null;
@@ -544,7 +551,7 @@ async function onSignal(kind, payload) {
     case "ice": await onIce(d); break;
     case "state": {
       const startedScreen = !!d.screen && !peerState.screen;
-      peerState = { muted: !!d.muted, deaf: !!d.deaf, cam: !!d.cam, screen: !!d.screen, screenAudio: !!d.screenAudio };
+      peerState = { muted: !!d.muted, deaf: !!d.deaf, cam: !!d.cam, screen: !!d.screen, screenAudio: !!d.screenAudio, hot: !!d.hot, paused: !!d.paused };
       // v5.2: a transmissão começa sem som; você liga no alto-falante sobre a tela
       if (startedScreen) { screenMuted = true; $("screenAudio").muted = true; renderSa(); toast("Som da transmissão desligado: clique no alto-falante sobre a tela para ouvir."); }
       renderPeer();
@@ -568,6 +575,9 @@ function renderPeer() {
   t.classList.toggle("muted", peerState.muted);
   t.classList.toggle("deaf", peerState.deaf);
   t.classList.toggle("has-video", peerState.cam && !!$("peerVideo").srcObject);
+  t.classList.toggle("hot", !!peerState.hot);   // v6.39: o PC da outra pessoa está no limite
+  $("hotNote").style.display = peerState.hot && peerState.screen ? "block" : "none";
+  $("hotNote").textContent = peerState.paused ? "⚠ O PC de " + (peer ? peer.name : "quem transmite") + " está no limite: a tela foi pausada para proteger a voz." : "⚠ O PC de " + (peer ? peer.name : "quem transmite") + " está no limite: a qualidade da tela foi reduzida.";
   renderScreen();
 }
 
@@ -632,6 +642,37 @@ async function toggleCam() {
   sendState(); post({ type: "media", video: !!camTrack, screen: !!screenTrack });
 }
 
+// ── v6.39: escada para proteger a voz (Web/relief.js) ──
+let aiSuspended = false;
+Relief.setup({
+  sender: () => screenTrack && tS ? tS.sender : null,
+  fps: () => quality.fps || 30,
+  height: () => { try { return (screenTrack && screenTrack.getSettings().height) || quality.h || 720; } catch (e) { return quality.h || 720; } },
+  aiOn: () => !!settings.ai && !aiSuspended,
+  aiOff: async () => { aiSuspended = true; settings = Object.assign({}, settings, { ai: false }); await setupMic(); },
+  aiBack: async () => { aiSuspended = false; settings = Object.assign({}, settings, { ai: true }); await setupMic(); },
+  pause: async on => { if (tS && screenTrack) { try { await tS.sender.replaceTrack(on ? null : screenTrack); } catch (e) {} } },
+  notify: (text, important) => { reliefNote(text + (important ? " Sua voz continua normal." : "")); },
+});
+function reliefNote(text) {
+  $("reliefText").textContent = text; $("relief").style.display = "flex";
+  clearTimeout(reliefNote.t); reliefNote.t = setTimeout(() => $("relief").style.display = "none", 20000);
+  sendState();
+}
+/** A tela limitada pelo processador (o navegador diz) → próxima etapa da escada. */
+function watchCallLoad() {
+  clearInterval(watchCallLoad.iv);
+  let bad = 0;
+  watchCallLoad.iv = setInterval(async () => {
+    if (!screenTrack || !tS) { clearInterval(watchCallLoad.iv); return; }
+    let top = null;
+    try { (await tS.sender.getStats()).forEach(r => { if (r.type === "outbound-rtp" && (r.kind === "video" || r.mediaType === "video")) top = r; }); } catch (e) { return; }
+    if (!top) return;
+    if (top.qualityLimitationReason === "cpu" && (top.framesPerSecond || 0) < (quality.fps || 30) * 0.75) bad++; else bad = Math.max(0, bad - 1);
+    if (bad >= 3) { bad = 0; await Relief.step("tela limitada pelo PC"); }
+  }, 3000);
+}
+
 async function toggleScreen() {
   if (screenTrack) { stopScreen(); return; }
   try {
@@ -643,6 +684,7 @@ async function toggleScreen() {
     screenTrack.onended = () => stopScreen();
     if (tS) await tS.sender.replaceTrack(screenTrack);
     tuneSenders();
+    Relief.screenChanged(); watchCallLoad();   // v6.39
     if (shareAudio) await startSysAudio();
   } catch (e) { if (e && e.name !== "NotAllowedError") toast("Não foi possível compartilhar a tela: " + e.message); return; }
   $("bScreen").classList.add("on"); $("bScreen").dataset.tip = "Parar transmissão";
@@ -651,6 +693,7 @@ async function toggleScreen() {
 
 async function stopScreen() {
   if (!screenTrack) return;
+  try { Relief.screenChanged(); } catch (e) {}   // v6.39
   screenTrack.onended = null; screenTrack.stop(); screenTrack = null;
   stopSysAudio();
   if (tS) { try { await tS.sender.replaceTrack(null); } catch (e) {} }
@@ -797,6 +840,8 @@ $("saVol").oninput = e => { screenVol = +e.target.value; $("screenAudio").volume
 // ── botões ──
 $("bMic").onclick = () => { if (deaf) { deaf = false; muted = false; } else muted = !muted; applyMute(); sendState(); post({ type: "mic", muted, deaf }); };
 $("bCam").onclick = () => toggleCam();
+$("reliefBack").onclick = async () => { $("relief").style.display = "none"; await Relief.restore(); sendState(); };
+$("reliefX").onclick = () => $("relief").style.display = "none";
 $("bScreen").onclick = () => toggleScreen();
 $("bQuality").onclick = () => showQualityMenu();
 $("bHang").onclick = () => post({ type: "hangup" });
@@ -857,6 +902,8 @@ chrome.webview.addEventListener("message", async ev => {
       break;
     }
     case "leave": leave(); break;
+    case "relieve": await Relief.step("processador do PC"); break;   // v6.39
+    case "reliefRestore": await Relief.restore(); sendState(); break;
   }
 });
 window.addEventListener("beforeunload", leave);

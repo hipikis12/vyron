@@ -24,6 +24,8 @@ internal static class VoiceGuard
     public static event Action<int, string, int>? Overloaded;
     /// <summary>O processador voltou ao normal depois de um aviso.</summary>
     public static event Action? Recovered;
+    /// <summary>v6.39: continua no limite (a cada ~10 s) — hora da próxima etapa da escada.</summary>
+    public static event Action<int>? Pressure;
 
     public const int Threshold = 90;
 
@@ -60,12 +62,18 @@ internal static class VoiceGuard
             if (dTotal <= 0) return;
             int pct = (int)Math.Round(100.0 * (dTotal - dIdle) / dTotal);
             if (pct >= Threshold) { _hot++; _cool = 0; } else { _cool++; _hot = Math.Max(0, _hot - 1); }
-            if (_hot >= 5 && DateTime.UtcNow - _lastWarn > TimeSpan.FromMinutes(3))
+            if (_hot >= 5)
             {
-                _hot = 0; _lastWarn = DateTime.UtcNow; _warned = true;
-                var (name, share) = HeaviestProcess();
-                ErrorReporter.Report("voz:processador", $"Processador no limite ({pct}%) durante a sala/chamada" + (name.Length > 0 ? $" — mais pesado: {name} ({share}%)" : ""));
-                _ui?.Post(_ => Overloaded?.Invoke(pct, name, share), null);
+                _hot = 0;
+                int p0 = pct;
+                _ui?.Post(_ => Pressure?.Invoke(p0), null);   // v6.39: próxima etapa da escada (a cada ~10 s no limite)
+                if (DateTime.UtcNow - _lastWarn > TimeSpan.FromMinutes(3))   // aviso: no máximo um a cada 3 min
+                {
+                    _lastWarn = DateTime.UtcNow; _warned = true;
+                    var (name, share) = HeaviestProcess();
+                    ErrorReporter.Report("voz:processador", $"Processador no limite ({pct}%) durante a sala/chamada" + (name.Length > 0 ? $" — mais pesado: {name} ({share}%)" : ""));
+                    _ui?.Post(_ => Overloaded?.Invoke(pct, name, share), null);
+                }
             }
             else if (_warned && _cool >= 15)   // ~30 s tranquilo
             {
@@ -207,4 +215,15 @@ internal sealed class CpuWarnForm : ModernModal
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e) { if (ReferenceEquals(_cur, this)) _cur = null; base.OnFormClosed(e); }
+}
+
+/// <summary>v6.39 — Uma sala/chamada que sabe aliviar o PC (escada: IA de ruído → fps → resolução → pausa da tela).</summary>
+internal interface IVoiceRelief
+{
+    /// <summary>Próxima etapa da escada (o app mediu o processador no limite).</summary>
+    void Relieve();
+    /// <summary>Desfaz tudo ("Voltar à qualidade anterior").</summary>
+    void RestoreQuality();
+    /// <summary>Etapa atual (0 = normal) e o que foi feito.</summary>
+    event Action<int, string>? ReliefChanged;
 }

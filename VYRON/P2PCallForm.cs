@@ -20,7 +20,7 @@ internal sealed record P2PCallOptions(long ConversationId, int MyId, string MyNa
 /// e, se a conexão direta não fechar, o TURN da VPS retransmite. Sem custo por minuto.
 /// Usa as Configurações de voz (microfone, alto-falante, volumes, anti-ruído, anti-eco, ganho e pressionar para falar).
 /// </summary>
-internal sealed class P2PCallForm : Form, ICallSurface, IPhoneCamTarget
+internal sealed class P2PCallForm : Form, ICallSurface, IPhoneCamTarget, IVoiceRelief
 {
     const string PageHost = "call.vyron.example";
     readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
@@ -144,6 +144,7 @@ internal sealed class P2PCallForm : Form, ICallSurface, IPhoneCamTarget
                     break;
                 case "hangup": DisconnectRequested?.Invoke(); break;
                 case "phoneAnswer": case "phoneState": PhoneCamDialog.FromPage(this, d!); break;   // v6.31
+                case "relief": ReliefChanged?.Invoke((int?)d!["level"] ?? 0, (string?)d["text"] ?? ""); break;   // v6.39
                 case "screenPicking":   // v6.3: a janela de escolher a tela aparece por cima do app, já na frente
                     { var f = TopLevel ? this : Parent?.FindForm(); if (f != null) { if (f.WindowState == FormWindowState.Minimized) f.WindowState = FormWindowState.Normal; f.Activate(); } _web.Focus(); }
                     break;
@@ -318,6 +319,10 @@ internal sealed class P2PCallForm : Form, ICallSurface, IPhoneCamTarget
     // v6.31: celular como câmera (a página troca a câmera do PC pela imagem do celular)
     public string? PhoneCamCheck() => _closed ? "A chamada já terminou." : !_ready ? "A chamada ainda está abrindo. Tente de novo em alguns segundos." : null;
     public void PhoneCamPost(object message) => Post(message);
+    // v6.39: escada para proteger a voz (Web/relief.js)
+    public void Relieve() => Post(new { type = "relieve" });
+    public void RestoreQuality() => Post(new { type = "reliefRestore" });
+    public event Action<int, string>? ReliefChanged;
 
     public void SetMicMuted(bool muted) => Post(new { type = "mute", muted });
     public void SetDeafened(bool deafened) => Post(new { type = "deafen", deaf = deafened });

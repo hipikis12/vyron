@@ -177,7 +177,11 @@ internal sealed class MessageView : UserControl
         using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("phonecam.js");
         if (s == null) return html;
         using var r = new StreamReader(s, Encoding.UTF8);
-        return html.Replace("<script>/*VYPHONECAM*/</script>", "<script>\n" + r.ReadToEnd().Replace("</script", "<\\/script") + "\n</script>");
+        html = html.Replace("<script>/*VYPHONECAM*/</script>", "<script>\n" + r.ReadToEnd().Replace("</script", "<\\/script") + "\n</script>");
+        // v6.39: escada para proteger a voz (Web/relief.js)
+        using var rs = Assembly.GetExecutingAssembly().GetManifestResourceStream("relief.js");
+        if (rs != null) { using var rr = new StreamReader(rs, Encoding.UTF8); html = html.Replace("<script>/*VYRELIEF*/</script>", "<script>\n" + rr.ReadToEnd().Replace("</script", "<\\/script") + "\n</script>"); }
+        return html;
     }
 
     /// <summary>

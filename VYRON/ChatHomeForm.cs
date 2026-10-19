@@ -111,6 +111,7 @@ public sealed partial class ChatHomeForm : Form
             CpuWarnForm.ShowFor(this, pct, heavy, heavyPct);
         };
         VoiceGuard.Recovered += () => { if (_voice != null && !IsDisposed) _sidebar.Voice.Note("Processador normal de novo.", 5000); };
+        VoiceGuard.Pressure += _ => { if (_voice is IVoiceRelief r && !_voice.IsDisposed) r.Relieve(); };   // v6.39: próxima etapa da escada
 
         // Usuário
         _sidebar.User.MicClicked += ToggleMic;
@@ -592,6 +593,7 @@ public sealed partial class ChatHomeForm : Form
         v.SpeakingChanged += ids => BeginInvoke(() => ApplySpeaking(ids));
         v.RemoteJoined += _ => BeginInvoke(new Action(async () => { await StopRinging(); if (v is P2PCallForm && !SoundsMuted) VoiceSounds.Join("otherJoin"); }));   // v5.3: atenderam a DM
         v.MediaStateChanged += (video, streaming) => BeginInvoke(new Action(async () => { _video = video; _streaming = streaming; await PushVoiceState(); }));
+        if (v is IVoiceRelief vr) vr.ReliefChanged += (level, text) => BeginInvoke(new Action(async () => await OnRelief(v, level, text)));   // v6.39
         _video = _streaming = false; _serverMuted = _serverDeafened = false;
         _afkMuted = IsAfk(server, c);   // v5.2
         _voice = v; _voiceChannel = c; _voiceServer = server; _voiceServerName = where;
@@ -641,6 +643,7 @@ public sealed partial class ChatHomeForm : Form
     {
         if (_keepVoiceSeat) return;   // v5.0: troca entre só áudio e vídeo — continua na mesma sala
         VoiceGuard.Stop(); CpuWarnForm.CloseIfOpen();   // v6.38
+        _reliefLevel = 0; _hotSent = false;              // v6.39 (o servidor tira o selo junto com a saída da sala)
         _voiceGen++;
         if (!SoundsMuted) VoiceSounds.Leave();   // v5.3: desconectou
         _roomPeople.Clear(); _roomPeopleChannel = 0;                  // v5.0: uma troca de modo em andamento não te coloca de volta na sala
@@ -691,6 +694,26 @@ public sealed partial class ChatHomeForm : Form
     }
 
     // ── v3.0: quem está em cada sala de voz ─────────────────────
+    // ── v6.39: escada para proteger a voz ─────────────────────
+    int _reliefLevel;
+    bool _hotSent;
+
+    async Task OnRelief(Form v, int level, string text)
+    {
+        if (!ReferenceEquals(_voice, v)) return;
+        _reliefLevel = level;
+        if (text.Length > 0) _sidebar.Voice.Note((level > 0 ? "⚠ " : "") + text, level > 0 ? 15000 : 5000);
+        bool hot = level > 0;
+        if (hot == _hotSent || _hub == null || _voiceChannel == null || _voiceChannel.Id <= 0 || _hub.State != HubConnectionState.Connected) return;
+        _hotSent = hot;
+        try { await _hub.InvokeAsync("VoiceHot", hot); } catch { }
+        if (_voiceChannel != null && _sidebar.Channels.VoiceUsers.TryGetValue(_voiceChannel.Id, out var users))
+        {
+            foreach (var u in users.Where(x => x.UserId == ClientSession.UserId)) u.Hot = hot;
+            _sidebar.Channels.RefreshVoice();
+        }
+    }
+
     async Task PushVoiceState()
     {
         SyncAudioUiLight();
@@ -724,7 +747,7 @@ public sealed partial class ChatHomeForm : Form
     {
         Name = m.Name, Seed = m.UserId, AvatarUrl = string.IsNullOrWhiteSpace(m.AvatarUrl) ? null : m.AvatarUrl,
         Muted = m.Muted, Deafened = m.Deafened, Video = m.Video, Streaming = m.Streaming, Speaking = speaking,
-        ServerMuted = m.ServerMuted, ServerDeafened = m.ServerDeafened
+        ServerMuted = m.ServerMuted, ServerDeafened = m.ServerDeafened, Hot = m.Hot
     };
 
     void OnVoiceState(VoiceMemberItem m, bool joined)
@@ -734,7 +757,7 @@ public sealed partial class ChatHomeForm : Form
         RemoveVoiceUser(m.UserId);
         if (joined) PutVoiceUser(m.ChannelId, FromState(m, wasSpeaking));
         _sidebar.Channels.RefreshVoice();
-        if (joined && _voiceChannel?.Id == m.ChannelId) Room?.SetUserDeafened(m.UserId, m.Deafened || m.ServerDeafened);
+        if (joined && _voiceChannel?.Id == m.ChannelId) { Room?.SetUserDeafened(m.UserId, m.Deafened || m.ServerDeafened); Room?.SetUserHot(m.UserId, m.Hot); }   // v6.39
         Room?.RecheckForeign();
     }
 
@@ -841,6 +864,7 @@ public sealed partial class ChatHomeForm : Form
         ModernTheme.Item(m, "Configurações de usuário", (_, __) => OpenSettings());
         ModernTheme.Item(m, "Estúdio (gravar tela e câmera)", (_, __) => OpenStudio());   // v6.26
         if (_voice is IPhoneCamTarget) ModernTheme.Item(m, "Usar o celular como câmera na chamada", (_, __) => OpenPhoneCam());   // v6.31
+        if (_reliefLevel > 0 && _voice is IVoiceRelief rv) ModernTheme.Item(m, "Voltar à qualidade anterior da transmissão", (_, __) => rv.RestoreQuality());   // v6.39
         if (_voice != null) ModernTheme.Item(m, "Transmitir tela + câmera no canto", (_, __) => OpenStudioQuick());   // v6.34
         ModernTheme.Item(m, "Copiar nome de usuário", (_, __) => { try { Clipboard.SetText(ClientSession.Username); } catch { } });
         m.Items.Add(new ToolStripSeparator());

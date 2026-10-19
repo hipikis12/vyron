@@ -385,6 +385,8 @@ internal sealed class VoiceUser
     public bool Speaking { get; set; }
     public bool Video { get; set; }
     public bool Streaming { get; set; }
+    /// <summary>v6.39: PC no limite (selo amarelo).</summary>
+    public bool Hot { get; set; }
     /// <summary>v3.1: silenciado / ensurdecido por um moderador (ícones em vermelho).</summary>
     public bool ServerMuted { get; set; }
     public bool ServerDeafened { get; set; }
@@ -807,7 +809,7 @@ internal sealed class ChannelList : ScrollCanvas
                     Avatar.Draw(g, av, u.Name, u.Seed, u.AvatarUrl);
                     if (u.Speaking) { using var ring = new Pen(ModernTheme.Green, 2f); g.DrawEllipse(ring, av.X - 1, av.Y - 1, av.Width + 1, av.Height + 1); }
                     bool showMute = u.Muted || u.ServerMuted, showDeaf = u.Deafened || u.ServerDeafened;
-                    int badges = (u.Streaming ? 44 : 0) + (u.Video ? 20 : 0) + (showMute ? 20 : 0) + (showDeaf ? 20 : 0);
+                    int badges = (u.Streaming ? 44 : 0) + (u.Video ? 20 : 0) + (showMute ? 20 : 0) + (showDeaf ? 20 : 0) + (u.Hot ? 20 : 0);
                     var game = Activities.Of(u.UserId);   // v5.1: ícone do jogo ao lado do nome
                     int nameMax = r.Width - 40 - badges - (game != null ? 20 : 0);
                     ModernTheme.DrawText(g, u.Name, ModernTheme.F(10f), new Rectangle(r.X + 34, r.Y, nameMax, r.Height), u.Speaking || hov ? ModernTheme.TextNormal : ModernTheme.Muted);
@@ -824,6 +826,7 @@ internal sealed class ChannelList : ScrollCanvas
                         ModernTheme.DrawCenter(g, "AO VIVO", ModernTheme.Bold(6.5f), live, Color.White);
                         gx -= 44;
                     }
+                    if (u.Hot) { ModernTheme.DrawCenter(g, "⚠", ModernTheme.F(10f), new Rectangle(gx, r.Y, 18, r.Height), ModernTheme.Yellow); gx -= 20; }   // v6.39: PC no limite
                     if (u.Video) { ModernTheme.DrawCenter(g, ModernTheme.Glyph.Video, ModernTheme.Icon(10f), new Rectangle(gx, r.Y, 18, r.Height), ModernTheme.Interactive); gx -= 20; }
                     // servidor (moderador) = vermelho; o próprio usuário = cinza, como no Discord
                     if (showDeaf) { ModernTheme.DrawCenter(g, ModernTheme.Glyph.Headphone, ModernTheme.Icon(10f), new Rectangle(gx, r.Y, 18, r.Height), u.ServerDeafened ? ModernTheme.Red : ModernTheme.Interactive); gx -= 20; }

@@ -15,5 +15,7 @@ internal interface IServerRoom
     int MaxVolume { get; }
     void SetServerModeration(bool mute, bool deaf, string by);
     void SetUserDeafened(int userId, bool deafened);
+    /// <summary>v6.39: a pessoa está com o PC no limite (selo "⚠ PC no limite" na telinha).</summary>
+    void SetUserHot(int userId, bool hot);
     void RecheckForeign();
 }

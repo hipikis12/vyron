@@ -1,0 +1,83 @@
+// VYRON v6.39 — "escada" para proteger a voz quando o PC está no limite (jogo pesado). Uma etapa por vez, nunca corta a voz:
+//   1) desliga a supressão de ruído com IA (só nesta sala)  2) tela em 30 fps  3) 15 fps  4) 720p  5) 540p  6) pausa a tela.
+// Quem chama: o app (processador ≥ 90% por ~10 s, a cada ~10 s enquanto continuar) e a própria página (o navegador diz
+// que a tela está limitada pelo processador). Mínimo de 8 s entre etapas. "Voltar à qualidade anterior" desfaz tudo e
+// segura a escada por 3 minutos. A página que usa chama Relief.setup({...}).
+"use strict";
+(function () {
+  const post = m => { try { chrome.webview.postMessage(m); } catch (e) {} };
+  const S = { cfg: null, level: 0, last: 0, holdUntil: 0, done: new Set(), fpsCap: 0, resCap: 0, orig: null, paused: false, aiWasOn: false };
+
+  async function editEnc(fn) {
+    const c = S.cfg, sender = c && c.sender();
+    if (!sender || !sender.getParameters) return false;
+    const p = sender.getParameters();
+    if (!p.encodings || !p.encodings.length) return false;
+    if (!S.orig) S.orig = p.encodings.map(e => ({ scale: e.scaleResolutionDownBy || 1, fps: e.maxFramerate || 0 }));
+    p.encodings.forEach((e, i) => fn(e, S.orig[i] || { scale: 1, fps: 0 }));
+    try { await sender.setParameters(p); return true; } catch (e) { return false; }
+  }
+  function curFps() { const q = S.cfg.fps() || 30; return S.fpsCap ? Math.min(q, S.fpsCap) : q; }
+  function curHeight() { const h = S.cfg.height() || 0; return S.resCap && h > S.resCap ? S.resCap : h; }
+  async function capFps(n) { S.fpsCap = n; return editEnc((e, o) => { e.maxFramerate = Math.min(o.fps || n, n); }); }
+  async function capRes(h) {
+    const src = S.cfg.height() || 0; if (!src) return false;
+    S.resCap = h;
+    const f = Math.max(1, src / h);
+    return editEnc((e, o) => { e.scaleResolutionDownBy = Math.max(o.scale, f); });
+  }
+
+  const STEPS = [
+    { id: "ai", ok: c => c.aiOn && c.aiOn(), run: async c => { S.aiWasOn = true; await c.aiOff(); return "Desliguei a supressão de ruído com IA nesta sala — ela usa o processador."; } },
+    { id: "fps30", ok: c => c.sender() && curFps() > 30, run: async () => (await capFps(30)) && "A sua tela passou para 30 quadros por segundo." },
+    { id: "fps15", ok: c => c.sender() && curFps() > 15, run: async () => (await capFps(15)) && "A sua tela passou para 15 quadros por segundo." },
+    { id: "res720", ok: c => c.sender() && curHeight() > 760, run: async () => (await capRes(720)) && "A sua tela passou para 720p." },
+    { id: "res540", ok: c => c.sender() && curHeight() > 570, run: async () => (await capRes(540)) && "A sua tela passou para 540p." },
+    { id: "pause", ok: c => c.sender() && !S.paused && c.pause, run: async c => { S.paused = true; await c.pause(true); return "Pausei a imagem da sua tela para proteger a sua voz."; } },
+  ];
+
+  async function step(why) {
+    const c = S.cfg; if (!c) return false;
+    const now = Date.now();
+    if (now < S.holdUntil || now - S.last < 8000) return false;
+    for (const s of STEPS) {
+      if (S.done.has(s.id) || !s.ok(c)) continue;
+      S.last = now;
+      let text = null;
+      try { text = await s.run(c); } catch (e) { text = null; }
+      S.done.add(s.id);
+      if (!text) continue;
+      S.level++;
+      post({ type: "relief", level: S.level, step: s.id, why: why || "", text });
+      c.notify("PC no limite: " + text, s.id === "pause");
+      return true;
+    }
+    return false;
+  }
+
+  async function restore() {
+    const c = S.cfg; if (!c) return;
+    S.holdUntil = Date.now() + 3 * 60 * 1000;
+    if (S.orig) await editEnc((e, o) => { e.scaleResolutionDownBy = o.scale; if (o.fps) e.maxFramerate = o.fps; else delete e.maxFramerate; });
+    if (S.paused && c.pause) { try { await c.pause(false); } catch (e) {} }
+    if (S.aiWasOn && c.aiBack) { try { await c.aiBack(); } catch (e) {} }
+    S.level = 0; S.done.clear(); S.fpsCap = 0; S.resCap = 0; S.orig = null; S.paused = false; S.aiWasOn = false;
+    post({ type: "relief", level: 0, step: "restore", text: "Qualidade de volta ao normal." });
+  }
+
+  /** A tela parou ou começou de novo: as etapas da tela recomeçam (a IA continua desligada se já estava). */
+  function screenChanged() {
+    ["fps30", "fps15", "res720", "res540", "pause"].forEach(id => S.done.delete(id));
+    S.fpsCap = 0; S.resCap = 0; S.orig = null; S.paused = false;
+    S.level = S.done.has("ai") ? 1 : 0;
+    post({ type: "relief", level: S.level, step: "screen", text: "" });
+  }
+
+  window.Relief = {
+    /** cfg: { sender(), fps(), height(), aiOn(), aiOff(), aiBack(), pause(on), notify(text, important) } */
+    setup(cfg) { S.cfg = cfg; },
+    step, restore, screenChanged,
+    get level() { return S.level; },
+    get paused() { return S.paused; },
+  };
+})();

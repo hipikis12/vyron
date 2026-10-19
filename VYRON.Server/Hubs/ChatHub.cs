@@ -93,6 +93,15 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
     }
     public Task VoiceLeave()=>LeaveVoiceInternal();
 
+    /// <summary>v6.39: o PC de quem está na sala chegou no limite (ou voltou ao normal) → selo "⚠ PC no limite" para os outros.</summary>
+    public async Task VoiceHot(bool on)
+    {
+        var m=VoiceTracker.Get(Context.ConnectionId);if(m==null||m.Hot==on)return;
+        m=m with{Hot=on};
+        VoiceTracker.Set(Context.ConnectionId,m);
+        await Broadcast(m,true);
+    }
+
     // ── v5.1: jogo que a pessoa está jogando ─────────────────────
     public async Task<bool> SetActivity(string? name,string? icon)
     {

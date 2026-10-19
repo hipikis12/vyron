@@ -75,6 +75,9 @@ public sealed class VideoTile : Panel
     public bool Speaking { get => _speaking; set { if (_speaking == value) return; _speaking = value; Invalidate(); } }
     public bool Muted { get => _muted; set { if (_muted == value) return; _muted = value; UpdateBadge(); } }
     public bool Deafened { get => _deafened; set { if (_deafened == value) return; _deafened = value; UpdateBadge(); } }
+    /// <summary>v6.39: a pessoa está com o PC no limite (o nome ganha "⚠ PC no limite").</summary>
+    public bool Hot { get => _hot; set { if (_hot == value) return; _hot = value; UpdateBadge(); } }
+    bool _hot;
 
     /// <summary>true quando há vídeo sendo desenhado no Surface.</summary>
     public bool VideoOn { get => _videoOn; set { _videoOn = value; Surface.Visible = value; _quality.Visible = value && _quality.HasText; UpdateWatch(); Invalidate(); } }
@@ -149,6 +152,7 @@ public sealed class VideoTile : Panel
     void UpdateBadge()
     {
         var label = IsScreenShare ? $"{_name} • tela" : IsLocal ? _name : _name;
+        if (_hot) label += " • ⚠ PC no limite";
         _badge.Set(label, _muted, _deafened, IsScreenShare);
         PositionChildren();
     }

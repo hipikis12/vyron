@@ -26,6 +26,7 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
 #status.ok .dot{background:var(--green)} #status.warn .dot{background:#f0b232} #status.err .dot{background:var(--red)}
 .badge{padding:2px 8px;border-radius:10px;background:var(--panel);color:var(--text);font-size:11px;font-weight:600}
 #grid{flex:1;display:flex;flex-wrap:wrap;gap:12px;padding:10px 18px;align-content:center;justify-content:center;overflow:auto;min-height:0}
+.tile.hot::before{content:"⚠ PC no limite";position:absolute;left:8px;top:8px;z-index:3;background:rgba(240,178,50,.92);color:#111;font-size:11px;font-weight:700;padding:2px 7px;border-radius:5px;pointer-events:none}
 .tile{position:relative;width:clamp(180px,24vw,300px);aspect-ratio:16/10;background:var(--panel);border-radius:10px;
   display:flex;align-items:center;justify-content:center;outline:3px solid transparent;outline-offset:-3px;transition:outline-color .12s;cursor:default}
 .tile.speaking{outline-color:var(--accent)}
@@ -150,6 +151,7 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
 })();
 </script>
 <script>/*VYPHONECAM*/</script>
+<script>/*VYRELIEF*/</script>
 <script src="vendor/livekit-client.umd.js"></script>
 <script>
 "use strict";
@@ -489,6 +491,7 @@ function ensureScreenTile(identity, name, mine) {
   paintScreenCtl(identity);
   t.querySelector(".nm").textContent = mine ? "Sua tela" : "Tela de " + (name || identity);
   const w = t.querySelector(".wt"); if (w) w.textContent = (name || identity) + " está transmitindo";
+  t.classList.toggle("hot", peerHot.has(identity));   // v6.39
   return t;
 }
 
@@ -758,6 +761,7 @@ async function toggleScreen(quick) {
   const pub = screenPub;
   mt.onended = () => { const was = screenPub === pub; stopScreen(); if (was) showNotice("A transmissão da sua tela parou (a janela foi fechada ou a captura foi interrompida).", "Transmitir de novo", () => toggleScreen()); };
   watchLoad(pub);   // v6.10
+  Relief.screenChanged();   // v6.39
   watchScreenStall(mt, pub, paused => { const t = screenTileOf(me.identity); if (t) paintPaused(t, paused, "Ninguém está vendo imagem nova: a janela que você transmite foi minimizada ou parou de desenhar."); });
   const t = ensureScreenTile(me.identity, me.name, true);
   setTileVideo(t, screenPub.track);
@@ -792,6 +796,24 @@ function outText(top) {
   const why = top.qualityLimitationReason === "bandwidth" ? " • limitado pela internet" : top.qualityLimitationReason === "cpu" ? " • limitado pelo PC" : "";
   return "Saindo: " + top.frameWidth + "×" + top.frameHeight + " • " + Math.round(top.framesPerSecond || 0) + " fps" + why;
 }
+// ── v6.39: escada para proteger a voz (Web/relief.js) e selo "PC no limite" de quem transmite ──
+let aiSuspended = false;
+const peerHot = new Set();
+Relief.setup({
+  sender: () => screenPub && screenPub.track ? screenPub.track.sender : null,
+  fps: () => quality.fps,
+  height: () => { try { return (screenPub && screenPub.track && screenPub.track.mediaStreamTrack.getSettings().height) || quality.h; } catch (e) { return quality.h; } },
+  aiOn: () => !!settings.ai && !aiSuspended,
+  aiOff: async () => { aiSuspended = true; settings = Object.assign({}, settings, { ai: false }); await setupMic(); },
+  aiBack: async () => { aiSuspended = false; settings = Object.assign({}, settings, { ai: true }); await setupMic(); },
+  pause: async on => { if (!screenPub) return; try { if (on) await screenPub.mute(); else await screenPub.unmute(); } catch (e) {} },
+  notify: (text, important) => showNotice(text + (important ? " Sua voz continua normal." : ""), important ? "Voltar a transmitir" : "Voltar à qualidade anterior", () => Relief.restore()),
+});
+function paintHot(identity) {
+  const on = peerHot.has(identity);
+  [tileOf(identity), screenTileOf(identity)].forEach(t => { if (t) t.classList.toggle("hot", on); });
+}
+
 function watchLoad(pub) {
   let bad = 0, warned = false;
   const iv = setInterval(async () => {
@@ -805,11 +827,9 @@ function watchLoad(pub) {
     if (cpu && fps < quality.fps * 0.75) bad++; else bad = Math.max(0, bad - 1);
     if (bad < 3) return;
     bad = 0;
-    if (quality.fps >= 60) {
-      const down = qualities.find(x => x.id === quality.id.replace("60", "30"));
-      if (down) { const from = quality.label; await applyQuality(down, true); toast("Seu PC não está dando conta de " + from + ": a transmissão foi para " + down.label + "."); logHost("PC no limite: 60 → 30 fps"); return; }
-    }
-    if (!warned) { warned = true; toast("Seu PC está no limite para transmitir (" + Math.round(fps) + " fps). Feche programas pesados ou escolha uma qualidade menor."); logHost("PC no limite (" + Math.round(fps) + " fps)"); }
+    // v6.39: a escada (IA de ruído → fps → resolução → pausa) no lugar do 60 → 30 de antes
+    if (await Relief.step("tela limitada pelo PC (" + Math.round(fps) + " fps)")) logHost("PC no limite (" + Math.round(fps) + " fps): etapa " + Relief.level);
+    else if (!warned) { warned = true; toast("Seu PC está no limite para transmitir (" + Math.round(fps) + " fps). Feche programas pesados ou escolha uma qualidade menor."); logHost("PC no limite (" + Math.round(fps) + " fps)"); }
   }, 3000);
 }
 
@@ -850,7 +870,10 @@ function showNotice(text, btn, fn) {
   clearTimeout(noticeTimer); noticeTimer = setTimeout(hideNotice, 20000);
 }
 function hideNotice() { clearTimeout(noticeTimer); $("notice").style.display = "none"; }
-function pausedText(p) { return (p && p.name ? p.name : "A pessoa") + " minimizou a janela transmitida ou ela parou de desenhar. A imagem volta sozinha."; }
+function pausedText(p) {
+  if (p && peerHot.has(p.identity)) return (p.name || "A pessoa") + " está com o PC no limite: a tela foi pausada para proteger a voz.";   // v6.39
+  return (p && p.name ? p.name : "A pessoa") + " minimizou a janela transmitida ou ela parou de desenhar. A imagem volta sozinha.";
+}
 
 /**
  * v6.9: qualidade de cada vídeo escolhida aqui (antes era automática pelo tamanho na tela, e a biblioteca PAUSAVA o vídeo
@@ -930,6 +953,7 @@ setInterval(async () => {
 }, 2000);
 
 async function stopScreen() {
+  try { Relief.screenChanged(); } catch (e) {}   // v6.39
   const pub = screenPub; screenPub = null;
   if (pub && pub.track) { try { const m = pub.track.mediaStreamTrack; m.onended = m.onmute = m.onunmute = null; } catch (e) {} try { await room.localParticipant.unpublishTrack(pub.track, true); } catch (e) {} }
   await stopScreenAudio();
@@ -1221,6 +1245,9 @@ chrome.webview.addEventListener("message", async ev => {
       }
       break;
     case "stopScreen": if (screenPub) await stopScreen(); break;   // v6.33
+    case "relieve": await Relief.step("processador do PC"); break;   // v6.39: o app mediu o processador no limite
+    case "reliefRestore": await Relief.restore(); break;
+    case "peerHot": if (m.on) peerHot.add(m.identity); else peerHot.delete(m.identity); paintHot(m.identity); break;
     case "cpuWarn": showNotice((m.text || "Processador no limite.") + " Se estiver transmitindo, escolha uma qualidade menor.", "Entendi", () => {}); break;   // v6.38
   }
 });

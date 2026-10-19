@@ -8,7 +8,7 @@ namespace Vyron;
 /// "Assistir transmissão", anel verde em quem está falando e controles redondos embaixo.
 /// Também roda sozinha (modo de teste com SDKAppID/SecretKey) e como chamada de DM.
 /// </summary>
-public sealed partial class MainForm : Form, ICallSurface, IServerRoom, IPhoneCamTarget
+public sealed partial class MainForm : Form, ICallSurface, IServerRoom, IPhoneCamTarget, IVoiceRelief
 {
     private ITRTCCloud? _trtc;   // v3.8: instância única do app (TrtcEngine)
     private readonly VoiceSession? _voiceSession;
@@ -822,6 +822,7 @@ public sealed partial class MainForm : Form, ICallSurface, IServerRoom, IPhoneCa
         StopSystemAudio();
         try { _trtc?.stopScreenCapture(); } catch { }
         ApplyScreenQos(null);   // v6.20: de volta para "nitidez" (o padrão do Tencent)
+        ResetRelief();          // v6.39
         _screenOn = false; btnScreen.Active = false; btnScreen.SetTooltip("Compartilhar tela");
         if (_localScreenTile != null) { _stage.Remove(_localScreenTile); _localScreenTile = null; }
         MediaStateChanged?.Invoke(_cameraOn, _screenOn);

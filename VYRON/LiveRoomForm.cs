@@ -18,7 +18,7 @@ namespace Vyron;
 /// a página publica a câmera/tela no LiveKit, cada um clica em "Assistir" para ver uma tela, e o som da tela
 /// sai só dos programas da janela/monitor escolhido (capturado pelo app e mandado em blocos para a página).
 /// </summary>
-internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamTarget
+internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamTarget, IVoiceRelief
 {
     const string PageHost = "room.vyron.example";
     readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
@@ -63,6 +63,11 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
     public void StopScreenShare() => Post(new { type = "stopScreen" });
     /// <summary>v6.38: aviso de processador no limite dentro da sala.</summary>
     public void CpuWarn(string text) => Post(new { type = "cpuWarn", text });
+    // v6.39: escada para proteger a voz (Web/relief.js) e selo de quem está com o PC no limite
+    public void Relieve() => Post(new { type = "relieve" });
+    public void RestoreQuality() => Post(new { type = "reliefRestore" });
+    public event Action<int, string>? ReliefChanged;
+    public void SetUserHot(int userId, bool hot) { if (_identities.TryGetValue(userId, out var identity)) Post(new { type = "peerHot", identity, on = hot }); }
     /// <summary>v6.33: terminou a escolha da janela (true = começou a transmitir).</summary>
     public event Action<bool>? ScreenPickDone;
     // v6.31: celular como câmera (a página publica a imagem do celular como a sua câmera)
@@ -230,6 +235,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
                 case "mic": MicStateChanged?.Invoke((bool?)d!["muted"] == true || (bool?)d["deaf"] == true); break;
                 case "phoneAnswer": case "phoneState": PhoneCamDialog.FromPage(this, d!); break;   // v6.31
                 case "screenPickDone": ScreenPickDone?.Invoke((bool?)d!["ok"] == true); break;   // v6.33
+                case "relief": ReliefChanged?.Invoke((int?)d!["level"] ?? 0, (string?)d["text"] ?? ""); break;   // v6.39
                 case "wantVideo": VideoRequested?.Invoke((string?)d!["kind"] == "screen" ? "screen" : "camera"); break;
                 case "hangup": DisconnectRequested?.Invoke(); break;
                 case "openPremium": PremiumRequested?.Invoke(); break;   // v6.0
