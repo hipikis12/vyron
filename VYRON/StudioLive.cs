@@ -92,6 +92,10 @@ internal static class StudioDestinations
         if (!Uri.TryCreate(server, UriKind.Absolute, out var u) || (u.Scheme != "rtmp" && u.Scheme != "rtmps") || u.Host.Length == 0) return null;
         var key = d.Key.Trim();
         if (key.Length == 0) return null;
+        // v6.37: a Kick (Amazon IVS, *.live-video.net) mostra só o servidor, sem caminho; o IVS espera ":443/app/<chave>".
+        // Sem o "/app" a chave virava o nome do aplicativo e o servidor fechava a conexão ("Error opening output … I/O error").
+        if (u.AbsolutePath.Trim('/').Length == 0 && u.Host.EndsWith(".live-video.net", StringComparison.OrdinalIgnoreCase))
+            server = $"{u.Scheme}://{u.Host}:{(u.Port > 0 ? u.Port : u.Scheme == "rtmps" ? 443 : 1935)}/app";
         return server.TrimEnd('/') + "/" + key;
     }
 }
@@ -227,7 +231,8 @@ internal sealed class StudioLive : IDisposable
             urls.Add(u); _names.Add(d.Name);
         }
         _secrets.Clear();
-        foreach (var u in urls) { _secrets.Add(u); var slash = u.LastIndexOf('/'); if (slash > 0 && slash < u.Length - 4) _secrets.Add(u[(slash + 1)..]); }
+        // v6.37: só a chave some do registro (o servidor fica visível, para dar para conferir o endereço)
+        foreach (var d in dests) if (d.Key.Trim().Length >= 6) _secrets.Add(d.Key.Trim());
         kbps = Math.Clamp(kbps, 1000, 12000); fps = fps >= 50 ? 60 : 30;
 
         // v6.36: sem -thread_queue_size (o FFmpeg mais novo só aceita na saída e recusava o comando inteiro)
@@ -278,7 +283,7 @@ internal sealed class StudioLive : IDisposable
                 int code = -1; try { code = p.ExitCode; } catch { }
                 bool early = !expected && !_gotFrames && (DateTime.UtcNow - _startedAt).TotalSeconds < 30;
                 string why = _lastError;   // a linha que explica (o FFmpeg termina com uma genérica: "Error opening input files")
-                lock (_log) why = _log.FirstOrDefault(l => Regex.IsMatch(l, "Error parsing options|Unrecognized option|cannot be applied|Server returned|Connection refused|Connection timed out|Invalid data found|Could not write header", RegexOptions.IgnoreCase)) ?? why;
+                lock (_log) why = _log.FirstOrDefault(l => Regex.IsMatch(l, "Error parsing options|Unrecognized option|cannot be applied|Server returned|Server error|Connection refused|Connection timed out|Error opening output [^f]|Invalid data found|Could not write header", RegexOptions.IgnoreCase)) ?? why;
                 var friendly = expected ? "" : Friendly(why, code);
                 if (!expected) SaveDiag(friendly, code, early);
                 bool codec;   // o erro foi com o vídeo de entrada (formato), não com a plataforma/chave
@@ -358,7 +363,8 @@ internal sealed class StudioLive : IDisposable
     string Redact(string text)
     {
         foreach (var x in _secrets.OrderByDescending(x => x.Length)) if (x.Length >= 6) text = text.Replace(x, "***");
-        return Regex.Replace(text, @"rtmps?://[^\s'""|\]]+", m => { try { var u = new Uri(m.Value); return u.Scheme + "://" + u.Host + "/***"; } catch { return "rtmp://***"; } });
+        // endereços: servidor e caminho aparecem; o último pedaço (onde fica a chave) vira ***
+        return Regex.Replace(text, @"(rtmps?://[^\s'""|\]/]+(?:/[^\s'""|\]/]+)*?)/[^\s'""|\]/:]+(?=$|[\s'""|\]:])", m => m.Groups[1].Value + "/***");
     }
 
     /// <summary>v6.35: o ao vivo caiu — guarda o registro do FFmpeg (no PC e nos diagnósticos do servidor), sem as chaves.</summary>
@@ -388,6 +394,7 @@ internal sealed class StudioLive : IDisposable
         if (line.Length == 0) return code == 0 ? "" : $"O FFmpeg parou (código {code}).";
         if (line.StartsWith("A internet", StringComparison.Ordinal)) return line;
         if (Regex.IsMatch(line, "Connection refused|Connection timed out|No route|Network is unreachable", RegexOptions.IgnoreCase)) return "Não deu para conectar no servidor da plataforma. Confira a internet e o endereço do servidor.";
+        if (Regex.IsMatch(line, "Error opening output", RegexOptions.IgnoreCase)) return "O servidor da plataforma fechou a conexão. Confira o endereço do servidor e a chave de transmissão (copie de novo no painel da plataforma) e se a live está liberada na sua conta.";
         if (Regex.IsMatch(line, "Server returned 4|403|401|Forbidden|Unauthorized", RegexOptions.IgnoreCase)) return "A plataforma recusou a transmissão. Confira a chave de transmissão (e se a live está liberada na sua conta).";
         if (Regex.IsMatch(line, "Slave muxer #(\\d+) failed", RegexOptions.IgnoreCase)) return "Um dos destinos caiu (os outros continuam). " + line;
         if (Regex.IsMatch(line, "Broken pipe|Input/output error", RegexOptions.IgnoreCase)) return "A conexão com a plataforma caiu.";

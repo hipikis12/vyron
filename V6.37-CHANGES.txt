@@ -1,0 +1,16 @@
+VYRON v6.37 — Ao vivo na Kick: endereço certo do servidor
+
+A CAUSA (registro de 19/10)
+- Depois da v6.36 o FFmpeg já abria o vídeo; caía ao conectar na Kick: "Error opening output … I/O error".
+- A Kick usa o Amazon IVS e mostra no painel só o servidor (rtmps://….global-contribute.live-video.net), sem
+  caminho. O VYRON juntava servidor + chave direto (rtmps://servidor/sk_…), e o IVS espera
+  rtmps://servidor:443/app/sk_… — sem o "/app" a chave virava o nome do aplicativo e o servidor fechava a conexão.
+- Corrigido: para servidores *.live-video.net sem caminho, o VYRON completa sozinho ":443/app/". Pode colar o
+  servidor do jeito que a Kick mostra (com ou sem "/app" funciona). YouTube, Twitch e os outros não mudam.
+
+REGISTRO DO AO VIVO
+- O endereço do servidor agora aparece no registro (só a chave vira ***), para dar para conferir se está certo.
+- Mensagem mais clara quando o servidor da plataforma fecha a conexão.
+
+VERSÕES
+- App para Windows 6.37.0 • servidor 6.37.0 • web 6.37.0-web.
