@@ -111,7 +111,7 @@ public sealed partial class ChatHomeForm : Form
             CornerToast.Show(this, "⚠ " + text);
         };
         VoiceGuard.Recovered += () => { if (_voice != null && !IsDisposed) _sidebar.Voice.Note("Processador normal de novo.", 4000); };
-        VoiceGuard.Pressure += _ =>   // v6.39: próxima etapa da escada
+        VoiceGuard.Pressure += pct =>   // v6.39: próxima etapa da escada
         {
             if (_voice is not IVoiceRelief r || _voice.IsDisposed) return;
             _lastPressure = DateTime.UtcNow; _ = SetHot(true);
