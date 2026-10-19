@@ -18,7 +18,7 @@ ESCADA: NOVA ETAPA "PLACA DE VÍDEO"
 
 CHAMADA PRIVADA
 - Cada lado diz se a placa de vídeo dele codifica H.264; quando os DOIS têm, a chamada usa H.264 pela placa nos dois
-  sentidos (tela e câmera). Se um dos dois não tiver, fica como antes (o navegador escolhe).
+  sentidos para a TELA transmitida. Se um dos dois não tiver, fica como antes (o navegador escolhe).
 
 SALA NO TENCENT E ESTÚDIO
 - Sem mudança: o Tencent escolhe a placa de vídeo sozinho quando ela está disponível, e o ao vivo do Estúdio já usa
