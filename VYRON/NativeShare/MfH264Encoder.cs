@@ -241,11 +241,14 @@ internal sealed class MfH264Encoder : IDisposable
         MfApi.Check(hr, "formato de entrada NV12");
         T("formato de entrada ok");
         Codec(MfApi.MeanBitRate, (uint)_appliedBitrate);
-
+        T("taxa ok");
         MfApi.Check(_mft.GetOutputStreamInfo(0, out _outInfo), "GetOutputStreamInfo");
+        T($"saída: flags 0x{_outInfo.Flags:X} tamanho {_outInfo.Size}");
         ReadSequenceHeader();
+        T("cabeçalho: " + (SequenceHeader?.Length ?? 0) + " bytes");
         _mft.ProcessMessage(MfApi.MsgBeginStreaming, UIntPtr.Zero);
         _mft.ProcessMessage(MfApi.MsgStartOfStream, UIntPtr.Zero);
+        T("streaming ok");
         _events = _async ? (IMFMediaEventGenerator)_mft : null;
         T("pronto");
     }
@@ -274,10 +277,13 @@ internal sealed class MfH264Encoder : IDisposable
     void ReadSequenceHeader()
     {
         if (_mft == null || _mft.GetOutputCurrentType(0, out var t) < 0 || t == null) return;
+        T("formato atual lido");
         try
         {
             var k = MfApi.MT_MpegSequenceHeader;
-            if (t.GetBlobSize(ref k, out var size) >= 0 && size > 0 && size < 4096)
+            int hrs = t.GetBlobSize(ref k, out var size);
+            T($"GetBlobSize: 0x{hrs:X8} {size}");
+            if (hrs >= 0 && size > 0 && size < 4096)
             {
                 var b = new byte[size];
                 if (t.GetBlob(ref k, b, size, out var got) >= 0) SequenceHeader = b.AsSpan(0, (int)got).ToArray();
