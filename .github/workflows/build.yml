@@ -86,8 +86,11 @@ jobs:
             echo "::error::o livekit-server de teste não abriu"; exit 1
           }
           echo "::notice::livekit-server de teste no ar"
-          dotnet run --project tools/nativecheck/nativecheck.csproj -c Release --no-build -- "$PWD\ffi\livekit_ffi.dll" "ws://127.0.0.1:7880" "$PWD\tools\nativecheck\teste.h264"
-          if ($LASTEXITCODE -ne 0) { Get-Content lk.err -Tail 25 | ForEach-Object { echo "::warning::servidor: $_" }; exit 1 }
+          dotnet run --project tools/nativecheck/nativecheck.csproj -c Release --no-build -- "$PWD\ffi\livekit_ffi.dll" "ws://127.0.0.1:7880" "$PWD\tools\nativecheck\teste.h264" *> sala.txt
+          $code = $LASTEXITCODE
+          $lines = (Get-Content sala.txt -Tail 60) -replace '^::(notice|error|warning)::', '' -join '%0A'
+          echo "::notice title=Publicar e assistir (código $code)::$lines"
+          if ($code -ne 0) { $srv = (Get-Content lk.err -Tail 25) -join '%0A'; echo "::warning title=servidor de teste::$srv"; exit 1 }
 
   web:
     runs-on: ubuntu-24.04

@@ -60,7 +60,7 @@ var frames = whole.Feed(data); frames.AddRange(whole.Flush());
 // ── 1b) v6.47: codificador H.264 do Windows (Media Foundation) — no GitHub não há placa: usa o do Windows por software
 //        (o mesmo código, no modo síncrono). Se o Windows do teste não tiver Media Foundation, só avisa.
 var mfFrames = new List<H264Stream.AccessUnit>();
-MfH264Encoder.Trace = step => Console.WriteLine("::notice::MF: " + step);
+if (onlyMf) MfH264Encoder.Trace = step => Console.WriteLine("MF: " + step);
 bool firstMfOut = true;
 try
 {
