@@ -3,7 +3,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net8.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -17,5 +17,7 @@
     <Compile Include="..\..\VYRON\NativeShare\LiveKitFfi.cs" Link="LiveKitFfi.cs" />
     <Compile Include="..\..\VYRON\NativeShare\NativeScreenPublisher.cs" Link="NativeScreenPublisher.cs" />
     <Compile Include="..\..\VYRON\NativeShare\H264Stream.cs" Link="H264Stream.cs" />
+    <Compile Include="..\..\VYRON\NativeShare\MfInterop.cs" Link="MfInterop.cs" />
+    <Compile Include="..\..\VYRON\NativeShare\MfH264Encoder.cs" Link="MfH264Encoder.cs" />
   </ItemGroup>
 </Project>

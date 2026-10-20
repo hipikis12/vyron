@@ -56,6 +56,54 @@ for (int trial = 0; trial < 5; trial++)
 var whole = new H264Stream();
 var frames = whole.Feed(data); frames.AddRange(whole.Flush());
 
+// ── 1b) v6.47: codificador H.264 do Windows (Media Foundation) — no GitHub não há placa: usa o do Windows por software
+//        (o mesmo código, no modo síncrono). Se o Windows do teste não tiver Media Foundation, só avisa.
+var mfFrames = new List<H264Stream.AccessUnit>();
+try
+{
+    using var enc = new MfH264Encoder(640, 360, 30, 1_500_000, hardware: false);
+    var err = enc.WaitReady(TimeSpan.FromSeconds(20));
+    if (err != null) Console.WriteLine("::notice::Media Foundation indisponível neste Windows do GitHub — teste do codificador pulado: " + err);
+    else
+    {
+        Console.WriteLine($"::notice::codificador do Windows: {enc.Encoder?.Name} (placa: {enc.Encoder?.Hardware}, assíncrono: {enc.Encoder?.Async})");
+        var outs = new List<byte[]>();
+        enc.Output += (d, _) => { lock (outs) outs.Add(d); };
+        var fixer2 = new H264Stream.ParameterSets();
+        if (enc.SequenceHeader != null) fixer2.Fix(new H264Stream.AccessUnit(enc.SequenceHeader, false));
+        int forcedAt = -1, keyAfterForce = -1;
+        for (int i = 0; i < 180; i++)
+        {
+            var f = enc.Rent();
+            int w = 640, h = 360;
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) f[y * w + x] = (byte)((x + y + i * 4) & 0xFF);   // Y: faixas que andam
+            for (int k = w * h; k < f.Length; k += 2) { f[k] = (byte)(128 + (i % 40)); f[k + 1] = 128; }        // UV
+            if (i == 60) enc.SetBitrate(600_000);
+            if (i == 90) { enc.ForceKeyframe(); lock (outs) forcedAt = outs.Count; }
+            enc.Encode(f, i * 333_333L);
+            var until = DateTime.UtcNow.AddMilliseconds(500);
+            while (DateTime.UtcNow < until) { lock (outs) if (outs.Count >= i - 3) break; Thread.Sleep(2); }   // sem descartar quadros
+        }
+        var end = DateTime.UtcNow.AddSeconds(3);
+        while (DateTime.UtcNow < end) { lock (outs) if (outs.Count >= 176) break; Thread.Sleep(10); }
+        List<byte[]> all2; lock (outs) all2 = outs.ToList();
+        int idr = 0;
+        for (int i = 0; i < all2.Count; i++)
+        {
+            bool key = H264Stream.Nals(all2[i]).Any(n => (all2[i][n.P] & 0x1F) == 5);
+            if (key) { idr++; if (forcedAt >= 0 && i >= forcedAt && keyAfterForce < 0) keyAfterForce = i - forcedAt; }
+            mfFrames.Add(fixer2.Fix(new H264Stream.AccessUnit(all2[i], key)));
+        }
+        Console.WriteLine($"::notice::codificador do Windows: {all2.Count} quadros, {idr} imagens completas, pulados {enc.Dropped}, taxa agora {enc.AppliedBitrate} bps, imagem completa pedida chegou em {keyAfterForce} quadro(s)");
+        Check("codificador do Windows entregou ≥ 170 quadros", all2.Count >= 170);
+        Check("o 1º quadro é imagem completa com SPS de 640×360", mfFrames.Count > 0 && mfFrames[0].Key && H264Stream.SizeOf(mfFrames[0].Data) == (640, 360));
+        Check("trocou a taxa no meio (600 kbps)", enc.AppliedBitrate == 600_000);
+        Check("imagem completa pedida saiu em até 5 quadros", keyAfterForce is >= 0 and <= 5);
+    }
+}
+catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { Console.WriteLine("::notice::Media Foundation não existe neste Windows do GitHub — teste do codificador pulado (" + ex.Message + ")"); }
+if (mfFrames.Count >= 170) { frames = mfFrames; Console.WriteLine("::notice::a sala de teste vai receber o vídeo do codificador do Windows"); }
+
 // ── 2) LiveKit de verdade ─────────────────────────────────────
 var ffi = LiveKitFfi.Load(dll, captureLogs: true);
 string? panic = null;

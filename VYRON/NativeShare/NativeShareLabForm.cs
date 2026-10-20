@@ -66,7 +66,7 @@ internal sealed class NativeShareLabForm : ModernModal
         Body.Controls.Add(_log); y += _log.Height;
 
         var s = AppSettings.Current;
-        SelectId(_encoder, s.NativeLabEncoder.Length > 0 ? s.NativeLabEncoder : GuessEncoder());
+        SelectId(_encoder, "mf");   // v6.47: começa pelo codificador do Windows (etapa 2); o FFmpeg fica de reserva
         SelectId(_monitor, "0"); SelectId(_fps, "60"); SelectId(_kbps, "8000");
 
         var save = AddFooterButton("Abrir o registro", ButtonKind.Secondary, DialogResult.None);
@@ -247,7 +247,8 @@ internal sealed class NativeShareLabForm : ModernModal
                 double? target = (double?)n["targetMbps"];
                 string txt =
                     $"Saindo: {(int?)n["width"]}×{(int?)n["height"]} • {(double?)n["fps"]:0.#} quadros/s • {(double?)n["mbps"]:0.0#} Mbps\n" +
-                    $"O LiveKit pede: {(target is double t ? $"{t:0.0#} Mbps" : "—")}{((double?)n["targetFps"] is double tf ? $" a {tf:0} quadros/s" : "")}\n" +
+                    $"O LiveKit pede: {(target is double t ? $"{t:0.0#} Mbps" : "—")}{((double?)n["targetFps"] is double tf ? $" a {tf:0} quadros/s" : "")}" +
+                    ((double?)n["encMbps"] is double em ? $" • codificador em {em:0.0#} Mbps" : "") + ((long?)n["dropped"] is long dr && dr > 0 ? $" • {dr} quadros pulados" : "") + "\n" +
                     $"Quadros enviados {(long?)n["frames"]} • recusados {(long?)n["rejected"]} • quadros-chave {(long?)n["keys"]} (pedidos: {(long?)n["keyReq"]})\n" +
                     $"Processador: FFmpeg {(double?)n["cpuFfmpeg"]:0.#}% • envio {(double?)n["cpuSelf"]:0.#}% (do total do PC)";
                 _stats.Text = txt;
