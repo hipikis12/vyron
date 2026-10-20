@@ -872,7 +872,7 @@ internal sealed class VoiceStatusPanel : Panel
         _where.Font = ModernTheme.F(9f); _where.LinkColor = _where.ActiveLinkColor = _where.VisitedLinkColor = ModernTheme.Muted;
         Controls.AddRange(new Control[] { _signal, _status, _where, _screenCam, _phone, _hangup });
         _phone.Click += (_, _) => PhoneCamClicked?.Invoke();
-        _screenCam.Click += (_, _) => ScreenCamClicked?.Invoke();
+        _screenCam.Click += (_, e) => { if (e is MouseEventArgs { Button: not MouseButtons.Left }) return; ScreenCamClicked?.Invoke(); };   // v6.46: o botão direito abria o Estúdio junto com o menu
         _screenCam.MouseUp += (_, e) =>
         {
             if (e.Button != MouseButtons.Right || NativeLabClicked == null) return;

@@ -117,7 +117,8 @@ internal static class NativeShareProcess
         var lastStats = clock.Elapsed; var lastKeyAt = clock.Elapsed; var lastKeyWarn = TimeSpan.Zero;
         TimeSpan myCpu0 = me.TotalProcessorTime;
         string enc = encoder;
-        bool amfSwitched = false;
+        var tried = new HashSet<string> { encoder };
+        int zeroRuns = 0;
         var restarts = new Queue<TimeSpan>();
         string lastTail = "";
         int exitCode = 0;
@@ -223,21 +224,36 @@ internal static class NativeShareProcess
 
                 if (framesThisRun == 0)
                 {
-                    // v6.45: AMD "direto na placa" recusou a imagem da captura (erro 18 do AMF) → passa sozinho para "com cópia"
-                    if (enc == "amf" && !amfSwitched)
+                    if (frames > 0)
                     {
-                        amfSwitched = true; enc = "amf-copy";
-                        Send(new { t = "warn", text = "A AMD não aceitou a imagem direto da captura — trocando sozinho para \"AMD com cópia\"." });
+                        // v6.46: já estava transmitindo e o Windows ainda não devolveu a captura ("Desktop duplication access denied":
+                        // tela de permissão/administrador aberta, jogo trocando de modo) → tenta de novo a cada 1 s por até 1 minuto
+                        if (++zeroRuns <= 60)
+                        {
+                            if (zeroRuns == 1) Send(new { t = "warn", text = "O Windows bloqueou a captura por enquanto (tela de permissão ou de administrador aberta?) — tentando de novo a cada 1 s…" });
+                            await Task.Delay(1000);
+                            continue;
+                        }
+                        Send(new { t = "error", text = "A captura ficou bloqueada pelo Windows por mais de 1 minuto — parei.\n" + lastTail });
+                        exitCode = 3; break;
+                    }
+                    // v6.45/v6.46: o codificador escolhido não funcionou neste PC → tenta o próximo (NVIDIA → AMD direto → AMD com cópia)
+                    var next = enc switch { "nvenc" => "amf", "amf" => "amf-copy", _ => null };
+                    if (next != null && tried.Add(next))
+                    {
+                        Send(new { t = "warn", text = $"{Label(enc)} não funcionou neste PC — tentando {Label(next)}." });
+                        enc = next;
                         continue;
                     }
                     Send(new { t = "error", text = "O FFmpeg não entregou imagem.\n" + lastTail });
                     exitCode = 3; break;
                 }
+                zeroRuns = 0;
                 // v6.45: a captura caiu (o Windows tira a imagem do programa: janela de administrador, jogo em tela cheia
-                // exclusiva, mudança de resolução...) → reabre sozinho (até 5 vezes por minuto)
+                // exclusiva, mudança de resolução...) → reabre sozinho (v6.46: até 10 vezes por minuto — trocar de janela num jogo derruba várias vezes)
                 var t0 = clock.Elapsed;
                 while (restarts.Count > 0 && t0 - restarts.Peek() > TimeSpan.FromMinutes(1)) restarts.Dequeue();
-                if (restarts.Count >= 5) { Send(new { t = "error", text = "A captura caiu 5 vezes em 1 minuto — parei.\n" + lastTail }); exitCode = 3; break; }
+                if (restarts.Count >= 10) { Send(new { t = "error", text = "A captura caiu 10 vezes em 1 minuto — parei.\n" + lastTail }); exitCode = 3; break; }
                 restarts.Enqueue(t0);
                 Send(new { t = "warn", text = "A captura foi interrompida pelo Windows — reabrindo…" });
                 await Task.Delay(700);

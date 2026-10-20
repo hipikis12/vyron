@@ -1,0 +1,20 @@
+VYRON v6.46 — Laboratório da tela nativa: correções dos testes da v6.45
+
+O QUE OS TESTES MOSTRARAM (v6.45)
+- AMD: funcionou. "Direto" falhou (erro 18) e trocou sozinho para "com cópia"; uma imagem completa por segundo; quem
+  assistia parou de pedir imagem completa logo depois do começo; 8 minutos no ar, ~0–3% de processador. A captura caiu
+  ao entrar/sair do jogo em tela cheia (inclusive mudando para 1024×768) e voltou sozinha todas as vezes.
+- NVIDIA: 20 minutos no ar. Mas a rede pediu bem menos (1,2–3 Mbps em vários momentos) do que os 8 Mbps que saíam —
+  daí os pedidos de imagem completa sem parar. Só se resolve seguindo a taxa pedida (etapa 2, codificador no app).
+- Na NVIDIA, a tela de permissão do Windows bloqueou a captura ("Desktop duplication access denied") e o teste parou.
+
+CORREÇÕES
+- Botão direito em "Transmitir tela + câmera" abria o Estúdio junto com o menu do laboratório (o Estúdio aparecia no
+  meio do jogo). Agora só o botão esquerdo abre o Estúdio.
+- Captura bloqueada pelo Windows depois de já estar transmitindo: tenta de novo a cada 1 s por até 1 minuto, em vez de parar.
+- Reabrir a captura: até 10 vezes por minuto (entrar e sair de um jogo derruba várias vezes seguidas).
+- Codificador que não funciona no PC: NVIDIA → AMD direto → AMD com cópia, sozinho (ex.: "NVIDIA" escolhido num PC AMD:
+  "Cannot load nvcuda.dll").
+
+VERSÕES
+- App para Windows 6.46.0 • servidor 6.46.0 • web 6.46.0-web.
