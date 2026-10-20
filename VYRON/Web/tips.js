@@ -1,8 +1,10 @@
 // VYRON v6.42 — Dicas (tooltips) desenhadas DENTRO da página, no lugar da dica nativa do navegador (atributo title).
 // A dica nativa do WebView2 é uma janela do Windows por cima de tudo: quando a página some (trocou de canal, minimizou a
 // sala) ela podia ficar presa no canto da tela, por cima de outros programas — e aparecia até na transmissão de tela.
-// Aqui: ao passar o mouse, o "title" vira "data-vytip" (o navegador não mostra mais a dele) e a dica é um elemento da
-// própria página, que nunca sai da janela e some ao sair, rolar, clicar, trocar de janela ou esconder a página.
+// v6.43: na v6.42 o "title" só era trocado quando o mouse chegava no elemento — tarde demais: o navegador já tinha lido o
+// texto e às vezes mostrava a dica dele (e ela ficava presa no canto, com o nome de quem reagiu, por exemplo). Agora um
+// observador troca TODO "title" por "data-vytip" no mesmo instante em que ele aparece na página (antes de qualquer
+// movimento do mouse), então o navegador nunca tem uma dica para mostrar.
 "use strict";
 (function () {
   if (window.__vyTips) return;
@@ -19,12 +21,29 @@
     document.body.appendChild(tip);
     return tip;
   }
-  /** Tira o title (o navegador não mostra a dica dele) e guarda o texto. */
-  function take(el) {
+  /** Tira o title (o navegador não tem dica para mostrar) e guarda o texto em data-vytip. */
+  function strip(el) {
+    if (!el || el.nodeType !== 1) return;
     const t = el.getAttribute("title");
-    if (t !== null) { el.setAttribute("data-vytip", t); el.removeAttribute("title"); }
-    return el.getAttribute("data-vytip") || "";
+    if (t === null) return;
+    el.setAttribute("data-vytip", t);
+    el.removeAttribute("title");
+    if (el === cur && tip && tip.style.display !== "none") { if (t) { tip.textContent = t; place(lastEv); } else hide(); }
   }
+  function scan(node) {
+    if (!node || node.nodeType !== 1) return;
+    strip(node);
+    const list = node.querySelectorAll("[title]");
+    for (let i = 0; i < list.length; i++) strip(list[i]);
+  }
+  scan(document.documentElement);
+  new MutationObserver(recs => {
+    for (const r of recs) {
+      if (r.type === "attributes") strip(r.target);
+      else for (const n of r.addedNodes) scan(n);
+    }
+  }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["title"] });
+
   function place(e) {
     if (!tip || tip.style.display === "none" || !e) return;
     const w = tip.offsetWidth, h = tip.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
@@ -42,12 +61,12 @@
   }
 
   document.addEventListener("mouseover", e => {
-    const el = e.target && e.target.closest ? e.target.closest("[title],[data-vytip]") : null;
+    const el = e.target && e.target.closest ? e.target.closest("[data-vytip],[title]") : null;
     if (!el || el === document.documentElement || el === document.body) { hide(); return; }
-    const t = take(el);
+    strip(el);
     if (el === cur) return;
     hide();
-    if (!t) return;
+    if (!el.getAttribute("data-vytip")) return;
     cur = el; lastEv = e;
     timer = setTimeout(() => show(el), 400);
   }, true);

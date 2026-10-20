@@ -27,6 +27,7 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         ModernTheme.ApplyTheme(AppSettings.Current.Theme);   // v3.9: tema VYRON escolhido (antes de abrir qualquer janela)
         ThemeSync.ApplyAtStartup();                          // v6.1: visual Premium da conta (cores e fonte), por cima do tema
+        WebTooltipGuard.Start();   // v6.43: esconde dica do navegador interno que fique presa no canto da tela
         // v4.0: entra direto se a conta foi lembrada neste computador e abre a janela só depois de carregar tudo
         Application.Run(new StartupContext());
         try { TrtcEngine.Shutdown(); }   // v3.8: a instância do TRTC vive enquanto o app estiver aberto

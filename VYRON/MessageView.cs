@@ -179,7 +179,9 @@ internal sealed class MessageView : UserControl
     internal static string WithTips(string html)
     {
         if (html.Contains("window.__vyTips", StringComparison.Ordinal)) return html;
-        var i = html.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
+        // v6.43: no fim do <head> (antes do conteúdo): o observador já vigia a página desde o primeiro elemento
+        var i = html.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
+        if (i < 0) i = html.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
         if (i < 0) return html;
         using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("tips.js");
         if (s == null) return html;
