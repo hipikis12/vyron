@@ -92,8 +92,9 @@ internal sealed class NativeScreenPublisher : IDisposable
     }
 
     /// <summary>Manda um quadro inteiro (Annex B). false = o LiveKit descartou (ex.: esperando quadro-chave).</summary>
-    public bool Push(byte[] au, bool key, long timestampUs)
+    public bool Push(byte[] au, bool key, long timestampUs, int width = 0, int height = 0)
     {
+        if (width > 0 && height > 0) { _width = width; _height = height; }   // v6.45: a captura reabriu com outra resolução
         if (_source == 0) return false;
         var pin = GCHandle.Alloc(au, GCHandleType.Pinned);
         try

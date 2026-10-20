@@ -43,16 +43,16 @@ internal static class NativeShareProcess
             "-c:v", "h264_nvenc", "-preset", "p4", "-tune", "ll", "-rc", "cbr", "-b:v", kbps + "k", "-maxrate", kbps + "k", "-bufsize", (kbps / 2) + "k",
             "-bf", "0", "-g", gop.ToString(), "-forced-idr", "1", "-zerolatency", "1", "-profile:v", "high",
         }),
-        new Encoder("amf", "AMD (AMF) — direto na placa", new[]
+        new Encoder("amf", "AMD (AMF) — direto na placa (troca sozinho para cópia se falhar)", new[]
         {
             "-c:v", "h264_amf", "-usage", "lowlatency", "-quality", "speed", "-rc", "cbr", "-b:v", kbps + "k", "-maxrate", kbps + "k", "-bufsize", (kbps / 2) + "k",
-            "-bf", "0", "-g", gop.ToString(), "-profile:v", "high",
+            "-bf", "0", "-g", gop.ToString(), "-force_key_frames", "expr:gte(t,n_forced*1)", "-forced_idr", "1", "-profile:v", "high",
         }),
         new Encoder("amf-copy", "AMD (AMF) — com cópia (se o direto falhar)", new[]
         {
             "-vf", "hwdownload,format=bgra,format=nv12",
             "-c:v", "h264_amf", "-usage", "lowlatency", "-quality", "speed", "-rc", "cbr", "-b:v", kbps + "k", "-maxrate", kbps + "k", "-bufsize", (kbps / 2) + "k",
-            "-bf", "0", "-g", gop.ToString(), "-profile:v", "high",
+            "-bf", "0", "-g", gop.ToString(), "-force_key_frames", "expr:gte(t,n_forced*1)", "-forced_idr", "1", "-profile:v", "high",
         }),
         new Encoder("x264", "Processador (x264) — só para comparar", new[]
         {
@@ -106,100 +106,150 @@ internal static class NativeShareProcess
         State("Conectando na sala…");
         await pub.ConnectAsync(url, token);
 
-        State("Abrindo a captura e o codificador…");
-        var args = FfmpegArgs(encoder, monitor, fps, kbps);
-        LogLine("ffmpeg " + string.Join(' ', args));
-        var psi = new ProcessStartInfo(ffmpeg) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = false, CreateNoWindow = true };
-        foreach (var x in args) psi.ArgumentList.Add(x);
-        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("O FFmpeg não abriu.");
-        var errTail = new Queue<string>();
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                string? l;
-                while ((l = await proc.StandardError.ReadLineAsync()) != null)
-                {
-                    lock (errTail) { errTail.Enqueue(l); while (errTail.Count > 20) errTail.Dequeue(); }
-                    LogLine("ffmpeg: " + l);
-                }
-            }
-            catch { }
-        });
-
-        var h264 = new H264Stream();
         var clock = Stopwatch.StartNew();
         var buf = new byte[1 << 18];
-        var stdout = proc.StandardOutput.BaseStream;
-        bool published = false, waitKey = true;
-        long frames = 0, rejected = 0, keys = 0, keyReq = 0, bytes = 0, framesWin = 0, bytesWin = 0;
+        var me = Process.GetCurrentProcess();
+        var paramSets = new H264Stream.ParameterSets();
+        bool published = false;
+        long frames = 0, rejected = 0, keys = 0, keyReq = 0, framesWin = 0, bytesWin = 0, keyReqAtLastStats = 0;
         ulong? targetBps = null; double? targetFps = null;
         int width = 0, height = 0;
-        var lastStats = clock.Elapsed;
-        TimeSpan ffCpu0 = TimeSpan.Zero, myCpu0 = Process.GetCurrentProcess().TotalProcessorTime;
-        var me = Process.GetCurrentProcess();
-        Task<int>? readTask = null;
+        var lastStats = clock.Elapsed; var lastKeyAt = clock.Elapsed; var lastKeyWarn = TimeSpan.Zero;
+        TimeSpan myCpu0 = me.TotalProcessorTime;
+        string enc = encoder;
+        bool amfSwitched = false;
+        var restarts = new Queue<TimeSpan>();
+        string lastTail = "";
+        int exitCode = 0;
 
         try
         {
-        while (!stop.IsCancellationRequested)
-        {
-            readTask ??= stdout.ReadAsync(buf, 0, buf.Length);
-            var done = await Task.WhenAny(readTask, Task.Delay(1000, CancellationToken.None));
-            if (done == readTask)
+            while (!stop.IsCancellationRequested)
             {
-                int n = await readTask; readTask = null;
-                if (n <= 0) break;   // o FFmpeg terminou
-                foreach (var au in h264.Feed(buf.AsSpan(0, n)))
+                // ── abre (ou reabre) a captura e o codificador ──
+                State("Abrindo a captura e o codificador…");
+                var args = FfmpegArgs(enc, monitor, fps, kbps);
+                LogLine("ffmpeg " + string.Join(' ', args));
+                var psi = new ProcessStartInfo(ffmpeg) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = false, CreateNoWindow = true };
+                foreach (var x in args) psi.ArgumentList.Add(x);
+                using var proc = Process.Start(psi) ?? throw new InvalidOperationException("O FFmpeg não abriu.");
+                var errTail = new Queue<string>();
+                _ = Task.Run(async () =>
                 {
-                    if (!published)
+                    try
                     {
-                        if (!au.Key || H264Stream.SizeOf(au.Data) is not { } size) continue;
-                        (width, height) = size;
-                        State($"Publicando {width}×{height}…");
-                        await pub.PublishAsync(width, height, (ulong)kbps * 1000, fps);
-                        published = true;
-                        State($"Ao vivo: {width}×{height} {fps} fps");
+                        string? l;
+                        while ((l = await proc.StandardError.ReadLineAsync()) != null)
+                        {
+                            lock (errTail) { errTail.Enqueue(l); while (errTail.Count > 20) errTail.Dequeue(); }
+                            LogLine("ffmpeg: " + l);
+                        }
                     }
-                    if (waitKey && !au.Key) continue;
-                    waitKey = false;
-                    if (pub.Push(au.Data, au.Key, (long)(clock.Elapsed.TotalMilliseconds * 1000))) { frames++; framesWin++; bytes += au.Data.Length; bytesWin += au.Data.Length; if (au.Key) keys++; }
-                    else rejected++;
-                    var fb = pub.TakeFeedback();
-                    if (fb.KeyframeRequested) keyReq++;
-                    if (fb.TargetBps is ulong tb) { targetBps = tb; targetFps = fb.TargetFps; }
-                }
-            }
-            var now = clock.Elapsed;
-            if (now - lastStats >= TimeSpan.FromSeconds(1))
-            {
-                double secs = (now - lastStats).TotalSeconds; lastStats = now;
-                double ffCpu = 0, myCpu = 0;
-                try { proc.Refresh(); var c = proc.TotalProcessorTime; ffCpu = (c - ffCpu0).TotalSeconds / secs / Environment.ProcessorCount * 100; ffCpu0 = c; } catch { }
-                try { me.Refresh(); var c = me.TotalProcessorTime; myCpu = (c - myCpu0).TotalSeconds / secs / Environment.ProcessorCount * 100; myCpu0 = c; } catch { }
-                Send(new
-                {
-                    t = "stats", width, height, fps = Math.Round(framesWin / secs, 1), mbps = Math.Round(bytesWin * 8 / secs / 1e6, 2),
-                    frames, rejected, keys, keyReq, targetMbps = targetBps is ulong t ? Math.Round(t / 1e6, 2) : (double?)null, targetFps,
-                    cpuFfmpeg = Math.Round(ffCpu, 1), cpuSelf = Math.Round(myCpu, 1), encoder
+                    catch { }
                 });
-                framesWin = 0; bytesWin = 0;
+                var h264 = new H264Stream();
+                var stdout = proc.StandardOutput.BaseStream;
+                bool waitKey = true;
+                long framesThisRun = 0;
+                TimeSpan ffCpu0 = TimeSpan.Zero;
+                Task<int>? readTask = null;
+                try
+                {
+                    while (!stop.IsCancellationRequested)
+                    {
+                        readTask ??= stdout.ReadAsync(buf, 0, buf.Length);
+                        var done = await Task.WhenAny(readTask, Task.Delay(1000, CancellationToken.None));
+                        if (done == readTask)
+                        {
+                            int n = await readTask; readTask = null;
+                            if (n <= 0) break;   // o FFmpeg terminou
+                            foreach (var raw in h264.Feed(buf.AsSpan(0, n)))
+                            {
+                                var au = paramSets.Fix(raw);   // v6.45: SPS/PPS antes de toda imagem completa (o AMF só manda no começo)
+                                if (!published)
+                                {
+                                    if (!au.Key || H264Stream.SizeOf(au.Data) is not { } size) continue;
+                                    (width, height) = size;
+                                    State($"Publicando {width}×{height}…");
+                                    await pub.PublishAsync(width, height, (ulong)kbps * 1000, fps);
+                                    published = true;
+                                }
+                                if (waitKey)
+                                {
+                                    if (!au.Key) continue;
+                                    waitKey = false;
+                                    if (H264Stream.SizeOf(au.Data) is { } sz && sz != (width, height)) { LogLine($"A resolução mudou: {width}×{height} → {sz.Width}×{sz.Height}"); (width, height) = sz; }
+                                    State($"Ao vivo: {width}×{height} {fps} fps ({Label(enc)})");
+                                }
+                                if (pub.Push(au.Data, au.Key, (long)(clock.Elapsed.TotalMilliseconds * 1000), width, height))
+                                {
+                                    frames++; framesThisRun++; framesWin++; bytesWin += au.Data.Length;
+                                    if (au.Key) { keys++; lastKeyAt = clock.Elapsed; }
+                                }
+                                else rejected++;
+                                var fb = pub.TakeFeedback();
+                                if (fb.KeyframeRequested) keyReq++;
+                                if (fb.TargetBps is ulong tb) { targetBps = tb; targetFps = fb.TargetFps; }
+                            }
+                        }
+                        var now = clock.Elapsed;
+                        if (now - lastStats >= TimeSpan.FromSeconds(1))
+                        {
+                            double secs = (now - lastStats).TotalSeconds; lastStats = now;
+                            double ffCpu = 0, myCpu = 0;
+                            try { proc.Refresh(); var c = proc.TotalProcessorTime; ffCpu = (c - ffCpu0).TotalSeconds / secs / Environment.ProcessorCount * 100; ffCpu0 = c; } catch { }
+                            try { me.Refresh(); var c = me.TotalProcessorTime; myCpu = (c - myCpu0).TotalSeconds / secs / Environment.ProcessorCount * 100; myCpu0 = c; } catch { }
+                            Send(new
+                            {
+                                t = "stats", width, height, fps = Math.Round(framesWin / secs, 1), mbps = Math.Round(bytesWin * 8 / secs / 1e6, 2),
+                                frames, rejected, keys, keyReq, targetMbps = targetBps is ulong t ? Math.Round(t / 1e6, 2) : (double?)null, targetFps,
+                                cpuFfmpeg = Math.Round(ffCpu, 1), cpuSelf = Math.Round(myCpu, 1), encoder = enc
+                            });
+                            framesWin = 0; bytesWin = 0;
+                            // v6.45: alguém pede imagem completa e o codificador não manda há > 3 s → quem assiste pode estar com tela preta
+                            if (keyReq > keyReqAtLastStats && published && now - lastKeyAt > TimeSpan.FromSeconds(3) && now - lastKeyWarn > TimeSpan.FromSeconds(10))
+                            {
+                                lastKeyWarn = now;
+                                Send(new { t = "warn", text = $"Sem imagem completa há {(int)(now - lastKeyAt).TotalSeconds} s e quem assiste está pedindo — pode estar vendo tela preta." });
+                            }
+                            keyReqAtLastStats = keyReq;
+                        }
+                        if (proc.HasExited && readTask == null) break;
+                    }
+                }
+                finally { try { if (!proc.HasExited) proc.Kill(true); } catch { } }
+                lock (errTail) lastTail = string.Join("\n", errTail);
+                if (stop.IsCancellationRequested) break;
+
+                if (framesThisRun == 0)
+                {
+                    // v6.45: AMD "direto na placa" recusou a imagem da captura (erro 18 do AMF) → passa sozinho para "com cópia"
+                    if (enc == "amf" && !amfSwitched)
+                    {
+                        amfSwitched = true; enc = "amf-copy";
+                        Send(new { t = "warn", text = "A AMD não aceitou a imagem direto da captura — trocando sozinho para \"AMD com cópia\"." });
+                        continue;
+                    }
+                    Send(new { t = "error", text = "O FFmpeg não entregou imagem.\n" + lastTail });
+                    exitCode = 3; break;
+                }
+                // v6.45: a captura caiu (o Windows tira a imagem do programa: janela de administrador, jogo em tela cheia
+                // exclusiva, mudança de resolução...) → reabre sozinho (até 5 vezes por minuto)
+                var t0 = clock.Elapsed;
+                while (restarts.Count > 0 && t0 - restarts.Peek() > TimeSpan.FromMinutes(1)) restarts.Dequeue();
+                if (restarts.Count >= 5) { Send(new { t = "error", text = "A captura caiu 5 vezes em 1 minuto — parei.\n" + lastTail }); exitCode = 3; break; }
+                restarts.Enqueue(t0);
+                Send(new { t = "warn", text = "A captura foi interrompida pelo Windows — reabrindo…" });
+                await Task.Delay(700);
             }
-            if (proc.HasExited && readTask == null) break;
-        }
         }
         finally
         {
             State("Encerrando…");
-            try { if (!proc.HasExited) proc.Kill(true); } catch { }
             await pub.DisconnectAsync();
         }
-        if (!stop.IsCancellationRequested && (proc.HasExited || frames == 0))
-        {
-            string tail; lock (errTail) tail = string.Join("\n", errTail);
-            Send(new { t = "error", text = frames == 0 ? "O FFmpeg não entregou imagem.\n" + tail : "O FFmpeg parou.\n" + tail });
-            return 3;
-        }
-        return 0;
+        return exitCode;
     }
+
+    static string Label(string enc) => enc switch { "nvenc" => "NVIDIA", "amf" => "AMD direto", "amf-copy" => "AMD com cópia", "x264" => "processador", _ => enc };
 }

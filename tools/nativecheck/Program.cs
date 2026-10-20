@@ -33,6 +33,26 @@ for (int trial = 0; trial < 5; trial++)
         aus.Count == 180 && aus.Count(a => a.Key) == 6 && aus.Sum(a => (long)a.Data.Length) == data.Length);
     if (trial == 0) Check("tamanho lido do SPS = 640×360", H264Stream.SizeOf(aus[0].Data) == (640, 360));
 }
+// v6.45: imagens completas sem SPS/PPS (como o AMF manda) ganham SPS/PPS de novo — senão quem entra depois não começa
+{
+    var s0 = new H264Stream(); var all = s0.Feed(data); all.AddRange(s0.Flush());
+    var fixer = new H264Stream.ParameterSets();
+    int keysSeen = 0, keysOk = 0;
+    foreach (var au in all)
+    {
+        var d = au.Data;
+        if (au.Key && keysSeen++ > 0)
+        {   // tira SPS (7) e PPS (8) das imagens completas depois da primeira
+            var keep = new List<byte>();
+            foreach (var (s1, p1, e1) in H264Stream.Nals(d)) { int t = d[p1] & 0x1F; if (t != 7 && t != 8) keep.AddRange(d.AsSpan(s1, e1 - s1).ToArray()); }
+            d = keep.ToArray();
+            if (H264Stream.SizeOf(d) != null) { Check("o teste tirou o SPS", false); break; }
+        }
+        var fixedAu = fixer.Fix(new H264Stream.AccessUnit(d, au.Key));
+        if (au.Key && H264Stream.SizeOf(fixedAu.Data) == (640, 360)) keysOk++;
+    }
+    Check($"SPS/PPS repostos em todas as imagens completas ({keysOk}/{keysSeen})", keysSeen == 6 && keysOk == 6);
+}
 var whole = new H264Stream();
 var frames = whole.Feed(data); frames.AddRange(whole.Flush());
 

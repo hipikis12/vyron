@@ -1,0 +1,24 @@
+VYRON v6.45 — Laboratório da tela nativa: AMD com imagem, captura que volta sozinha
+
+O QUE OS TESTES MOSTRARAM (v6.44)
+- NVIDIA (NVENC direto na placa): 1080p60 estável a ~8 Mbps com ~1–3% de processador.
+- AMD "direto na placa": o AMF recusa a imagem da captura (erro 18, DirectX) nos dois PCs testados.
+- AMD "com cópia": codifica a 60 fps com ~1–3% de processador, mas quem assistia via TELA PRETA. Os arquivos gravados
+  mostraram o motivo: no modo baixa latência o AMF ignora o "-g" e manda uma única imagem completa (IDR) no começo,
+  e o SPS/PPS só uma vez. Quem entra depois nunca tem por onde começar.
+- Com "-force_key_frames" (imagem completa marcada pelo FFmpeg a cada 1 s) + "-forced_idr 1", o AMF manda uma IDR por
+  segundo com SPS/PPS (conferido quadro a quadro nos arquivos de teste).
+
+CORREÇÕES
+- AMD (direto e com cópia): imagem completa IDR a cada 1 s (-force_key_frames + -forced_idr).
+- SPS/PPS repostos antes de toda imagem completa que vier sem eles (qualquer codificador). Conferido: um trecho do
+  arquivo da AMD que começava no meio não abria (0 quadros); com a correção abriram todos.
+- AMD "direto na placa" que falha no começo troca sozinho para "AMD com cópia".
+- Captura interrompida pelo Windows ("DDA ReleaseFrame failed": janela de administrador, jogo em tela cheia exclusiva,
+  mudança de resolução) reabre sozinha, na mesma transmissão (até 5 vezes por minuto).
+- Aviso no laboratório quando alguém pede imagem completa e não sai nenhuma há mais de 3 s (tela preta para quem assiste).
+- Registro: cada teste guarda as suas medições (antes, o último teste apagava os anteriores).
+- Teste automático (GitHub): também confere a reposição do SPS/PPS.
+
+VERSÕES
+- App para Windows 6.45.0 • servidor 6.45.0 • web 6.45.0-web.

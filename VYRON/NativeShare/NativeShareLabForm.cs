@@ -176,7 +176,8 @@ internal sealed class NativeShareLabForm : ModernModal
             };
             var p = Process.Start(psi) ?? throw new InvalidOperationException("O processo da tela nativa não abriu.");
             _proc = p; _in = p.StandardInput; _in.AutoFlush = true;
-            _startedAt = DateTime.Now; _statLines.Clear();
+            _startedAt = DateTime.Now;
+            _statLines.Add($"--- teste das {_startedAt:HH:mm:ss}: {Sel(_encoder)} monitor {Sel(_monitor)} {Sel(_fps)} fps {Sel(_kbps)} kbps");   // v6.45: cada teste com as suas medições
             AddLog($"--- início: {Sel(_encoder)} monitor {Sel(_monitor)} {Sel(_fps)} fps {Sel(_kbps)} kbps • VYRON {Application.ProductVersion} • LiveKit nativo {NativeShareRuntime.FfiVersion}");
             var reader = p.StandardOutput;
             new Thread(() => ReadLoop(p, reader)) { IsBackground = true, Name = "tela-nativa" }.Start();
@@ -241,6 +242,7 @@ internal sealed class NativeShareLabForm : ModernModal
             case "state": _state.Text = (string?)n["text"] ?? ""; AddLog((string?)n["text"] ?? ""); break;
             case "log": AddLog((string?)n["text"] ?? ""); break;
             case "error": _state.Text = "Erro — veja o registro abaixo."; AddLog("ERRO: " + (string?)n["text"]); break;
+            case "warn": _state.Text = "Atenção: " + (string?)n["text"]; AddLog("ATENÇÃO: " + (string?)n["text"]); _statLines.Add("ATENÇÃO: " + (string?)n["text"]); break;   // v6.45
             case "stats":
                 double? target = (double?)n["targetMbps"];
                 string txt =
@@ -250,7 +252,7 @@ internal sealed class NativeShareLabForm : ModernModal
                     $"Processador: FFmpeg {(double?)n["cpuFfmpeg"]:0.#}% • envio {(double?)n["cpuSelf"]:0.#}% (do total do PC)";
                 _stats.Text = txt;
                 _statLines.Add($"{(DateTime.Now - _startedAt).TotalSeconds:0} s | {n.ToJsonString()}");
-                if (_statLines.Count > 4000) _statLines.RemoveRange(0, 1000);
+                if (_statLines.Count > 20000) _statLines.RemoveRange(0, 5000);
                 break;
         }
     }

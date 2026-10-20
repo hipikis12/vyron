@@ -84,6 +84,55 @@ internal sealed class H264Stream
         if (_auStart >= 0) _auStart -= keep;
     }
 
+    /// <summary>
+    /// v6.45 — Guarda o último SPS/PPS e coloca de novo antes de toda imagem completa (IDR) que vier sem eles.
+    /// O AMF só manda SPS/PPS no começo; sem eles, quem entra depois não consegue começar a mostrar o vídeo.
+    /// Fica logo depois do AUD (o AUD precisa ser o primeiro do quadro).
+    /// </summary>
+    internal sealed class ParameterSets
+    {
+        byte[]? _sps, _pps;
+        static readonly byte[] Start = { 0, 0, 0, 1 };
+
+        public AccessUnit Fix(AccessUnit au)
+        {
+            var nals = Nals(au.Data);
+            bool hasSps = false, hasPps = false;
+            foreach (var (s, p, e) in nals)
+            {
+                int t = au.Data[p] & 0x1F;
+                if (t == 7) { hasSps = true; _sps = au.Data.AsSpan(p, Trim(au.Data, p, e) - p).ToArray(); }
+                else if (t == 8) { hasPps = true; _pps = au.Data.AsSpan(p, Trim(au.Data, p, e) - p).ToArray(); }
+            }
+            if (!au.Key || (hasSps && hasPps) || _sps == null || _pps == null) return au;
+            int at = nals.Count > 0 && (au.Data[nals[0].P] & 0x1F) == 9 ? nals[0].E : 0;   // depois do AUD
+            var o = new byte[au.Data.Length + (hasSps ? 0 : 4 + _sps.Length) + (hasPps ? 0 : 4 + _pps.Length)];
+            int w = 0;
+            Buffer.BlockCopy(au.Data, 0, o, 0, at); w = at;
+            if (!hasSps) { Start.CopyTo(o, w); w += 4; _sps.CopyTo(o, w); w += _sps.Length; }
+            if (!hasPps) { Start.CopyTo(o, w); w += 4; _pps.CopyTo(o, w); w += _pps.Length; }
+            Buffer.BlockCopy(au.Data, at, o, w, au.Data.Length - at);
+            return new AccessUnit(o, true);
+        }
+
+        // sem os zeros que sobram no fim de uma NAL (fazem parte do início de código seguinte)
+        static int Trim(byte[] b, int p, int e) { while (e > p + 1 && b[e - 1] == 0) e--; return e; }
+    }
+
+    /// <summary>NALs de um quadro: (início do código, início da NAL, fim).</summary>
+    public static List<(int S, int P, int E)> Nals(byte[] b)
+    {
+        var starts = new List<(int, int)>();
+        for (int i = 0; i + 3 <= b.Length;)
+        {
+            if (b[i] == 0 && b[i + 1] == 0 && b[i + 2] == 1) { starts.Add((i > 0 && b[i - 1] == 0 ? i - 1 : i, i + 3)); i += 3; }
+            else i++;
+        }
+        var list = new List<(int, int, int)>(starts.Count);
+        for (int k = 0; k < starts.Count; k++) list.Add((starts[k].Item1, starts[k].Item2, k + 1 < starts.Count ? starts[k + 1].Item1 : b.Length));
+        return list;
+    }
+
     // ── SPS ─────────────────────────────────────────────────
     /// <summary>Largura e altura do vídeo, lidas do SPS do quadro (null se o quadro não tem SPS).</summary>
     public static (int Width, int Height)? SizeOf(byte[] au)
