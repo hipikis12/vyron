@@ -59,8 +59,18 @@ jobs:
           Fetch "https://github.com/livekit/livekit/releases/download/v1.13.10/livekit_1.13.10_windows_amd64.zip" lk.zip "fd4b7c2c3c1e4c71adaa4f6a046ad1c0abaaaf1e09fae904b35bf231ffae11d2"
           Fetch "https://github.com/livekit/rust-sdks/releases/download/livekit-ffi/v0.12.83/ffi-windows-x86_64.zip" ffi.zip "518b6f6952b440f11f6c1c5e36e5dad68de249e29a76b77c81eda82579634308"
           Expand-Archive lk.zip -DestinationPath lk; Expand-Archive ffi.zip -DestinationPath ffi
-          Start-Process -FilePath lk\livekit-server.exe -ArgumentList "--dev","--bind","127.0.0.1","--node-ip","127.0.0.1" -RedirectStandardOutput lk.log -RedirectStandardError lk.err
-          Start-Sleep -Seconds 4
+          Start-Process -FilePath "$PWD\lk\livekit-server.exe" -ArgumentList "--dev","--bind","127.0.0.1","--node-ip","127.0.0.1" -RedirectStandardOutput lk.log -RedirectStandardError lk.err
+          $up = $false
+          for ($i = 0; $i -lt 60 -and -not $up; $i++) {
+            Start-Sleep -Seconds 1
+            try { $r = Invoke-WebRequest "http://127.0.0.1:7880" -UseBasicParsing -TimeoutSec 2; $up = $r.StatusCode -eq 200 } catch { }
+          }
+          if (-not $up) {
+            Get-ChildItem lk | ForEach-Object { echo "::warning::arquivo: $($_.Name) $($_.Length)" }
+            Get-Content lk.log, lk.err -Tail 25 -ErrorAction SilentlyContinue | ForEach-Object { echo "::warning::servidor: $_" }
+            echo "::error::o livekit-server de teste não abriu"; exit 1
+          }
+          echo "::notice::livekit-server de teste no ar"
       - name: Compilar o teste
         run: dotnet build tools/nativecheck/nativecheck.csproj -c Release -nologo
       - name: Publicar e assistir (H.264 pré-codificado)
