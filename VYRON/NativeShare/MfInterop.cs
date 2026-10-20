@@ -1,6 +1,7 @@
 // v6.47 — Interop mínima do Media Foundation para o codificador H.264 do Windows (laboratório da tela nativa, etapa 2).
 // A ordem dos métodos de cada interface segue os cabeçalhos oficiais (conferida com mfobjects.idl, mftransform.idl e
 // icodecapi.idl). Interfaces COM em C# não herdam a tabela de métodos: os 30 métodos de IMFAttributes são repetidos.
+// Atenção: em interface COM, byte[]/uint[] viram SAFEARRAY por padrão — aqui todos são LPArray (ponteiro simples).
 using System.Runtime.InteropServices;
 
 namespace Vyron.NativeShare.Mf;
@@ -25,7 +26,7 @@ internal interface IMFAttributes
     [PreserveSig] int GetString(ref Guid key, IntPtr buffer, uint size, out uint length);
     [PreserveSig] int GetAllocatedString(ref Guid key, out IntPtr value, out uint length);
     [PreserveSig] int GetBlobSize(ref Guid key, out uint size);
-    [PreserveSig] int GetBlob(ref Guid key, [Out] byte[] buffer, uint size, out uint written);
+    [PreserveSig] int GetBlob(ref Guid key, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] buffer, uint size, out uint written);
     [PreserveSig] int GetAllocatedBlob(ref Guid key, out IntPtr buffer, out uint size);
     [PreserveSig] int GetUnknown(ref Guid key, ref Guid riid, out IntPtr value);
     [PreserveSig] int SetItem(ref Guid key, IntPtr value);
@@ -36,7 +37,7 @@ internal interface IMFAttributes
     [PreserveSig] int SetDouble(ref Guid key, double value);
     [PreserveSig] int SetGUID(ref Guid key, ref Guid value);
     [PreserveSig] int SetString(ref Guid key, [MarshalAs(UnmanagedType.LPWStr)] string value);
-    [PreserveSig] int SetBlob(ref Guid key, byte[] buffer, uint size);
+    [PreserveSig] int SetBlob(ref Guid key, [In, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] buffer, uint size);
     [PreserveSig] int SetUnknown(ref Guid key, IntPtr value);
     [PreserveSig] int LockStore();
     [PreserveSig] int UnlockStore();
@@ -60,7 +61,7 @@ internal interface IMFMediaType
     [PreserveSig] int GetString(ref Guid key, IntPtr buffer, uint size, out uint length);
     [PreserveSig] int GetAllocatedString(ref Guid key, out IntPtr value, out uint length);
     [PreserveSig] int GetBlobSize(ref Guid key, out uint size);
-    [PreserveSig] int GetBlob(ref Guid key, [Out] byte[] buffer, uint size, out uint written);
+    [PreserveSig] int GetBlob(ref Guid key, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] buffer, uint size, out uint written);
     [PreserveSig] int GetAllocatedBlob(ref Guid key, out IntPtr buffer, out uint size);
     [PreserveSig] int GetUnknown(ref Guid key, ref Guid riid, out IntPtr value);
     [PreserveSig] int SetItem(ref Guid key, IntPtr value);
@@ -71,7 +72,7 @@ internal interface IMFMediaType
     [PreserveSig] int SetDouble(ref Guid key, double value);
     [PreserveSig] int SetGUID(ref Guid key, ref Guid value);
     [PreserveSig] int SetString(ref Guid key, [MarshalAs(UnmanagedType.LPWStr)] string value);
-    [PreserveSig] int SetBlob(ref Guid key, byte[] buffer, uint size);
+    [PreserveSig] int SetBlob(ref Guid key, [In, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] buffer, uint size);
     [PreserveSig] int SetUnknown(ref Guid key, IntPtr value);
     [PreserveSig] int LockStore();
     [PreserveSig] int UnlockStore();
@@ -110,7 +111,7 @@ internal interface IMFSample
     [PreserveSig] int GetString(ref Guid key, IntPtr buffer, uint size, out uint length);
     [PreserveSig] int GetAllocatedString(ref Guid key, out IntPtr value, out uint length);
     [PreserveSig] int GetBlobSize(ref Guid key, out uint size);
-    [PreserveSig] int GetBlob(ref Guid key, [Out] byte[] buffer, uint size, out uint written);
+    [PreserveSig] int GetBlob(ref Guid key, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] buffer, uint size, out uint written);
     [PreserveSig] int GetAllocatedBlob(ref Guid key, out IntPtr buffer, out uint size);
     [PreserveSig] int GetUnknown(ref Guid key, ref Guid riid, out IntPtr value);
     [PreserveSig] int SetItem(ref Guid key, IntPtr value);
@@ -121,7 +122,7 @@ internal interface IMFSample
     [PreserveSig] int SetDouble(ref Guid key, double value);
     [PreserveSig] int SetGUID(ref Guid key, ref Guid value);
     [PreserveSig] int SetString(ref Guid key, [MarshalAs(UnmanagedType.LPWStr)] string value);
-    [PreserveSig] int SetBlob(ref Guid key, byte[] buffer, uint size);
+    [PreserveSig] int SetBlob(ref Guid key, [In, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] buffer, uint size);
     [PreserveSig] int SetUnknown(ref Guid key, IntPtr value);
     [PreserveSig] int LockStore();
     [PreserveSig] int UnlockStore();
@@ -159,7 +160,7 @@ internal interface IMFActivate
     [PreserveSig] int GetString(ref Guid key, IntPtr buffer, uint size, out uint length);
     [PreserveSig] int GetAllocatedString(ref Guid key, out IntPtr value, out uint length);
     [PreserveSig] int GetBlobSize(ref Guid key, out uint size);
-    [PreserveSig] int GetBlob(ref Guid key, [Out] byte[] buffer, uint size, out uint written);
+    [PreserveSig] int GetBlob(ref Guid key, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] buffer, uint size, out uint written);
     [PreserveSig] int GetAllocatedBlob(ref Guid key, out IntPtr buffer, out uint size);
     [PreserveSig] int GetUnknown(ref Guid key, ref Guid riid, out IntPtr value);
     [PreserveSig] int SetItem(ref Guid key, IntPtr value);
@@ -170,7 +171,7 @@ internal interface IMFActivate
     [PreserveSig] int SetDouble(ref Guid key, double value);
     [PreserveSig] int SetGUID(ref Guid key, ref Guid value);
     [PreserveSig] int SetString(ref Guid key, [MarshalAs(UnmanagedType.LPWStr)] string value);
-    [PreserveSig] int SetBlob(ref Guid key, byte[] buffer, uint size);
+    [PreserveSig] int SetBlob(ref Guid key, [In, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] buffer, uint size);
     [PreserveSig] int SetUnknown(ref Guid key, IntPtr value);
     [PreserveSig] int LockStore();
     [PreserveSig] int UnlockStore();
@@ -197,7 +198,7 @@ internal interface IMFMediaEvent
     [PreserveSig] int GetString(ref Guid key, IntPtr buffer, uint size, out uint length);
     [PreserveSig] int GetAllocatedString(ref Guid key, out IntPtr value, out uint length);
     [PreserveSig] int GetBlobSize(ref Guid key, out uint size);
-    [PreserveSig] int GetBlob(ref Guid key, [Out] byte[] buffer, uint size, out uint written);
+    [PreserveSig] int GetBlob(ref Guid key, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] buffer, uint size, out uint written);
     [PreserveSig] int GetAllocatedBlob(ref Guid key, out IntPtr buffer, out uint size);
     [PreserveSig] int GetUnknown(ref Guid key, ref Guid riid, out IntPtr value);
     [PreserveSig] int SetItem(ref Guid key, IntPtr value);
@@ -208,7 +209,7 @@ internal interface IMFMediaEvent
     [PreserveSig] int SetDouble(ref Guid key, double value);
     [PreserveSig] int SetGUID(ref Guid key, ref Guid value);
     [PreserveSig] int SetString(ref Guid key, [MarshalAs(UnmanagedType.LPWStr)] string value);
-    [PreserveSig] int SetBlob(ref Guid key, byte[] buffer, uint size);
+    [PreserveSig] int SetBlob(ref Guid key, [In, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] buffer, uint size);
     [PreserveSig] int SetUnknown(ref Guid key, IntPtr value);
     [PreserveSig] int LockStore();
     [PreserveSig] int UnlockStore();
@@ -236,14 +237,14 @@ internal interface IMFTransform
 {
     [PreserveSig] int GetStreamLimits(out uint inMin, out uint inMax, out uint outMin, out uint outMax);
     [PreserveSig] int GetStreamCount(out uint inputs, out uint outputs);
-    [PreserveSig] int GetStreamIDs(uint inputSize, [Out] uint[] inputIds, uint outputSize, [Out] uint[] outputIds);
+    [PreserveSig] int GetStreamIDs(uint inputSize, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 0)] uint[] inputIds, uint outputSize, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] uint[] outputIds);
     [PreserveSig] int GetInputStreamInfo(uint stream, out MftInputStreamInfo info);
     [PreserveSig] int GetOutputStreamInfo(uint stream, out MftOutputStreamInfo info);
     [PreserveSig] int GetAttributes(out IMFAttributes attributes);
     [PreserveSig] int GetInputStreamAttributes(uint stream, out IMFAttributes attributes);
     [PreserveSig] int GetOutputStreamAttributes(uint stream, out IMFAttributes attributes);
     [PreserveSig] int DeleteInputStream(uint stream);
-    [PreserveSig] int AddInputStreams(uint count, [In] uint[] ids);
+    [PreserveSig] int AddInputStreams(uint count, [In, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 0)] uint[] ids);
     [PreserveSig] int GetInputAvailableType(uint stream, uint index, out IMFMediaType type);
     [PreserveSig] int GetOutputAvailableType(uint stream, uint index, out IMFMediaType type);
     [PreserveSig] int SetInputType(uint stream, IMFMediaType? type, uint flags);
