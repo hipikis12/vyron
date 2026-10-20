@@ -152,6 +152,7 @@ internal sealed class MfH264Encoder : IDisposable
         }
         catch (Exception ex)
         {
+            T("erro: " + ex.Message);
             if (!_ready.IsSet) { _startError = ex.Message; _ready.Set(); }
             else if (!_stop) Failed?.Invoke(ex.Message);
         }
@@ -179,6 +180,7 @@ internal sealed class MfH264Encoder : IDisposable
             }
             catch (Exception ex)
             {
+                T("falhou: " + ex.Message);
                 lastError = info.Name + ": " + ex.Message;
                 CloseTransform();
                 try { act.ShutdownObject(); } catch { }
@@ -242,7 +244,11 @@ internal sealed class MfH264Encoder : IDisposable
         T("formato de entrada ok");
         Codec(MfApi.MeanBitRate, (uint)_appliedBitrate);
         T("taxa ok");
-        MfApi.Check(_mft.GetOutputStreamInfo(0, out _outInfo), "GetOutputStreamInfo");
+        T("pedindo GetOutputStreamInfo");
+        int hrInfo = _mft.GetOutputStreamInfo(0, out var outInfo);
+        T($"GetOutputStreamInfo: 0x{hrInfo:X8}");
+        MfApi.Check(hrInfo, "GetOutputStreamInfo");
+        _outInfo = outInfo;
         T($"saída: flags 0x{_outInfo.Flags:X} tamanho {_outInfo.Size}");
         ReadSequenceHeader();
         T("cabeçalho: " + (SequenceHeader?.Length ?? 0) + " bytes");
