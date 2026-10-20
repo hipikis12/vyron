@@ -67,7 +67,7 @@ jobs:
         shell: pwsh
         run: |
           dotnet run --project tools/nativecheck/nativecheck.csproj -c Release --no-build -- "$PWD\ffi\livekit_ffi.dll" "ws://127.0.0.1:7880" "$PWD\tools\nativecheck\teste.h264"
-          if ($LASTEXITCODE -ne 0) { Get-Content lk.err -Tail 40; exit 1 }
+          if ($LASTEXITCODE -ne 0) { Get-Content lk.err -Tail 25 | ForEach-Object { echo "::warning::servidor: $_" }; exit 1 }
 
   web:
     runs-on: ubuntu-24.04

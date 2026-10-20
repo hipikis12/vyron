@@ -11,7 +11,9 @@ using LiveKit.Proto;
 using Vyron.NativeShare;
 
 int fails = 0;
-void Check(string label, bool ok) { Console.WriteLine((ok ? "OK    " : "FALHA ") + label); if (!ok) fails++; }
+void Check(string label, bool ok) { Console.WriteLine((ok ? "OK    " : "FALHA ") + label); if (!ok) { fails++; Console.WriteLine("::error::" + label); } }
+AppDomain.CurrentDomain.UnhandledException += (_, e) => Console.WriteLine("::error::exceção: " + e.ExceptionObject);
+TaskScheduler.UnobservedTaskException += (_, e) => Console.WriteLine("::warning::tarefa: " + e.Exception.Message);
 
 string dll = args[0], url = args[1], file = args[2];
 var data = File.ReadAllBytes(file);
@@ -35,9 +37,12 @@ var whole = new H264Stream();
 var frames = whole.Feed(data); frames.AddRange(whole.Flush());
 
 // ── 2) LiveKit de verdade ─────────────────────────────────────
-var ffi = LiveKitFfi.Load(dll);
+var ffi = LiveKitFfi.Load(dll, captureLogs: true);
 string? panic = null;
-ffi.Panic += m => panic = m;
+ffi.Panic += m => { panic = m; Console.WriteLine("::error::livekit_ffi: " + m); };
+ffi.Log += (lvl, msg) => { if (lvl is "LogError" or "LogWarn") Console.WriteLine("::warning::ffi " + lvl + ": " + msg); };
+try
+{
 string room = "teste-" + Environment.TickCount64;
 
 // quem assiste (direto no protocolo)
@@ -90,7 +95,7 @@ for (int i = 0; i < frames.Count; i++)
     if (wait > TimeSpan.Zero) await Task.Delay(wait);
 }
 await Task.Delay(1500);
-Console.WriteLine($"     enviados {frames.Count}, recusados {rejected}, decodificados {got} {string.Join(",", sizes)}, pedidos de quadro-chave {keyReq}, taxa alvo {lastRate} bps ({rates}x)");
+Console.WriteLine($"::notice::enviados {frames.Count}, recusados {rejected}, decodificados {got} {string.Join(",", sizes)}, pedidos de quadro-chave {keyReq}, taxa alvo {lastRate} bps ({rates}x)");
 Check("o LiveKit aceitou os quadros", rejected == 0);
 Check("quem assiste decodificou ≥ 60 quadros", got >= 60);
 Check("na resolução certa (640×360)", sizes.Count == 1 && sizes.Contains((640u, 360u)));
@@ -99,6 +104,8 @@ Check("o LiveKit pediu quadro-chave para quem entrou (o app vai atender na etapa
 await pub.DisconnectAsync();
 Check("sem erro grave no livekit_ffi", panic == null);
 ffi.Dispose();
+}
+catch (Exception ex) { fails++; Console.WriteLine("::error::" + ex.GetType().Name + ": " + ex.Message.Replace("\n", " ") + " @ " + (ex.StackTrace ?? "").Replace("\r", "").Replace("\n", " | ")); }
 Console.WriteLine(fails == 0 ? "TUDO OK" : $"{fails} FALHA(S)");
 return fails == 0 ? 0 : 1;
 
