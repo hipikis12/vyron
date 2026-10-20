@@ -16,6 +16,7 @@ AppDomain.CurrentDomain.UnhandledException += (_, e) => Console.WriteLine("::err
 TaskScheduler.UnobservedTaskException += (_, e) => Console.WriteLine("::warning::tarefa: " + e.Exception.Message);
 
 string dll = args[0], url = args[1], file = args[2];
+bool onlyMf = args.Length > 3 && args[3] == "mf";   // v6.47: o teste do codificador do Windows roda antes, num processo separado
 var data = File.ReadAllBytes(file);
 
 // ── 1) leitor de H.264 ───────────────────────────────────────
@@ -59,6 +60,8 @@ var frames = whole.Feed(data); frames.AddRange(whole.Flush());
 // ── 1b) v6.47: codificador H.264 do Windows (Media Foundation) — no GitHub não há placa: usa o do Windows por software
 //        (o mesmo código, no modo síncrono). Se o Windows do teste não tiver Media Foundation, só avisa.
 var mfFrames = new List<H264Stream.AccessUnit>();
+MfH264Encoder.Trace = step => Console.WriteLine("::notice::MF: " + step);
+bool firstMfOut = true;
 try
 {
     using var enc = new MfH264Encoder(640, 360, 30, 1_500_000, hardware: false);
@@ -68,7 +71,8 @@ try
     {
         Console.WriteLine($"::notice::codificador do Windows: {enc.Encoder?.Name} (placa: {enc.Encoder?.Hardware}, assíncrono: {enc.Encoder?.Async})");
         var outs = new List<byte[]>();
-        enc.Output += (d, _) => { lock (outs) outs.Add(d); };
+        enc.Output += (d, _) => { lock (outs) { outs.Add(d); if (firstMfOut) { firstMfOut = false; Console.WriteLine($"::notice::MF: 1º quadro ({d.Length} bytes)"); } } };
+        enc.Failed += e => Console.WriteLine("::error::MF parou: " + e);
         var fixer2 = new H264Stream.ParameterSets();
         if (enc.SequenceHeader != null) fixer2.Fix(new H264Stream.AccessUnit(enc.SequenceHeader, false));
         int forcedAt = -1, keyAfterForce = -1;
@@ -81,6 +85,7 @@ try
             if (i == 60) enc.SetBitrate(600_000);
             if (i == 90) { enc.ForceKeyframe(); lock (outs) forcedAt = outs.Count; }
             enc.Encode(f, i * 333_333L);
+            if (i == 0) Console.WriteLine("::notice::MF: 1º quadro entregue ao codificador");
             var until = DateTime.UtcNow.AddMilliseconds(500);
             while (DateTime.UtcNow < until) { lock (outs) if (outs.Count >= i - 3) break; Thread.Sleep(2); }   // sem descartar quadros
         }
@@ -102,6 +107,7 @@ try
     }
 }
 catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { Console.WriteLine("::notice::Media Foundation não existe neste Windows do GitHub — teste do codificador pulado (" + ex.Message + ")"); }
+if (onlyMf) { Console.WriteLine(fails == 0 ? "MF OK" : "MF FALHOU"); return fails == 0 ? 0 : 1; }
 if (mfFrames.Count >= 170) { frames = mfFrames; Console.WriteLine("::notice::a sala de teste vai receber o vídeo do codificador do Windows"); }
 
 // ── 2) LiveKit de verdade ─────────────────────────────────────

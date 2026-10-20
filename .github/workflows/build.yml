@@ -61,6 +61,12 @@ jobs:
           Expand-Archive lk.zip -DestinationPath lk; Expand-Archive ffi.zip -DestinationPath ffi
       - name: Compilar o teste
         run: dotnet build tools/nativecheck/nativecheck.csproj -c Release -nologo
+      - name: Codificador do Windows (Media Foundation, por software)
+        shell: pwsh
+        run: |
+          dotnet run --project tools/nativecheck/nativecheck.csproj -c Release --no-build -- "$PWD\ffi\livekit_ffi.dll" "ws://127.0.0.1:1" "$PWD\tools\nativecheck\teste.h264" mf
+          echo "::notice::teste do codificador do Windows terminou com código $LASTEXITCODE"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Publicar e assistir (H.264 pré-codificado)
         shell: pwsh
         run: |

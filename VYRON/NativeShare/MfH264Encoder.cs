@@ -39,6 +39,9 @@ internal sealed class MfH264Encoder : IDisposable
     public event Action<string>? Failed;
 
     public Info? Encoder { get; private set; }
+    /// <summary>Passos da abertura (para o registro e para o teste automático achar onde parou).</summary>
+    public static Action<string>? Trace;
+    static void T(string step) { try { Trace?.Invoke(step); } catch { } }
     /// <summary>SPS/PPS que o codificador informou no formato de saída (alguns só mandam aqui, não no 1º quadro).</summary>
     public byte[]? SequenceHeader { get; private set; }
     public int FrameBytes => _width * _height * 3 / 2;
@@ -140,6 +143,7 @@ internal sealed class MfH264Encoder : IDisposable
         bool started = false;
         try
         {
+            T("MFStartup");
             MfApi.Check(MfApi.MFStartup(MfApi.Version, 0), "MFStartup");
             started = true;
             Open();
@@ -160,7 +164,9 @@ internal sealed class MfH264Encoder : IDisposable
 
     void Open()
     {
+        T("procurando codificadores");
         var found = Enumerate(_hardware);
+        T($"{found.Count} codificador(es): " + string.Join(", ", found.Select(f => f.Info.Name)));
         if (found.Count == 0) throw new InvalidOperationException(_hardware ? "Nenhum codificador H.264 da placa de vídeo no Windows." : "Nenhum codificador H.264 do Windows.");
         string? lastError = null;
         foreach (var (act, info) in found)
@@ -185,6 +191,7 @@ internal sealed class MfH264Encoder : IDisposable
     void OpenOne(IMFActivate act)
     {
         var iid = typeof(IMFTransform).GUID;
+        T("ActivateObject");
         MfApi.Check(act.ActivateObject(ref iid, out var p), "ActivateObject");
         _mft = (IMFTransform)Marshal.GetObjectForIUnknown(p);
         Marshal.Release(p);
@@ -202,7 +209,9 @@ internal sealed class MfH264Encoder : IDisposable
             var ll = MfApi.LowLatency; attrs.SetUINT32(ref ll, 1);
             Marshal.ReleaseComObject(attrs);
         }
+        T("atributos ok (assíncrono: " + _async + ")");
         _codec = _mft as ICodecAPI;
+        T("ICodecAPI: " + (_codec != null));
         // antes dos formatos (alguns codificadores só leem o modo de taxa aqui)
         Codec(MfApi.RateControlMode, 0u);   // CBR
         Codec(MfApi.MeanBitRate, (uint)_appliedBitrate);
@@ -211,6 +220,7 @@ internal sealed class MfH264Encoder : IDisposable
         Codec(MfApi.BPictureCount, 0u);
         Codec(MfApi.GopSize, (uint)(_fps * 10));   // segurança: uma imagem completa a cada 10 s mesmo sem pedido
 
+        T("parâmetros ok");
         // saída H.264 (High; se não aceitar, Main)
         int hr = -1;
         foreach (var profile in new uint[] { 100, 77 })
@@ -223,11 +233,13 @@ internal sealed class MfH264Encoder : IDisposable
             if (hr >= 0) break;
         }
         MfApi.Check(hr, "formato de saída H.264");
+        T("formato de saída ok");
         // entrada NV12
         var it = NewType(MfApi.FormatNV12);
         hr = _mft.SetInputType(0, it, 0);
         Marshal.ReleaseComObject(it);
         MfApi.Check(hr, "formato de entrada NV12");
+        T("formato de entrada ok");
         Codec(MfApi.MeanBitRate, (uint)_appliedBitrate);
 
         MfApi.Check(_mft.GetOutputStreamInfo(0, out _outInfo), "GetOutputStreamInfo");
@@ -235,6 +247,7 @@ internal sealed class MfH264Encoder : IDisposable
         _mft.ProcessMessage(MfApi.MsgBeginStreaming, UIntPtr.Zero);
         _mft.ProcessMessage(MfApi.MsgStartOfStream, UIntPtr.Zero);
         _events = _async ? (IMFMediaEventGenerator)_mft : null;
+        T("pronto");
     }
 
     IMFMediaType NewType(Guid subtype)
