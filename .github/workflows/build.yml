@@ -59,6 +59,12 @@ jobs:
           Fetch "https://github.com/livekit/livekit/releases/download/v1.13.10/livekit_1.13.10_windows_amd64.zip" lk.zip "fd4b7c2c3c1e4c71adaa4f6a046ad1c0abaaaf1e09fae904b35bf231ffae11d2"
           Fetch "https://github.com/livekit/rust-sdks/releases/download/livekit-ffi/v0.12.83/ffi-windows-x86_64.zip" ffi.zip "518b6f6952b440f11f6c1c5e36e5dad68de249e29a76b77c81eda82579634308"
           Expand-Archive lk.zip -DestinationPath lk; Expand-Archive ffi.zip -DestinationPath ffi
+      - name: Compilar o teste
+        run: dotnet build tools/nativecheck/nativecheck.csproj -c Release -nologo
+      - name: Publicar e assistir (H.264 pré-codificado)
+        shell: pwsh
+        run: |
+          # o servidor de teste abre neste mesmo passo (o GitHub fecha os processos de um passo quando ele termina)
           Start-Process -FilePath "$PWD\lk\livekit-server.exe" -ArgumentList "--dev","--bind","127.0.0.1","--node-ip","127.0.0.1" -RedirectStandardOutput lk.log -RedirectStandardError lk.err
           $up = $false
           for ($i = 0; $i -lt 60 -and -not $up; $i++) {
@@ -71,11 +77,6 @@ jobs:
             echo "::error::o livekit-server de teste não abriu"; exit 1
           }
           echo "::notice::livekit-server de teste no ar"
-      - name: Compilar o teste
-        run: dotnet build tools/nativecheck/nativecheck.csproj -c Release -nologo
-      - name: Publicar e assistir (H.264 pré-codificado)
-        shell: pwsh
-        run: |
           dotnet run --project tools/nativecheck/nativecheck.csproj -c Release --no-build -- "$PWD\ffi\livekit_ffi.dll" "ws://127.0.0.1:7880" "$PWD\tools\nativecheck\teste.h264"
           if ($LASTEXITCODE -ne 0) { Get-Content lk.err -Tail 25 | ForEach-Object { echo "::warning::servidor: $_" }; exit 1 }
 
