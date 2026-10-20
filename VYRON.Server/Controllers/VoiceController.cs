@@ -131,6 +131,34 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
     }
 
     /// <summary>
+    /// v6.44 — Laboratório da tela nativa: passe para o app mandar a tela já codificada pela placa de vídeo para a sala
+    /// (participante "…·tela", só publica a tela, não recebe nada). Só para quem está na sala, na sala do servidor próprio
+    /// (modo áudio/LiveKit), com tela liberada no plano e vídeo permitido nesta VPS. Desligável: Voice__NativeScreenLab=false.
+    /// </summary>
+    [Authorize, HttpGet("api/voice/channels/{channelId:int}/native-screen")]
+    public async Task<IActionResult> NativeScreen(int channelId)
+    {
+        if (!(cfg.GetValue<bool?>("Voice:NativeScreenLab") ?? true)) return StatusCode(403, "O laboratório da tela nativa está desligado neste servidor.");
+        if (!livekit.Enabled) return StatusCode(409, "Este servidor não tem sala de voz própria (LiveKit).");
+        var member = VoiceTracker.ConnectionsOf(Uid).Select(x => x.Member).FirstOrDefault(m => m.ChannelId == channelId);
+        if (member == null) return StatusCode(403, "Entre na sala de voz antes de testar.");
+        if (!await perms.CanAccessChannel(channelId, Uid)) return Forbid();
+        if (VoiceModes.Get(channelId, true) != VoiceModes.Audio) return StatusCode(409, "Esta sala está no Tencent (modo vídeo) agora — o teste é só nas salas do servidor próprio.");
+        var node = livekit.NodeOfChannel(channelId);
+        if (node == null) return StatusCode(409, "A sala ainda não está no servidor próprio. Tente de novo em alguns segundos.");
+        var mod = VoiceTracker.GetModeration(member.ServerId, Uid);
+        if (mod.Mute || mod.Deaf) return StatusCode(403, "Você está silenciado nesta sala.");
+        bool isAfk = await db.Servers.AsNoTracking().AnyAsync(s => s.Id == member.ServerId && s.AfkChannelId == channelId);
+        if (isAfk) return StatusCode(403, "Na sala Ausente não dá para transmitir.");
+        var ent = await ents.For(Uid, member.ServerId);
+        if (!ent.Screen) return StatusCode(403, "Transmitir a tela não está liberado no seu plano.");
+        if (!VideoAllowedHere(channelId)) return StatusCode(409, "Vídeo no servidor próprio está desligado ou a VPS está no limite agora.");
+        var user = await db.Users.FindAsync(Uid); if (user is null) return Unauthorized();
+        var identity = TrtcController.TrtcId(user.Id, user.Username);
+        return Ok(new { url = node.PublicUrl, identity = identity + LiveKitService.NativeScreenSuffix, token = livekit.NativeScreenToken(node, channelId, identity, member.Name) });
+    }
+
+    /// <summary>
     /// v5.11: antes de ligar câmera/tela numa sala do servidor próprio, o app pergunta se ainda dá.
     /// Com a VPS perto do limite, a resposta é não e o app leva a sala para o Tencent.
     /// </summary>

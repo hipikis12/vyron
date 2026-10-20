@@ -230,6 +230,29 @@ public sealed class LiveKitService
         return Sign(node, identity, name, grant, TimeSpan.FromMinutes(10));
     }
 
+    /// <summary>v6.44: sufixo do participante da tela nativa (laboratório): "u12_ana" transmite a tela como "u12_ana.tela".</summary>
+    public const string NativeScreenSuffix = ".tela";
+    public static bool IsNativeScreen(string identity) => identity.EndsWith(NativeScreenSuffix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// v6.44: passe do participante da tela nativa (o app manda a tela já codificada pela placa de vídeo, num processo
+    /// separado). Na MESMA sala da voz, mas só pode publicar "tela" e não recebe nada (nem áudio, nem vídeo, nem dados).
+    /// </summary>
+    public string NativeScreenToken(MediaNode node, int channelId, string identity, string name)
+    {
+        var grant = new Dictionary<string, object>
+        {
+            ["room"] = RoomName(channelId),
+            ["roomJoin"] = true,
+            ["canPublish"] = true,
+            ["canSubscribe"] = false,
+            ["canPublishData"] = false,
+            ["canPublishSources"] = new[] { "screen_share" },
+            ["canUpdateOwnMetadata"] = false,
+        };
+        return Sign(node, identity + NativeScreenSuffix, name + " (tela)", grant, TimeSpan.FromHours(1));
+    }
+
     static string Sign(MediaNode node, string identity, string name, Dictionary<string, object> grant, TimeSpan ttl, string? metadata = null)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(node.ApiSecret));
@@ -656,6 +679,8 @@ public sealed class LiveKitService
             room = ScreenRoomName(channelId), identity,
             permission = new { canPublish = !mute && !deafen, canSubscribe = !deafen, canPublishData = false, canPublishSources = new[] { "SCREEN_SHARE_AUDIO" } }
         }, quiet: true);
+        // v6.44: silenciado/ensurdecido (ou sem tela no plano) → a tela nativa sai da sala (o app pede um passe novo se puder)
+        if (mute || deafen || !allowScreen) await Call("RemoveParticipant", RoomName(channelId), new { room = RoomName(channelId), identity = identity + NativeScreenSuffix }, quiet: true);
         return ok;
     }
 

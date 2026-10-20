@@ -11,6 +11,13 @@ internal static class Program
         // com argumentos especiais na instalação, atualização e desinstalação.
         VelopackApp.Build().Run();
 
+        // v6.44: laboratório da tela nativa num processo próprio (código nativo do LiveKit/FFmpeg fora do VYRON principal)
+        if (Environment.GetCommandLineArgs().Contains("--native-share"))
+        {
+            Environment.ExitCode = Vyron.NativeShare.NativeShareProcess.Run();
+            return;
+        }
+
         // v6.24: player da TV num processo próprio (o VYRON abre e conversa com ele pela entrada/saída padrão)
         if (Environment.GetCommandLineArgs().Contains("--tv-player"))
         {

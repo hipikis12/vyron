@@ -58,6 +58,8 @@ internal sealed class AppSettings
     // ── v3.9: aparência ────────────────────────────────────────
     /// <summary>Tema VYRON: red (padrão), blue, purple, cyan, green, gold.</summary>
     public string Theme { get; set; } = "red";
+    /// <summary>v6.44: último codificador escolhido no laboratório da tela nativa.</summary>
+    public string NativeLabEncoder { get; set; } = "";
     /// <summary>v6.1: visual Premium em uso (JSON do servidor; null = nenhum). Aplicado ao abrir o app.</summary>
     public string? PremiumTheme { get; set; }
 

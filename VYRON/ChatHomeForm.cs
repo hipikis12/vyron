@@ -101,6 +101,7 @@ public sealed partial class ChatHomeForm : Form
         _sidebar.Voice.DisconnectClicked += LeaveVoice;   // v6.14: saiu de propósito (não volta sozinho)
         _sidebar.Voice.PhoneCamClicked += OpenPhoneCam;   // v6.31
         _sidebar.Voice.ScreenCamClicked += OpenStudioQuick;   // v6.34
+        _sidebar.Voice.NativeLabClicked += OpenNativeLab;     // v6.44
         // v6.38: processador no limite durante a sala/chamada → avisa (a voz já está com prioridade maior)
         // v6.41: só uma mensagem curta no canto (some sozinha), sem janela com botões
         VoiceGuard.Overloaded += (pct, heavy, heavyPct) =>
@@ -643,7 +644,19 @@ public sealed partial class ChatHomeForm : Form
         try { (v as ICallSurface)?.Disconnect(); } catch { }
         if (_contentHost.Controls.Contains(v)) _contentHost.Controls.Remove(v);
         if (!v.IsDisposed) v.Dispose();
+        Vyron.NativeShare.NativeShareLabForm.StopForVoiceLeave();   // v6.44: a sala do LiveKit acabou (saiu ou mudou de modo)
         AfterVoiceClosed();
+    }
+
+    /// <summary>v6.44: laboratório da tela nativa — só nas salas do servidor próprio (LiveKit).</summary>
+    void OpenNativeLab()
+    {
+        if (_voice is not LiveRoomForm || _voiceChannel is not { Id: > 0 } ch)
+        {
+            ModernDialog.ShowInfo(this, "Laboratório: tela nativa", "O teste funciona nas salas de voz do servidor próprio do VYRON. Esta sala está no Tencent (modo vídeo) ou não é uma sala de servidor.");
+            return;
+        }
+        Vyron.NativeShare.NativeShareLabForm.Open(this, ch.Id, ch.Name);
     }
 
     void AfterVoiceClosed()

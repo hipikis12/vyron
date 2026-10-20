@@ -862,6 +862,8 @@ internal sealed class VoiceStatusPanel : Panel
     readonly IconButton _screenCam = new(ModernTheme.Glyph.Screen, "Transmitir tela + câmera no canto (câmera do PC ou do celular)") { GlyphSize = 13f, HoverColor = ModernTheme.Text, HoverBack = ModernTheme.Selected };   // v6.34
 
     public event Action? ReturnClicked, DisconnectClicked, PhoneCamClicked, ScreenCamClicked;
+    /// <summary>v6.44: botão direito na tela + câmera → "Laboratório: tela nativa (teste)".</summary>
+    public event Action? NativeLabClicked;
 
     public VoiceStatusPanel()
     {
@@ -871,6 +873,13 @@ internal sealed class VoiceStatusPanel : Panel
         Controls.AddRange(new Control[] { _signal, _status, _where, _screenCam, _phone, _hangup });
         _phone.Click += (_, _) => PhoneCamClicked?.Invoke();
         _screenCam.Click += (_, _) => ScreenCamClicked?.Invoke();
+        _screenCam.MouseUp += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Right || NativeLabClicked == null) return;
+            var m = ModernTheme.Menu(); m.MinimumSize = new Size(250, 0);
+            ModernTheme.Item(m, "Laboratório: tela nativa (teste)", (_, _) => NativeLabClicked?.Invoke());
+            m.Show(_screenCam, e.Location);
+        };
         _where.LinkClicked += (_, _) => ReturnClicked?.Invoke();
         _hangup.Click += (_, _) => DisconnectClicked?.Invoke();
         Resize += (_, _) => DoLayout(); DoLayout();

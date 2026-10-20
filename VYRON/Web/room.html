@@ -413,10 +413,13 @@ function paintAvatar(t, identity, name) {
 
 function removeTile(identity) { const t = tileOf(identity); if (t) t.remove(); }
 
+// v6.44: "u12_ana.tela" = tela nativa da Ana (laboratório). Não é uma pessoa: sem quadradinho de voz e fora da contagem.
+const isNativeScreen = id => /\.tela$/.test(id || "");
+
 function participantsChanged() {
   if (!room) return;
   const list = [];
-  for (const p of room.remoteParticipants.values()) list.push({ identity: p.identity, name: p.name || p.identity, muted: !p.isMicrophoneEnabled });
+  for (const p of room.remoteParticipants.values()) if (!isNativeScreen(p.identity)) list.push({ identity: p.identity, name: p.name || p.identity, muted: !p.isMicrophoneEnabled });
   post({ type: "participants", list });
   const n = list.length + 1;
   setStatus(connected ? (n === 1 ? "Só você na sala" : n + " pessoas na sala") : "Conectando...", connected ? "ok" : "warn");
@@ -1104,7 +1107,7 @@ async function connect(url, token) {
     publishDefaults: { dtx: true, red: true, forceStereo: false, audioPreset: { maxBitrate: 40000 } }
   });
   const E = LK.RoomEvent;
-  room.on(E.ParticipantConnected, p => { ensureTile(p.identity, p.name, p.metadata); refreshMuteIcon(p); participantsChanged(); })
+  room.on(E.ParticipantConnected, p => { if (isNativeScreen(p.identity)) return; ensureTile(p.identity, p.name, p.metadata); refreshMuteIcon(p); participantsChanged(); })
       .on(E.ParticipantDisconnected, p => { removeTile(p.identity); removeScreenTile(p.identity); watching.delete(p.identity); screenAudioTracks.delete(p.identity); const el = audioEls.get(p.identity); if (el) { el.remove(); audioEls.delete(p.identity); } participantsChanged(); })
       .on(E.TrackPublished, (pub, p) => { if (videoMode) onRemotePub(pub, p); })   // v5.10
       .on(E.TrackUnpublished, (pub, p) => {
@@ -1189,7 +1192,7 @@ async function connect(url, token) {
   ensureTile(me.identity, me.name, "");
   { const nm = tileOf(me.identity).querySelector(".nm"); nm.textContent = me.name + " (você)"; }
   for (const p of room.remoteParticipants.values()) {
-    ensureTile(p.identity, p.name, p.metadata); refreshMuteIcon(p);
+    if (!isNativeScreen(p.identity)) { ensureTile(p.identity, p.name, p.metadata); refreshMuteIcon(p); }
     if (videoMode) for (const pub of p.trackPublications.values()) onRemotePub(pub, p);   // v5.10
   }
   await publishMic();

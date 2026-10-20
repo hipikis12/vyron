@@ -118,7 +118,12 @@ public sealed class VoiceSync(LiveKitService livekit, IServiceProvider services,
             var roomName = LiveKitService.RoomName(ch);
             var parts = rooms.Contains(roomName) ? await livekit.ListParticipants(roomName) : new();
             var inAudio = new Dictionary<int, (string Identity, DateTimeOffset JoinedAt)>();
-            foreach (var p in parts) if (UserIdOf(p.Identity) is int u) inAudio[u] = p;
+            var natives = new List<(string Identity, DateTimeOffset JoinedAt)>();   // v6.44: tela nativa ("u12_ana.tela") não conta como voz
+            foreach (var p in parts)
+            {
+                if (UserIdOf(p.Identity) is not int u) continue;
+                if (LiveKitService.IsNativeScreen(p.Identity)) natives.Add(p); else inAudio[u] = p;
+            }
 
             // gente da lista da sala (uma vez por pessoa)
             var members = VoiceTracker.ConnectionsIn(ch)
@@ -165,6 +170,9 @@ public sealed class VoiceSync(LiveKitService livekit, IServiceProvider services,
             }
             else
             {
+                // v6.44: a sala foi para o Tencent — a tela nativa (que só existe no servidor próprio) sai
+                foreach (var p in natives)
+                    if (DateTimeOffset.UtcNow - p.JoinedAt >= Settle) await livekit.RemoveFrom(roomName, p.Identity);
                 // modo vídeo: ninguém deveria estar no áudio do servidor próprio
                 foreach (var (uid, p) in inAudio)
                 {

@@ -1,0 +1,21 @@
+<!-- v6.44: confere a ponte da tela nativa (VYRON/NativeShare) contra um servidor LiveKit de verdade, no Windows, na compilação do GitHub:
+     publica H.264 já codificado pelo livekit_ffi.dll e um segundo participante precisa receber e decodificar os quadros. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PlatformTarget>x64</PlatformTarget>
+    <RootNamespace>Vyron</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Google.Protobuf" Version="3.28.3" />
+    <PackageReference Include="Grpc.Tools" Version="2.67.0" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+    <Protobuf Include="..\..\VYRON\NativeShare\Protocol\*.proto" ProtoRoot="..\..\VYRON\NativeShare\Protocol" GrpcServices="None" Access="Internal" />
+    <Compile Include="..\..\VYRON\NativeShare\LiveKitFfi.cs" Link="LiveKitFfi.cs" />
+    <Compile Include="..\..\VYRON\NativeShare\NativeScreenPublisher.cs" Link="NativeScreenPublisher.cs" />
+    <Compile Include="..\..\VYRON\NativeShare\H264Stream.cs" Link="H264Stream.cs" />
+  </ItemGroup>
+</Project>
