@@ -99,6 +99,14 @@ try
             if (key) { idr++; if (forcedAt >= 0 && i >= forcedAt && keyAfterForce < 0) keyAfterForce = i - forcedAt; }
             mfFrames.Add(fixer2.Fix(new H264Stream.AccessUnit(all2[i], key)));
         }
+        if (onlyMf)
+        {
+            // amostra do vídeo para conferir fora do GitHub: 3 primeiros quadros e a imagem completa pedida (+2)
+            var pick = new List<int> { 0, 1, 2 };
+            if (forcedAt >= 0) for (int q = forcedAt; q < Math.Min(all2.Count, forcedAt + 6); q++) pick.Add(q);
+            foreach (var q in pick.Distinct().Where(q => q < all2.Count))
+                Console.WriteLine($"::notice title=MF quadro {q}::" + Convert.ToBase64String(all2[q]));
+        }
         Console.WriteLine($"::notice::codificador do Windows: {all2.Count} quadros, {idr} imagens completas, pulados {enc.Dropped}, taxa agora {enc.AppliedBitrate} bps, imagem completa pedida chegou em {keyAfterForce} quadro(s)");
         Check("codificador do Windows entregou ≥ 170 quadros", all2.Count >= 170);
         Check("o 1º quadro é imagem completa com SPS de 640×360", mfFrames.Count > 0 && mfFrames[0].Key && H264Stream.SizeOf(mfFrames[0].Data) == (640, 360));
