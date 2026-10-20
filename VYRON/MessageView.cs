@@ -171,6 +171,22 @@ internal sealed class MessageView : UserControl
         return _webDir = dir;
     }
 
+    /// <summary>
+    /// v6.42: troca a dica nativa do navegador (atributo title) por uma desenhada na própria página (Web/tips.js).
+    /// A nativa é uma janela do Windows por cima de tudo e podia ficar presa no canto da tela (com o seu nome de usuário,
+    /// por exemplo) — até dentro da transmissão de tela. Vai em todas as páginas que passam por Themed().
+    /// </summary>
+    internal static string WithTips(string html)
+    {
+        if (html.Contains("window.__vyTips", StringComparison.Ordinal)) return html;
+        var i = html.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
+        if (i < 0) return html;
+        using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("tips.js");
+        if (s == null) return html;
+        using var r = new StreamReader(s, Encoding.UTF8);
+        return html.Insert(i, "<script>\n" + r.ReadToEnd().Replace("</script", "<\\/script") + "\n</script>\n");
+    }
+
     /// <summary>v6.31: põe o módulo da câmera do celular (Web/phonecam.js) dentro da página (o CSP só aceita script embutido).</summary>
     internal static string WithPhoneCam(string html)
     {
@@ -190,6 +206,7 @@ internal sealed class MessageView : UserControl
     /// </summary>
     internal static string Themed(string html)
     {
+        html = WithTips(html);   // v6.42: dicas dentro da página (a nativa do navegador ficava presa no canto da tela)
         static string Hex(Color c) => $"#{c.R:x2}{c.G:x2}{c.B:x2}";
         var t = ModernTheme.Accent;
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)

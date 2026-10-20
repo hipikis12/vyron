@@ -1,0 +1,17 @@
+VYRON v6.42 — Correção: o nome de usuário preso no canto da tela
+
+O PROBLEMA
+- Com o VYRON aberto, às vezes aparecia uma caixinha branca com o seu nome de usuário (ex.: "charles") no canto de
+  cima da tela, por cima de outros programas (navegador, área de trabalho). Sumia só ao minimizar o VYRON.
+- Era a dica (tooltip) nativa do navegador interno do VYRON (WebView2) — por exemplo, a dica de uma reação no chat,
+  que mostra quem reagiu. Quando a página era escondida (trocar de canal, a sala virar miniatura) bem na hora em que a
+  dica ia aparecer, o WebView2 deixava a dica presa no canto (0,0) da tela. Ela é uma janela "sempre por cima", então
+  ficava sobre tudo — e aparecia até numa transmissão da tela inteira. Acontecia para qualquer pessoa.
+
+A CORREÇÃO
+- As páginas internas do app (chat, sala de voz, chamada, Estúdio) não usam mais a dica nativa: ao passar o mouse,
+  a dica é desenhada dentro da própria página. Ela nunca sai da janela do VYRON e some ao sair de cima, clicar,
+  rolar, trocar de janela ou esconder a página. Visual escuro, igual ao resto do app.
+
+VERSÕES
+- App para Windows 6.42.0 • servidor 6.42.0 • web 6.42.0-web.
