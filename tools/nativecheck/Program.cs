@@ -139,10 +139,10 @@ ffi.RoomEvent += ev =>
     if (ev.RoomHandle == subRoom && ev.MessageCase == RoomEvent.MessageOneofCase.TrackSubscribed)
     { fromIdentity = ev.TrackSubscribed.ParticipantIdentity; subscribed.TrySetResult(ev.TrackSubscribed.Track); }
 };
-int got = 0; var sizes = new HashSet<(uint, uint)>();
+int got = 0; var sizes = new HashSet<(uint, uint)>(); ulong stream1 = 0;
 ffi.VideoStreamEvent += ev =>
 {
-    if (ev.MessageCase != VideoStreamEvent.MessageOneofCase.FrameReceived) return;
+    if (ev.StreamHandle != stream1 || ev.MessageCase != VideoStreamEvent.MessageOneofCase.FrameReceived) return;
     var b = ev.FrameReceived.Buffer;
     Interlocked.Increment(ref got); lock (sizes) sizes.Add((b.Info.Width, b.Info.Height));
     ffi.Drop(b.Handle.Id);
@@ -166,7 +166,7 @@ Check("a tela foi publicada (H.264, pré-codificado, sem simulcast)", pub.Publis
 
 var track = await subscribed.Task.WaitAsync(TimeSpan.FromSeconds(15));
 Check("quem assiste recebeu a faixa de u2_teste.tela", fromIdentity == "u2_teste.tela");
-ffi.Request(new FfiRequest { NewVideoStream = new NewVideoStreamRequest { TrackHandle = track.Handle.Id, Type = VideoStreamType.VideoStreamNative, Format = VideoBufferType.I420, QueueSizeFrames = 0 } });
+stream1 = ffi.Request(new FfiRequest { NewVideoStream = new NewVideoStreamRequest { TrackHandle = track.Handle.Id, Type = VideoStreamType.VideoStreamNative, Format = VideoBufferType.I420, QueueSizeFrames = 0 } }).NewVideoStream.Stream.Handle.Id;
 
 int rejected = 0, keyReq = 0, rates = 0; ulong lastRate = 0;
 var clock = Stopwatch.StartNew();

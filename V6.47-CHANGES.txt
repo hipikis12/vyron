@@ -18,9 +18,15 @@ COMO FOI FEITO
   conferida nos cabeçalhos oficiais (mfobjects.idl, mftransform.idl, icodecapi.idl, codecapi.h).
 - NativeShare/MfH264Encoder.cs: codificador numa thread própria; trata o modo assíncrono (placa de vídeo) e o síncrono
   (software); taxa (CODECAPI_AVEncCommonMeanBitRate) e imagem completa (CODECAPI_AVEncVideoForceKeyFrame) no meio.
-- Teste automático (GitHub, sem placa): o mesmo código com o codificador do Windows por software, quando o Windows do
-  GitHub tem Media Foundation — confere quadros, troca de taxa no meio e imagem completa pedida; o vídeo dele vai para a
-  sala de teste e o assistente precisa decodificar.
+- Teste automático (GitHub, sem placa), com o codificador do Windows por software (o mesmo código, modo síncrono):
+  • abre, codifica 180 quadros, troca a taxa no meio (600 kbps) e manda a imagem completa pedida no mesmo quadro;
+  • AO VIVO numa sala do LiveKit seguindo os pedidos: quem entrou viu o vídeo em 1,2 s, 144 quadros decodificados,
+    só 4 pedidos de imagem completa (a etapa 1 tinha dezenas por segundo).
+- Descoberta nos testes: quem acaba de entrar só começa a mostrar o vídeo a partir da 3ª imagem completa depois de entrar
+  (a 1ª e a 2ª não servem). Com o FFmpeg (1 por segundo) isso dava ~3 s de tela preta; respondendo aos pedidos (no máximo
+  1 a cada 0,5 s), ~1 s.
+- Correção no teste: o Media Foundation devolve arrays como SAFEARRAY por padrão em interface COM — todos os arrays agora
+  são ponteiros simples (o teste pegou o erro antes de chegar ao app).
 
 LIMITES CONHECIDOS
 - Ainda há uma cópia da imagem para a memória (captura do FFmpeg → app). Pelos testes da "AMD com cópia" ela custa pouco
