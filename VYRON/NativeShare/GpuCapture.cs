@@ -11,6 +11,10 @@ namespace Vyron.NativeShare;
 ///  3) essa textura vai para o codificador do Windows (MfH264Encoder no modo Direct3D), sem cópia.
 /// Ritmo fixo (ex.: 60 quadros/s): se a tela não mudou, repete a última imagem (o codificador gasta quase nada com isso).
 /// Sem o cursor do mouse nesta etapa (o Desktop Duplication entrega o cursor à parte; desenhar fica para depois).
+/// v6.49: o tamanho que sai (Width×Height) fica FIXO o tempo todo; se o monitor muda de resolução (jogo entrando/saindo de
+/// tela cheia), o processador de vídeo encaixa a imagem nova nesse tamanho (com faixas pretas se a proporção mudar). Assim o
+/// codificador e quem assiste não precisam recomeçar. E quando o Windows tira a captura, só a captura é reaberta
+/// (OpenDuplication): a placa e o codificador continuam os mesmos.
 ///
 /// Interop: COM "cru" por ponteiros de função; os números de cada método seguem a ordem dos cabeçalhos oficiais
 /// (conferida com dxgi.idl, dxgi1_2.idl e d3d11.idl): ex. ID3D11DeviceContext::CopyResource = 47,
@@ -25,6 +29,7 @@ internal sealed unsafe class GpuCapture : IDisposable
     static readonly Guid IID_ID3D11VideoDevice = new("10ec4d5b-975a-4689-b9e4-d0aac30fe333");
     static readonly Guid IID_ID3D11VideoContext = new("61f21c45-3c0e-4a74-9cea-67100d9ad5e4");
     static readonly Guid IID_ID3D10Multithread = new("9b7e4e00-342c-4106-a19f-4f2704f689f0");
+    static readonly Guid IID_IDXGIDevice = new("54ec77fa-1377-44e6-8c32-88fd5f44c84c");
 
     const int DXGI_ERROR_NOT_FOUND = unchecked((int)0x887A0002), DXGI_ERROR_WAIT_TIMEOUT = unchecked((int)0x887A0027),
               DXGI_ERROR_ACCESS_LOST = unchecked((int)0x887A0026), E_ACCESSDENIED = unchecked((int)0x80070005);
@@ -48,6 +53,8 @@ internal sealed unsafe class GpuCapture : IDisposable
     }
 
     [DllImport("dxgi.dll")] static extern int CreateDXGIFactory1(in Guid riid, out IntPtr factory);
+    [DllImport("gdi32.dll")] static extern int D3DKMTSetProcessSchedulingPriorityClass(IntPtr process, int priorityClass);
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
     [DllImport("d3d11.dll")] static extern int D3D11CreateDevice(IntPtr adapter, int driverType, IntPtr software, uint flags, IntPtr levels, uint numLevels, uint sdkVersion, out IntPtr device, out int level, out IntPtr context);
 
     // ── COM por ponteiro ──
@@ -60,8 +67,14 @@ internal sealed unsafe class GpuCapture : IDisposable
     IntPtr _device, _context, _videoDevice, _videoContext, _output1, _dup, _desk, _vpEnum, _vp, _inView;
     readonly IntPtr[] _nv12 = new IntPtr[Ring], _outViews = new IntPtr[Ring];
     int _next;
+    /// <summary>Tamanho que sai (fixo desde a abertura).</summary>
     public int Width { get; private set; }
     public int Height { get; private set; }
+    /// <summary>Tamanho atual do monitor (pode mudar).</summary>
+    public int SourceWidth { get; private set; }
+    public int SourceHeight { get; private set; }
+    /// <summary>Resultado da prioridade da placa (para o registro).</summary>
+    public string GpuPriority { get; private set; } = "";
     public string AdapterName { get; private set; } = "";
     public uint VendorId { get; private set; }
     /// <summary>ID3D11Device (para o codificador usar a mesma placa).</summary>
@@ -113,6 +126,17 @@ internal sealed unsafe class GpuCapture : IDisposable
                 ((delegate* unmanaged[Stdcall]<IntPtr, int, int>)Vt(mt)[5])(mt, 1);   // SetMultithreadProtected(TRUE): o codificador usa a mesma placa
                 Rel(ref mt);
             }
+            // v6.49: prioridade da placa — com um jogo usando a placa a 100%, o nosso pouco trabalho (cópia + conversão)
+            // esperava na fila atrás do jogo. "Alta" (não "tempo real", que pede administrador). Se o Windows recusar, segue normal.
+            int st = -1, st2 = -1;
+            try { st = D3DKMTSetProcessSchedulingPriorityClass(GetCurrentProcess(), 4 /* HIGH */); } catch { }
+            if (QI(_device, IID_IDXGIDevice, out var dx) >= 0)
+            {
+                st2 = ((delegate* unmanaged[Stdcall]<IntPtr, int, int>)Vt(dx)[10])(dx, 7);   // IDXGIDevice::SetGPUThreadPriority(7)
+                Rel(ref dx);
+            }
+            GpuPriority = $"processo na placa: {(st == 0 ? "alta" : $"normal (0x{st:X8})")}, fila da placa: {(st2 >= 0 ? "+7" : $"normal (0x{st2:X8})")}";
+            T("prioridade: " + GpuPriority);
             Check(QI(_device, IID_ID3D11VideoDevice, out _videoDevice), "ID3D11VideoDevice");
             Check(QI(_context, IID_ID3D11VideoContext, out _videoContext), "ID3D11VideoContext");
             Check(QI(output, IID_IDXGIOutput1, out _output1), "IDXGIOutput1");
@@ -132,19 +156,16 @@ internal sealed unsafe class GpuCapture : IDisposable
         ((delegate* unmanaged[Stdcall]<IntPtr, uint*, void>)Vt(_dup)[7])(_dup, d);
         int w = (int)d[0] & ~1, h = (int)d[1] & ~1;   // NV12 precisa de largura/altura pares
         T($"Desktop Duplication {d[0]}×{d[1]} (formato 0x{d[4]:X}, rotação {d[7]})");
-        if (w != Width || h != Height || _vp == IntPtr.Zero) Resize(w, h);
+        if (Width == 0) CreateRing(w, h);                       // 1ª vez: o tamanho que sai = o do monitor agora
+        if (w != SourceWidth || h != SourceHeight || _vp == IntPtr.Zero) CreateSource(w, h);
     }
 
-    void Resize(int w, int h)
+    /// <summary>Texturas NV12 que vão para o codificador (tamanho fixo).</summary>
+    void CreateRing(int w, int h)
     {
-        FreeSurfaces();
         Width = w; Height = h;
-        // nossa cópia da tela (BGRA) e as texturas NV12 em giro
-        var bd = new Texture2DDesc { Width = (uint)w, Height = (uint)h, MipLevels = 1, ArraySize = 1, Format = FMT_BGRA, SampleCount = 1, BindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE };
-        IntPtr t;
-        Check(((delegate* unmanaged[Stdcall]<IntPtr, Texture2DDesc*, IntPtr, IntPtr*, int>)Vt(_device)[5])(_device, &bd, IntPtr.Zero, &t), "CreateTexture2D (BGRA)");
-        _desk = t;
         uint nvBind = BIND_RENDER_TARGET | BIND_VIDEO_ENCODER;
+        IntPtr t;
         for (int i = 0; i < Ring; i++)
         {
             var nd = new Texture2DDesc { Width = (uint)w, Height = (uint)h, MipLevels = 1, ArraySize = 1, Format = FMT_NV12, SampleCount = 1, BindFlags = nvBind };
@@ -153,9 +174,20 @@ internal sealed unsafe class GpuCapture : IDisposable
             Check(hr, "CreateTexture2D (NV12)");
             _nv12[i] = t;
         }
-        T($"texturas {w}×{h} ok (NV12 bind 0x{nvBind:X})");
-        // processador de vídeo BGRA → NV12
-        var cd = new VpContentDesc { InputFrameFormat = 0, InNum = 60, InDen = 1, InputWidth = (uint)w, InputHeight = (uint)h, OutNum = 60, OutDen = 1, OutputWidth = (uint)w, OutputHeight = (uint)h, Usage = 1 /* OPTIMAL_SPEED */ };
+        T($"texturas NV12 {w}×{h} ok (bind 0x{nvBind:X})");
+    }
+
+    /// <summary>Nossa cópia do monitor (BGRA, no tamanho atual dele) e o processador de vídeo que encaixa no tamanho fixo.</summary>
+    void CreateSource(int w, int h)
+    {
+        FreeSource();
+        SourceWidth = w; SourceHeight = h;
+        var bd = new Texture2DDesc { Width = (uint)w, Height = (uint)h, MipLevels = 1, ArraySize = 1, Format = FMT_BGRA, SampleCount = 1, BindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE };
+        IntPtr t;
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, Texture2DDesc*, IntPtr, IntPtr*, int>)Vt(_device)[5])(_device, &bd, IntPtr.Zero, &t), "CreateTexture2D (BGRA)");
+        _desk = t;
+        // processador de vídeo BGRA (tamanho do monitor) → NV12 (tamanho fixo)
+        var cd = new VpContentDesc { InputFrameFormat = 0, InNum = 60, InDen = 1, InputWidth = (uint)w, InputHeight = (uint)h, OutNum = 60, OutDen = 1, OutputWidth = (uint)Width, OutputHeight = (uint)Height, Usage = 1 /* OPTIMAL_SPEED */ };
         IntPtr en, vp;
         Check(((delegate* unmanaged[Stdcall]<IntPtr, VpContentDesc*, IntPtr*, int>)Vt(_videoDevice)[10])(_videoDevice, &cd, &en), "CreateVideoProcessorEnumerator");
         _vpEnum = en;
@@ -177,7 +209,20 @@ internal sealed unsafe class GpuCapture : IDisposable
         ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint*, void>)Vt(_videoContext)[15])(_videoContext, _vp, &outCs);            // SetOutputColorSpace
         ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, uint, void>)Vt(_videoContext)[27])(_videoContext, _vp, 0, 0);        // SetStreamFrameFormat(PROGRESSIVE)
         ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, int, void>)Vt(_videoContext)[37])(_videoContext, _vp, 0, 0);         // SetStreamAutoProcessingMode(FALSE)
-        T("processador de vídeo ok");
+        // v6.49: encaixe mantendo a proporção (faixas pretas em volta quando a proporção é diferente)
+        int dw = Width, dh = (int)((long)Width * h / w);
+        if (dh > Height) { dh = Height; dw = (int)((long)Height * w / h); }
+        dw &= ~1; dh &= ~1;
+        int dx = ((Width - dw) / 2) & ~1, dy = ((Height - dh) / 2) & ~1;
+        int* src = stackalloc int[4] { 0, 0, w, h };
+        int* dst = stackalloc int[4] { dx, dy, dx + dw, dy + dh };
+        int* all = stackalloc int[4] { 0, 0, Width, Height };
+        float* black = stackalloc float[4] { 0f, 0f, 0f, 1f };   // RGBA
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, int, int*, void>)Vt(_videoContext)[30])(_videoContext, _vp, 0, 1, src);   // SetStreamSourceRect
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, int, int*, void>)Vt(_videoContext)[31])(_videoContext, _vp, 0, 1, dst);   // SetStreamDestRect
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int, int*, void>)Vt(_videoContext)[13])(_videoContext, _vp, 1, all);            // SetOutputTargetRect
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int, float*, void>)Vt(_videoContext)[14])(_videoContext, _vp, 0, black);        // SetOutputBackgroundColor (RGB)
+        T($"processador de vídeo ok: {w}×{h} → {Width}×{Height} (área {dw}×{dh} em {dx},{dy})");
     }
 
     /// <summary>
@@ -211,12 +256,14 @@ internal sealed unsafe class GpuCapture : IDisposable
                     // a imagem do Windows só vale até ReleaseFrame: copia para a nossa (na placa)
                     var td = default(Texture2DDesc);
                     ((delegate* unmanaged[Stdcall]<IntPtr, Texture2DDesc*, void>)Vt(tex)[10])(tex, &td);   // ID3D11Texture2D::GetDesc
-                    if ((int)td.Width >= Width && (int)td.Height >= Height)
+                    // a resolução mudou sem o Windows tirar a captura → refaz só a nossa cópia e o encaixe
+                    if (((int)td.Width & ~1) != SourceWidth || ((int)td.Height & ~1) != SourceHeight) { T($"monitor mudou para {td.Width}×{td.Height}"); CreateSource((int)td.Width & ~1, (int)td.Height & ~1); }
+                    if ((int)td.Width >= SourceWidth && (int)td.Height >= SourceHeight)
                     {
-                        if (td.Width == Width && td.Height == Height) ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, void>)Vt(_context)[47])(_context, _desk, tex);   // CopyResource
+                        if (td.Width == SourceWidth && td.Height == SourceHeight) ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, void>)Vt(_context)[47])(_context, _desk, tex);   // CopyResource
                         else
                         {
-                            uint* box = stackalloc uint[6] { 0, 0, 0, (uint)Width, (uint)Height, 1 };
+                            uint* box = stackalloc uint[6] { 0, 0, 0, (uint)SourceWidth, (uint)SourceHeight, 1 };
                             ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, uint, uint, uint, IntPtr, uint, uint*, void>)Vt(_context)[46])(_context, _desk, 0, 0, 0, 0, tex, 0, box);   // CopySubresourceRegion
                         }
                         NewFrames++;
@@ -249,16 +296,17 @@ internal sealed unsafe class GpuCapture : IDisposable
     public static bool IsAccessLost(Exception ex) => ex is COMException c && c.HResult == DXGI_ERROR_ACCESS_LOST;
     public static bool IsAccessDenied(Exception ex) => ex is COMException c && (c.HResult == E_ACCESSDENIED || c.HResult == unchecked((int)0x887A0022) /* DXGI_ERROR_NOT_CURRENTLY_AVAILABLE */);
 
-    void FreeSurfaces()
+    void FreeSource()
     {
-        for (int i = 0; i < Ring; i++) { Rel(ref _outViews[i]); Rel(ref _nv12[i]); }
+        for (int i = 0; i < Ring; i++) Rel(ref _outViews[i]);
         Rel(ref _inView); Rel(ref _vp); Rel(ref _vpEnum); Rel(ref _desk);
     }
 
     public void Dispose()
     {
         Rel(ref _dup);
-        FreeSurfaces();
+        FreeSource();
+        for (int i = 0; i < Ring; i++) Rel(ref _nv12[i]);
         Rel(ref _output1); Rel(ref _videoContext); Rel(ref _videoDevice); Rel(ref _context); Rel(ref _device);
     }
 }

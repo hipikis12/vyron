@@ -1,0 +1,34 @@
+VYRON 6.49 — Laboratório da tela nativa: correções do "direto na placa" (testes da v6.48)
+=========================================================================================
+
+O que os testes da v6.48 mostraram
+----------------------------------
+• AMD: agora a taxa segue a rede (5,7 Mbps saindo para 5,6 pedidos) e 60 quadros/s com ~0,3% do processador.
+• NVIDIA: o processo fechou sozinho (erro 0xC0000005) ao reabrir depois que o Windows tirou a captura, e saíram só
+  ~16 quadros/s (o codificador recusava ~42 quadros/s).
+• No começo, quem assistia esperava até ~10 s pela primeira imagem completa.
+• Jogo mudando de resolução (1920×1080 ↔ 1280×1024 / 1024×768) fazia reabrir tudo, várias vezes.
+
+Correções
+---------
+• Tamanho fixo: o que sai fica sempre no tamanho do começo. Se o monitor muda de resolução, a placa encaixa a imagem
+  nova nesse tamanho (faixas pretas se a proporção mudar). Quem assiste não recomeça e o codificador não é refeito.
+• Quando o Windows tira a captura, reabre SÓ a captura (a placa e o codificador continuam). Era nesse "refazer tudo"
+  que a NVIDIA fechava sozinha. Se o Windows bloquear (tela de administrador), tenta de novo a cada 1 s por até 1 min.
+• Fechamento seguro: a placa só é solta depois que o codificador terminou de verdade; o registro mostra o tempo.
+• Ritmo dos quadros: a espera agora é feita fora da placa (antes a espera segurava a placa e o codificador ficava
+  parado esperando — provável causa dos ~16 quadros/s na NVIDIA). Relógio de 1 ms no processo da tela nativa.
+• Prioridade na placa de vídeo "alta" para o processo da tela nativa (com jogo usando a placa a 100%, a nossa cópia e
+  conversão esperavam atrás do jogo). Se o Windows recusar, segue normal — o registro mostra o resultado.
+• Pedido de imagem completa que chega antes de 0,5 s da anterior agora fica guardado e é atendido logo depois
+  (antes era esquecido: era isso que deixava quem acabou de entrar esperando a imagem de segurança dos 10 s).
+• Estatísticas novas (direto na placa): quadros entregues ao codificador por segundo e tempo da conversão.
+
+Como testar
+-----------
+1. "Windows direto na placa", 60 fps, 8 Mbps, nos dois PCs (NVIDIA e AMD).
+2. No registro: linha "prioridade ..." na abertura; com o jogo trocando de resolução deve aparecer
+   "Captura reaberta: monitor em ..., encaixado em ..." (sem "Abrindo a captura e o codificador" de novo).
+3. Comparar "entregues ao codificador" com os quadros/s que saem: se entregues = 60 e saem menos, o limite é o
+   codificador; se entregues < 60, é a captura/placa.
+4. Dizer o que estava rodando em cada teste (jogo? qual? teste de processador?).

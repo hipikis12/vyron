@@ -514,6 +514,8 @@ internal sealed class MfH264Encoder : IDisposable
         {
             try { _mft.ProcessMessage(MfApi.MsgEndOfStream, UIntPtr.Zero); } catch { }
             try { _mft.ProcessMessage(MfApi.MsgEndStreaming, UIntPtr.Zero); } catch { }
+            // v6.49: solta a placa só depois de parar (antes soltava com quadros ainda dentro do codificador)
+            if (_dxgiManager != IntPtr.Zero) { try { _mft.ProcessMessage(MfApi.MsgSetD3DManager, UIntPtr.Zero); } catch { } }
             try { Marshal.ReleaseComObject(_mft); } catch { }
         }
         _mft = null; _codec = null; _events = null;
@@ -521,18 +523,25 @@ internal sealed class MfH264Encoder : IDisposable
 
     void Close()
     {
-        if (_mft != null && _dxgiManager != IntPtr.Zero) { try { _mft.ProcessMessage(MfApi.MsgSetD3DManager, UIntPtr.Zero); } catch { } }
+        var t0 = Environment.TickCount64;
         CloseTransform();
         if (_dxgiManager != IntPtr.Zero) { Marshal.Release(_dxgiManager); _dxgiManager = IntPtr.Zero; }
         lock (_gate) { while (_queue.Count > 0) Discard(_queue.Dequeue()); }
         if (_activate != null) { try { _activate.ShutdownObject(); } catch { } try { Marshal.ReleaseComObject(_activate); } catch { } _activate = null; }
+        T($"fechado em {Environment.TickCount64 - t0} ms");
     }
 
+    /// <summary>v6.49: false = a thread do codificador não terminou a tempo (então a placa NÃO pode ser fechada: ele ainda a usa).</summary>
+    public bool Exited { get; private set; }
+
+    int _disposed;
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _stop = true; _signal.Set();
-        if (!_thread.Join(3000)) { /* o codificador travou: o processo vai fechar logo */ }
-        else if (_d3dDevice != IntPtr.Zero) Marshal.Release(_d3dDevice);
+        if (!_thread.Join(5000)) { T("a thread não terminou em 5 s"); return; }   // travou: não solta nada que ela ainda use
+        Exited = true;
+        if (_d3dDevice != IntPtr.Zero) Marshal.Release(_d3dDevice);
         _ready.Dispose();
     }
 }

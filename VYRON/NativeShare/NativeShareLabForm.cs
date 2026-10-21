@@ -250,7 +250,7 @@ internal sealed class NativeShareLabForm : ModernModal
                     $"O LiveKit pede: {(target is double t ? $"{t:0.0#} Mbps" : "—")}{((double?)n["targetFps"] is double tf ? $" a {tf:0} quadros/s" : "")}" +
                     ((double?)n["encMbps"] is double em ? $" • codificador em {em:0.0#} Mbps" : "") + ((long?)n["dropped"] is long dr && dr > 0 ? $" • {dr} quadros pulados" : "") + "\n" +
                     $"Quadros enviados {(long?)n["frames"]} • recusados {(long?)n["rejected"]} • quadros-chave {(long?)n["keys"]} (pedidos: {(long?)n["keyReq"]}{((long?)n["safetyKeys"] is long sk && sk > 0 ? $", segurança: {sk}" : "")})\n" +
-                    ((string?)n["encoder"] == "mf-gpu" ? $"Processador: {(double?)n["cpuSelf"]:0.#}% (captura e envio, do total do PC — sem FFmpeg)" : $"Processador: FFmpeg {(double?)n["cpuFfmpeg"]:0.#}% • envio {(double?)n["cpuSelf"]:0.#}% (do total do PC)");
+                    ((string?)n["encoder"] == "mf-gpu" ? $"Processador: {(double?)n["cpuSelf"]:0.#}% (sem FFmpeg) • entregues ao codificador {(double?)n["inFps"]:0.#}/s • conversão {(double?)n["convMs"]:0.##} ms" : $"Processador: FFmpeg {(double?)n["cpuFfmpeg"]:0.#}% • envio {(double?)n["cpuSelf"]:0.#}% (do total do PC)");
                 _stats.Text = txt;
                 _statLines.Add($"{(DateTime.Now - _startedAt).TotalSeconds:0} s | {n.ToJsonString()}");
                 if (_statLines.Count > 20000) _statLines.RemoveRange(0, 5000);

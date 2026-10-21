@@ -116,6 +116,7 @@ internal static class NativeShareProcess
         public TimeSpan LastStats, LastKeyAt, LastKeyWarn, LastSafetyKey;
         public TimeSpan? KeyPendingSince;   // v6.48: há um pedido de imagem completa ainda sem resposta desde...
         public long SafetyKeys;
+        public long Submitted, SubmittedWin, ConvertTicksWin;   // v6.49: quadros entregues ao codificador (direto na placa) e tempo da conversão
         public int EncoderBitrate;     // o que o codificador do Windows está usando agora (bits/s)
         public string Enc = "";
         public MfH264Encoder? Mf;
@@ -148,6 +149,8 @@ internal static class NativeShareProcess
             double ffCpu = 0, myCpu = 0;
             try { if (ffmpegProc != null) { ffmpegProc.Refresh(); var c = ffmpegProc.TotalProcessorTime; ffCpu = (c - ffCpu0).TotalSeconds / secs / Environment.ProcessorCount * 100; ffCpu0 = c; } } catch { }
             try { me.Refresh(); var c = me.TotalProcessorTime; myCpu = (c - myCpu0).TotalSeconds / secs / Environment.ProcessorCount * 100; myCpu0 = c; } catch { }
+            long subWin = Interlocked.Exchange(ref SubmittedWin, 0), convWin = Interlocked.Exchange(ref ConvertTicksWin, 0);
+            bool gpu = Enc == "mf-gpu";
             lock (Gate)
             {
                 Send(new
@@ -156,6 +159,8 @@ internal static class NativeShareProcess
                     frames = Frames, rejected = Rejected, keys = Keys, keyReq = KeyReq,
                     targetMbps = TargetBps is ulong t ? Math.Round(t / 1e6, 2) : (double?)null, targetFps = TargetFps,
                     encMbps = Mf != null ? Math.Round(EncoderBitrate / 1e6, 2) : (double?)null, dropped = Mf != null ? Mf.Dropped : (long?)null, safetyKeys = SafetyKeys,
+                    inFps = gpu ? Math.Round(subWin / secs, 1) : (double?)null,
+                    convMs = gpu ? Math.Round(TimeSpan.FromTicks(convWin).TotalMilliseconds / Math.Max(1, subWin), 2) : (double?)null,
                     cpuFfmpeg = Math.Round(ffCpu, 1), cpuSelf = Math.Round(myCpu, 1), encoder = Enc
                 });
                 FramesWin = 0; BytesWin = 0;
@@ -499,10 +504,11 @@ internal static class NativeShareProcess
         var thread = new Thread(() =>
         {
             string? why = null;
+            TimeBeginPeriod(1);   // espera com precisão de 1 ms (o normal do Windows é ~15 ms)
             try
             {
                 cap = new GpuCapture(monitor);
-                LogLine($"Captura pela placa: {cap.AdapterName} (fabricante 0x{cap.VendorId:X4}), {cap.Width}×{cap.Height}");
+                LogLine($"Captura pela placa: {cap.AdapterName} (fabricante 0x{cap.VendorId:X4}), {cap.Width}×{cap.Height} • prioridade {cap.GpuPriority}");
                 int start = s.EncoderBitrate > 0 ? s.EncoderBitrate : s.Kbps * 1000;
                 mf = new MfH264Encoder(cap.Width, cap.Height, s.Fps, start, hardware: true, d3dDevice: cap.Device);
                 var err = mf.WaitReady(TimeSpan.FromSeconds(15));
@@ -512,18 +518,44 @@ internal static class NativeShareProcess
 
                 var interval = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / s.Fps);
                 var due = s.Clock.Elapsed;
+                var reopens = new Queue<TimeSpan>();
                 while (!quit.IsSet && ReferenceEquals(s.Mf, mf))
                 {
-                    var remain = due - s.Clock.Elapsed;
-                    if (remain > TimeSpan.Zero)
+                    try
                     {
-                        cap.Grab((int)Math.Ceiling(remain.TotalMilliseconds));   // espera imagem nova até a hora do próximo quadro
-                        if (s.Clock.Elapsed < due) continue;
+                        // v6.49: espera a hora do quadro FORA da placa e só então pega a imagem mais recente (sem esperar).
+                        // Antes a espera era dentro do AcquireNextFrame, que segura a placa — o codificador (que usa a
+                        // mesma placa) ficava esperando e na NVIDIA saíam só ~16 quadros/s.
+                        var remain = due - s.Clock.Elapsed;
+                        if (remain > TimeSpan.Zero)
+                        {
+                            int ms = (int)remain.TotalMilliseconds;
+                            if (ms >= 2) { if (quit.Wait(ms - 1)) break; } else Thread.Yield();
+                            continue;
+                        }
+                        cap.Grab(0);
+                        due += interval;
+                        if (s.Clock.Elapsed - due > interval * 2) due = s.Clock.Elapsed + interval;   // atrasou: não manda rajada
+                        long c0 = Stopwatch.GetTimestamp();
+                        var tex = cap.ConvertFrame();
+                        Interlocked.Add(ref s.ConvertTicksWin, (long)((Stopwatch.GetTimestamp() - c0) * (double)TimeSpan.TicksPerSecond / Stopwatch.Frequency));
+                        mf.EncodeTexture(tex, s.Clock.Elapsed.Ticks);   // a referência da textura passa para o codificador
+                        Interlocked.Increment(ref s.Submitted); Interlocked.Increment(ref s.SubmittedWin);
                     }
-                    else cap.Grab(0);
-                    due += interval;
-                    if (s.Clock.Elapsed - due > interval * 2) due = s.Clock.Elapsed + interval;   // atrasou: não manda rajada
-                    mf.EncodeTexture(cap.ConvertFrame(), s.Clock.Elapsed.Ticks);   // a referência da textura passa para o codificador
+                    catch (Exception ex) when (GpuCapture.IsAccessLost(ex) || GpuCapture.IsAccessDenied(ex))
+                    {
+                        // v6.49: o Windows tirou a captura (mudança de resolução, jogo em tela cheia, tela de administrador):
+                        // reabre SÓ a captura — a placa e o codificador continuam, e quem assiste não precisa recomeçar
+                        var now = s.Clock.Elapsed;
+                        while (reopens.Count > 0 && now - reopens.Peek() > TimeSpan.FromMinutes(1)) reopens.Dequeue();
+                        if (reopens.Count >= 30) { why = "A captura caiu 30 vezes em 1 minuto."; break; }
+                        reopens.Enqueue(now);
+                        LogLine("O Windows tirou a captura (" + ex.Message + ") — reabrindo só a captura…");
+                        if (!ReopenCapture(cap, quit)) break;
+                        LogLine($"Captura reaberta: monitor em {cap.SourceWidth}×{cap.SourceHeight}" + (cap.SourceWidth != cap.Width || cap.SourceHeight != cap.Height ? $", encaixado em {cap.Width}×{cap.Height}" : ""));
+                        mf.ForceKeyframe();
+                        due = s.Clock.Elapsed;
+                    }
                 }
             }
             catch (Exception ex)
@@ -533,7 +565,7 @@ internal static class NativeShareProcess
                     : "Captura pela placa: " + ex.Message;
                 opened.TrySetResult((0, 0));
             }
-            finally { finished.TrySetResult(why); }
+            finally { TimeEndPeriod(1); finished.TrySetResult(why); }
         }) { IsBackground = true, Name = "tela-placa", Priority = ThreadPriority.AboveNormal };
         thread.Start();
 
@@ -580,12 +612,34 @@ internal static class NativeShareProcess
         {
             quit.Set();
             if (ReferenceEquals(s.Mf, mf)) s.Mf = null;
-            thread.Join(5000);
+            bool capDone = thread.Join(5000);
+            var sw = Stopwatch.StartNew();
             mf?.Dispose();      // antes da captura: o codificador usa a mesma placa
+            bool encDone = mf == null || mf.Exited;
+            LogLine($"Codificador fechado em {sw.ElapsedMilliseconds} ms" + (encDone ? "" : " — NÃO terminou: a placa fica aberta (fecha junto com o processo)"));
             if (cap != null) LogLine($"Captura pela placa: {cap.NewFrames} imagens novas do monitor nesta abertura.");
-            cap?.Dispose();
+            if (capDone && encDone) { sw.Restart(); cap?.Dispose(); LogLine($"Placa fechada em {sw.ElapsedMilliseconds} ms"); }
         }
         return Interlocked.Read(ref s.Frames) - framesBefore;
+    }
+
+    [System.Runtime.InteropServices.DllImport("winmm.dll", EntryPoint = "timeBeginPeriod")] static extern uint TimeBeginPeriod(uint ms);
+    [System.Runtime.InteropServices.DllImport("winmm.dll", EntryPoint = "timeEndPeriod")] static extern uint TimeEndPeriod(uint ms);
+
+    /// <summary>Reabre o Desktop Duplication (a cada 1 s enquanto o Windows bloquear, por até 1 minuto).</summary>
+    static bool ReopenCapture(GpuCapture cap, ManualResetEventSlim quit)
+    {
+        for (int i = 0; i < 60; i++)
+        {
+            try { cap.OpenDuplication(); return true; }
+            catch (Exception ex) when (GpuCapture.IsAccessLost(ex) || GpuCapture.IsAccessDenied(ex))
+            {
+                if (i == 0) Warn("O Windows bloqueou a captura por enquanto (tela de permissão ou de administrador aberta?) — tentando de novo a cada 1 s…");
+            }
+            if (quit.Wait(i == 0 ? 200 : 1000)) return false;
+        }
+        Warn("A captura ficou bloqueada pelo Windows por mais de 1 minuto.");
+        return false;
     }
 
     /// <summary>A thread de captura espera o laço principal ligar o codificador e publicar antes de mandar quadros.</summary>

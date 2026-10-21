@@ -2,7 +2,7 @@ namespace Vyron.NativeShare;
 
 /// <summary>
 /// v6.47 — Faz o codificador seguir o LiveKit:
-///  • imagem completa quando alguém pede (no máximo 1 a cada 0,5 s). Importante: nos testes com o LiveKit, quem acabou
+///  • imagem completa quando alguém pede (no máximo 1 a cada 0,5 s; pedido no meio do intervalo fica guardado). Importante: nos testes com o LiveKit, quem acabou
 ///    de entrar só começa a mostrar o vídeo a partir da 3ª imagem completa depois de entrar — por isso responder rápido
 ///    aos pedidos faz a tela aparecer em ~1 s, em vez de esperar o intervalo fixo;
 ///  • taxa = 95% do que a rede aguenta (no mínimo 0,3 Mbps, no máximo a taxa escolhida). Queda grande muda na hora;
@@ -13,6 +13,8 @@ internal sealed class EncoderFollower
 {
     readonly int _maxBps;
     TimeSpan _lastKey = TimeSpan.FromSeconds(-10), _lastRate = TimeSpan.FromSeconds(-10);
+    bool _deferred;   // v6.49: pedido que chegou antes dos 0,5 s — atende assim que der (antes era esquecido e quem acabou
+                      // de entrar ficava até 10 s sem imagem, esperando a imagem completa de segurança)
 
     public EncoderFollower(int maxBps, int startBps) { _maxBps = maxBps; Bitrate = Math.Min(startBps, maxBps); }
 
@@ -22,7 +24,8 @@ internal sealed class EncoderFollower
 
     public void OnFeedback(NativeScreenPublisher.Feedback fb, ulong? latestTarget, TimeSpan now, Action forceKey, Action<int> setBitrate)
     {
-        if (fb.KeyframeRequested && now - _lastKey >= TimeSpan.FromMilliseconds(500)) { _lastKey = now; KeysForced++; forceKey(); }
+        if (fb.KeyframeRequested) _deferred = true;
+        if (_deferred && now - _lastKey >= TimeSpan.FromMilliseconds(500)) { _deferred = false; _lastKey = now; KeysForced++; forceKey(); }
         if (latestTarget is not ulong target) return;
         int want = (int)Math.Clamp((long)(target * 0.95), 300_000L, _maxBps);
         int cur = Bitrate;
