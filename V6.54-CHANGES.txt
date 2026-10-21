@@ -1,0 +1,28 @@
+VYRON 6.54 — Tela nativa: qualidade automática para PCs fracos (não travar, mesmo com menos quadros)
+
+Resultado da v6.53 (NVIDIA, Delta Force)
+---------------------------------------
+• Pedidos de imagem completa caíram de ~21 para ~5 por segundo (o ritmo lento entrou 265 vezes).
+• Os pedidos aparecem exatamente quando o codificador começa a pular quadros (placa disputada com o jogo); com o
+  codificador folgado, quase nenhum. Ou seja: quando o PC não aguenta 60 quadros/s, a transmissão engasga.
+
+Novo: qualidade automática (padrão)
+-----------------------------------
+• Se o PC não aguenta (placa ou processador fraco, ou ocupado com jogo), baixa os quadros por segundo até a
+  transmissão ficar lisa; quando sobra folga por um tempo, tenta subir de novo.
+  - Placa de vídeo: 60 → 45 → 30 → 20 → 15 quadros/s.
+  - Processador (sem placa): 30 → 20 → 15 → 10 quadros/s (imagem até 1280 de largura).
+• A resolução não muda — quem assiste não precisa recomeçar. Com menos quadros, cada quadro recebe mais bits
+  (imagem mais nítida com o mesmo tanto de internet).
+• Baixa quando, em 3 de 5 segundos: o codificador pulou quadros, a captura atrasou, saíram poucos quadros ou quem
+  assiste está perdendo quadros. Sobe depois de 30 s sem nenhum problema (e espera mais a cada vez que precisou
+  baixar, para não ficar subindo e descendo).
+• O registro mostra cada troca e o motivo ("Qualidade automática: baixando para 30 quadros/s (...)").
+• Opção "Qualidade: Fixa" no laboratório para comparar.
+• Teste automático novo da lógica (desce, para no mínimo, sobe de novo, não fica oscilando).
+
+Como testar
+-----------
+1. NVIDIA com o Delta Force (padrão): ver em quantos quadros/s ela estabiliza e se os pedidos somem.
+2. "Sem placa de vídeo" com o Delta Force aberto (antes ~13 quadros/s com travadas).
+3. Uma AMD com o CS2: deve ficar em 60 sem baixar.

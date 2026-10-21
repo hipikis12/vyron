@@ -57,6 +57,30 @@ for (int trial = 0; trial < 5; trial++)
 var whole = new H264Stream();
 var frames = whole.Feed(data); frames.AddRange(whole.Flush());
 
+// ── 1a) v6.54: qualidade automática (só a lógica, com relógio simulado)
+{
+    var g = new QualityGovernor(QualityGovernor.GpuLadder, 60);
+    int? Tick(int sec, bool bad) => g.Tick(TimeSpan.FromSeconds(sec), bad ? 40 : 60, 60, bad ? 10 : 0, false);
+    int t = 0, changes = 0;
+    for (; t < 20; t++) if (Tick(t, false) != null) changes++;
+    Check("qualidade: PC folgado fica em 60 quadros/s", changes == 0 && g.Fps == 60);
+    int? r = null; for (int i = 0; i < 3; i++) r = Tick(t++, true);
+    Check("qualidade: 3 segundos ruins → desce para 45", r == 45 && g.Fps == 45);
+    for (int i = 0; i < 60; i++) Tick(t++, true);
+    Check("qualidade: continua ruim → desce até 15 e para", g.Fps == 15);
+    var g2 = new QualityGovernor(QualityGovernor.GpuLadder, 60);
+    int t2 = 0; for (int i = 0; i < 3; i++) g2.Tick(TimeSpan.FromSeconds(t2++), 30, 60, 10, false);
+    int? up = null; int upAt = -1;
+    for (int i = 0; i < 200 && up == null; i++) { up = g2.Tick(TimeSpan.FromSeconds(t2), 45, 45, 0, false); if (up != null) upAt = t2; t2++; }
+    Check($"qualidade: depois de folga sobe de novo para 60 (em {upAt} s)", up == 60 && upAt >= 60);
+    var g3 = new QualityGovernor(QualityGovernor.GpuLadder, 30);
+    Check("qualidade: escolheu 30 → começa e nunca passa de 30", g3.Fps == 30 && g3.TopFps == 30);
+    var g4 = new QualityGovernor(QualityGovernor.GpuLadder, 60); int t4 = 0, flips = 0;
+    for (int i = 0; i < 600; i++) { bool bad = i % 7 < 3; if (g4.Tick(TimeSpan.FromSeconds(t4++), bad ? 40 : 60, 60, bad ? 10 : 0, false) != null) flips++; }
+    Check($"qualidade: não fica subindo e descendo à toa ({flips} trocas em 10 min)", flips <= 6);
+    Console.WriteLine($"::notice::qualidade automática: ok (taxa em 30 quadros/s = {g.KbpsFor(8000, 30)} kbps de 8000)");
+}
+
 // ── 1b) v6.47: codificador H.264 do Windows (Media Foundation) — no GitHub não há placa: usa o do Windows por software
 //        (o mesmo código, no modo síncrono). Se o Windows do teste não tiver Media Foundation, só avisa.
 var mfFrames = new List<H264Stream.AccessUnit>();

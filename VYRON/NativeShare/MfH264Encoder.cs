@@ -47,6 +47,7 @@ internal sealed class MfH264Encoder : IDisposable
     /// <summary>SPS/PPS que o codificador informou no formato de saída (alguns só mandam aqui, não no 1º quadro).</summary>
     public byte[]? SequenceHeader { get; private set; }
     public int FrameBytes => _width * _height * 3 / 2;
+    public int Fps => _fps;
     public long Dropped => Interlocked.Read(ref _dropped);
     public int AppliedBitrate => _appliedBitrate;
 

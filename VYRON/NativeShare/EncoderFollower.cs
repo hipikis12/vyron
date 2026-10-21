@@ -21,6 +21,8 @@ internal sealed class EncoderFollower
     /// <summary>Taxa que o codificador está usando agora (bits/s).</summary>
     public int Bitrate { get; private set; }
     public long KeysForced { get; private set; }
+    /// <summary>v6.54: está no ritmo lento por enxurrada de pedidos (sinal para a qualidade automática).</summary>
+    public bool SlowActive(TimeSpan now) => now < _slowUntil;
     /// <summary>Imagens completas que saíram no ritmo mais lento (enxurrada de pedidos).</summary>
     public long KeysSlowed { get; private set; }
     readonly Queue<TimeSpan> _requests = new();

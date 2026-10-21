@@ -122,6 +122,11 @@ internal static class NativeShareProcess
         public long Submitted, SubmittedWin, ConvertTicksWin;   // v6.49: quadros entregues ao codificador (direto na placa) e tempo da conversão
         public int EncoderBitrate;     // o que o codificador do Windows está usando agora (bits/s)
         public string Enc = "";
+        // v6.54: qualidade automática (baixa os quadros/s se o PC não aguenta)
+        public bool AutoQuality = true;
+        public QualityGovernor? Gov;
+        public int PendingFps;          // placa: o ritmo novo que a thread de captura deve aplicar
+        public bool LevelChange;        // processador: o FFmpeg foi reaberto só para trocar o ritmo (não é queda)
         public MfH264Encoder? Mf;
         public EncoderFollower? Follower;
 
@@ -168,6 +173,7 @@ internal static class NativeShareProcess
                     frames = Frames, rejected = Rejected, keys = Keys, keyReq = KeyReq,
                     targetMbps = TargetBps is ulong t ? Math.Round(t / 1e6, 2) : (double?)null, targetFps = TargetFps,
                     encMbps = Mf != null ? Math.Round(EncoderBitrate / 1e6, 2) : (double?)null, dropped = Mf != null ? Mf.Dropped : (long?)null, safetyKeys = SafetyKeys, keysSlowed = Follower?.KeysSlowed,
+                    qFps = Gov?.Fps, qTop = Gov?.TopFps, qDowns = Gov?.Downs,
                     inFps = gpu ? Math.Round(subWin / secs, 1) : (double?)null,
                     convMs = gpu ? Math.Round(TimeSpan.FromTicks(convWin).TotalMilliseconds / Math.Max(1, subWin), 2) : (double?)null,
                     cpuFfmpeg = Math.Round(ffCpu, 1), cpuSelf = Math.Round(myCpu, 1), encoder = Enc
@@ -192,6 +198,7 @@ internal static class NativeShareProcess
         string url = (string?)cfg["url"] ?? "", token = (string?)cfg["token"] ?? "", ffiPath = (string?)cfg["ffi"] ?? "", ffmpeg = (string?)cfg["ffmpeg"] ?? "";
         string encoder = (string?)cfg["encoder"] ?? "mf";
         bool fitSize = ((string?)cfg["onResize"] ?? "fit") != "reopen";
+        bool autoQuality = ((string?)cfg["quality"] ?? "auto") != "fixed";
         int monitor = (int?)cfg["monitor"] ?? 0, fps = Math.Clamp((int?)cfg["fps"] ?? 60, 15, 60), kbps = Math.Clamp((int?)cfg["kbps"] ?? 8000, 1000, 50000);
         if (!File.Exists(ffiPath)) throw new FileNotFoundException("livekit_ffi.dll não encontrado.");
         if (!File.Exists(ffmpeg)) throw new FileNotFoundException("ffmpeg.exe não encontrado.");
@@ -211,7 +218,8 @@ internal static class NativeShareProcess
         State("Conectando na sala…");
         await pub.ConnectAsync(url, token);
 
-        var s = new Session { Pub = pub, Fps = fps, Kbps = kbps, Enc = encoder };
+        var s = new Session { Pub = pub, Fps = fps, Kbps = kbps, Enc = encoder, AutoQuality = autoQuality };
+        LogLine("Qualidade: " + (autoQuality ? "automática (baixa os quadros/s se o PC não aguentar)" : "fixa"));
         var me = Process.GetCurrentProcess();
         // v6.48: acima do normal — com o processador no limite (jogo pesado) a transmissão não pode ficar para trás
         try { me.PriorityClass = ProcessPriorityClass.AboveNormal; } catch { }
@@ -266,6 +274,11 @@ internal static class NativeShareProcess
                     Warn("A captura foi interrompida pelo Windows — reabrindo…");
                     await Task.Delay(300);
                     continue;
+                }
+                if (s.AutoQuality && s.Enc is "mf" or "mf-sw")
+                {
+                    s.Gov ??= new QualityGovernor(s.Enc == "mf-sw" ? QualityGovernor.CpuLadder : QualityGovernor.GpuLadder, s.Fps);
+                    s.Fps = s.Gov.Fps;   // v6.54: o FFmpeg captura no ritmo da qualidade automática
                 }
                 var args = FfmpegArgs(s.Enc, monitor, s.Fps, s.Kbps);
                 LogLine("ffmpeg " + string.Join(' ', args));
@@ -340,6 +353,7 @@ internal static class NativeShareProcess
                     exitCode = 3; break;
                 }
                 zeroRuns = 0;
+                if (s.LevelChange) { s.LevelChange = false; continue; }   // v6.54: só trocou o ritmo (não foi queda)
                 // a captura caiu (janela de administrador, jogo em tela cheia exclusiva, mudança de resolução...) → reabre (até 10/min)
                 var t0 = s.Clock.Elapsed;
                 while (restarts.Count > 0 && t0 - restarts.Peek() > TimeSpan.FromMinutes(1)) restarts.Dequeue();
@@ -419,15 +433,17 @@ internal static class NativeShareProcess
         if (w <= 0 || h <= 0) return 0;
 
         if (s.Mf != null && (s.Width != w || s.Height != h)) { s.Mf.Dispose(); s.Mf = null; LogLine($"A resolução mudou: {s.Width}×{s.Height} → {w}×{h}"); }
+        if (s.Mf != null && s.Mf.Fps != s.Fps) { s.Mf.Dispose(); s.Mf = null; }   // v6.54: outro ritmo → codificador novo
         if (s.Mf == null)
         {
             State(s.Enc == "mf-sw" ? "Abrindo o codificador do Windows (processador)…" : "Abrindo o codificador do Windows (placa de vídeo)…");
-            int start = s.EncoderBitrate > 0 ? s.EncoderBitrate : s.Kbps * 1000;
+            int maxB = (s.Gov?.KbpsFor(s.Kbps, s.Fps) ?? s.Kbps) * 1000;
+            int start = s.EncoderBitrate > 0 ? Math.Min(s.EncoderBitrate, maxB) : maxB;
             var mf = new MfH264Encoder(w, h, s.Fps, start, hardware: s.Enc != "mf-sw");
             var err = mf.WaitReady(TimeSpan.FromSeconds(15));
             if (err != null) { mf.Dispose(); LogLine("Codificador do Windows: " + err); return 0; }
             s.Mf = mf; s.EncoderBitrate = start;
-            s.Follower ??= new EncoderFollower(s.Kbps * 1000, start);
+            s.Follower = new EncoderFollower(maxB, start);
             LogLine($"Codificador do Windows: {mf.Encoder?.Name} ({(mf.Encoder?.Hardware == true ? "placa de vídeo" : "software")}, {(mf.Encoder?.Async == true ? "assíncrono" : "síncrono")})");
             if (mf.SequenceHeader != null) s.ParamSets.Fix(new H264Stream.AccessUnit(mf.SequenceHeader, false));   // guarda o SPS/PPS do formato
             mf.Failed += e => { Warn("O codificador do Windows parou: " + e); if (ReferenceEquals(s.Mf, mf)) s.Mf = null; try { proc.Kill(true); } catch { } };
@@ -451,6 +467,7 @@ internal static class NativeShareProcess
         var buf = mfNow.Rent();
         int filled = 0;
         var startedAt = s.Clock.Elapsed;
+        var gov = new GovernorFeed(s);
         Task<int>? readTask = null;
         while (!stop.IsCancellationRequested)
         {
@@ -465,6 +482,7 @@ internal static class NativeShareProcess
                 {
                     mfNow.Encode(buf, s.Clock.Elapsed.Ticks);   // Ticks = 100 ns, a unidade do Media Foundation
                     buf = mfNow.Rent(); filled = 0;
+                    Interlocked.Increment(ref s.Submitted); Interlocked.Increment(ref s.SubmittedWin);
                 }
             }
             framesThisRun = Interlocked.Read(ref s.Frames) - framesBefore;
@@ -477,6 +495,8 @@ internal static class NativeShareProcess
             }
             if (s.Mf == null) break;   // o codificador parou
             stats();
+            // v6.54: qualidade automática → reabre o FFmpeg no ritmo novo (o codificador é refeito na volta)
+            if (gov.Tick() is int nf) { s.Fps = nf; s.LevelChange = true; break; }
             if (proc.HasExited && readTask == null) break;
         }
         return Math.Max(framesThisRun, Interlocked.Read(ref s.Frames) - framesBefore);
@@ -520,6 +540,20 @@ internal static class NativeShareProcess
         GpuCapture? cap = null;
         using var quit = new ManualResetEventSlim();
         using var reg = stop.Register(() => quit.Set());
+        if (s.AutoQuality) s.Gov ??= new QualityGovernor(QualityGovernor.GpuLadder, s.Fps);
+        Interlocked.Exchange(ref s.PendingFps, 0);
+
+        // abre um codificador na placa da captura e liga a saída dele na sala
+        MfH264Encoder? OpenEncoder(int fps, int startBps, out string? err)
+        {
+            var e = new MfH264Encoder(cap!.Width, cap.Height, fps, startBps, hardware: true, d3dDevice: cap.Device);
+            err = e.WaitReady(TimeSpan.FromSeconds(15));
+            if (err != null) { e.Dispose(); return null; }
+            if (e.SequenceHeader != null) s.ParamSets.Fix(new H264Stream.AccessUnit(e.SequenceHeader, false));
+            e.Output += (data, t) => OnEncoded(s, data, t);
+            e.Failed += m => { Warn("O codificador do Windows parou: " + m); if (ReferenceEquals(s.Mf, e)) s.Mf = null; quit.Set(); };
+            return e;
+        }
 
         var thread = new Thread(() =>
         {
@@ -529,18 +563,47 @@ internal static class NativeShareProcess
             {
                 cap = new GpuCapture(monitor, fitSize);
                 LogLine($"Captura pela placa: {cap.AdapterName} (fabricante 0x{cap.VendorId:X4}), {cap.Width}×{cap.Height} • resolução mudou: {(fitSize ? "encaixar" : "refazer o codificador")}");
-                int start = s.EncoderBitrate > 0 ? s.EncoderBitrate : s.Kbps * 1000;
-                mf = new MfH264Encoder(cap.Width, cap.Height, s.Fps, start, hardware: true, d3dDevice: cap.Device);
-                var err = mf.WaitReady(TimeSpan.FromSeconds(15));
-                if (err != null) { why = "Codificador do Windows (direto na placa): " + err; opened.TrySetResult((0, 0)); return; }
+                int fps0 = s.Gov?.Fps ?? s.Fps;
+                int max0 = (s.Gov?.KbpsFor(s.Kbps, fps0) ?? s.Kbps) * 1000;
+                int start = s.EncoderBitrate > 0 ? Math.Min(s.EncoderBitrate, max0) : max0;
+                mf = OpenEncoder(fps0, start, out var err);
+                if (mf == null) { why = "Codificador do Windows (direto na placa): " + err; opened.TrySetResult((0, 0)); return; }
+                s.Fps = fps0;
+                s.Follower = new EncoderFollower(max0, mf.AppliedBitrate);
+                s.EncoderBitrate = mf.AppliedBitrate;
+                LogLine($"Codificador do Windows (direto na placa): {mf.Encoder?.Name} ({(mf.Encoder?.Async == true ? "assíncrono" : "síncrono")}), {fps0} quadros/s");
+                if (mf.RateInfo.Length > 0) LogLine("Taxa aceita pelo codificador: " + mf.RateInfo);
+                s.Mf = mf;
                 opened.TrySetResult((cap.Width, cap.Height));
                 if (!WaitPublished(s, mf, quit)) return;
 
-                var interval = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / s.Fps);
+                var interval = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / fps0);
                 var due = s.Clock.Elapsed;
                 var reopens = new Queue<TimeSpan>();
                 while (!quit.IsSet && ReferenceEquals(s.Mf, mf))
                 {
+                    // v6.54: qualidade automática pediu outro ritmo → troca o codificador (mesma placa, mesmo tamanho)
+                    int nf = Interlocked.Exchange(ref s.PendingFps, 0);
+                    if (nf > 0 && nf != mf.Fps)
+                    {
+                        var old = mf;
+                        s.Mf = null;
+                        old.Dispose();
+                        if (!old.Exited) { why = "O codificador antigo não fechou a tempo."; break; }
+                        int maxB = (s.Gov?.KbpsFor(s.Kbps, nf) ?? s.Kbps) * 1000;
+                        var nm = OpenEncoder(nf, Math.Min(Math.Max(s.EncoderBitrate, 300_000), maxB), out var err2);
+                        if (nm == null) { mf = null; why = "Não abriu o codificador com " + nf + " quadros/s: " + err2; break; }
+                        mf = nm;
+                        s.Follower = new EncoderFollower(maxB, nm.AppliedBitrate);
+                        s.EncoderBitrate = nm.AppliedBitrate;
+                        s.Fps = nf;
+                        s.Mf = nm;
+                        nm.ForceKeyframe();
+                        interval = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / nf);
+                        due = s.Clock.Elapsed;
+                        State($"Ao vivo: {cap.Width}×{cap.Height} {nf} fps (direto na placa: {nm.Encoder?.Name})");
+                        continue;
+                    }
                     try
                     {
                         // v6.49: espera a hora do quadro FORA da placa e só então pega a imagem mais recente (sem esperar).
@@ -597,25 +660,17 @@ internal static class NativeShareProcess
             if (w <= 0 || h <= 0) { var why = await finished.Task; if (why != null) LogLine(why); return 0; }
             if (s.Width != 0 && (s.Width != w || s.Height != h)) LogLine($"A resolução mudou: {s.Width}×{s.Height} → {w}×{h}");
             s.Width = w; s.Height = h;
-            var enc = mf!;
-            s.Follower ??= new EncoderFollower(s.Kbps * 1000, enc.AppliedBitrate);
-            s.EncoderBitrate = enc.AppliedBitrate;
-            LogLine($"Codificador do Windows (direto na placa): {enc.Encoder?.Name} ({(enc.Encoder?.Async == true ? "assíncrono" : "síncrono")})");
-            if (enc.RateInfo.Length > 0) LogLine("Taxa aceita pelo codificador: " + enc.RateInfo);
-            if (enc.SequenceHeader != null) s.ParamSets.Fix(new H264Stream.AccessUnit(enc.SequenceHeader, false));
-            enc.Output += (data, t) => OnEncoded(s, data, t);
-            enc.Failed += e => { Warn("O codificador do Windows parou: " + e); if (ReferenceEquals(s.Mf, enc)) s.Mf = null; quit.Set(); };
-            s.Mf = enc;
             if (!s.Published)
             {
                 State($"Publicando {w}×{h}…");
-                await s.Pub.PublishAsync(w, h, (ulong)s.Kbps * 1000, s.Fps);
+                await s.Pub.PublishAsync(w, h, (ulong)s.Kbps * 1000, s.Gov?.TopFps ?? s.Fps);
                 s.Published = true;
             }
-            enc.ForceKeyframe();   // quem já está assistindo precisa de uma imagem completa depois de reabrir
-            State($"Ao vivo: {w}×{h} {s.Fps} fps (direto na placa: {enc.Encoder?.Name})");
+            s.Mf?.ForceKeyframe();   // quem já está assistindo precisa de uma imagem completa depois de reabrir
+            State($"Ao vivo: {w}×{h} {s.Fps} fps (direto na placa: {s.Mf?.Encoder?.Name})");
 
             var startedAt = s.Clock.Elapsed;
+            var gov = new GovernorFeed(s);
             while (!finished.Task.IsCompleted)
             {
                 await Task.WhenAny(finished.Task, Task.Delay(500));
@@ -626,6 +681,7 @@ internal static class NativeShareProcess
                     break;
                 }
                 stats();
+                if (gov.Tick() is int nf) Interlocked.Exchange(ref s.PendingFps, nf);   // a thread de captura troca
             }
             var reason = finished.Task.IsCompleted ? await finished.Task : null;
             if (reason != null) LogLine(reason);
@@ -633,7 +689,7 @@ internal static class NativeShareProcess
         finally
         {
             quit.Set();
-            if (ReferenceEquals(s.Mf, mf)) s.Mf = null;
+            s.Mf = null;
             bool capDone = thread.Join(5000);
             var sw = Stopwatch.StartNew();
             mf?.Dispose();      // antes da captura: o codificador usa a mesma placa
@@ -645,6 +701,39 @@ internal static class NativeShareProcess
         return Interlocked.Read(ref s.Frames) - framesBefore;
     }
 
+    /// <summary>
+    /// v6.54: alimenta a qualidade automática uma vez por segundo com o que aconteceu no último segundo
+    /// (quadros que saíram, que a captura entregou, que o codificador pulou e se há enxurrada de pedidos).
+    /// </summary>
+    sealed class GovernorFeed
+    {
+        readonly Session _s;
+        TimeSpan _last;
+        long _frames, _submitted, _dropped;
+        MfH264Encoder? _enc;
+        public GovernorFeed(Session s) { _s = s; _last = s.Clock.Elapsed; _frames = Interlocked.Read(ref s.Frames); _submitted = Interlocked.Read(ref s.Submitted); }
+
+        public int? Tick()
+        {
+            var g = _s.Gov; if (g == null) return null;
+            var now = _s.Clock.Elapsed;
+            double secs = (now - _last).TotalSeconds;
+            if (secs < 1) return null;
+            long fr = Interlocked.Read(ref _s.Frames), sub = Interlocked.Read(ref _s.Submitted);
+            var enc = _s.Mf;
+            long drop = enc?.Dropped ?? 0;
+            long dropDelta = ReferenceEquals(enc, _enc) ? drop - _dropped : drop;   // codificador novo: conta do zero
+            double outFps = (fr - _frames) / secs, inFps = (sub - _submitted) / secs;
+            _last = now; _frames = fr; _submitted = sub; _dropped = drop; _enc = enc;
+            if (enc == null) return null;   // trocando agora
+            bool storm = _s.Follower?.SlowActive(now) == true;
+            var r = g.Tick(now, outFps, inFps, (long)(dropDelta / secs), storm);
+            if (r is int nf)
+                LogLine(nf < enc.Fps ? $"Qualidade automática: baixando para {nf} quadros/s ({g.LastReason})." : $"Qualidade automática: subindo para {nf} quadros/s ({g.LastReason}).");
+            return r;
+        }
+    }
+
     [System.Runtime.InteropServices.DllImport("winmm.dll", EntryPoint = "timeBeginPeriod")] static extern uint TimeBeginPeriod(uint ms);
     [System.Runtime.InteropServices.DllImport("winmm.dll", EntryPoint = "timeEndPeriod")] static extern uint TimeEndPeriod(uint ms);
 
@@ -652,6 +741,7 @@ internal static class NativeShareProcess
     static void UseCpuLimits(Session s)
     {
         s.Fps = Math.Min(s.Fps, 30); s.Kbps = Math.Min(s.Kbps, 4000);
+        s.Gov = null;   // v6.54: degraus do processador
         LogLine($"Pelo processador: {s.Fps} quadros/s, até {s.Kbps / 1000} Mbps.");
     }
 

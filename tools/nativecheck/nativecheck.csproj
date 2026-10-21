@@ -21,5 +21,6 @@
     <Compile Include="..\..\VYRON\NativeShare\MfH264Encoder.cs" Link="MfH264Encoder.cs" />
     <Compile Include="..\..\VYRON\NativeShare\EncoderFollower.cs" Link="EncoderFollower.cs" />
     <Compile Include="..\..\VYRON\NativeShare\GpuCapture.cs" Link="GpuCapture.cs" />
+    <Compile Include="..\..\VYRON\NativeShare\QualityGovernor.cs" Link="QualityGovernor.cs" />
   </ItemGroup>
 </Project>
