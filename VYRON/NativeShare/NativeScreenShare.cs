@@ -32,6 +32,8 @@ internal sealed class NativeScreenShare
     public int MonitorIndex { get; private set; }
     public IntPtr MonitorHandle { get; private set; }
     public bool ShareAudio { get; private set; }
+    /// <summary>v6.57: transmitindo só esta janela (0 = o monitor inteiro).</summary>
+    public IntPtr Window { get; private set; }
 
     /// <summary>Entrou no ar (texto para mostrar).</summary>
     public event Action<string>? Live;
@@ -61,10 +63,11 @@ internal sealed class NativeScreenShare
     }
 
     /// <summary>Começa (depois de escolher o monitor). Só uma por vez.</summary>
-    public static NativeScreenShare Start(int channelId, Screen screen, bool audio, bool plansOn, string? maxQuality, Action<string> status)
+    /// <param name="window">v6.57: só esta janela (o monitor dela escolhe a placa de vídeo).</param>
+    public static NativeScreenShare Start(int channelId, Screen screen, bool audio, bool plansOn, string? maxQuality, Action<string> status, IntPtr window = default)
     {
         Current?.Stop();
-        var s = new NativeScreenShare(channelId, status);
+        var s = new NativeScreenShare(channelId, status) { Window = window };
         Current = s;
         _ = s.RunAsync(screen, audio, plansOn, maxQuality);
         return s;
@@ -103,7 +106,7 @@ internal sealed class NativeScreenShare
             if (idx < 0) idx = Array.IndexOf(Screen.AllScreens, screen);
             MonitorIndex = Math.Max(0, idx);
             var (maxH, fps) = Caps(plansOn, maxQuality);
-            Log($"--- início: monitor {MonitorIndex} ({screen.DeviceName} {screen.Bounds.Width}×{screen.Bounds.Height}) • limite {(maxH > 0 ? maxH + "p" : "do PC")} {fps} fps • som {(audio ? "sim" : "não")}");
+            Log($"--- início: {(Window != IntPtr.Zero ? "janela • " : "")}monitor {MonitorIndex} ({screen.DeviceName} {screen.Bounds.Width}×{screen.Bounds.Height}) • limite {(maxH > 0 ? maxH + "p" : "do PC")} {fps} fps • som {(audio ? "sim" : "não")} • cursor {(AppSettings.Current.ScreenShowCursor ? "sim" : "não")}");
             // 1) LiveKit nativo (conferido pelo SHA-256; baixa uma vez só)
             if (!NativeShareRuntime.Ready)
             {
@@ -132,7 +135,7 @@ internal sealed class NativeScreenShare
             {
                 url, token, ffi = NativeShareRuntime.DllPath, ffmpeg = StudioLive.FfmpegPath() ?? "",
                 encoder = "mf-gpu", monitor = MonitorIndex, fps, kbps = 0, maxHeight = maxH, maxWidth = 0,
-                onResize = "fit", quality = "auto", cursor = AppSettings.Current.ScreenShowCursor
+                onResize = "fit", quality = "auto", cursor = AppSettings.Current.ScreenShowCursor, window = Window.ToInt64()
             }));
             if (_stopping) { try { await _in.WriteLineAsync("stop"); } catch { } }
         }
@@ -243,12 +246,14 @@ internal sealed class NativeScreenShare
     [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
 }
 
-/// <summary>v6.55 — Escolha do monitor para a tela nativa (a qualidade é automática; janela vai pelo navegador interno).</summary>
+/// <summary>v6.55 — Escolha do monitor (v6.57: ou de uma janela) para a tela nativa. A qualidade é automática.</summary>
 internal sealed class NativeScreenPicker : ModernModal
 {
     public Screen? Selected { get; private set; }
+    /// <summary>v6.57: a janela escolhida (0 = um monitor).</summary>
+    public IntPtr SelectedWindow { get; private set; }
     public bool ShareAudio => _audio.Checked && _audio.Enabled;
-    /// <summary>A pessoa escolheu transmitir uma janela (vai pelo jeito anterior, por enquanto).</summary>
+    /// <summary>A pessoa preferiu o jeito anterior (navegador interno).</summary>
     public bool WantsWindow { get; private set; }
     readonly CheckBox _audio = new() { Text = "Compartilhar o som do PC", AutoSize = true, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand };
     readonly List<Bitmap> _thumbs = new();
@@ -256,8 +261,23 @@ internal sealed class NativeScreenPicker : ModernModal
     public NativeScreenPicker(string limitText) : base("Compartilhar tela", "Qualidade automática: " + limitText, 640)
     {
         int y = 0;
+        // abas "Telas" / "Janelas"
+        var tabScreens = new ModernButton("Telas", ButtonKind.Primary) { AutoSize = true, Height = 32, Location = new Point(0, y) };
+        var tabWindows = new ModernButton("Janelas", ButtonKind.Secondary) { AutoSize = true, Height = 32, Location = new Point(92, y) };
+        Body.Controls.Add(tabScreens); Body.Controls.Add(tabWindows);
+        y += 42;
+        var screensFlow = new FlowLayoutPanel { Location = new Point(0, y), Size = new Size(600, 190), AutoScroll = true, BackColor = ModernTheme.Bg, WrapContents = true };
+        var windowsFlow = new FlowLayoutPanel { Location = new Point(0, y), Size = new Size(600, 190), AutoScroll = true, BackColor = ModernTheme.Bg, WrapContents = false, FlowDirection = FlowDirection.TopDown, Visible = false };
+        void show(bool screens)
+        {
+            screensFlow.Visible = screens; windowsFlow.Visible = !screens;
+            tabScreens.Kind = screens ? ButtonKind.Primary : ButtonKind.Secondary;
+            tabWindows.Kind = screens ? ButtonKind.Secondary : ButtonKind.Primary;
+        }
+        tabScreens.Click += (_, _) => show(true);
+        tabWindows.Click += (_, _) => show(false);
+
         var screens = Screen.AllScreens;
-        var flow = new FlowLayoutPanel { Location = new Point(0, y), Size = new Size(600, 190), AutoScroll = true, BackColor = ModernTheme.Bg, WrapContents = true };
         for (int i = 0; i < screens.Length; i++)
         {
             var sc = screens[i];
@@ -275,9 +295,22 @@ internal sealed class NativeScreenPicker : ModernModal
             card.Controls.Add(pic); card.Controls.Add(lbl);
             void pick(object? _, EventArgs __) { Selected = sc; DialogResult = DialogResult.OK; Close(); }
             card.Click += pick; pic.Click += pick; lbl.Click += pick;
-            flow.Controls.Add(card);
+            screensFlow.Controls.Add(card);
         }
-        Body.Controls.Add(flow); y += 196;
+        // v6.57: janelas abertas (a transmissão pega só a janela, mesmo com outra por cima)
+        foreach (var (hwnd, title) in Windows())
+        {
+            var row = new Panel { Size = new Size(574, 36), Margin = new Padding(0, 0, 0, 6), BackColor = ModernTheme.Panel, Cursor = Cursors.Hand };
+            var icon = new PictureBox { Location = new Point(8, 6), Size = new Size(24, 24), SizeMode = PictureBoxSizeMode.Zoom, Cursor = Cursors.Hand };
+            try { var ic = WindowIcon(hwnd); if (ic != null) { _thumbs.Add(ic); icon.Image = ic; } } catch { }
+            var lbl = new Label { Text = title, Location = new Point(40, 8), Size = new Size(520, 22), ForeColor = ModernTheme.TextNormal, Font = ModernTheme.F(10f), AutoEllipsis = true, Cursor = Cursors.Hand };
+            row.Controls.Add(icon); row.Controls.Add(lbl);
+            void pick(object? _, EventArgs __) { SelectedWindow = hwnd; Selected = Screen.FromHandle(hwnd); DialogResult = DialogResult.OK; Close(); }
+            row.Click += pick; icon.Click += pick; lbl.Click += pick;
+            windowsFlow.Controls.Add(row);
+        }
+        if (windowsFlow.Controls.Count == 0) windowsFlow.Controls.Add(new Label { Text = "Nenhuma janela aberta para transmitir.", AutoSize = true, ForeColor = ModernTheme.Muted });
+        Body.Controls.Add(screensFlow); Body.Controls.Add(windowsFlow); y += 196;
         _audio.Font = ModernTheme.F(10f); _audio.ForeColor = ModernTheme.TextNormal; _audio.BackColor = ModernTheme.Bg;
         _audio.FlatAppearance.BorderColor = ModernTheme.Separator; _audio.FlatAppearance.CheckedBackColor = ModernTheme.Accent;
         _audio.Location = new Point(0, y);
@@ -287,14 +320,63 @@ internal sealed class NativeScreenPicker : ModernModal
         Body.Controls.Add(_audio); y += 30;
         Body.Controls.Add(new Label
         {
-            Text = "Clique no monitor para começar. Se o PC não aguentar, a transmissão baixa os quadros por segundo sozinha para não travar.",
+            Text = "Clique no monitor ou na janela para começar. Janela: o som é só desse programa. Se o PC não aguentar, a transmissão baixa os quadros por segundo sozinha para não travar.",
             Location = new Point(0, y), Size = new Size(600, 36), ForeColor = ModernTheme.Muted, Font = ModernTheme.F(9f)
         });
         y += 40;
         SetBodyHeight(y);
-        var win = AddFooterButton("Transmitir uma janela", ButtonKind.Secondary, DialogResult.None);
-        win.Click += (_, _) => { WantsWindow = true; DialogResult = DialogResult.OK; Close(); };
+        var old = AddFooterButton("Jeito antigo (navegador)", ButtonKind.Secondary, DialogResult.None);
+        old.Click += (_, _) => { WantsWindow = true; DialogResult = DialogResult.OK; Close(); };
         AddFooterButton("Cancelar", ButtonKind.Secondary, DialogResult.Cancel);
+    }
+
+    // ── janelas abertas: visíveis, com título, não ferramentas, não "fantasmas" (cloaked), não do próprio VYRON ──
+    delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder sb, int max);
+    [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")] static extern IntPtr GetClassLongPtr(IntPtr hwnd, int index);
+
+    static List<(IntPtr, string)> Windows()
+    {
+        var list = new List<(IntPtr, string)>();
+        uint me = (uint)Environment.ProcessId;
+        EnumWindows((h, _) =>
+        {
+            try
+            {
+                if (!IsWindowVisible(h) || GetWindow(h, 4 /* GW_OWNER */) != IntPtr.Zero) return true;
+                long ex = GetWindowLongPtr(h, -20 /* GWL_EXSTYLE */).ToInt64();
+                if ((ex & 0x80 /* WS_EX_TOOLWINDOW */) != 0) return true;
+                if (DwmGetWindowAttribute(h, 14 /* DWMWA_CLOAKED */, out var cloaked, 4) == 0 && cloaked != 0) return true;
+                GetWindowThreadProcessId(h, out var pid);
+                if (pid == me) return true;
+                int len = GetWindowTextLength(h); if (len <= 0) return true;
+                var sb = new StringBuilder(len + 1); GetWindowText(h, sb, sb.Capacity);
+                var t = sb.ToString().Trim();
+                if (t.Length == 0 || t == "Program Manager") return true;
+                list.Add((h, t));
+            }
+            catch { }
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
+    static Bitmap? WindowIcon(IntPtr h)
+    {
+        var hi = SendMessage(h, 0x7F /* WM_GETICON */, (IntPtr)1 /* ICON_BIG */, IntPtr.Zero);
+        if (hi == IntPtr.Zero) hi = SendMessage(h, 0x7F, (IntPtr)2 /* ICON_SMALL2 */, IntPtr.Zero);
+        if (hi == IntPtr.Zero) hi = GetClassLongPtr(h, -14 /* GCLP_HICON */);
+        if (hi == IntPtr.Zero) return null;
+        using var icon = Icon.FromHandle(hi);
+        return icon.ToBitmap();
     }
 
     protected override void Dispose(bool disposing)

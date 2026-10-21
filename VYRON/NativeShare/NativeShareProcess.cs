@@ -70,9 +70,9 @@ internal static class NativeShareProcess
         }),
     };
 
-    public static List<string> FfmpegArgs(string encoderId, int monitor, int fps, int kbps, int maxHeight = 0)
+    public static List<string> FfmpegArgs(string encoderId, int monitor, int fps, int kbps, int maxHeight = 0, bool cursor = true)
     {
-        var input = new List<string> { "-hide_banner", "-nostdin", "-f", "lavfi", "-i", $"ddagrab=output_idx={Math.Max(0, monitor)}:framerate={fps}:draw_mouse=1" };
+        var input = new List<string> { "-hide_banner", "-nostdin", "-f", "lavfi", "-i", $"ddagrab=output_idx={Math.Max(0, monitor)}:framerate={fps}:draw_mouse={(cursor ? 1 : 0)}" };
         if (encoderId is "mf" or "mf-sw")
         {
             // etapa 2: o FFmpeg só captura; sai a imagem crua NV12 (largura/altura pares) e o tamanho aparece no registro dele.
@@ -128,6 +128,9 @@ internal static class NativeShareProcess
         public bool AutoQuality = true;
         public bool AutoKbps;            // v6.55: taxa escolhida pelo tamanho que sai
         public int MaxW, MaxH;           // v6.55: limite do plano (0 = sem limite)
+        public bool Cursor = true;       // v6.57: desenhar o cursor do mouse
+        public IntPtr Window;            // v6.57: transmitir só esta janela
+        public string? EndAll;           // v6.57: acabou de vez (ex.: a janela foi fechada) — não tenta de novo
         public QualityGovernor? Gov;
         public int PendingFps;          // placa: o ritmo novo que a thread de captura deve aplicar
         public bool LevelChange;        // processador: o FFmpeg foi reaberto só para trocar o ritmo (não é queda)
@@ -203,6 +206,8 @@ internal static class NativeShareProcess
         string encoder = (string?)cfg["encoder"] ?? "mf";
         bool fitSize = ((string?)cfg["onResize"] ?? "fit") != "reopen";
         bool autoQuality = ((string?)cfg["quality"] ?? "auto") != "fixed";
+        bool cursor = (bool?)cfg["cursor"] ?? true;
+        long window = (long?)cfg["window"] ?? 0;
         int monitor = (int?)cfg["monitor"] ?? 0, fps = Math.Clamp((int?)cfg["fps"] ?? 60, 15, 60);
         int kbpsCfg = (int?)cfg["kbps"] ?? 8000;   // v6.55: 0 = automático pelo tamanho que sai
         int kbps = kbpsCfg <= 0 ? 8000 : Math.Clamp(kbpsCfg, 1000, 50000);
@@ -225,7 +230,8 @@ internal static class NativeShareProcess
         State("Conectando na sala…");
         await pub.ConnectAsync(url, token);
 
-        var s = new Session { Pub = pub, Fps = fps, Kbps = kbps, Enc = encoder, AutoQuality = autoQuality, AutoKbps = kbpsCfg <= 0, MaxW = maxW, MaxH = maxH };
+        var s = new Session { Pub = pub, Fps = fps, Kbps = kbps, Enc = encoder, AutoQuality = autoQuality, AutoKbps = kbpsCfg <= 0, MaxW = maxW, MaxH = maxH, Cursor = cursor, Window = new IntPtr(window) };
+        if (s.Window != IntPtr.Zero && s.Enc is not ("mf-gpu" or "gpu-sw")) s.Enc = "mf-gpu";   // janela: só pela captura do Windows (o FFmpeg não pega janela)
         LogLine("Qualidade: " + (autoQuality ? "automática (baixa os quadros/s se o PC não aguentar)" : "fixa"));
         var me = Process.GetCurrentProcess();
         // v6.48: acima do normal — com o processador no limite (jogo pesado) a transmissão não pode ficar para trás
@@ -256,10 +262,11 @@ internal static class NativeShareProcess
                     try { gpuFrames = await RunGpuEncoder(s, monitor, fitSize, s.Enc == "gpu-sw", stop.Token, () => s.Stats(null, ref noCpu, ref myCpu0, me)); }
                     catch (Exception ex) when (!stop.IsCancellationRequested) { LogLine("erro: " + ex.Message); lastTail = ex.Message; }
                     if (stop.IsCancellationRequested) break;
+                    if (s.EndAll != null) { Send(new { t = "error", text = s.EndAll }); break; }   // v6.57: ex.: a janela foi fechada
                     if (gpuFrames == 0 && s.Frames == 0)
                     {
-                        // v6.55: placa → processador (captura pela placa) → FFmpeg (só se já estiver no PC)
-                        string? nxt = s.Enc == "mf-gpu" ? "gpu-sw" : hasFfmpeg ? "mf" : null;
+                        // v6.55: placa → processador (captura pela placa) → FFmpeg (só se já estiver no PC; janela não)
+                        string? nxt = s.Enc == "mf-gpu" ? "gpu-sw" : hasFfmpeg && s.Window == IntPtr.Zero ? "mf" : null;
                         if (nxt == null || !tried.Add(nxt))
                         {
                             Send(new { t = "error", text = "A tela nativa não funcionou neste PC.\n" + lastTail });
@@ -296,7 +303,7 @@ internal static class NativeShareProcess
                     s.Fps = s.Gov.Fps;   // v6.54: o FFmpeg captura no ritmo da qualidade automática
                 }
                 if (!hasFfmpeg) { Send(new { t = "error", text = "Esta forma de transmitir precisa do FFmpeg, que não está neste PC." }); exitCode = 3; break; }
-                var args = FfmpegArgs(s.Enc, monitor, s.Fps, s.Kbps, s.MaxH);
+                var args = FfmpegArgs(s.Enc, monitor, s.Fps, s.Kbps, s.MaxH, s.Cursor);
                 LogLine("ffmpeg " + string.Join(' ', args));
                 var psi = new ProcessStartInfo(ffmpeg) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = false, CreateNoWindow = true };
                 foreach (var x in args) psi.ArgumentList.Add(x);
@@ -583,7 +590,7 @@ internal static class NativeShareProcess
             {
                 int capW = s.MaxW, capH = s.MaxH;
                 if (software) { capW = capW > 0 ? Math.Min(capW, 1280) : 1280; capH = capH > 0 ? Math.Min(capH, 720) : 720; }   // processador: até 720p
-                cap = new GpuCapture(monitor, fitSize, capW, capH);
+                cap = new GpuCapture(monitor, fitSize, capW, capH, s.Cursor, s.Window);
                 if (s.AutoKbps) s.Kbps = AutoKbps(cap.Height, software);
                 LogLine($"Captura pela placa: {cap.AdapterName} (fabricante 0x{cap.VendorId:X4}), {cap.Width}×{cap.Height} • resolução mudou: {(fitSize ? "encaixar" : "refazer o codificador")}");
                 int fps0 = s.Gov?.Fps ?? s.Fps;
@@ -672,7 +679,9 @@ internal static class NativeShareProcess
             }
             catch (Exception ex)
             {
+                if (ex is GpuCapture.WindowClosedException) s.EndAll = ex.Message;
                 why = ex is GpuCapture.SizeChangedException ? "A resolução mudou (" + ex.Message + ") — refazendo o codificador."
+                    : ex is GpuCapture.WindowClosedException ? ex.Message
                     : GpuCapture.IsAccessLost(ex) ? "O Windows tirou a captura (" + ex.Message + ")."
                     : GpuCapture.IsAccessDenied(ex) ? "O Windows bloqueou a captura (" + ex.Message + ")."
                     : "Captura pela placa: " + ex.Message;

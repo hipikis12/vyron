@@ -396,6 +396,13 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         cap.Failed += msg => { if (!ReferenceEquals(_screenAudio, cap)) return; StopScreenAudio(); Post(new { type = "screenAudioFailed", message = "Não foi possível capturar o som do PC: " + msg }); };
         _screenAudio = cap;
         string surface = (string?)d?["surface"] ?? "", label = (string?)d?["label"] ?? "";
+        // v6.57: janela pela tela nativa — o som é só desse programa
+        if (long.TryParse((string?)d?["hwnd"], out var hw) && hw != 0)
+        {
+            cap.StartWindow(new IntPtr(hw));
+            ErrorReporter.Crumb("livekit", "som da janela nativa: " + cap.Description);
+            return;
+        }
         // v6.55: tela nativa — o som é dos programas do monitor transmitido
         if (long.TryParse((string?)d?["hmon"], out var hm) && hm != 0)
         {
@@ -428,22 +435,22 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         bool plansOn = _info.Ent?.PlansOn == true;
         var (maxH, fps) = Vyron.NativeShare.NativeScreenShare.Caps(plansOn, _info.Ent?.MaxQuality);
         string limit = maxH > 0 ? $"até {maxH}p e {fps} quadros/s pelo seu plano, dentro do que o PC aguentar" : $"o máximo que o PC aguentar (até {fps} quadros/s)";
-        Screen? screen; bool audio, window;
+        Screen? screen; bool audio, oldWay; IntPtr hwnd;
         using (var pick = new Vyron.NativeShare.NativeScreenPicker(limit))
         {
             if (pick.ShowModal(TopLevelControl as IWin32Window ?? this) != DialogResult.OK) return;
-            screen = pick.Selected; audio = pick.ShareAudio; window = pick.WantsWindow;
+            screen = pick.Selected; audio = pick.ShareAudio; oldWay = pick.WantsWindow; hwnd = pick.SelectedWindow;
         }
-        if (window || screen == null) { Post(new { type = "browserScreen" }); return; }   // janela: pelo navegador interno (por enquanto)
+        if (oldWay || screen == null) { Post(new { type = "browserScreen" }); return; }   // jeito antigo (navegador interno)
         var n = Vyron.NativeShare.NativeScreenShare.Start(_info.ChannelId, screen, audio, plansOn, _info.Ent?.MaxQuality,
-            text => { if (!_closed) BeginInvoke(() => Post(new { type = "toast", text })); });
+            text => { if (!_closed) BeginInvoke(() => Post(new { type = "toast", text })); }, hwnd);   // v6.57: ou só uma janela
         _native = n;
         Post(new { type = "toast", text = "Abrindo a transmissão da tela…" });
         n.Live += text =>
         {
             if (_closed || !ReferenceEquals(_native, n)) return;
             ErrorReporter.Crumb("livekit", "tela nativa no ar: " + text);
-            Post(new { type = "nativeShare", on = true, audio = n.ShareAudio, hmon = n.MonitorHandle.ToInt64().ToString() });
+            Post(new { type = "nativeShare", on = true, audio = n.ShareAudio, hmon = n.MonitorHandle.ToInt64().ToString(), hwnd = n.Window.ToInt64().ToString() });
         };
         n.Failed += why =>
         {

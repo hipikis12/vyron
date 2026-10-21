@@ -9,6 +9,7 @@ internal static class Program
     {
         // v3.4: precisa ser a primeira coisa do app — o instalador/atualizador (Velopack) chama o .exe
         // com argumentos especiais na instalação, atualização e desinstalação.
+        FirewallRule.HandleInstallerArgs(Environment.GetCommandLineArgs());   // v6.57: regra no firewall na instalação/atualização
         VelopackApp.Build().Run();
 
         // v6.44: laboratório da tela nativa num processo próprio (código nativo do LiveKit/FFmpeg fora do VYRON principal)

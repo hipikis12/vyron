@@ -34,7 +34,7 @@ internal sealed class SettingsDialog : ModernModal
     readonly ToggleSwitch _ns = new(), _aec = new(), _agc = new(), _ai = new(), _game = new(), _hideIp = new(), _roomSounds = new();
     bool _hideIpLoading;   // v6.3
     // v4.2: corte de sons de fundo e áudio da transmissão
-    readonly ToggleSwitch _gate = new(), _gateAuto = new(), _screenAudio = new(), _nativeScreen = new();   // v6.55: tela nativa
+    readonly ToggleSwitch _gate = new(), _gateAuto = new(), _screenAudio = new(), _nativeScreen = new(), _showCursor = new();   // v6.55: tela nativa; v6.57: cursor
     readonly ToggleSwitch _reports = new();   // v5.6: relatórios de erro
     readonly ModernSlider _gateDb = new() { Maximum = 100 };   // 0..100 = -100..0 dB
     // notificações
@@ -307,6 +307,8 @@ internal sealed class SettingsDialog : ModernModal
         Cap(p, "Compartilhamento de tela", 28, y); y += 30;
         y = ToggleRow(p, _nativeScreen, "Transmitir a tela pela placa de vídeo (recomendado)",
             "Nas salas do servidor VYRON: mais leve e fluido, e a qualidade se ajusta sozinha ao que o seu PC aguenta (sem precisar escolher). Desligado: usa o jeito antigo (navegador interno).", y, w);   // v6.55
+        y = ToggleRow(p, _showCursor, "Mostrar o cursor do mouse na transmissão",
+            "Quem assiste vê a setinha do mouse se mexendo na sua tela (transmissão pela placa de vídeo).", y, w);   // v6.57
         y = ToggleRow(p, _screenAudio, "Enviar o som do computador junto com a tela",
             "Quem assiste ouve o jogo ou o vídeo. As vozes da chamada ficam de fora (ninguém se ouve de volta).", y, w);
         // v5.6: qualidade padrão (também dá para escolher na hora de compartilhar)
@@ -471,7 +473,7 @@ internal sealed class SettingsDialog : ModernModal
         _pttKey.Key = s.PushToTalkKey;
         SetMode(s.PushToTalk);
         _ns.Checked = s.NoiseSuppression; _aec.Checked = s.EchoCancellation; _agc.Checked = s.AutoGain; _ai.Checked = s.AiNoiseSuppression; _hideIpLoading = true; _hideIp.Checked = PrivacyState.HideIp; _hideIpLoading = false;   // v6.3: vem da conta
-        _gate.Checked = s.NoiseGate; _gateAuto.Checked = s.NoiseGateAuto; _gateDb.Value = s.NoiseGateDb + 100; _screenAudio.Checked = s.ShareScreenAudio; _nativeScreen.Checked = s.ScreenEngine != "browser";
+        _gate.Checked = s.NoiseGate; _gateAuto.Checked = s.NoiseGateAuto; _gateDb.Value = s.NoiseGateDb + 100; _screenAudio.Checked = s.ShareScreenAudio; _nativeScreen.Checked = s.ScreenEngine != "browser"; _showCursor.Checked = s.ScreenShowCursor;
         _screenQuality.SelectedIndex = Math.Max(0, Array.FindIndex(ScreenQuality.All, q => q.Id == ScreenQuality.Normalize(s.ScreenQuality)));   // v5.6
         UpdateGateUi();
         _reports.Checked = s.SendErrorReports;   // v5.6
@@ -488,7 +490,7 @@ internal sealed class SettingsDialog : ModernModal
         s.InputVolume = _inVol.Value; s.OutputVolume = _outVol.Value;
         s.PushToTalk = _ptt.Checked; s.PushToTalkKey = _pttKey.Key; s.PushToTalkReleaseMs = _release.Value;
         s.NoiseSuppression = _ns.Checked; s.EchoCancellation = _aec.Checked; s.AutoGain = _agc.Checked; s.AiNoiseSuppression = _ai.Checked; s.HideIpAlways = _hideIp.Checked;
-        s.NoiseGate = _gate.Checked; s.NoiseGateAuto = _gateAuto.Checked; s.NoiseGateDb = _gateDb.Value - 100; s.ShareScreenAudio = _screenAudio.Checked; s.ScreenEngine = _nativeScreen.Checked ? "" : "browser";
+        s.NoiseGate = _gate.Checked; s.NoiseGateAuto = _gateAuto.Checked; s.NoiseGateDb = _gateDb.Value - 100; s.ShareScreenAudio = _screenAudio.Checked; s.ScreenEngine = _nativeScreen.Checked ? "" : "browser"; s.ScreenShowCursor = _showCursor.Checked;
         s.ScreenQuality = ScreenQuality.All[Math.Clamp(_screenQuality.SelectedIndex, 0, ScreenQuality.All.Length - 1)].Id;   // v5.6
         s.ExpireChannelMinutes = Expiries[Math.Max(0, _expChannels.SelectedIndex)].Minutes; s.ExpireDmMinutes = Expiries[Math.Max(0, _expDms.SelectedIndex)].Minutes;   // v5.5
         s.DesktopNotifications = _desktop.Checked; s.NotificationSound = _sound.Checked; s.TaskbarFlash = _flash.Checked; s.CloseToTray = _tray.Checked; s.ShowGameActivity = _game.Checked; s.VoiceRoomSounds = _roomSounds.Checked;

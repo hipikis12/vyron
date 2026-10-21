@@ -1366,7 +1366,7 @@ chrome.webview.addEventListener("message", async ev => {
     case "nativeShare":   // v6.55: o app começou/parou a tela nativa
       nativeOn = !!m.on;
       if (nativeOn) {
-        screenInfo = { surface: "monitor", hmon: String(m.hmon || ""), label: "", width: 0, height: 0 };
+        screenInfo = { surface: m.hwnd && m.hwnd !== "0" ? "window" : "monitor", hmon: String(m.hmon || ""), hwnd: String(m.hwnd || ""), label: "", width: 0, height: 0 };   // v6.57: janela
         if (m.audio && audioCapable && !screenAudioPub) await startScreenAudio();
         if (me && screenTileOf(me.identity)) { paintMyNative(screenTileOf(me.identity)); paintScreenCtl(me.identity); }
       } else {

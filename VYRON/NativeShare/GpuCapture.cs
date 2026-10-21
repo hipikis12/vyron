@@ -62,6 +62,15 @@ internal sealed unsafe class GpuCapture : IDisposable
     static void Check(int hr, string what) { if (hr < 0) throw new COMException($"{what} falhou (0x{hr:X8})", hr); }
 
     IntPtr _device, _context, _videoDevice, _videoContext, _output1, _dup, _desk, _vpEnum, _vp, _inView;
+    // v6.57: cursor (cópia com o cursor por cima) e janela (Windows.Graphics.Capture)
+    IntPtr _compose, _inViewCompose, _curStaging;
+    readonly bool _drawCursor;
+    bool _curVisible, _hasShape;
+    int _curX, _curY;
+    byte[]? _curShape;
+    [StructLayout(LayoutKind.Sequential)] struct ShapeInfo { public uint Type, Width, Height, Pitch; public int HotX, HotY; }
+    ShapeInfo _curInfo;
+    const int CurMax = 256;   // cursor maior que isso é cortado
     readonly IntPtr[] _nv12 = new IntPtr[Ring], _outViews = new IntPtr[Ring];
     int _next;
     /// <summary>Tamanho que sai (fixo desde a abertura).</summary>
@@ -90,9 +99,11 @@ internal sealed unsafe class GpuCapture : IDisposable
 
     /// <param name="maxWidth">v6.55: limite do que sai (0 = sem limite) — plano Grátis até 720p, processador até 1280×720.
     /// O processador de vídeo da placa reduz a imagem (sem custo para o processador do PC).</param>
-    public GpuCapture(int monitor, bool fixedSize = true, int maxWidth = 0, int maxHeight = 0)
+    /// <param name="cursor">v6.57: desenha o cursor do mouse na imagem.</param>
+    /// <param name="window">v6.57: transmitir só esta janela (Windows.Graphics.Capture); <paramref name="monitor"/> escolhe a placa.</param>
+    public GpuCapture(int monitor, bool fixedSize = true, int maxWidth = 0, int maxHeight = 0, bool cursor = true, IntPtr window = default)
     {
-        FixedSize = fixedSize; _maxW = maxWidth; _maxH = maxHeight;
+        FixedSize = fixedSize || window != IntPtr.Zero; _maxW = maxWidth; _maxH = maxHeight; _drawCursor = cursor; _hwnd = window;
         T("CreateDXGIFactory1");
         Check(CreateDXGIFactory1(IID_IDXGIFactory1, out var factory), "CreateDXGIFactory1");
         IntPtr adapter = IntPtr.Zero, output = IntPtr.Zero;
@@ -138,7 +149,7 @@ internal sealed unsafe class GpuCapture : IDisposable
             Check(QI(output, IID_IDXGIOutput1, out _output1), "IDXGIOutput1");
         }
         finally { Rel(ref output); Rel(ref adapter); Rel(ref factory); }
-        OpenDuplication();
+        if (_hwnd != IntPtr.Zero) InitWindow(); else OpenDuplication();
     }
 
     /// <summary>(Re)abre o Desktop Duplication. Lança COMException com E_ACCESSDENIED quando o Windows bloqueia (tela de permissão).</summary>
@@ -153,6 +164,12 @@ internal sealed unsafe class GpuCapture : IDisposable
         int w = (int)d[0] & ~1, h = (int)d[1] & ~1;   // NV12 precisa de largura/altura pares
         T($"Desktop Duplication {d[0]}×{d[1]} (formato 0x{d[4]:X}, rotação {d[7]})");
         if (Width != 0 && !FixedSize && (w != _firstSrcW || h != _firstSrcH)) throw new SizeChangedException($"o monitor mudou para {w}×{h}");
+        SetupSize(w, h);
+    }
+
+    /// <summary>Primeira vez: cria o que sai (tamanho fixo); depois, só a cópia de entrada quando o tamanho de origem muda.</summary>
+    void SetupSize(int w, int h)
+    {
         if (Width == 0)
         {
             // 1ª vez: o tamanho que sai = o do monitor agora (v6.55: reduzido ao limite, mantendo a proporção)
@@ -202,6 +219,11 @@ internal sealed unsafe class GpuCapture : IDisposable
         IntPtr view;
         Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, VpInputViewDesc*, IntPtr*, int>)Vt(_videoDevice)[8])(_videoDevice, _desk, _vpEnum, &iv, &view), "CreateVideoProcessorInputView");
         _inView = view;
+        // v6.57: cópia para desenhar o cursor por cima (a original fica limpa para o próximo quadro)
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, Texture2DDesc*, IntPtr, IntPtr*, int>)Vt(_device)[5])(_device, &bd, IntPtr.Zero, &t), "CreateTexture2D (cursor)");
+        _compose = t;
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, VpInputViewDesc*, IntPtr*, int>)Vt(_videoDevice)[8])(_videoDevice, _compose, _vpEnum, &iv, &view), "CreateVideoProcessorInputView (cursor)");
+        _inViewCompose = view;
         for (int i = 0; i < Ring; i++)
         {
             var ov = new VpOutputViewDesc { ViewDimension = 1 };
@@ -247,6 +269,7 @@ internal sealed unsafe class GpuCapture : IDisposable
     /// </summary>
     public bool Grab(int timeoutMs)
     {
+        if (_hwnd != IntPtr.Zero) return GrabWindow();
         if (_dup == IntPtr.Zero) throw new COMException("A captura está fechada.", DXGI_ERROR_ACCESS_LOST);
         IntPtr res;
         byte* info = stackalloc byte[64];
@@ -256,6 +279,19 @@ internal sealed unsafe class GpuCapture : IDisposable
             Check(hr, "AcquireNextFrame");
             try
             {
+                // v6.57: cursor do mouse (posição e desenho vêm à parte da imagem)
+                if (_drawCursor)
+                {
+                    if (*(long*)(info + 8) != 0) { _curX = *(int*)(info + 28); _curY = *(int*)(info + 32); _curVisible = *(int*)(info + 36) != 0; }
+                    uint shapeSize = *(uint*)(info + 44);
+                    if (shapeSize > 0)
+                    {
+                        if (_curShape == null || _curShape.Length < shapeSize) _curShape = new byte[shapeSize];
+                        uint req; ShapeInfo si;
+                        fixed (byte* sb = _curShape)
+                            if (((delegate* unmanaged[Stdcall]<IntPtr, uint, byte*, uint*, ShapeInfo*, int>)Vt(_dup)[11])(_dup, (uint)_curShape.Length, sb, &req, &si) >= 0) { _curInfo = si; _hasShape = true; }   // GetFramePointerShape
+                    }
+                }
                 if (QI(res, IID_ID3D11Texture2D, out var tex) >= 0)
                 {
                     // a imagem do Windows só vale até ReleaseFrame: copia para a nossa (na placa)
@@ -293,15 +329,226 @@ internal sealed unsafe class GpuCapture : IDisposable
     /// <summary>Converte a última imagem guardada para NV12 (na placa) e devolve a textura com uma referência a mais (<see cref="Release"/>).</summary>
     public IntPtr ConvertFrame()
     {
-        // BGRA → NV12 na placa
+        // BGRA → NV12 na placa (v6.57: com o cursor desenhado numa cópia, quando ligado)
         int slot = _next; _next = (_next + 1) % Ring;
-        var st = new VpStream { Enable = 1, InputSurface = _inView };
+        var input = _drawCursor && _hwnd == IntPtr.Zero && ComposeCursor() ? _inViewCompose : _inView;
+        var st = new VpStream { Enable = 1, InputSurface = input };
         Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, uint, uint, VpStream*, int>)Vt(_videoContext)[53])(_videoContext, _vp, _outViews[slot], 0, 1, &st), "VideoProcessorBlt");
         AddRef(_nv12[slot]);
         return _nv12[slot];
     }
 
     public static void Release(IntPtr texture) { var t = texture; Rel(ref t); }
+
+    // ── v6.57: cursor do mouse ──────────────────────────────────
+    /// <summary>
+    /// Copia a imagem para a cópia "com cursor" e desenha o cursor nela: o pedaço embaixo do cursor vem para a memória
+    /// (no máximo 256×256), é misturado com o desenho do cursor (colorido, monocromático ou com máscara, como o Windows faz)
+    /// e volta para a placa. Devolve false quando não há cursor para desenhar (usa a imagem limpa).
+    /// </summary>
+    bool ComposeCursor()
+    {
+        if (!_curVisible || !_hasShape || _curShape == null || _compose == IntPtr.Zero) return false;
+        var si = _curInfo;
+        int cw = (int)si.Width, ch = si.Type == 1 ? (int)si.Height / 2 : (int)si.Height;
+        int x0 = _curX, y0 = _curY;
+        int cx0 = Math.Max(0, x0), cy0 = Math.Max(0, y0);
+        int cx1 = Math.Min(SourceWidth, Math.Min(x0 + cw, cx0 + CurMax)), cy1 = Math.Min(SourceHeight, Math.Min(y0 + ch, cy0 + CurMax));
+        if (cx1 <= cx0 || cy1 <= cy0) return false;
+        int w = cx1 - cx0, h = cy1 - cy0;
+        if (_curStaging == IntPtr.Zero)
+        {
+            var sd = new Texture2DDesc { Width = CurMax, Height = CurMax, MipLevels = 1, ArraySize = 1, Format = FMT_BGRA, SampleCount = 1, Usage = 3 /* STAGING */, CpuAccessFlags = 0x20000 | 0x10000 /* READ | WRITE */ };
+            IntPtr t;
+            if (((delegate* unmanaged[Stdcall]<IntPtr, Texture2DDesc*, IntPtr, IntPtr*, int>)Vt(_device)[5])(_device, &sd, IntPtr.Zero, &t) < 0) { _hasShape = false; return false; }
+            _curStaging = t;
+        }
+        var copy = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, uint, uint, uint, IntPtr, uint, uint*, void>)Vt(_context)[46];   // CopySubresourceRegion
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, void>)Vt(_context)[47])(_context, _compose, _desk);                        // CopyResource
+        uint* box = stackalloc uint[6] { (uint)cx0, (uint)cy0, 0, (uint)cx1, (uint)cy1, 1 };
+        copy(_context, _curStaging, 0, 0, 0, 0, _desk, 0, box);
+        Mapped m;
+        if (((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, int, uint, Mapped*, int>)Vt(_context)[14])(_context, _curStaging, 0, 3 /* READ_WRITE */, 0, &m) < 0) return false;
+        try
+        {
+            fixed (byte* shape = _curShape)
+            {
+                int pitch = (int)si.Pitch;
+                for (int yy = 0; yy < h; yy++)
+                {
+                    uint* row = (uint*)((byte*)m.Data + (long)yy * m.RowPitch);
+                    int sy = cy0 - y0 + yy;
+                    for (int xx = 0; xx < w; xx++)
+                    {
+                        int sx = cx0 - x0 + xx;
+                        uint d = row[xx];
+                        if (si.Type == 2)   // colorido com transparência
+                        {
+                            uint c = *(uint*)(shape + sy * pitch + sx * 4), a = c >> 24;
+                            if (a == 255) d = c | 0xFF000000u;
+                            else if (a > 0)
+                            {
+                                uint ia = 255 - a;
+                                uint b = ((c & 0xFF) * a + (d & 0xFF) * ia) / 255, g = (((c >> 8) & 0xFF) * a + ((d >> 8) & 0xFF) * ia) / 255, r = (((c >> 16) & 0xFF) * a + ((d >> 16) & 0xFF) * ia) / 255;
+                                d = 0xFF000000u | (r << 16) | (g << 8) | b;
+                            }
+                        }
+                        else if (si.Type == 4)   // colorido com máscara: alfa 0xFF = inverte a tela, 0 = troca
+                        {
+                            uint c = *(uint*)(shape + sy * pitch + sx * 4);
+                            d = (c >> 24) == 0xFF ? (d ^ c) | 0xFF000000u : c | 0xFF000000u;
+                        }
+                        else   // monocromático: máscara E em cima, máscara OU-exclusivo embaixo
+                        {
+                            byte bit = (byte)(0x80 >> (sx & 7));
+                            bool and = (shape[sy * pitch + (sx >> 3)] & bit) != 0, xor = (shape[(sy + ch) * pitch + (sx >> 3)] & bit) != 0;
+                            d = ((d & (and ? 0xFFFFFFFFu : 0xFF000000u)) ^ (xor ? 0x00FFFFFFu : 0u)) | 0xFF000000u;
+                        }
+                        row[xx] = d;
+                    }
+                }
+            }
+        }
+        finally { ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void>)Vt(_context)[15])(_context, _curStaging, 0); }   // Unmap
+        uint* back = stackalloc uint[6] { 0, 0, 0, (uint)w, (uint)h, 1 };
+        copy(_context, _compose, 0, (uint)cx0, (uint)cy0, 0, _curStaging, 0, back);
+        return true;
+    }
+
+    // ── v6.57: uma janela (Windows.Graphics.Capture, Windows 10 2004+) ──
+    // COM "cru" por ponteiros, na ordem do windows.graphics.capture.idl: IInspectable tem 6 métodos (0–5), os do
+    // interface começam no 6. Ex.: IDirect3D11CaptureFramePool: Recreate 6, TryGetNextFrame 7, CreateCaptureSession 10.
+    static readonly Guid IID_IGraphicsCaptureItemInterop = new("3628e81b-3cac-4c60-b7f4-23ce0e0c3356");
+    static readonly Guid IID_IGraphicsCaptureItem = new("79c3f95b-31f7-4ec2-a464-632ef5d30760");
+    static readonly Guid IID_IFramePoolStatics2 = new("589b103f-6bbc-5df5-a991-02e28b3b66d5");
+    static readonly Guid IID_IGraphicsCaptureSession2 = new("2c39ae40-7d2e-5044-804e-8b6799d4cf9e");
+    static readonly Guid IID_IDirect3DDevice = new("a37624ab-8d5f-4650-9d3e-9eae3d9bc670");
+    static readonly Guid IID_IDirect3DDxgiInterfaceAccess = new("a9b3d012-3df2-4ee3-b8d1-8695f457d3c1");
+    static readonly Guid IID_IClosable = new("30d5a829-7fa4-4026-83bb-d75bae4ea99e");
+    static readonly Guid IID_IDXGIDevice = new("54ec77fa-1377-44e6-8c32-88fd5f44c84c");
+    [StructLayout(LayoutKind.Sequential)] struct SizeInt32 { public int W, H; }
+    [DllImport("combase.dll")] static extern int RoGetActivationFactory(IntPtr activatableClassId, in Guid iid, out IntPtr factory);
+    [DllImport("combase.dll", CharSet = CharSet.Unicode)] static extern int WindowsCreateString(string s, int length, out IntPtr hstring);
+    [DllImport("combase.dll")] static extern int WindowsDeleteString(IntPtr hstring);
+    [DllImport("combase.dll")] static extern int RoInitialize(int initType);
+    [DllImport("d3d11.dll")] static extern int CreateDirect3D11DeviceFromDXGIDevice(IntPtr dxgiDevice, out IntPtr graphicsDevice);
+    [DllImport("user32.dll")] static extern int IsWindow(IntPtr hwnd);
+
+    /// <summary>A janela transmitida foi fechada.</summary>
+    public sealed class WindowClosedException : Exception { public WindowClosedException() : base("A janela transmitida foi fechada.") { } }
+
+    readonly IntPtr _hwnd;
+    IntPtr _wrtDevice, _item, _pool, _session;
+    SizeInt32 _poolSize;
+
+    static IntPtr Factory(string cls, Guid iid)
+    {
+        Check(WindowsCreateString(cls, cls.Length, out var hs), "WindowsCreateString");
+        try { Check(RoGetActivationFactory(hs, iid, out var f), "RoGetActivationFactory " + cls); return f; }
+        finally { WindowsDeleteString(hs); }
+    }
+
+    void InitWindow()
+    {
+        RoInitialize(1);   // multithread (se já estiver, tudo bem)
+        Check(QI(_device, IID_IDXGIDevice, out var dxgi), "IDXGIDevice");
+        try
+        {
+            Check(CreateDirect3D11DeviceFromDXGIDevice(dxgi, out var insp), "CreateDirect3D11DeviceFromDXGIDevice");
+            try { Check(QI(insp, IID_IDirect3DDevice, out _wrtDevice), "IDirect3DDevice"); } finally { Rel(ref insp); }
+        }
+        finally { Rel(ref dxgi); }
+        var interop = Factory("Windows.Graphics.Capture.GraphicsCaptureItem", IID_IGraphicsCaptureItemInterop);
+        try
+        {
+            var iid = IID_IGraphicsCaptureItem; IntPtr item;
+            Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, Guid*, IntPtr*, int>)Vt(interop)[3])(interop, _hwnd, &iid, &item), "a janela para captura (CreateForWindow)");
+            _item = item;
+        }
+        finally { Rel(ref interop); }
+        SizeInt32 size;
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, SizeInt32*, int>)Vt(_item)[7])(_item, &size), "tamanho da janela");   // get_Size
+        if (size.W < 2 || size.H < 2) size = new SizeInt32 { W = 2, H = 2 };
+        var statics = Factory("Windows.Graphics.Capture.Direct3D11CaptureFramePool", IID_IFramePoolStatics2);
+        try
+        {
+            IntPtr pool;
+            Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int, int, SizeInt32, IntPtr*, int>)Vt(statics)[6])(statics, _wrtDevice, 87 /* B8G8R8A8 */, 2, size, &pool), "CreateFreeThreaded");
+            _pool = pool; _poolSize = size;
+        }
+        finally { Rel(ref statics); }
+        IntPtr session;
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr*, int>)Vt(_pool)[10])(_pool, _item, &session), "CreateCaptureSession");
+        _session = session;
+        if (QI(_session, IID_IGraphicsCaptureSession2, out var s2) >= 0)
+        {
+            ((delegate* unmanaged[Stdcall]<IntPtr, byte, int>)Vt(s2)[7])(s2, (byte)(_drawCursor ? 1 : 0));   // put_IsCursorCaptureEnabled
+            Rel(ref s2);
+        }
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, int>)Vt(_session)[6])(_session), "StartCapture");
+        T($"janela {size.W}×{size.H}");
+        SetupSize(size.W & ~1, size.H & ~1);
+    }
+
+    bool GrabWindow()
+    {
+        if (IsWindow(_hwnd) == 0) throw new WindowClosedException();
+        IntPtr frame;
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)Vt(_pool)[7])(_pool, &frame), "TryGetNextFrame");
+        if (frame == IntPtr.Zero) return false;
+        try
+        {
+            SizeInt32 cs;
+            Check(((delegate* unmanaged[Stdcall]<IntPtr, SizeInt32*, int>)Vt(frame)[8])(frame, &cs), "ContentSize");
+            if (cs.W != _poolSize.W || cs.H != _poolSize.H)
+            {
+                // a janela mudou de tamanho: o próximo quadro já vem no tamanho novo (este ainda usa o antigo)
+                if (cs.W >= 2 && cs.H >= 2 && ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int, int, SizeInt32, int>)Vt(_pool)[6])(_pool, _wrtDevice, 87, 2, cs) >= 0) _poolSize = cs;
+            }
+            IntPtr surf;
+            Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)Vt(frame)[6])(frame, &surf), "Surface");
+            try
+            {
+                Check(QI(surf, IID_IDirect3DDxgiInterfaceAccess, out var acc), "IDirect3DDxgiInterfaceAccess");
+                try
+                {
+                    var iid = IID_ID3D11Texture2D; IntPtr tex;
+                    Check(((delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)Vt(acc)[3])(acc, &iid, &tex), "GetInterface");
+                    try
+                    {
+                        var td = default(Texture2DDesc);
+                        ((delegate* unmanaged[Stdcall]<IntPtr, Texture2DDesc*, void>)Vt(tex)[10])(tex, &td);
+                        int w = Math.Min(cs.W, (int)td.Width) & ~1, h = Math.Min(cs.H, (int)td.Height) & ~1;
+                        if (w < 2 || h < 2) return false;   // minimizada
+                        if (w != SourceWidth || h != SourceHeight) CreateSource(w, h);
+                        uint* box = stackalloc uint[6] { 0, 0, 0, (uint)w, (uint)h, 1 };
+                        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, uint, uint, uint, IntPtr, uint, uint*, void>)Vt(_context)[46])(_context, _desk, 0, 0, 0, 0, tex, 0, box);
+                        NewFrames++;
+                    }
+                    finally { Rel(ref tex); }
+                }
+                finally { Rel(ref acc); }
+            }
+            finally { Rel(ref surf); }
+        }
+        finally { CloseWinRt(ref frame); }
+        return true;
+    }
+
+    static void CloseWinRt(ref IntPtr p)
+    {
+        if (p == IntPtr.Zero) return;
+        if (QI(p, IID_IClosable, out var c) >= 0) { ((delegate* unmanaged[Stdcall]<IntPtr, int>)Vt(c)[6])(c); Rel(ref c); }   // IClosable::Close
+        Rel(ref p);
+    }
+
+    void CloseWindowCapture()
+    {
+        CloseWinRt(ref _session);
+        CloseWinRt(ref _pool);
+        Rel(ref _item);
+        Rel(ref _wrtDevice);
+    }
 
     // ── v6.55: PC sem codificador na placa → a imagem NV12 (já reduzida pela placa) vem para a memória e o codificador
     // do Windows por software faz o H.264. Uma cópia pequena por quadro (1280×720 NV12 = 1,4 MB).
@@ -374,15 +621,16 @@ internal sealed unsafe class GpuCapture : IDisposable
     void FreeSource()
     {
         for (int i = 0; i < Ring; i++) Rel(ref _outViews[i]);
-        Rel(ref _inView); Rel(ref _vp); Rel(ref _vpEnum); Rel(ref _desk);
+        Rel(ref _inView); Rel(ref _inViewCompose); Rel(ref _compose); Rel(ref _vp); Rel(ref _vpEnum); Rel(ref _desk);
     }
 
     public void Dispose()
     {
         Rel(ref _dup);
+        CloseWindowCapture();
         FreeSource();
         for (int i = 0; i < Ring; i++) Rel(ref _nv12[i]);
-        Rel(ref _staging);
+        Rel(ref _staging); Rel(ref _curStaging);
         Rel(ref _output1); Rel(ref _videoContext); Rel(ref _videoDevice); Rel(ref _context); Rel(ref _device);
     }
 }
