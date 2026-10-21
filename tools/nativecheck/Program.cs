@@ -105,7 +105,11 @@ try
             var pick = new List<int> { 0, 1, 2 };
             if (forcedAt >= 0) for (int q = forcedAt; q < Math.Min(all2.Count, forcedAt + 6); q++) pick.Add(q);
             foreach (var q in pick.Distinct().Where(q => q < all2.Count))
-                Console.WriteLine($"::notice title=MF quadro {q}::" + Convert.ToBase64String(all2[q]));
+            {
+                var b64 = Convert.ToBase64String(all2[q]);
+                for (int part = 0; part * 3800 < b64.Length; part++)   // o GitHub corta anotações em 4096 caracteres
+                    Console.WriteLine($"::notice title=MF quadro {q} parte {part}::" + b64.Substring(part * 3800, Math.Min(3800, b64.Length - part * 3800)));
+            }
         }
         Console.WriteLine($"::notice::codificador do Windows: {all2.Count} quadros, {idr} imagens completas, pulados {enc.Dropped}, taxa agora {enc.AppliedBitrate} bps, imagem completa pedida chegou em {keyAfterForce} quadro(s)");
         Check("codificador do Windows entregou ≥ 170 quadros", all2.Count >= 170);

@@ -67,7 +67,8 @@ jobs:
           # a saída vai para um arquivo e volta numa anotação só (o GitHub mostra no máximo 10 anotações por tipo)
           dotnet run --project tools/nativecheck/nativecheck.csproj -c Release --no-build -- "$PWD\ffi\livekit_ffi.dll" "ws://127.0.0.1:1" "$PWD\tools\nativecheck\teste.h264" mf *> mf.txt
           $code = $LASTEXITCODE
-          $lines = (Get-Content mf.txt -Tail 60) -replace '^::(notice|error|warning)::', '' -join '%0A'
+          Get-Content mf.txt | Where-Object { $_ -like '::notice title=MF quadro*' } | ForEach-Object { echo $_ }
+          $lines = (Get-Content mf.txt | Where-Object { $_ -notlike '::notice title=MF quadro*' } | Select-Object -Last 60) -replace '^::(notice|error|warning)::', '' -join '%0A'
           echo "::notice title=Codificador do Windows (código $code)::$lines"
           if ($code -ne 0) { exit 1 }
       - name: Publicar e assistir (H.264 pré-codificado)
