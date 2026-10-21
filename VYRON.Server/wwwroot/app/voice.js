@@ -97,7 +97,7 @@
           const S = LK.Track.Source;
           if (track.kind === "video") {
             vq.delete(pub);   // v6.9: assinatura nova → manda a qualidade de novo
-            if (pub.source === S.ScreenShare) V.screens.set(baseOf(p.identity), track); else V.cams.set(p.identity, track);
+            if (pub.source === S.ScreenShare) { const sid = baseOf(p.identity); V.screens.set(sid, track); if (isNativeScreen(p.identity)) { layerStats.delete(sid); setTimeout(() => applyLayer(sid), 0); } } else V.cams.set(p.identity, track);
             render(); return;
           }
           if (track.kind !== "audio") return;
@@ -364,10 +364,76 @@
     return null;
   }
 
+  // ── v6.58: camada leve da tela nativa ("tela-leve") para quem assiste com PC ou internet fraca (igual ao app) ──
+  const LOW_NAME = "tela-leve";
+  const layerAutoLow = new Set(), layerStats = new Map(), layerBack = new Map();
+  let layerPref = "auto";
+  try { layerPref = localStorage.getItem("vyScreenLayer") || "auto"; } catch (e) {}
+  function nativeLayers(sid) {
+    const S = V.LK && V.LK.Track.Source, p = V.room && V.room.remoteParticipants.get(sid + ".tela"); if (!p || !S) return null;
+    let main = null, low = null;
+    for (const pub of p.trackPublications.values()) if (pub.source === S.ScreenShare) { if (pub.trackName === LOW_NAME) low = pub; else main = pub; }
+    return { main, low };
+  }
+  function applyLayer(sid) {
+    const L = nativeLayers(sid); if (!L) return;
+    const wantLow = layerPref === "low" || (layerPref === "auto" && layerAutoLow.has(sid));
+    const target = V.watching.has(sid) ? (wantLow && L.low ? L.low : L.main || L.low) : null;
+    if (target && !target.isSubscribed) { try { target.setSubscribed(true); } catch (e) {} }
+    const ready = !target || !!target.track;
+    for (const pub of [L.main, L.low]) if (pub && pub !== target && pub.isSubscribed && ready) { try { pub.setSubscribed(false); } catch (e) {} }
+  }
+  function layerBtn(id) {
+    const L = nativeLayers(id); if (!L || !L.low) return "";
+    const cur = L.low.isSubscribed ? "leve" : "normal";
+    const txt = layerPref === "auto" ? "Automática (" + cur + ")" : layerPref === "low" ? "Leve" : "Normal";
+    return '<button data-layer="' + esc(id) + '" title="Qualidade que você recebe: automática (pelo seu aparelho e internet) → normal → leve">' + txt + "</button>";
+  }
+  function cycleLayerPref() {
+    layerPref = layerPref === "auto" ? "high" : layerPref === "high" ? "low" : "auto";
+    try { localStorage.setItem("vyScreenLayer", layerPref); } catch (e) {}
+    for (const id of V.watching) applyLayer(id);
+    render();
+  }
+  async function sampleLayer(sid) {
+    const L = nativeLayers(sid); if (!L || !L.low) return;
+    const cur = L.low.isSubscribed && L.low.track ? L.low : L.main && L.main.isSubscribed && L.main.track ? L.main : null;
+    if (!cur) return;
+    const grid = $("#vGrid"), v = grid && grid.querySelector('.vtile[data-screen="' + CSS.escape(sid) + '"] video');
+    let dropped = 0, total = 0, decoded = 0, received = 0, freezes = 0, lost = 0, pk = 0;
+    try { const q = v && v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null; if (q) { dropped = q.droppedVideoFrames; total = q.totalVideoFrames; } } catch (e) {}
+    try { const rc = cur.track.receiver; if (rc && rc.getStats) (await rc.getStats()).forEach(r => { if (r.type === "inbound-rtp" && r.kind === "video") { decoded = r.framesDecoded || 0; received = r.framesReceived || 0; freezes = r.freezeCount || 0; lost = r.packetsLost || 0; pk = r.packetsReceived || 0; } }); } catch (e) {}
+    const now = { layer: cur === L.low ? "low" : "main", dropped, total, decoded, received, freezes, lost, pk };
+    const prev = layerStats.get(sid);
+    layerStats.set(sid, Object.assign(now, { bad: prev && prev.layer === now.layer ? prev.bad : 0, good: prev && prev.layer === now.layer ? prev.good : 0 }));
+    if (!prev || prev.layer !== now.layer) return;
+    const dT = total - prev.total, dDrop = dropped - prev.dropped, dRecv = received - prev.received, dDec = decoded - prev.decoded, dLost = lost - prev.lost, dPk = pk - prev.pk;
+    const bad = (dT > 10 && dDrop / dT > 0.15) || (dRecv > 10 && dDec < dRecv * 0.8) || freezes > prev.freezes || (dPk + dLost > 50 && dLost / (dPk + dLost) > 0.05);
+    const st = layerStats.get(sid);
+    if (bad) { st.bad++; st.good = 0; } else { st.good++; st.bad = 0; }
+    if (layerPref !== "auto") return;
+    const back = layerBack.get(sid) || { wait: 60, since: 0 };
+    if (now.layer === "main" && st.bad >= 3) {
+      layerAutoLow.add(sid);
+      if (back.since && Date.now() - back.since < 30000) back.wait = Math.min(600, back.wait * 2);
+      back.since = Date.now(); layerBack.set(sid, back);
+      A().toast("Recebendo a tela em qualidade leve — o seu aparelho ou a internet não estava aguentando a normal.");
+      applyLayer(sid); render();
+    } else if (now.layer === "low" && layerAutoLow.has(sid) && st.good * 2 >= 30 && Date.now() - back.since >= back.wait * 1000) {
+      layerAutoLow.delete(sid); back.since = Date.now(); layerBack.set(sid, back);
+      applyLayer(sid); render();
+    }
+  }
+  setInterval(() => { if (!V.room || V.trtc || !V.watching.size) return; for (const id of V.watching) sampleLayer(id); }, 2000);
+
   // ── v5.10: câmera e tela no servidor próprio ────────────────
   function onRemotePub(pub, p) {
     const S = V.LK.Track.Source;
-    if (pub.source === S.ScreenShare) { const sid = baseOf(p.identity); if (!V.screens.has(sid)) V.screens.set(sid, null); try { pub.setSubscribed(V.watching.has(sid)); } catch (e) {} render(); }
+    if (pub.source === S.ScreenShare) {
+      const sid = baseOf(p.identity); if (!V.screens.has(sid)) V.screens.set(sid, null);
+      if (isNativeScreen(p.identity)) applyLayer(sid); else { try { pub.setSubscribed(V.watching.has(sid)); } catch (e) {} }   // v6.58: camada normal ou leve
+      render();
+    }
     else if (pub.source === S.ScreenShareAudio) { try { pub.setSubscribed(V.watching.has(p.identity)); } catch (e) {} }
     else { try { if (!pub.isSubscribed) pub.setSubscribed(true); } catch (e) {} }
   }
@@ -384,10 +450,11 @@
       notifyWatch(identity, on); render(); return;
     }
     const S = V.LK.Track.Source;
-    for (const pid of [identity, identity + ".tela"]) {   // v6.55: tela nativa em "….tela", o som na própria pessoa
-      const p = V.room && V.room.remoteParticipants.get(pid);
+    {   // a tela do navegador e o som da tela vêm da própria pessoa
+      const p = V.room && V.room.remoteParticipants.get(identity);
       if (p) for (const pub of p.trackPublications.values()) if (pub.source === S.ScreenShare || pub.source === S.ScreenShareAudio) { try { pub.setSubscribed(on); } catch (e) {} }
     }
+    applyLayer(identity);   // v6.58: a tela nativa ("….tela"), na camada certa
     if (!on && V.screens.has(identity)) V.screens.set(identity, null);
     notifyWatch(identity, on); render();
   }
@@ -878,6 +945,7 @@
     for (const [id, t] of V.screens) if (V.watching.has(id)) putVideo(grid.querySelector('.vtile[data-screen="' + CSS.escape(id) + '"]'), t);
     grid.querySelectorAll("[data-watch]").forEach(b => b.onclick = e => { e.stopPropagation(); setWatching(b.dataset.watch, true); });
     grid.querySelectorAll("[data-npip]").forEach(b => b.onclick = e => { e.stopPropagation(); nativePip(b.dataset.npip); });   // v6.6
+    grid.querySelectorAll("[data-layer]").forEach(b => b.onclick = e => { e.stopPropagation(); cycleLayerPref(); });   // v6.58
     grid.querySelectorAll("[data-unwatch]").forEach(b => b.onclick = e => { e.stopPropagation(); setWatching(b.dataset.unwatch, false); });
     grid.querySelectorAll("[data-stop]").forEach(b => b.onclick = e => { e.stopPropagation(); stopScreen(); });
     // v5.11: som e qualidade da sua tela; silenciar/volume do som da tela de quem você assiste
@@ -904,7 +972,7 @@
     const s = V.screenVol.get(id) || { muted: false, v: 100 }, has = V.screenAudios.has(id);
     return '<div class="vctl"><button class="' + (has && s.muted ? "off" : "") + '" data-samute="' + esc(id) + '"' + (has ? "" : " disabled") + ' title="Silenciar o som da tela (só para você)">' + (!has ? "Sem som" : s.muted ? "🔇 Mudo" : "🔊 " + s.v + "%") + "</button>" +
       '<input type="range" min="0" max="100" step="5" value="' + s.v + '" data-savol="' + esc(id) + '"' + (has ? "" : " disabled") + ' title="Volume do som da tela">' +
-      (nativePipOk() ? '<button data-npip="' + esc(id) + '" title="Janela flutuante: a tela fica por cima de tudo, até de outros programas">⧉ Flutuante</button>' : "") + "</div>";
+      (nativePipOk() ? '<button data-npip="' + esc(id) + '" title="Janela flutuante: a tela fica por cima de tudo, até de outros programas">⧉ Flutuante</button>' : "") + layerBtn(id) + "</div>";
   }
 
   // ── v6.6: miniatura (foi para outro canal assistindo uma tela) e janela flutuante do navegador ──

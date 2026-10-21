@@ -94,10 +94,13 @@ with sync_playwright() as p:
       const bia = mk("u2_bia", "Bia"), tela = mk("u2_bia.tela", "Bia (tela)"), caio = mk("u3_caio", "Caio");
       R.remoteParticipants.set(caio.identity, caio); R.emit("pc", caio);
       window.__subs = [];
-      const pub = { source: S.ScreenShare, isMuted: false, isSubscribed: false, setSubscribed(on) { window.__subs.push(on); this.isSubscribed = on; } };
-      tela.trackPublications.set("tv", pub);
+      const pub = { source: S.ScreenShare, trackName: "tela", isMuted: false, isSubscribed: false, setSubscribed(on) { window.__subs.push(on); this.isSubscribed = on; this.track = on ? {} : null; } };
+      window.__lowSubs = [];
+      const low = { source: S.ScreenShare, trackName: "tela-leve", isMuted: false, isSubscribed: false, setSubscribed(on) { window.__lowSubs.push(on); this.isSubscribed = on; this.track = on ? {} : null; } };
+      tela.trackPublications.set("tv", pub); tela.trackPublications.set("tl", low);
+      window.__pubs = { pub, low };
       R.remoteParticipants.set(bia.identity, bia); R.emit("pc", bia);
-      R.remoteParticipants.set(tela.identity, tela); R.emit("pc", tela); R.emit("tp", pub, tela);
+      R.remoteParticipants.set(tela.identity, tela); R.emit("pc", tela); R.emit("tp", pub, tela); R.emit("tp", low, tela);
       window.__tela = tela;
     }""")
     pg.wait_for_timeout(150)
@@ -106,9 +109,18 @@ with sync_playwright() as p:
     check("sharing" in (pg.get_attribute("#app", "class") or ""), "room: com tela no ar, a sala entra no modo 'só a tela'")
     check(not pg.locator('.tile[data-id="u2_bia"]').is_visible(), "room: o quadradinho de voz da Bia some do meio enquanto ela transmite")
     check(pg.locator('.tile[data-id="u3_caio"]').is_visible() and pg.locator('.tile[data-id="u1_ana"]').is_visible(), "room: os quadradinhos de quem não transmite continuam (v6.56)")
-    check(pg.evaluate("window.__subs") == [False], "room: a tela nativa não é recebida antes de clicar em Assistir")
+    check(not pg.evaluate("window.__pubs.pub.isSubscribed || window.__pubs.low.isSubscribed"), "room: a tela nativa não é recebida antes de clicar em Assistir")
+    pg.evaluate("localStorage.removeItem('vyScreenLayer')")
     pg.click('.tile.screen[data-sid="u2_bia"] .watch button'); pg.wait_for_timeout(100)
-    check(pg.evaluate("window.__subs")[-1] is True, "room: Assistir recebe a tela nativa (….tela)")
+    check(pg.evaluate("window.__pubs.pub.isSubscribed && !window.__pubs.low.isSubscribed"), "room: Assistir recebe a camada normal da tela nativa (….tela)")
+    lb = pg.locator('.tile.screen[data-sid="u2_bia"] [data-a="layer"]')
+    check(lb.count() == 1 and "automática" in lb.inner_text(), "room (v6.58): botão 'Qualidade: automática' aparece quando há camada leve")
+    pg.evaluate("document.querySelector('.tile.screen[data-sid=\"u2_bia\"] [data-a=\"layer\"]').click()"); pg.wait_for_timeout(50)
+    pg.evaluate("document.querySelector('.tile.screen[data-sid=\"u2_bia\"] [data-a=\"layer\"]').click()"); pg.wait_for_timeout(50)
+    check(pg.evaluate("window.__pubs.low.isSubscribed && !window.__pubs.pub.isSubscribed"), "room (v6.58): escolhendo 'leve' recebe só a camada leve")
+    check("leve" in lb.inner_text(), "room (v6.58): o botão mostra 'leve'")
+    pg.evaluate("document.querySelector('.tile.screen[data-sid=\"u2_bia\"] [data-a=\"layer\"]').click()"); pg.wait_for_timeout(50)   # volta para automática
+    check(pg.evaluate("window.__pubs.pub.isSubscribed && !window.__pubs.low.isSubscribed"), "room (v6.58): voltando para 'automática' recebe a normal de novo")
     check(any(x.get("identity") == "u2_bia" and x.get("on") for x in posts(pg, "watch")), "room: o app é avisado de que você assiste a Bia")
     pg.evaluate("() => { const R = window.__mock.rooms[0]; R.remoteParticipants.delete('u2_bia.tela'); R.emit('pd', window.__tela); }"); pg.wait_for_timeout(100)
     check(pg.locator('.tile.screen').count() == 0 and "sharing" not in (pg.get_attribute("#app", "class") or ""), "room: a tela nativa saiu → a sala volta a mostrar todos")

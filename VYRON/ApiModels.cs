@@ -139,7 +139,7 @@ public record UserCardItem(int Id,string Username,string DisplayName,string Bio,
 
 /// <summary>v6.0: o que o plano da pessoa libera (vem do servidor; ele confere de novo).</summary>
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
-public record PlanInfo(string Plan="premium",bool Camera=true,bool Screen=true,string MaxQuality="1080p30",bool WatchHQ=true,int MaxUploadMB=0,bool CanUseVyronTencent=true,bool Premium=true,DateTime? PremiumUntil=null,bool PlansOn=false,bool Themes=true,bool HideIp=true);   // v6.1: Themes = visual personalizado
+public record PlanInfo(string Plan="premium",bool Camera=true,bool Screen=true,string MaxQuality="1080p30",bool WatchHQ=true,int MaxUploadMB=0,bool CanUseVyronTencent=true,bool Premium=true,DateTime? PremiumUntil=null,bool PlansOn=false,bool Themes=true,bool HideIp=true,int NativeMax=1440);   // v6.58: NativeMax = limite da tela nativa no "até o máximo"   // v6.1: Themes = visual personalizado
 // v6.18: fale com o VYRON (conversa particular com a equipe)
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record FeedbackMsg(long Id,bool FromStaff,string Kind,string KindLabel,string Text,DateTime CreatedAt,string? StaffName=null);

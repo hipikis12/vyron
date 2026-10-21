@@ -16,6 +16,13 @@ internal sealed class NativeScreenPublisher : IDisposable
     ulong _room, _local, _source, _track;
     string _trackSid = "";
     int _width, _height;
+    // v6.58: camada leve (segunda faixa "tela-leve", menor e com menos quadros) para quem assiste com PC ou internet fraca
+    ulong _lowSource, _lowTrack;
+    string _lowSid = "";
+    int _lowW, _lowH;
+    /// <summary>Nome da faixa principal e da leve (quem assiste escolhe pela faixa).</summary>
+    public const string MainName = "tela", LowName = "tela-leve";
+    public bool LowPublished => _lowTrack != 0 && _lowSid.Length > 0;
 
     public readonly record struct Feedback(bool KeyframeRequested, ulong? TargetBps, double? TargetFps);
 
@@ -59,6 +66,19 @@ internal sealed class NativeScreenPublisher : IDisposable
     {
         if (_room == 0) throw new InvalidOperationException("Conecte antes de publicar.");
         _width = width; _height = height;
+        (_source, _track, _trackSid) = await PublishOne(MainName, width, height, maxBitrate, maxFps);
+    }
+
+    /// <summary>v6.58: publica a camada leve (outra faixa de tela da mesma pessoa).</summary>
+    public async Task PublishLowAsync(int width, int height, ulong maxBitrate, double maxFps)
+    {
+        if (_room == 0) throw new InvalidOperationException("Conecte antes de publicar.");
+        _lowW = width; _lowH = height;
+        (_lowSource, _lowTrack, _lowSid) = await PublishOne(LowName, width, height, maxBitrate, maxFps);
+    }
+
+    async Task<(ulong Source, ulong Track, string Sid)> PublishOne(string name, int width, int height, ulong maxBitrate, double maxFps)
+    {
         var src = _ffi.Request(new FfiRequest
         {
             NewVideoSource = new NewVideoSourceRequest
@@ -68,15 +88,15 @@ internal sealed class NativeScreenPublisher : IDisposable
                 IsScreencast = true,
             }
         });
-        _source = src.NewVideoSource.Source.Handle.Id;
-        var trk = _ffi.Request(new FfiRequest { CreateVideoTrack = new CreateVideoTrackRequest { Name = "tela", SourceHandle = _source } });
-        _track = trk.CreateVideoTrack.Track.Handle.Id;
+        ulong source = src.NewVideoSource.Source.Handle.Id;
+        var trk = _ffi.Request(new FfiRequest { CreateVideoTrack = new CreateVideoTrackRequest { Name = name, SourceHandle = source } });
+        ulong track = trk.CreateVideoTrack.Track.Handle.Id;
         var (id, done) = _ffi.NewAsync(TimeSpan.FromSeconds(20));
         _ffi.Request(new FfiRequest
         {
             PublishTrack = new PublishTrackRequest
             {
-                LocalParticipantHandle = _local, TrackHandle = _track, RequestAsyncId = id,
+                LocalParticipantHandle = _local, TrackHandle = track, RequestAsyncId = id,
                 Options = new TrackPublishOptions
                 {
                     VideoCodec = VideoCodec.H264, Simulcast = false, Source = TrackSource.SourceScreenshare,
@@ -86,16 +106,25 @@ internal sealed class NativeScreenPublisher : IDisposable
             }
         });
         var ev = (await done).PublishTrack;
-        if (ev.MessageCase == PublishTrackCallback.MessageOneofCase.Error) throw new InvalidOperationException("O LiveKit recusou a tela: " + ev.Error);
-        _trackSid = ev.Publication.Info.Sid;
+        if (ev.MessageCase == PublishTrackCallback.MessageOneofCase.Error) { _ffi.Drop(track); _ffi.Drop(source); throw new InvalidOperationException("O LiveKit recusou a tela: " + ev.Error); }
+        var sid = ev.Publication.Info.Sid;
         _ffi.Drop(ev.Publication.Handle.Id);
+        return (source, track, sid);
     }
 
     /// <summary>Manda um quadro inteiro (Annex B). false = o LiveKit descartou (ex.: esperando quadro-chave).</summary>
     public bool Push(byte[] au, bool key, long timestampUs, int width = 0, int height = 0)
     {
         if (width > 0 && height > 0) { _width = width; _height = height; }   // v6.45: a captura reabriu com outra resolução
-        if (_source == 0) return false;
+        return PushTo(_source, au, key, timestampUs, _width, _height);
+    }
+
+    /// <summary>v6.58: quadro da camada leve.</summary>
+    public bool PushLow(byte[] au, bool key, long timestampUs) => PushTo(_lowSource, au, key, timestampUs, _lowW, _lowH);
+
+    bool PushTo(ulong source, byte[] au, bool key, long timestampUs, int w, int h)
+    {
+        if (source == 0) return false;
         var pin = GCHandle.Alloc(au, GCHandleType.Pinned);
         try
         {
@@ -103,11 +132,11 @@ internal sealed class NativeScreenPublisher : IDisposable
             {
                 CaptureEncodedVideoFrame = new CaptureEncodedVideoFrameRequest
                 {
-                    SourceHandle = _source,
+                    SourceHandle = source,
                     Buffer = new EncodedVideoBufferInfo { DataPtr = (ulong)pin.AddrOfPinnedObject().ToInt64(), DataLen = (ulong)au.Length },
                     Codec = VideoCodec.H264,
                     FrameType = key ? EncodedFrameType.EncodedFrameKey : EncodedFrameType.EncodedFrameDelta,
-                    Width = (uint)_width, Height = (uint)_height, TimestampUs = timestampUs,
+                    Width = (uint)w, Height = (uint)h, TimestampUs = timestampUs,
                 }
             });
             return r.CaptureEncodedVideoFrame.Accepted;
@@ -116,10 +145,14 @@ internal sealed class NativeScreenPublisher : IDisposable
     }
 
     /// <summary>O que o LiveKit pediu desde a última leitura.</summary>
-    public Feedback TakeFeedback()
+    public Feedback TakeFeedback() => FeedbackOf(_source);
+    /// <summary>v6.58: o que o LiveKit pediu para a camada leve.</summary>
+    public Feedback TakeLowFeedback() => FeedbackOf(_lowSource);
+
+    Feedback FeedbackOf(ulong source)
     {
-        if (_source == 0) return default;
-        var r = _ffi.Request(new FfiRequest { TakeEncodedVideoSourceFeedback = new TakeEncodedVideoSourceFeedbackRequest { SourceHandle = _source } }).TakeEncodedVideoSourceFeedback;
+        if (source == 0) return default;
+        var r = _ffi.Request(new FfiRequest { TakeEncodedVideoSourceFeedback = new TakeEncodedVideoSourceFeedbackRequest { SourceHandle = source } }).TakeEncodedVideoSourceFeedback;
         return r.RateControl != null ? new Feedback(r.KeyframeRequested, r.RateControl.TargetBitrateBps, r.RateControl.FramerateFps) : new Feedback(r.KeyframeRequested, null, null);
     }
 
@@ -128,10 +161,11 @@ internal sealed class NativeScreenPublisher : IDisposable
         if (_room == 0) return;
         try
         {
-            if (Published)
+            foreach (var sid in new[] { _lowSid, Published ? _trackSid : "" })
             {
+                if (sid.Length == 0) continue;
                 var (uid, udone) = _ffi.NewAsync(TimeSpan.FromSeconds(5));
-                _ffi.Request(new FfiRequest { UnpublishTrack = new UnpublishTrackRequest { LocalParticipantHandle = _local, TrackSid = _trackSid, StopOnUnpublish = true, RequestAsyncId = uid } });
+                _ffi.Request(new FfiRequest { UnpublishTrack = new UnpublishTrackRequest { LocalParticipantHandle = _local, TrackSid = sid, StopOnUnpublish = true, RequestAsyncId = uid } });
                 try { await udone; } catch { }
             }
             var (id, done) = _ffi.NewAsync(TimeSpan.FromSeconds(5));
@@ -145,7 +179,8 @@ internal sealed class NativeScreenPublisher : IDisposable
     public void Dispose()
     {
         _ffi.RoomEvent -= OnRoomEvent;
+        _ffi.Drop(_lowTrack); _ffi.Drop(_lowSource);
         _ffi.Drop(_track); _ffi.Drop(_source); _ffi.Drop(_local); _ffi.Drop(_room);
-        _track = _source = _local = _room = 0; _trackSid = "";
+        _lowTrack = _lowSource = _track = _source = _local = _room = 0; _trackSid = _lowSid = "";
     }
 }

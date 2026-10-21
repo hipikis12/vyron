@@ -246,10 +246,23 @@ if (mfOk)
     string room2 = room + "-mf";
     int got2 = 0; var sizes2 = new HashSet<(uint, uint)>(); ulong subRoom2 = 0;
     var subscribed2 = new TaskCompletionSource<OwnedTrack>(TaskCreationOptions.RunContinuationsAsynchronously);
-    ffi.RoomEvent += ev => { if (subRoom2 != 0 && ev.RoomHandle == subRoom2 && ev.MessageCase == RoomEvent.MessageOneofCase.TrackSubscribed) subscribed2.TrySetResult(ev.TrackSubscribed.Track); };
-    ulong stream2 = 0; double firstFrameAt = -1; var clock2 = Stopwatch.StartNew();
+    // v6.58: a mesma pessoa publica duas faixas de tela — a normal ("tela") e a leve ("tela-leve")
+    var subscribedLow = new TaskCompletionSource<OwnedTrack>(TaskCreationOptions.RunContinuationsAsynchronously);
+    ffi.RoomEvent += ev =>
+    {
+        if (subRoom2 == 0 || ev.RoomHandle != subRoom2 || ev.MessageCase != RoomEvent.MessageOneofCase.TrackSubscribed) return;
+        if (ev.TrackSubscribed.Track.Info.Name == NativeScreenPublisher.LowName) subscribedLow.TrySetResult(ev.TrackSubscribed.Track);
+        else subscribed2.TrySetResult(ev.TrackSubscribed.Track);
+    };
+    ulong stream2 = 0, streamLow = 0; double firstFrameAt = -1; var clock2 = Stopwatch.StartNew();
+    int gotLow = 0; var sizesLow = new HashSet<(uint, uint)>();
     ffi.VideoStreamEvent += ev =>
     {
+        if (streamLow != 0 && ev.StreamHandle == streamLow && ev.MessageCase == VideoStreamEvent.MessageOneofCase.FrameReceived)
+        {
+            Interlocked.Increment(ref gotLow); lock (sizesLow) sizesLow.Add((ev.FrameReceived.Buffer.Info.Width, ev.FrameReceived.Buffer.Info.Height));
+            ffi.Drop(ev.FrameReceived.Buffer.Handle.Id); return;
+        }
         if (ev.StreamHandle != stream2 || ev.MessageCase != VideoStreamEvent.MessageOneofCase.FrameReceived) return;
         var b = ev.FrameReceived.Buffer;
         if (Interlocked.Increment(ref got2) == 1) firstFrameAt = clock2.Elapsed.TotalSeconds;
@@ -268,6 +281,33 @@ if (mfOk)
     await pub2.PublishAsync(640, 360, 2_000_000, 30);
     var track2 = await subscribed2.Task.WaitAsync(TimeSpan.FromSeconds(15));
     stream2 = ffi.Request(new FfiRequest { NewVideoStream = new NewVideoStreamRequest { TrackHandle = track2.Handle.Id, Type = VideoStreamType.VideoStreamNative, Format = VideoBufferType.I420, QueueSizeFrames = 0 } }).NewVideoStream.Stream.Handle.Id;
+    bool lowOk = false;
+    try { await pub2.PublishLowAsync(320, 180, 400_000, 30); lowOk = pub2.LowPublished; } catch (Exception ex) { Console.WriteLine("::warning::camada leve: " + ex.Message); }
+    Check("camada leve publicada (segunda faixa de tela da mesma pessoa)", lowOk);
+    try
+    {
+        var tl = await subscribedLow.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        streamLow = ffi.Request(new FfiRequest { NewVideoStream = new NewVideoStreamRequest { TrackHandle = tl.Handle.Id, Type = VideoStreamType.VideoStreamNative, Format = VideoBufferType.I420, QueueSizeFrames = 0 } }).NewVideoStream.Stream.Handle.Id;
+    }
+    catch (TimeoutException) { }
+    Check("quem assiste recebeu a faixa 'tela-leve'", streamLow != 0);
+    using var encLow = new MfH264Encoder(320, 180, 30, 400_000, hardware: false);
+    Check("codificador da camada leve abriu", encLow.WaitReady(TimeSpan.FromSeconds(20)) == null);
+    var followerLow = new EncoderFollower(400_000, 400_000);
+    var fixerLow = new H264Stream.ParameterSets();
+    if (encLow.SequenceHeader != null) fixerLow.Fix(new H264Stream.AccessUnit(encLow.SequenceHeader, false));
+    long lastTsLow = -1;
+    encLow.Output += (d, t100) =>
+    {
+        bool key = H264Stream.Nals(d).Any(n => (d[n.P] & 0x1F) == 5);
+        var au = fixerLow.Fix(new H264Stream.AccessUnit(d, key));
+        lock (pub2)
+        {
+            long ts = t100 > 0 ? t100 / 10 : 1; if (ts <= lastTsLow) ts = lastTsLow + 1; lastTsLow = ts;
+            pub2.PushLow(au.Data, au.Key, ts);
+            followerLow.OnFeedback(pub2.TakeLowFeedback(), null, clock2.Elapsed, encLow.ForceKeyframe, encLow.SetBitrate);
+        }
+    };
 
     using var enc2 = new MfH264Encoder(640, 360, 30, 2_000_000, hardware: false);
     Check("codificador do Windows abriu de novo (ao vivo)", enc2.WaitReady(TimeSpan.FromSeconds(20)) == null);
@@ -299,6 +339,7 @@ if (mfOk)
         for (int y = 0; y < 360; y++) for (int x = 0; x < 640; x++) f[y * 640 + x] = (byte)((x * 2 + y + i * 6) & 0xFF);
         for (int k = 640 * 360; k < f.Length; k += 2) { f[k] = (byte)(100 + (i % 60)); f[k + 1] = (byte)(160 - (i % 60)); }
         enc2.Encode(f, clock2.Elapsed.Ticks);
+        { var fl = encLow.Rent(); for (int k = 0; k < fl.Length; k++) fl[k] = (byte)((k + i * 3) & 0xFF); encLow.Encode(fl, clock2.Elapsed.Ticks); }   // v6.58: camada leve
         var wait = TimeSpan.FromSeconds((i + 1) / 30.0) - clock2.Elapsed;
         if (wait > TimeSpan.Zero) await Task.Delay(wait);
     }
@@ -308,6 +349,8 @@ if (mfOk)
     Check("ao vivo: vídeo apareceu em até 2,5 s", firstFrameAt is > 0 and <= 2.5);
     Check("ao vivo: na resolução certa (640×360)", sizes2.Count == 1 && sizes2.Contains((640u, 360u)));
     Check("ao vivo: respondeu aos pedidos de imagem completa", follower.KeysForced > 0);
+    Console.WriteLine($"::notice::camada leve: decodificados {gotLow} {string.Join(",", sizesLow)}, imagens forçadas {followerLow.KeysForced}");
+    Check("camada leve: quem assiste decodificou ≥ 60 quadros em 320×180", gotLow >= 60 && sizesLow.Contains((320u, 180u)));
     await pub2.DisconnectAsync();
 }
 Check("sem erro grave no livekit_ffi", panic == null);

@@ -504,6 +504,7 @@ function ensureScreenTile(identity, name, mine) {
     const ctl = document.createElement("div"); ctl.className = "ctl";
     if (mine) ctl.innerHTML = '<button data-a="aud"></button><span style="position:relative"><button data-a="q">Qualidade</button><div class="qmenu"></div></span>';
     else ctl.innerHTML = '<button data-a="sa"></button><input type="range" min="0" max="200" step="5" title="Volume do som da tela">' +
+      '<button data-a="layer" style="display:none" title="Qualidade que você recebe"></button>' +   // v6.58
       (nativePipOk() ? '<button data-a="pip" title="Janela flutuante: a tela fica por cima de tudo, até fora do VYRON">⧉ Janela flutuante</button>' : "");   // v6.6
     ctl.addEventListener("dblclick", ev => ev.stopPropagation());
     t.appendChild(ctl);
@@ -513,6 +514,7 @@ function ensureScreenTile(identity, name, mine) {
     } else {
       ctl.querySelector('[data-a="sa"]').onclick = ev => { ev.stopPropagation(); const s = screenVol.get(identity) || { muted: false, v: 100 }; s.muted = !s.muted; screenVol.set(identity, s); saveScreenVol(); applyPlayback(); paintScreenCtl(identity); };
       const pb = ctl.querySelector('[data-a="pip"]'); if (pb) pb.onclick = ev => { ev.stopPropagation(); nativePip(t); };
+      ctl.querySelector('[data-a="layer"]').onclick = ev => { ev.stopPropagation(); cycleLayerPref(identity); };   // v6.58
       ctl.querySelector("input").oninput = ev => { const s = screenVol.get(identity) || { muted: false, v: 100 }; s.v = +ev.target.value; s.muted = false; screenVol.set(identity, s); saveScreenVol(); applyPlayback(); paintScreenCtl(identity); };
     }
     $("grid").insertBefore(t, $("grid").firstChild);
@@ -701,13 +703,89 @@ function toggleFocus(tile) {
 document.addEventListener("keydown", e => { if (e.key === "Escape") { const f = document.querySelector(".tile.focused"); if (f) toggleFocus(f); } });
 
 /** Assistir (ou parar) a tela de alguém: só quem assiste recebe o vídeo e o som da tela. */
+// ── v6.58: camada leve da tela nativa ("tela-leve": 540p/360p, 30 quadros/s) para quem assiste com PC ou internet fraca.
+// Automático: 3 medições ruins seguidas (a cada 2 s: quadros que o PC não deu conta de mostrar, travadas, perda de
+// pacotes) → passa para a leve; com folga, tenta a normal de novo (esperando mais a cada vez que precisou voltar).
+const LOW_NAME = "tela-leve";
+const layerAutoLow = new Set();     // telas que o automático pôs na leve
+const layerStats = new Map();       // sid → últimas contagens
+const layerBack = new Map();        // sid → { wait (s), since (ms) } para tentar a normal de novo
+let layerPref = "auto";             // "auto" | "high" | "low" (fica salvo neste PC)
+try { layerPref = localStorage.getItem("vyScreenLayer") || "auto"; } catch (e) {}
+function nativeLayers(sid) {
+  const p = room && room.remoteParticipants.get(sid + ".tela"); if (!p) return null;
+  let main = null, low = null;
+  for (const pub of p.trackPublications.values()) if (pub.source === LK.Track.Source.ScreenShare) { if (pub.trackName === LOW_NAME) low = pub; else main = pub; }
+  return { main, low };
+}
+function wantsLow(sid) { return layerPref === "low" || (layerPref === "auto" && layerAutoLow.has(sid)); }
+/** Assina só a camada escolhida (a outra sai depois que a nova chega, sem tela preta no meio). */
+function applyLayer(sid) {
+  const L = nativeLayers(sid); if (!L) return;
+  const on = watching.has(sid);
+  const target = on ? (wantsLow(sid) && L.low ? L.low : L.main || L.low) : null;
+  if (target && !target.isSubscribed) { try { target.setSubscribed(true); } catch (e) {} }
+  const ready = !target || !!target.track;
+  for (const pub of [L.main, L.low]) if (pub && pub !== target && pub.isSubscribed && ready) { try { pub.setSubscribed(false); } catch (e) {} }
+  paintLayer(sid);
+}
+function paintLayer(sid) {
+  const t = screenTileOf(sid), b = t && t.querySelector('[data-a="layer"]'); if (!b) return;
+  const L = nativeLayers(sid);
+  b.style.display = L && L.low ? "" : "none";
+  const cur = L && L.low && L.low.isSubscribed ? "leve" : "normal";
+  b.textContent = layerPref === "auto" ? "Qualidade: automática (" + cur + ")" : layerPref === "low" ? "Qualidade: leve" : "Qualidade: normal";
+  b.title = "Clique para trocar: automática (o VYRON escolhe pelo seu PC e internet) → normal → leve";
+}
+function cycleLayerPref(sid) {
+  layerPref = layerPref === "auto" ? "high" : layerPref === "high" ? "low" : "auto";
+  try { localStorage.setItem("vyScreenLayer", layerPref); } catch (e) {}
+  for (const id of watching) applyLayer(id);
+  toast(layerPref === "auto" ? "Qualidade automática: o VYRON escolhe pelo que o seu PC e a internet aguentam." : layerPref === "low" ? "Recebendo as telas na qualidade leve." : "Recebendo as telas na qualidade normal.");
+}
+async function sampleLayer(sid) {
+  const L = nativeLayers(sid); if (!L || !L.low) return;
+  const cur = L.low.isSubscribed && L.low.track ? L.low : L.main && L.main.isSubscribed && L.main.track ? L.main : null;
+  if (!cur) return;
+  const t = screenTileOf(sid), v = t && t.querySelector("video");
+  let dropped = 0, total = 0, decoded = 0, received = 0, freezes = 0, lost = 0, pk = 0;
+  try { const q = v && v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null; if (q) { dropped = q.droppedVideoFrames; total = q.totalVideoFrames; } } catch (e) {}
+  try {
+    const rc = cur.track.receiver;
+    if (rc && rc.getStats) (await rc.getStats()).forEach(r => { if (r.type === "inbound-rtp" && r.kind === "video") { decoded = r.framesDecoded || 0; received = r.framesReceived || 0; freezes = r.freezeCount || 0; lost = r.packetsLost || 0; pk = r.packetsReceived || 0; } });
+  } catch (e) {}
+  const now = { layer: cur === L.low ? "low" : "main", dropped, total, decoded, received, freezes, lost, pk };
+  const prev = layerStats.get(sid); layerStats.set(sid, Object.assign(now, { bad: prev && prev.layer === now.layer ? prev.bad : 0, good: prev && prev.layer === now.layer ? prev.good : 0 }));
+  if (!prev || prev.layer !== now.layer) return;
+  const dT = total - prev.total, dDrop = dropped - prev.dropped, dRecv = received - prev.received, dDec = decoded - prev.decoded, dLost = lost - prev.lost, dPk = pk - prev.pk;
+  const bad = (dT > 10 && dDrop / dT > 0.15) || (dRecv > 10 && dDec < dRecv * 0.8) || freezes > prev.freezes || (dPk + dLost > 50 && dLost / (dPk + dLost) > 0.05);
+  const st = layerStats.get(sid);
+  if (bad) { st.bad++; st.good = 0; } else { st.good++; st.bad = 0; }
+  if (layerPref !== "auto") return;
+  const back = layerBack.get(sid) || { wait: 60, since: 0 };
+  if (now.layer === "main" && st.bad >= 3) {
+    layerAutoLow.add(sid);
+    if (back.since && Date.now() - back.since < 30000) back.wait = Math.min(600, back.wait * 2);   // subiu e não aguentou: espera mais
+    back.since = Date.now(); layerBack.set(sid, back);
+    logHost("tela de " + sid + ": passando para a camada leve");
+    toast("Recebendo a tela em qualidade leve — o seu PC ou a internet não estava aguentando a normal.");
+    applyLayer(sid);
+  } else if (now.layer === "low" && layerAutoLow.has(sid) && st.good * 2 >= 30 && Date.now() - back.since >= back.wait * 1000) {
+    layerAutoLow.delete(sid); back.since = Date.now(); layerBack.set(sid, back);
+    logHost("tela de " + sid + ": tentando a camada normal de novo");
+    applyLayer(sid);
+  }
+}
+setInterval(() => { if (!room || !watching.size) return; for (const id of watching) sampleLayer(id); }, 2000);
+
 function setWatching(identity, on) {
   if (on) watching.add(identity); else watching.delete(identity);
-  for (const pid of [identity, identity + ".tela"]) {   // v6.55: a tela nativa vem de "….tela"; o som da tela, da própria pessoa
-    const p = room && room.remoteParticipants.get(pid);
+  {   // a tela do navegador e o som da tela vêm da própria pessoa
+    const p = room && room.remoteParticipants.get(identity);
     if (p) for (const pub of p.trackPublications.values())
       if (pub.source === LK.Track.Source.ScreenShare || pub.source === LK.Track.Source.ScreenShareAudio) { try { pub.setSubscribed(on); } catch (e) {} }
   }
+  applyLayer(identity);   // v6.58: a tela nativa ("….tela"): a camada certa (normal ou leve)
   const t = screenTileOf(identity);
   if (t) { const w = t.querySelector(".watch"); if (w) w.style.display = on ? "none" : "flex"; if (!on) { if (t.classList.contains("focused")) toggleFocus(t);   // v6.51: parou de assistir em tela grande → volta para todos da sala
  setTileVideo(t, null); const q = t.querySelector(".inq"); if (q) q.textContent = ""; inPrev.delete(identity); } }
@@ -721,7 +799,8 @@ function onRemotePub(pub, p) {
   if (pub.source === S.ScreenShare) {
     const sid = baseOf(p.identity), mine = !!me && sid === me.identity;   // v6.55: a sua tela nativa: bloco "Sua tela", sem receber a imagem
     ensureScreenTile(sid, nameOfId(sid), mine);
-    try { pub.setSubscribed(!mine && watching.has(sid)); } catch (e) {}
+    if (mine || !isNativeScreen(p.identity)) { try { pub.setSubscribed(!mine && watching.has(sid)); } catch (e) {} }
+    else applyLayer(sid);   // v6.58: tela nativa com camada leve
   }
   else if (pub.source === S.ScreenShareAudio) { try { pub.setSubscribed(watching.has(p.identity)); } catch (e) {} }
   else { try { if (!pub.isSubscribed) pub.setSubscribed(true); } catch (e) {} }
@@ -1179,7 +1258,7 @@ async function connect(url, token) {
       .on(E.TrackSubscribed, (track, pub, p) => {
         // v5.10: câmera e tela (modo vídeo no servidor próprio)
         if (track.kind === "video") {
-          if (pub.source === LK.Track.Source.ScreenShare) { const sid = baseOf(p.identity); const t = ensureScreenTile(sid, nameOfId(sid), !!me && sid === me.identity); setTileVideo(t, track); const w = t.querySelector(".watch"); if (w) w.style.display = "none"; paintPaused(t, pub.isMuted, pausedText(p)); }
+          if (pub.source === LK.Track.Source.ScreenShare) { const sid = baseOf(p.identity); const t = ensureScreenTile(sid, nameOfId(sid), !!me && sid === me.identity); setTileVideo(t, track); const w = t.querySelector(".watch"); if (w) w.style.display = "none"; paintPaused(t, pub.isMuted, pausedText(p)); if (isNativeScreen(p.identity)) { layerStats.delete(sid); applyLayer(sid); } }
           else setTileVideo(tileOf(p.identity), track);
           syncVideoQuality();   // v6.9
           return;
@@ -1199,7 +1278,7 @@ async function connect(url, token) {
         refreshMuteIcon(p);
       })
       .on(E.TrackUnsubscribed, (track, pub, p) => {
-        if (track.kind === "video") { track.detach().forEach(x => x.remove()); if (pub.source !== LK.Track.Source.ScreenShare) setTileVideo(tileOf(p.identity), null); else { const t = screenTileOf(baseOf(p.identity)); if (t) t.classList.remove("has-video"); } return; }
+        if (track.kind === "video") { track.detach().forEach(x => x.remove()); if (pub.source !== LK.Track.Source.ScreenShare) setTileVideo(tileOf(p.identity), null); else { const t = screenTileOf(baseOf(p.identity)); if (t && !t.querySelector("video")) t.classList.remove("has-video"); } return; }   // v6.58: trocou de camada: o vídeo novo já está lá
         if (pub.source === LK.Track.Source.ScreenShareAudio) { track.detach().forEach(x => x.remove()); screenAudioTracks.delete(p.identity); paintScreenCtl(p.identity); return; }
         if (track.kind === "audio") { track.detach().forEach(x => x.remove()); audioEls.delete(p.identity); }
       })

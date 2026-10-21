@@ -131,6 +131,14 @@ internal static class NativeShareProcess
         public bool Cursor = true;       // v6.57: desenhar o cursor do mouse
         public IntPtr Window;            // v6.57: transmitir só esta janela
         public string? EndAll;           // v6.57: acabou de vez (ex.: a janela foi fechada) — não tenta de novo
+        // v6.58: camada leve (faixa "tela-leve") para quem assiste com PC ou internet fraca
+        public bool LowLayer = true;
+        public MfH264Encoder? MfLow;
+        public EncoderFollower? FollowerLow;
+        public readonly H264Stream.ParameterSets ParamSetsLow = new();
+        public long LowLastTs = -1, LowFramesWin;
+        public ulong? LowTargetBps;
+        public int LowKbps;
         public QualityGovernor? Gov;
         public int PendingFps;          // placa: o ritmo novo que a thread de captura deve aplicar
         public bool LevelChange;        // processador: o FFmpeg foi reaberto só para trocar o ritmo (não é queda)
@@ -183,6 +191,7 @@ internal static class NativeShareProcess
                     qFps = Gov?.Fps, qTop = Gov?.TopFps, qDowns = Gov?.Downs,
                     inFps = gpu ? Math.Round(subWin / secs, 1) : (double?)null,
                     convMs = gpu ? Math.Round(TimeSpan.FromTicks(convWin).TotalMilliseconds / Math.Max(1, subWin), 2) : (double?)null,
+                    lowFps = MfLow != null ? Math.Round(Interlocked.Exchange(ref LowFramesWin, 0) / secs, 1) : (double?)null,
                     cpuFfmpeg = Math.Round(ffCpu, 1), cpuSelf = Math.Round(myCpu, 1), encoder = Enc
                 });
                 FramesWin = 0; BytesWin = 0;
@@ -207,6 +216,7 @@ internal static class NativeShareProcess
         bool fitSize = ((string?)cfg["onResize"] ?? "fit") != "reopen";
         bool autoQuality = ((string?)cfg["quality"] ?? "auto") != "fixed";
         bool cursor = (bool?)cfg["cursor"] ?? true;
+        bool lowLayer = (bool?)cfg["lowLayer"] ?? true;   // v6.58
         long window = (long?)cfg["window"] ?? 0;
         int monitor = (int?)cfg["monitor"] ?? 0, fps = Math.Clamp((int?)cfg["fps"] ?? 60, 15, 60);
         int kbpsCfg = (int?)cfg["kbps"] ?? 8000;   // v6.55: 0 = automático pelo tamanho que sai
@@ -230,7 +240,7 @@ internal static class NativeShareProcess
         State("Conectando na sala…");
         await pub.ConnectAsync(url, token);
 
-        var s = new Session { Pub = pub, Fps = fps, Kbps = kbps, Enc = encoder, AutoQuality = autoQuality, AutoKbps = kbpsCfg <= 0, MaxW = maxW, MaxH = maxH, Cursor = cursor, Window = new IntPtr(window) };
+        var s = new Session { Pub = pub, Fps = fps, Kbps = kbps, Enc = encoder, AutoQuality = autoQuality, AutoKbps = kbpsCfg <= 0, MaxW = maxW, MaxH = maxH, Cursor = cursor, Window = new IntPtr(window), LowLayer = lowLayer };
         if (s.Window != IntPtr.Zero && s.Enc is not ("mf-gpu" or "gpu-sw")) s.Enc = "mf-gpu";   // janela: só pela captura do Windows (o FFmpeg não pega janela)
         LogLine("Qualidade: " + (autoQuality ? "automática (baixa os quadros/s se o PC não aguentar)" : "fixa"));
         var me = Process.GetCurrentProcess();
@@ -529,6 +539,30 @@ internal static class NativeShareProcess
     }
 
     /// <summary>Saída do codificador do Windows (thread dele): manda para a sala e aplica o que o LiveKit pediu.</summary>
+    /// <summary>v6.58: saída do codificador da camada leve.</summary>
+    static void OnEncodedLow(Session s, byte[] data, long time100ns)
+    {
+        if (!s.Pub.LowPublished) return;
+        bool key = false;
+        foreach (var (_, p, _) in H264Stream.Nals(data)) if ((data[p] & 0x1F) == 5) { key = true; break; }
+        var au = s.ParamSetsLow.Fix(new H264Stream.AccessUnit(data, key));
+        NativeScreenPublisher.Feedback fb;
+        ulong? target;
+        lock (s.Gate)
+        {
+            long ts = time100ns > 0 ? time100ns / 10 : (long)(s.Clock.Elapsed.TotalMilliseconds * 1000);
+            if (ts <= s.LowLastTs) ts = s.LowLastTs + 1;
+            s.LowLastTs = ts;
+            if (s.Pub.PushLow(au.Data, au.Key, ts)) s.LowFramesWin++;
+            fb = s.Pub.TakeLowFeedback();
+            if (fb.TargetBps is ulong tb) s.LowTargetBps = tb;
+            target = s.LowTargetBps;
+        }
+        var lo = s.MfLow; var f = s.FollowerLow;
+        if (lo == null || f == null) return;
+        f.OnFeedback(fb, target, s.Clock.Elapsed, lo.ForceKeyframe, b => lo.SetBitrate(b));
+    }
+
     static void OnEncoded(Session s, byte[] data, long time100ns)
     {
         bool key = false;
@@ -562,7 +596,7 @@ internal static class NativeShareProcess
         long framesBefore = Interlocked.Read(ref s.Frames);
         var opened = new TaskCompletionSource<(int W, int H)>(TaskCreationOptions.RunContinuationsAsynchronously);
         var finished = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        MfH264Encoder? mf = null;
+        MfH264Encoder? mf = null, low = null;
         GpuCapture? cap = null;
         using var quit = new ManualResetEventSlim();
         using var reg = stop.Register(() => quit.Set());
@@ -604,8 +638,31 @@ internal static class NativeShareProcess
                 LogLine($"Codificador do Windows ({(software ? "pelo processador" : "direto na placa")}): {mf.Encoder?.Name} ({(mf.Encoder?.Async == true ? "assíncrono" : "síncrono")}), {cap.Width}×{cap.Height}, {fps0} quadros/s, até {s.Kbps / 1000.0:0.#} Mbps");
                 if (mf.RateInfo.Length > 0) LogLine("Taxa aceita pelo codificador: " + mf.RateInfo);
                 s.Mf = mf;
+                // v6.58: camada leve (540p ou 360p, 30 quadros/s) — quem assiste com PC/internet fraca recebe esta
+                if (!software && s.LowLayer)
+                {
+                    int lowH = cap.Height >= 900 ? 540 : cap.Height >= 600 ? 360 : 0;
+                    if (lowH > 0 && cap.EnableLow(lowH))
+                    {
+                        int lowK = (lowH >= 540 ? 1500 : 700) * 1000;
+                        var e = new MfH264Encoder(cap.LowWidth, cap.LowHeight, 30, lowK, hardware: true, d3dDevice: cap.Device);
+                        var er = e.WaitReady(TimeSpan.FromSeconds(15));
+                        if (er != null) { e.Dispose(); LogLine("Camada leve não abriu: " + er); }
+                        else
+                        {
+                            if (e.SequenceHeader != null) s.ParamSetsLow.Fix(new H264Stream.AccessUnit(e.SequenceHeader, false));
+                            e.Output += (data, t) => OnEncodedLow(s, data, t);
+                            e.Failed += m => { LogLine("A camada leve parou: " + m); if (ReferenceEquals(s.MfLow, e)) s.MfLow = null; };
+                            s.FollowerLow = new EncoderFollower(lowK, e.AppliedBitrate);
+                            s.LowKbps = lowK;
+                            low = e; s.MfLow = e;
+                            LogLine($"Camada leve: {cap.LowWidth}×{cap.LowHeight}, 30 quadros/s, até {lowK / 1e6:0.#} Mbps");
+                        }
+                    }
+                }
                 opened.TrySetResult((cap.Width, cap.Height));
                 if (!WaitPublished(s, mf, quit)) return;
+                long lowTick = 0;
 
                 var interval = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / fps0);
                 var due = s.Clock.Elapsed;
@@ -657,7 +714,14 @@ internal static class NativeShareProcess
                             finally { GpuCapture.Release(tex); }
                         }
                         Interlocked.Add(ref s.ConvertTicksWin, (long)((Stopwatch.GetTimestamp() - c0) * (double)TimeSpan.TicksPerSecond / Stopwatch.Frequency));
-                        if (!software) mf.EncodeTexture(tex, s.Clock.Elapsed.Ticks);   // a referência da textura passa para o codificador
+                        long ts100 = s.Clock.Elapsed.Ticks;
+                        if (!software) mf.EncodeTexture(tex, ts100);   // a referência da textura passa para o codificador
+                        // v6.58: camada leve com a mesma imagem (no máximo 30 quadros/s)
+                        if (low != null && ReferenceEquals(s.MfLow, low) && s.Pub.LowPublished && (mf.Fps <= 30 || (++lowTick & 1) == 0))
+                        {
+                            var lt = cap.ConvertLow();
+                            if (lt != IntPtr.Zero) low.EncodeTexture(lt, ts100);
+                        }
                         Interlocked.Increment(ref s.Submitted); Interlocked.Increment(ref s.SubmittedWin);
                     }
                     catch (GpuCapture.SizeChangedException ex) { why = "A resolução mudou (" + ex.Message + ") — refazendo o codificador."; break; }
@@ -703,6 +767,12 @@ internal static class NativeShareProcess
                 await s.Pub.PublishAsync(w, h, (ulong)s.Kbps * 1000, s.Gov?.TopFps ?? s.Fps);
                 s.Published = true;
             }
+            if (s.MfLow != null && cap != null && !s.Pub.LowPublished)
+            {
+                try { await s.Pub.PublishLowAsync(cap.LowWidth, cap.LowHeight, (ulong)s.LowKbps, 30); LogLine("Camada leve publicada (quem assiste com PC ou internet fraca recebe esta)."); }
+                catch (Exception ex) { LogLine("Camada leve não publicou: " + ex.Message); }
+            }
+            s.MfLow?.ForceKeyframe();
             s.Mf?.ForceKeyframe();   // quem já está assistindo precisa de uma imagem completa depois de reabrir
             State($"Ao vivo: {w}×{h} {s.Fps} fps ({(software ? "pelo processador" : "direto na placa")}: {s.Mf?.Encoder?.Name})");
             Send(new { t = "live", width = w, height = h, fps = s.Fps, encoder = s.Enc });   // v6.55: o app sabe que a tela está no ar
@@ -727,11 +797,12 @@ internal static class NativeShareProcess
         finally
         {
             quit.Set();
-            s.Mf = null;
+            s.Mf = null; s.MfLow = null;
             bool capDone = thread.Join(5000);
             var sw = Stopwatch.StartNew();
             mf?.Dispose();      // antes da captura: o codificador usa a mesma placa
-            bool encDone = mf == null || mf.Exited;
+            low?.Dispose();
+            bool encDone = (mf == null || mf.Exited) && (low == null || low.Exited);
             LogLine($"Codificador fechado em {sw.ElapsedMilliseconds} ms" + (encDone ? "" : " — NÃO terminou: a placa fica aberta (fecha junto com o processo)"));
             if (cap != null) LogLine($"Captura pela placa: {cap.NewFrames} imagens novas do monitor nesta abertura.");
             if (capDone && encDone) { sw.Restart(); cap?.Dispose(); LogLine($"Placa fechada em {sw.ElapsedMilliseconds} ms"); }

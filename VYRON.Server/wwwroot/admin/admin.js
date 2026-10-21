@@ -517,6 +517,9 @@
       '<div class="field">' + ck("annualEnabled", s.annualEnabled, "Anual (365 dias)") + '<div class="unit"><span>R$</span><input class="input" type="number" step="0.01" min="0.5" name="annualPrice" value="' + s.annualPrice + '"></div></div></div>' +
       '<p class="muted small">Pagamento único pelo Checkout Pro (PIX, cartão ou boleto): aprovado, soma os dias ao Premium da pessoa. Renovação: ela compra de novo (os dias se somam).</p></div>' +
       '<div class="panel"><h2>O que cada plano pode</h2>' + matrix +
+      '<div class="field" style="margin:10px 0"><label>Limite da tela nativa no Premium (e com os planos desligados)</label><select class="input" name="nativeMax" style="width:220px">' +
+      [[1080, "1080p (Full HD)"], [1440, "1440p (2K) — recomendado"], [2160, "2160p (4K)"]].map(([v, t]) => '<option value="' + v + '"' + ((s.nativeMaxHeight || 1440) === v ? " selected" : "") + ">" + t + "</option>").join("") +
+      '</select><p class="muted small">A transmissão de tela pela placa de vídeo (app para Windows) vai até a resolução do monitor de quem transmite, sem passar deste limite. 4K pede muita internet de quem transmite, de quem assiste e da VPS (cada pessoa assistindo recebe ~16 Mbps). O Grátis segue a "Qualidade máxima da tela" acima.</p></div>' +
       ck("freeCanUseVyronTencent", s.freeCanUseVyronTencent, "Grátis pode levar câmera/tela para o Tencent do VYRON (custa minutos). Desligado: Grátis só transmite no servidor próprio, quando houver capacidade.") + "</div>" +
       '<div class="panel"><h2>Servidores com Tencent próprio</h2>' + ck("serverTencentEnabled", s.serverTencentEnabled, "Donos de servidor podem usar o próprio Tencent (SDKAppID + chave) — salas 100% Tencent, pagas pelo dono") +
       ck("serverTencentRequiresPremium", s.serverTencentRequiresPremium, "Só donos com Premium podem ligar") + '<p class="muted small">O dono configura na versão web (Configurações do servidor → Tencent próprio). Funciona em todos os apps. O que os membros podem fazer nessas salas é a coluna "Servidor com Tencent próprio" acima (somada ao plano de cada um).</p></div>' +
@@ -557,7 +560,8 @@
         freeCanUseVyronTencent: chk("freeCanUseVyronTencent"),
         tencentMonthlyCapMinutes: +val("cap").value || 0, tencentCapBlocksVideo: chk("capBlocks"),
         priceAudio: +val("priceAudio").value, priceSD: +val("priceSD").value, priceHD: +val("priceHD").value, priceFHD: +val("priceFHD").value, priceCurrency: val("cur").value,
-        trtcStrict: chk("trtcStrict")
+        trtcStrict: chk("trtcStrict"),
+        nativeMaxHeight: +val("nativeMax").value || 1440   // v6.58
       };
       $("#plErr").textContent = "";
       if (body.trtcStrict !== !!s.trtcStrict && !(await confirmBox("Permissões no Tencent", body.trtcStrict

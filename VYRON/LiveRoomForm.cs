@@ -433,8 +433,9 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         if (_closed) return;
         if (_native != null) { _native.Stop(); return; }
         bool plansOn = _info.Ent?.PlansOn == true;
-        var (maxH, fps) = Vyron.NativeShare.NativeScreenShare.Caps(plansOn, _info.Ent?.MaxQuality);
-        string limit = maxH > 0 ? $"até {maxH}p e {fps} quadros/s pelo seu plano, dentro do que o PC aguentar" : $"o máximo que o PC aguentar (até {fps} quadros/s)";
+        int nativeMax = _info.Ent?.NativeMax ?? 1440;
+        var (maxH, fps) = Vyron.NativeShare.NativeScreenShare.Caps(plansOn, _info.Ent?.MaxQuality, nativeMax);
+        string limit = $"até {(maxH >= 2160 ? "4K" : maxH + "p")} e {fps} quadros/s, dentro do que o seu PC aguentar";
         Screen? screen; bool audio, oldWay; IntPtr hwnd;
         using (var pick = new Vyron.NativeShare.NativeScreenPicker(limit))
         {
@@ -443,7 +444,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         }
         if (oldWay || screen == null) { Post(new { type = "browserScreen" }); return; }   // jeito antigo (navegador interno)
         var n = Vyron.NativeShare.NativeScreenShare.Start(_info.ChannelId, screen, audio, plansOn, _info.Ent?.MaxQuality,
-            text => { if (!_closed) BeginInvoke(() => Post(new { type = "toast", text })); }, hwnd);   // v6.57: ou só uma janela
+            text => { if (!_closed) BeginInvoke(() => Post(new { type = "toast", text })); }, hwnd, nativeMax);   // v6.57: ou só uma janela
         _native = n;
         Post(new { type = "toast", text = "Abrindo a transmissão da tela…" });
         n.Live += text =>

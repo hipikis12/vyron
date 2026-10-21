@@ -34,6 +34,7 @@ internal sealed class NativeScreenShare
     public bool ShareAudio { get; private set; }
     /// <summary>v6.57: transmitindo só esta janela (0 = o monitor inteiro).</summary>
     public IntPtr Window { get; private set; }
+    int _nativeMax = 1440;
 
     /// <summary>Entrou no ar (texto para mostrar).</summary>
     public event Action<string>? Live;
@@ -54,9 +55,11 @@ internal sealed class NativeScreenShare
     /// Limite do plano para a tela nativa. Planos desligados ou o maior da lista ("1080p60") = o máximo do PC (resolução do
     /// monitor, 60 quadros/s). Senão, o "até" do plano (ex.: Grátis "720p60" = até 720p, 60 quadros/s).
     /// </summary>
-    public static (int MaxHeight, int Fps) Caps(bool plansOn, string? maxQuality)
+    /// <param name="nativeMax">v6.58: limite do painel para o "máximo" (1080, 1440 ou 2160).</param>
+    public static (int MaxHeight, int Fps) Caps(bool plansOn, string? maxQuality, int nativeMax = 1440)
     {
-        if (!plansOn || string.IsNullOrEmpty(maxQuality) || maxQuality == "1080p60") return (0, 60);
+        if (nativeMax is not (1080 or 1440 or 2160)) nativeMax = 1440;
+        if (!plansOn || string.IsNullOrEmpty(maxQuality) || maxQuality == "1080p60") return (nativeMax, 60);
         var m = System.Text.RegularExpressions.Regex.Match(maxQuality, @"^(\d{3,4})p(\d{2})$");
         if (!m.Success) return (720, 30);
         return (int.Parse(m.Groups[1].Value), Math.Clamp(int.Parse(m.Groups[2].Value), 15, 60));
@@ -64,10 +67,10 @@ internal sealed class NativeScreenShare
 
     /// <summary>Começa (depois de escolher o monitor). Só uma por vez.</summary>
     /// <param name="window">v6.57: só esta janela (o monitor dela escolhe a placa de vídeo).</param>
-    public static NativeScreenShare Start(int channelId, Screen screen, bool audio, bool plansOn, string? maxQuality, Action<string> status, IntPtr window = default)
+    public static NativeScreenShare Start(int channelId, Screen screen, bool audio, bool plansOn, string? maxQuality, Action<string> status, IntPtr window = default, int nativeMax = 1440)
     {
         Current?.Stop();
-        var s = new NativeScreenShare(channelId, status) { Window = window };
+        var s = new NativeScreenShare(channelId, status) { Window = window, _nativeMax = nativeMax };
         Current = s;
         _ = s.RunAsync(screen, audio, plansOn, maxQuality);
         return s;
@@ -105,7 +108,7 @@ internal sealed class NativeScreenShare
             try { idx = GpuCapture.OutputIndexOf(screen.DeviceName); } catch { }
             if (idx < 0) idx = Array.IndexOf(Screen.AllScreens, screen);
             MonitorIndex = Math.Max(0, idx);
-            var (maxH, fps) = Caps(plansOn, maxQuality);
+            var (maxH, fps) = Caps(plansOn, maxQuality, _nativeMax);
             Log($"--- início: {(Window != IntPtr.Zero ? "janela • " : "")}monitor {MonitorIndex} ({screen.DeviceName} {screen.Bounds.Width}×{screen.Bounds.Height}) • limite {(maxH > 0 ? maxH + "p" : "do PC")} {fps} fps • som {(audio ? "sim" : "não")} • cursor {(AppSettings.Current.ScreenShowCursor ? "sim" : "não")}");
             // 1) LiveKit nativo (conferido pelo SHA-256; baixa uma vez só)
             if (!NativeShareRuntime.Ready)

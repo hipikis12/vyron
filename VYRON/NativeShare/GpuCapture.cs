@@ -208,48 +208,112 @@ internal sealed unsafe class GpuCapture : IDisposable
         IntPtr t;
         Check(((delegate* unmanaged[Stdcall]<IntPtr, Texture2DDesc*, IntPtr, IntPtr*, int>)Vt(_device)[5])(_device, &bd, IntPtr.Zero, &t), "CreateTexture2D (BGRA)");
         _desk = t;
-        // processador de vídeo BGRA (tamanho do monitor) → NV12 (tamanho fixo)
-        var cd = new VpContentDesc { InputFrameFormat = 0, InNum = 60, InDen = 1, InputWidth = (uint)w, InputHeight = (uint)h, OutNum = 60, OutDen = 1, OutputWidth = (uint)Width, OutputHeight = (uint)Height, Usage = 1 /* OPTIMAL_SPEED */ };
-        IntPtr en, vp;
-        Check(((delegate* unmanaged[Stdcall]<IntPtr, VpContentDesc*, IntPtr*, int>)Vt(_videoDevice)[10])(_videoDevice, &cd, &en), "CreateVideoProcessorEnumerator");
-        _vpEnum = en;
-        Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, IntPtr*, int>)Vt(_videoDevice)[4])(_videoDevice, _vpEnum, 0, &vp), "CreateVideoProcessor");
-        _vp = vp;
-        var iv = new VpInputViewDesc { FourCC = 0, ViewDimension = 1 };
-        IntPtr view;
-        Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, VpInputViewDesc*, IntPtr*, int>)Vt(_videoDevice)[8])(_videoDevice, _desk, _vpEnum, &iv, &view), "CreateVideoProcessorInputView");
-        _inView = view;
         // v6.57: cópia para desenhar o cursor por cima (a original fica limpa para o próximo quadro)
         Check(((delegate* unmanaged[Stdcall]<IntPtr, Texture2DDesc*, IntPtr, IntPtr*, int>)Vt(_device)[5])(_device, &bd, IntPtr.Zero, &t), "CreateTexture2D (cursor)");
         _compose = t;
-        Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, VpInputViewDesc*, IntPtr*, int>)Vt(_videoDevice)[8])(_videoDevice, _compose, _vpEnum, &iv, &view), "CreateVideoProcessorInputView (cursor)");
-        _inViewCompose = view;
+        BuildVp(Width, Height, _nv12, out _vpEnum, out _vp, out _inView, out _inViewCompose, _outViews);
+        if (LowWidth > 0) BuildVp(LowWidth, LowHeight, _lowRing, out _lowEnum, out _lowVp, out _lowIn, out _lowInCompose, _lowOutViews);   // v6.58
+    }
+
+    /// <summary>
+    /// Processador de vídeo BGRA (tamanho da origem) → NV12 (tamanho fixo de saída), com encaixe mantendo a proporção
+    /// (faixas pretas quando a proporção é diferente). v6.58: o mesmo para a camada leve (outro tamanho de saída).
+    /// </summary>
+    void BuildVp(int outW, int outH, IntPtr[] ring, out IntPtr en, out IntPtr vp, out IntPtr inDesk, out IntPtr inCompose, IntPtr[] outViews)
+    {
+        int w = SourceWidth, h = SourceHeight;
+        var cd = new VpContentDesc { InputFrameFormat = 0, InNum = 60, InDen = 1, InputWidth = (uint)w, InputHeight = (uint)h, OutNum = 60, OutDen = 1, OutputWidth = (uint)outW, OutputHeight = (uint)outH, Usage = 1 /* OPTIMAL_SPEED */ };
+        IntPtr e, p, view;
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, VpContentDesc*, IntPtr*, int>)Vt(_videoDevice)[10])(_videoDevice, &cd, &e), "CreateVideoProcessorEnumerator");
+        en = e;
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, IntPtr*, int>)Vt(_videoDevice)[4])(_videoDevice, e, 0, &p), "CreateVideoProcessor");
+        vp = p;
+        var iv = new VpInputViewDesc { FourCC = 0, ViewDimension = 1 };
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, VpInputViewDesc*, IntPtr*, int>)Vt(_videoDevice)[8])(_videoDevice, _desk, e, &iv, &view), "CreateVideoProcessorInputView");
+        inDesk = view;
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, VpInputViewDesc*, IntPtr*, int>)Vt(_videoDevice)[8])(_videoDevice, _compose, e, &iv, &view), "CreateVideoProcessorInputView (cursor)");
+        inCompose = view;
         for (int i = 0; i < Ring; i++)
         {
             var ov = new VpOutputViewDesc { ViewDimension = 1 };
-            Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, VpOutputViewDesc*, IntPtr*, int>)Vt(_videoDevice)[9])(_videoDevice, _nv12[i], _vpEnum, &ov, &view), "CreateVideoProcessorOutputView");
-            _outViews[i] = view;
+            Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, VpOutputViewDesc*, IntPtr*, int>)Vt(_videoDevice)[9])(_videoDevice, ring[i], e, &ov, &view), "CreateVideoProcessorOutputView");
+            outViews[i] = view;
         }
         // entrada: RGB 0–255; saída: YCbCr BT.709, 16–235 (o normal de vídeo)
         uint inCs = 0, outCs = 0x4 | 0x10;
-        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, uint*, void>)Vt(_videoContext)[28])(_videoContext, _vp, 0, &inCs);   // SetStreamColorSpace
-        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint*, void>)Vt(_videoContext)[15])(_videoContext, _vp, &outCs);            // SetOutputColorSpace
-        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, uint, void>)Vt(_videoContext)[27])(_videoContext, _vp, 0, 0);        // SetStreamFrameFormat(PROGRESSIVE)
-        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, int, void>)Vt(_videoContext)[37])(_videoContext, _vp, 0, 0);         // SetStreamAutoProcessingMode(FALSE)
-        // v6.49: encaixe mantendo a proporção (faixas pretas em volta quando a proporção é diferente)
-        int dw = Width, dh = (int)((long)Width * h / w);
-        if (dh > Height) { dh = Height; dw = (int)((long)Height * w / h); }
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, uint*, void>)Vt(_videoContext)[28])(_videoContext, p, 0, &inCs);   // SetStreamColorSpace
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint*, void>)Vt(_videoContext)[15])(_videoContext, p, &outCs);            // SetOutputColorSpace
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, uint, void>)Vt(_videoContext)[27])(_videoContext, p, 0, 0);        // SetStreamFrameFormat(PROGRESSIVE)
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, int, void>)Vt(_videoContext)[37])(_videoContext, p, 0, 0);         // SetStreamAutoProcessingMode(FALSE)
+        // v6.49: encaixe mantendo a proporção
+        int dw = outW, dh = (int)((long)outW * h / w);
+        if (dh > outH) { dh = outH; dw = (int)((long)outH * w / h); }
         dw &= ~1; dh &= ~1;
-        int dx = ((Width - dw) / 2) & ~1, dy = ((Height - dh) / 2) & ~1;
+        int dx = ((outW - dw) / 2) & ~1, dy = ((outH - dh) / 2) & ~1;
         int* src = stackalloc int[4] { 0, 0, w, h };
         int* dst = stackalloc int[4] { dx, dy, dx + dw, dy + dh };
-        int* all = stackalloc int[4] { 0, 0, Width, Height };
+        int* all = stackalloc int[4] { 0, 0, outW, outH };
         float* black = stackalloc float[4] { 0f, 0f, 0f, 1f };   // RGBA
-        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, int, int*, void>)Vt(_videoContext)[30])(_videoContext, _vp, 0, 1, src);   // SetStreamSourceRect
-        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, int, int*, void>)Vt(_videoContext)[31])(_videoContext, _vp, 0, 1, dst);   // SetStreamDestRect
-        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int, int*, void>)Vt(_videoContext)[13])(_videoContext, _vp, 1, all);            // SetOutputTargetRect
-        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int, float*, void>)Vt(_videoContext)[14])(_videoContext, _vp, 0, black);        // SetOutputBackgroundColor (RGB)
-        T($"processador de vídeo ok: {w}×{h} → {Width}×{Height} (área {dw}×{dh} em {dx},{dy})");
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, int, int*, void>)Vt(_videoContext)[30])(_videoContext, p, 0, 1, src);   // SetStreamSourceRect
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, int, int*, void>)Vt(_videoContext)[31])(_videoContext, p, 0, 1, dst);   // SetStreamDestRect
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int, int*, void>)Vt(_videoContext)[13])(_videoContext, p, 1, all);            // SetOutputTargetRect
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int, float*, void>)Vt(_videoContext)[14])(_videoContext, p, 0, black);        // SetOutputBackgroundColor (RGB)
+        T($"processador de vídeo ok: {w}×{h} → {outW}×{outH} (área {dw}×{dh} em {dx},{dy})");
+    }
+
+    // ── v6.58: camada leve (para quem assiste com PC ou internet fraca) ──
+    readonly IntPtr[] _lowRing = new IntPtr[Ring], _lowOutViews = new IntPtr[Ring];
+    IntPtr _lowEnum, _lowVp, _lowIn, _lowInCompose;
+    int _lowNext;
+    bool _lastCompose;
+    public int LowWidth { get; private set; }
+    public int LowHeight { get; private set; }
+
+    /// <summary>Liga a camada leve com no máximo esta altura (mantendo a proporção do que sai). false = não deu (segue sem ela).</summary>
+    public bool EnableLow(int maxHeight)
+    {
+        if (LowWidth > 0 || Height <= maxHeight) return LowWidth > 0;
+        int h = maxHeight & ~1, w = (int)((long)Width * h / Height) & ~1;
+        try
+        {
+            uint nvBind = BIND_RENDER_TARGET | BIND_VIDEO_ENCODER;
+            for (int i = 0; i < Ring; i++)
+            {
+                var nd = new Texture2DDesc { Width = (uint)w, Height = (uint)h, MipLevels = 1, ArraySize = 1, Format = FMT_NV12, SampleCount = 1, BindFlags = nvBind };
+                IntPtr t;
+                int hr = ((delegate* unmanaged[Stdcall]<IntPtr, Texture2DDesc*, IntPtr, IntPtr*, int>)Vt(_device)[5])(_device, &nd, IntPtr.Zero, &t);
+                if (hr < 0 && nvBind != BIND_RENDER_TARGET) { nvBind = BIND_RENDER_TARGET; nd.BindFlags = nvBind; hr = ((delegate* unmanaged[Stdcall]<IntPtr, Texture2DDesc*, IntPtr, IntPtr*, int>)Vt(_device)[5])(_device, &nd, IntPtr.Zero, &t); }
+                Check(hr, "CreateTexture2D (NV12 leve)");
+                _lowRing[i] = t;
+            }
+            LowWidth = w; LowHeight = h;
+            if (_desk != IntPtr.Zero) BuildVp(w, h, _lowRing, out _lowEnum, out _lowVp, out _lowIn, out _lowInCompose, _lowOutViews);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            T("camada leve: " + ex.Message);
+            FreeLow(); for (int i = 0; i < Ring; i++) Rel(ref _lowRing[i]);
+            LowWidth = LowHeight = 0;
+            return false;
+        }
+    }
+
+    /// <summary>Converte a mesma imagem do último <see cref="ConvertFrame"/> para a camada leve (com o cursor, se ele estava).</summary>
+    public IntPtr ConvertLow()
+    {
+        if (LowWidth == 0 || _lowVp == IntPtr.Zero) return IntPtr.Zero;
+        int slot = _lowNext; _lowNext = (_lowNext + 1) % Ring;
+        var st = new VpStream { Enable = 1, InputSurface = _lastCompose ? _lowInCompose : _lowIn };
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, uint, uint, VpStream*, int>)Vt(_videoContext)[53])(_videoContext, _lowVp, _lowOutViews[slot], 0, 1, &st), "VideoProcessorBlt (leve)");
+        AddRef(_lowRing[slot]);
+        return _lowRing[slot];
+    }
+
+    void FreeLow()
+    {
+        for (int i = 0; i < Ring; i++) Rel(ref _lowOutViews[i]);
+        Rel(ref _lowIn); Rel(ref _lowInCompose); Rel(ref _lowVp); Rel(ref _lowEnum);
     }
 
     /// <summary>
@@ -331,7 +395,8 @@ internal sealed unsafe class GpuCapture : IDisposable
     {
         // BGRA → NV12 na placa (v6.57: com o cursor desenhado numa cópia, quando ligado)
         int slot = _next; _next = (_next + 1) % Ring;
-        var input = _drawCursor && _hwnd == IntPtr.Zero && ComposeCursor() ? _inViewCompose : _inView;
+        _lastCompose = _drawCursor && _hwnd == IntPtr.Zero && ComposeCursor();
+        var input = _lastCompose ? _inViewCompose : _inView;
         var st = new VpStream { Enable = 1, InputSurface = input };
         Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, uint, uint, VpStream*, int>)Vt(_videoContext)[53])(_videoContext, _vp, _outViews[slot], 0, 1, &st), "VideoProcessorBlt");
         AddRef(_nv12[slot]);
@@ -621,6 +686,7 @@ internal sealed unsafe class GpuCapture : IDisposable
     void FreeSource()
     {
         for (int i = 0; i < Ring; i++) Rel(ref _outViews[i]);
+        FreeLow();
         Rel(ref _inView); Rel(ref _inViewCompose); Rel(ref _compose); Rel(ref _vp); Rel(ref _vpEnum); Rel(ref _desk);
     }
 
@@ -629,7 +695,7 @@ internal sealed unsafe class GpuCapture : IDisposable
         Rel(ref _dup);
         CloseWindowCapture();
         FreeSource();
-        for (int i = 0; i < Ring; i++) Rel(ref _nv12[i]);
+        for (int i = 0; i < Ring; i++) { Rel(ref _nv12[i]); Rel(ref _lowRing[i]); }
         Rel(ref _staging); Rel(ref _curStaging);
         Rel(ref _output1); Rel(ref _videoContext); Rel(ref _videoDevice); Rel(ref _context); Rel(ref _device);
     }

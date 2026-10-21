@@ -73,7 +73,8 @@ public sealed record PlanSettings(
     double PriceAudio = 0.99, double PriceSD = 3.99, double PriceHD = 8.99, double PriceFHD = 15.99, string PriceCurrency = "USD",
     bool TrtcStrict = false,   // v6.1: controle avançado de permissões ligado no console do TRTC do VYRON
     bool Fps60 = false,        // v6.9: já passou pela troca "Premium 1080p30 → 1080p60" (só uma vez; depois vale o que o painel escolher)
-    bool Free720p60 = false);  // v6.55: já passou pela troca "Grátis 720p30 → 720p60" (tela nativa automática; só uma vez)
+    bool Free720p60 = false,   // v6.55: já passou pela troca "Grátis 720p30 → 720p60" (tela nativa automática; só uma vez)
+    int NativeMaxHeight = 1440);   // v6.58: limite da tela nativa no Premium (e com planos desligados): 1080, 1440 ou 2160 (4K)
 
 public sealed class PlanConfig
 {
@@ -137,6 +138,7 @@ public sealed class PlanConfig
         Free = CleanTier(s.Free, DefaultFree), Premium = CleanTier(s.Premium, DefaultPremium), ServerTencent = CleanTier(s.ServerTencent, DefaultServer),
         TencentMonthlyCapMinutes = Math.Clamp(s.TencentMonthlyCapMinutes, 0, 100_000_000),
         PriceAudio = Math.Clamp(s.PriceAudio, 0, 1000), PriceSD = Math.Clamp(s.PriceSD, 0, 1000), PriceHD = Math.Clamp(s.PriceHD, 0, 1000), PriceFHD = Math.Clamp(s.PriceFHD, 0, 1000),
+        NativeMaxHeight = s.NativeMaxHeight is 1080 or 1440 or 2160 ? s.NativeMaxHeight : 1440,
         PriceCurrency = string.IsNullOrWhiteSpace(s.PriceCurrency) ? "USD" : s.PriceCurrency.Trim().ToUpperInvariant()[..Math.Min(3, s.PriceCurrency.Trim().Length)]
     };
 
@@ -159,9 +161,10 @@ public sealed class PlanConfig
 
 /// <summary>v6.0: o que a pessoa pode fazer agora (plano dela + servidor com Tencent próprio).</summary>
 public sealed record Entitlement(string Plan, bool Camera, bool Screen, string MaxQuality, bool WatchHQ, int MaxUploadMB,
-    bool CanUseVyronTencent, bool Premium, DateTime? PremiumUntil, bool PlansOn, bool Themes = false, bool HideIp = false)
+    bool CanUseVyronTencent, bool Premium, DateTime? PremiumUntil, bool PlansOn, bool Themes = false, bool HideIp = false, int NativeMax = 1440)
 {
-    public object ToClient() => new { plan = Plan, camera = Camera, screen = Screen, maxQuality = MaxQuality, watchHQ = WatchHQ, maxUploadMB = MaxUploadMB, canUseVyronTencent = CanUseVyronTencent, premium = Premium, premiumUntil = PremiumUntil, plansOn = PlansOn, themes = Themes, hideIp = HideIp };
+    /// <param name="NativeMax">v6.58: limite (altura) da tela nativa quando o plano vai "até o máximo" (Premium ou planos desligados).</param>
+    public object ToClient() => new { plan = Plan, camera = Camera, screen = Screen, maxQuality = MaxQuality, watchHQ = WatchHQ, maxUploadMB = MaxUploadMB, canUseVyronTencent = CanUseVyronTencent, premium = Premium, premiumUntil = PremiumUntil, plansOn = PlansOn, themes = Themes, hideIp = HideIp, nativeMax = NativeMax };
 
     /// <summary>v6.1: o que a pessoa pode enviar numa sala do Tencent (vai no PrivateMapKey).</summary>
     public uint TrtcPrivileges(bool ownTencent, bool afk)
@@ -208,7 +211,7 @@ public sealed class Entitlements(AppDbContext db, PlanConfig plans, SiteConfig s
         }
         bool canTencent = serverTencent || !p.PremiumEnabled || premium || p.FreeCanUseVyronTencent;
         if (canTencent && !serverTencent && await trtc.CapBlocksVideo()) canTencent = false;   // limite do mês do Tencent do VYRON
-        return new Entitlement(name, tier.Camera, tier.Screen, tier.MaxQuality, tier.WatchHQ, tier.MaxUploadMB, canTencent, premium || !p.PremiumEnabled, until, p.PremiumEnabled, tier.Themes == true, tier.HideIp == true);
+        return new Entitlement(name, tier.Camera, tier.Screen, tier.MaxQuality, tier.WatchHQ, tier.MaxUploadMB, canTencent, premium || !p.PremiumEnabled, until, p.PremiumEnabled, tier.Themes == true, tier.HideIp == true, p.NativeMaxHeight);
     }
 
     public async Task<int?> ServerOfChannel(int channelId) =>
