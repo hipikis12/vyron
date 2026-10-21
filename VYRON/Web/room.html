@@ -69,7 +69,10 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
 .tile.screen.mine .stopx{background:var(--red)}
 .btn.on{background:#fff;color:#000}
 .btn.locked{opacity:.45}
-#app.sharing:not(.focus) #grid .tile:not(.screen){display:none}   /* v6.55: alguém transmitindo → no meio fica só a tela (a voz continua nos ícones do canto) */
+#app:not(.focus) #grid .tile.sharer{display:none}   /* v6.56: quem transmite: o quadradinho de voz dá lugar ao da transmissão (o resto continua) */
+.tile.screen .mynative{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#dbdee1;font-size:13px;text-align:center;padding:0 16px}
+.tile.screen.has-video .mynative{display:none}
+.tile.screen .mynative button{background:#4e5058;border:0;color:#fff;border-radius:6px;padding:7px 12px;font-size:12.5px;cursor:pointer}
 #app.focus #grid{padding:6px}
 #app.focus #grid .tile{display:none}
 #app.focus #grid .tile.focused{display:flex;width:100%;height:100%;max-width:none;aspect-ratio:auto}
@@ -394,6 +397,7 @@ function ensureTile(identity, name, metadata) {
     t.innerHTML = '<div class="av"></div><span class="q">&#xEC05;</span><div class="name"><span class="ic mic">&#xEC54;</span><span class="ic deaf">&#xE74F;</span><span class="nm"></span></div>';
     t.addEventListener("contextmenu", ev => { ev.preventDefault(); post({ type: "tileMenu", identity, x: ev.screenX, y: ev.screenY }); });
     $("grid").appendChild(t);
+    updateSharing();   // v6.56
     if (!avatars.has(identity)) {
       let url = "";
       try { url = JSON.parse(metadata || "{}").avatarUrl || ""; } catch (e) {}
@@ -429,8 +433,11 @@ function screenPubOf(sid) {
   return null;
 }
 let nativeAvail = false, nativeOn = false;   // v6.55: o app transmite a tela nativa; você está transmitindo por ela
-/** v6.55: com alguma tela no ar, o meio da sala mostra só as telas (cada um escolhe se assiste). */
-function updateSharing() { $("app").classList.toggle("sharing", !!document.querySelector(".tile.screen")); }
+/** v6.56: quem está transmitindo: o quadradinho de voz dele some do meio e fica o da transmissão; os outros continuam. */
+function updateSharing() {
+  document.querySelectorAll("#grid .tile:not(.screen)").forEach(t => t.classList.toggle("sharer", !!screenTileOf(t.dataset.id)));
+  $("app").classList.toggle("sharing", !!document.querySelector(".tile.screen"));
+}
 
 function participantsChanged() {
   if (!room) return;
@@ -511,6 +518,7 @@ function ensureScreenTile(identity, name, mine) {
     $("grid").insertBefore(t, $("grid").firstChild);
     updateSharing();
   }
+  if (mine) paintMyNative(t);
   paintScreenCtl(identity);
   t.querySelector(".nm").textContent = mine ? "Sua tela" : "Tela de " + (name || identity);
   const w = t.querySelector(".wt"); if (w) w.textContent = (name || identity) + " está transmitindo";
@@ -574,7 +582,7 @@ async function applyQuality(q, temp) {   // v6.10: temp = só nesta transmissão
 
 /** Liga/desliga o som da sua transmissão sem parar a tela. */
 async function toggleMyScreenAudio() {
-  if (!screenPub || !audioCapable) return;
+  if ((!screenPub && !nativeOn) || !audioCapable) return;   // v6.56: também na tela nativa (o botão não fazia nada)
   if (!screenAudioPub) { shareAudio = true; post({ type: "shareAudio", on: true }); await startScreenAudio(); }
   else if (screenAudioPub.isMuted) { try { await screenAudioPub.unmute(); } catch (e) {} post(Object.assign({ type: "screenAudio", on: true }, screenInfo || {})); }
   else { try { await screenAudioPub.mute(); } catch (e) {} post({ type: "screenAudio", on: false }); }
@@ -614,6 +622,28 @@ function shareDialog() {
     $("qCancel").onclick = () => done(false); $("qGo").onclick = () => done(true);
     dlg.onclick = ev => { if (ev.target === dlg) done(false); };
   });
+}
+
+/** v6.56: a sua tela nativa não volta para você (economiza a sua internet): aviso no lugar da imagem e "ver como os outros veem". */
+function paintMyNative(t) {
+  const native = nativeOn && !screenPub;
+  const qb = t.querySelector('[data-a="q"]'); if (qb) qb.parentNode.style.display = native ? "none" : "";   // qualidade automática
+  let box = t.querySelector(".mynative");
+  if (!native) { if (box) box.remove(); return; }
+  if (!box) {
+    box = document.createElement("div"); box.className = "mynative";
+    box.innerHTML = '<b>Você está transmitindo</b><span>Qualidade automática pelo que o seu PC aguenta.</span><button>👁 Ver como os outros veem</button>';
+    box.querySelector("button").onclick = ev => { ev.stopPropagation(); previewMyNative(t); };
+    t.insertBefore(box, t.querySelector(".stopx"));
+  }
+}
+/** Recebe a própria tela nativa (só quando a pessoa pede) — mostra exatamente o que chega para quem assiste. */
+function previewMyNative(t) {
+  const p = room && me && room.remoteParticipants.get(me.identity + ".tela");
+  const pub = p && p.getTrackPublication ? p.getTrackPublication(LK.Track.Source.ScreenShare) : null;
+  if (!pub) { toast("A transmissão ainda está começando."); return; }
+  try { pub.setSubscribed(!pub.isSubscribed); } catch (e) {}
+  const b = t.querySelector(".mynative button"); if (b) b.textContent = pub.isSubscribed ? "Parar de ver" : "👁 Ver como os outros veem";
 }
 
 function removeScreenTile(identity) {
@@ -1149,7 +1179,7 @@ async function connect(url, token) {
       .on(E.TrackSubscribed, (track, pub, p) => {
         // v5.10: câmera e tela (modo vídeo no servidor próprio)
         if (track.kind === "video") {
-          if (pub.source === LK.Track.Source.ScreenShare) { const sid = baseOf(p.identity); const t = ensureScreenTile(sid, nameOfId(sid), false); setTileVideo(t, track); const w = t.querySelector(".watch"); if (w) w.style.display = "none"; paintPaused(t, pub.isMuted, pausedText(p)); }
+          if (pub.source === LK.Track.Source.ScreenShare) { const sid = baseOf(p.identity); const t = ensureScreenTile(sid, nameOfId(sid), !!me && sid === me.identity); setTileVideo(t, track); const w = t.querySelector(".watch"); if (w) w.style.display = "none"; paintPaused(t, pub.isMuted, pausedText(p)); }
           else setTileVideo(tileOf(p.identity), track);
           syncVideoQuality();   // v6.9
           return;
@@ -1338,6 +1368,7 @@ chrome.webview.addEventListener("message", async ev => {
       if (nativeOn) {
         screenInfo = { surface: "monitor", hmon: String(m.hmon || ""), label: "", width: 0, height: 0 };
         if (m.audio && audioCapable && !screenAudioPub) await startScreenAudio();
+        if (me && screenTileOf(me.identity)) { paintMyNative(screenTileOf(me.identity)); paintScreenCtl(me.identity); }
       } else {
         if (screenAudioPub && !screenPub) await stopScreenAudio();
         if (me && !screenPub) removeScreenTile(me.identity);

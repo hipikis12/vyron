@@ -841,10 +841,9 @@
       tiles.push({ key: "s:" + id, video: w && !!track, remote: true, screen: true, html: '<div class="vtile screen" data-screen="' + esc(id) + '"><span class="live">AO VIVO</span>' + (w ? inqHtml(id) : "") + '<span class="vn">Tela de ' + esc(nameOf(id)) + '</span>' +
         (w ? paused + '<button class="vx" data-unwatch="' + esc(id) + '">Parar de assistir</button>' + screenCtl(id) : '<div class="watch"><span>' + esc(nameOf(id)) + ' está transmitindo</span><button class="btn primary" data-watch="' + esc(id) + '">Assistir</button></div>') + "</div>" });
     }
-    // v6.55: alguém transmitindo → no meio fica só a tela (cada um escolhe se assiste); a voz continua na lista da sala
-    const sharing = tiles.length > 0;
+    // v6.56: quem está transmitindo: o bloco de voz dele dá lugar ao da transmissão (os outros continuam)
     for (const p of list) {
-      if (sharing && V.focus !== "p:" + p.id) continue;
+      if ((p.local ? !!V.screenPub : V.screens.has(p.id)) && V.focus !== "p:" + p.id) continue;
       const hasVid = p.local ? !!(V.camPub && V.camPub.track) : !!V.cams.get(p.id);
       tiles.push({ key: "p:" + p.id, video: hasVid, remote: !p.local, html: '<div class="vtile' + (V.speaking.has(p.id) ? " speaking" : "") + '" data-id="' + esc(p.id) + '">' + A().avatar(p.uid, p.name, p.avatar) +
         '<span class="vn">' + esc(p.name) + '</span>' + (p.muted ? '<span class="vm" title="Microfone desligado">🔇</span>' : "") +

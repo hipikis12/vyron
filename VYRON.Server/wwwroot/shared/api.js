@@ -8,7 +8,7 @@
     try { const s = JSON.parse(localStorage.getItem(KEY) || sessionStorage.getItem(KEY) || "null"); return s && (s.token || s.cookie) ? s : null; } catch (e) { return null; }
   }
   let session = load();
-  const VERSION = "6.55.0-web";
+  const VERSION = "6.56.0-web";
 
   const Session = {
     /** só sessões antigas (de antes da 6.2) ainda têm token aqui */

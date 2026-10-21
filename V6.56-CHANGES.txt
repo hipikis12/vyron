@@ -1,0 +1,13 @@
+VYRON 6.56 — Correções da tela nativa na sala (testes da v6.55)
+
+• Na sala, quem está transmitindo: só o quadradinho de voz DELE dá lugar ao da transmissão. Os quadradinhos de
+  todo o resto continuam no meio como antes (app e site).
+• Botão do som da sua tela não fazia nada na tela nativa — corrigido (liga/desliga o som do monitor transmitido).
+• A sua própria tela nativa não volta para você (para não gastar a sua internet recebendo a própria transmissão):
+  antes o bloco "Sua tela" ficava preto, sem explicação. Agora mostra "Você está transmitindo" e o botão
+  "👁 Ver como os outros veem" (recebe a sua tela exatamente como chega para quem assiste; clique de novo para parar).
+• No bloco da sua tela nativa some o menu "Qualidade" (ela é automática).
+• Testes automáticos novos: quadradinhos de quem não transmite continuam, aviso na sua tela, "ver como os outros
+  veem" e o botão do som.
+
+Próxima parte: cursor do mouse (opção nas Configurações), janela pela placa de vídeo e regra no firewall pelo instalador.

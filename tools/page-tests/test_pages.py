@@ -91,7 +91,8 @@ with sync_playwright() as p:
       const R = window.__mock.rooms[0], S = LivekitClient.Track.Source;
       const mk = (identity, name) => ({ identity, name, metadata: "", isMicrophoneEnabled: true, trackPublications: new Map(),
         getTrackPublication(src) { for (const x of this.trackPublications.values()) if (x.source === src) return x; return undefined; } });
-      const bia = mk("u2_bia", "Bia"), tela = mk("u2_bia.tela", "Bia (tela)");
+      const bia = mk("u2_bia", "Bia"), tela = mk("u2_bia.tela", "Bia (tela)"), caio = mk("u3_caio", "Caio");
+      R.remoteParticipants.set(caio.identity, caio); R.emit("pc", caio);
       window.__subs = [];
       const pub = { source: S.ScreenShare, isMuted: false, isSubscribed: false, setSubscribed(on) { window.__subs.push(on); this.isSubscribed = on; } };
       tela.trackPublications.set("tv", pub);
@@ -104,6 +105,7 @@ with sync_playwright() as p:
     check(pg.locator('.tile:not(.screen)[data-id="u2_bia.tela"]').count() == 0, "room: a tela nativa não vira um quadradinho de pessoa")
     check("sharing" in (pg.get_attribute("#app", "class") or ""), "room: com tela no ar, a sala entra no modo 'só a tela'")
     check(not pg.locator('.tile[data-id="u2_bia"]').is_visible(), "room: o quadradinho de voz da Bia some do meio enquanto ela transmite")
+    check(pg.locator('.tile[data-id="u3_caio"]').is_visible() and pg.locator('.tile[data-id="u1_ana"]').is_visible(), "room: os quadradinhos de quem não transmite continuam (v6.56)")
     check(pg.evaluate("window.__subs") == [False], "room: a tela nativa não é recebida antes de clicar em Assistir")
     pg.click('.tile.screen[data-sid="u2_bia"] .watch button'); pg.wait_for_timeout(100)
     check(pg.evaluate("window.__subs")[-1] is True, "room: Assistir recebe a tela nativa (….tela)")
@@ -116,6 +118,24 @@ with sync_playwright() as p:
     pg.evaluate("window.__send({type:'nativeShare', on:true, audio:false, hmon:'123'})"); pg.wait_for_timeout(100)
     med = posts(pg, "media")
     check(med and med[-1].get("native") is True and "on" in (pg.get_attribute("#bScreen", "class") or ""), "room: tela nativa no ar → botão ligado e o app avisado")
+    # a sua tela nativa publicada ("u1_ana.tela"): bloco "Sua tela" com aviso no lugar da imagem, sem receber a própria tela
+    pg.evaluate("""() => {
+      const R = window.__mock.rooms[0], S = LivekitClient.Track.Source;
+      const t = { identity: "u1_ana.tela", name: "Ana (tela)", metadata: "", isMicrophoneEnabled: false, trackPublications: new Map(),
+        getTrackPublication(src) { for (const x of this.trackPublications.values()) if (x.source === src) return x; } };
+      window.__mySubs = [];
+      const pub = { source: S.ScreenShare, isMuted: false, isSubscribed: false, setSubscribed(on) { window.__mySubs.push(on); this.isSubscribed = on; } };
+      t.trackPublications.set("v", pub); R.remoteParticipants.set(t.identity, t); R.emit("pc", t); R.emit("tp", pub, t);
+    }""")
+    pg.wait_for_timeout(100)
+    mine = pg.locator('.tile.screen.mine[data-sid="u1_ana"]')
+    check(mine.count() == 1 and "Você está transmitindo" in mine.inner_text(), "room: a sua tela nativa mostra 'Você está transmitindo' (não fica uma tela preta sem explicação)")
+    check(pg.evaluate("window.__mySubs") == [False], "room: a própria tela nativa não é recebida sem pedir")
+    check(not pg.locator('.tile[data-id="u1_ana"]').is_visible(), "room: o seu quadradinho de voz dá lugar ao da sua transmissão")
+    pg.evaluate("document.querySelector('.tile.screen.mine .mynative button').click()"); pg.wait_for_timeout(50)
+    check(pg.evaluate("window.__mySubs")[-1] is True, "room: 'Ver como os outros veem' recebe a própria tela")
+    pg.evaluate("document.querySelector('.tile.screen.mine [data-a=\"aud\"]').click()"); pg.wait_for_timeout(300)
+    check(any(x.get("on") and x.get("hmon") == "123" for x in posts(pg, "screenAudio")), "room: o botão do som funciona na tela nativa (som do monitor transmitido)")
     pg.click("#bScreen"); pg.wait_for_timeout(100)
     check(len(posts(pg, "stopNative")) == 1, "room: clicar de novo para a tela nativa")
     pg.close()
