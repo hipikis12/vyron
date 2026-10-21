@@ -1,0 +1,22 @@
+VYRON 6.53 — Tela nativa: menos picos e menos pedidos de imagem completa (NVIDIA com jogo pesado)
+
+Resultado da v6.52 (NVIDIA, Delta Force)
+---------------------------------------
+• ~51 quadros/s e ~21 pedidos de imagem completa por segundo, com a rede boa (o LiveKit pedia 8 Mbps o tempo todo).
+• "Sem placa de vídeo": funciona — 30 quadros/s sem pular nada com o PC livre (~11% do processador); com o Delta
+  Force aberto caiu para ~13 quadros/s (o processador estava todo com o jogo).
+
+Correções
+---------
+• Cada quadro vai com a hora em que a tela foi capturada (antes: a hora em que saía do codificador). Com a placa
+  disputada pelo jogo, os quadros saíam em rajadas e, para o LiveKit, a rajada parecia um pico de dados — ele
+  descartava quadros, quem assistia perdia a sequência e pedia imagem completa sem parar.
+• Picos menores: folga do codificador de 0,5 s para 0,25 s e taxa usada = 85% do que a rede aguenta (antes 95%).
+• Enxurrada de pedidos: conta os pedidos que chegam (4 ou mais em 4 s) e fica no ritmo lento (1 imagem completa a
+  cada 1,5 s) por pelo menos 10 s. Na v6.52 o ritmo ficava alternando.
+• Removida a "prioridade na placa" (travou a RX 5600 XT e não ajudou na NVIDIA).
+
+Como testar
+-----------
+• NVIDIA com o Delta Force (padrão) e comparar "pedidos" com a v6.52 (~21 por segundo).
+• Um teste rápido em uma AMD para confirmar que continua como estava (60 quadros/s, quase nenhum pedido).

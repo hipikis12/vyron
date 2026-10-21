@@ -126,12 +126,18 @@ internal static class NativeShareProcess
         public EncoderFollower? Follower;
 
         /// <summary>Um quadro inteiro pronto para a sala. Devolve o que o LiveKit pediu.</summary>
-        public NativeScreenPublisher.Feedback Push(H264Stream.AccessUnit raw, int width, int height)
+        long _lastTsUs = -1;
+        /// <param name="captureTsUs">v6.53: hora da captura (µs no mesmo relógio). Antes era a hora em que o quadro saía do
+        /// codificador — com a placa disputada pelo jogo os quadros saem em rajadas, e para o LiveKit a rajada parecia um pico.</param>
+        public NativeScreenPublisher.Feedback Push(H264Stream.AccessUnit raw, int width, int height, long captureTsUs = -1)
         {
             var au = ParamSets.Fix(raw);   // v6.45: SPS/PPS antes de toda imagem completa
             lock (Gate)
             {
-                if (Pub.Push(au.Data, au.Key, (long)(Clock.Elapsed.TotalMilliseconds * 1000), width, height))
+                long ts = captureTsUs > 0 ? captureTsUs : (long)(Clock.Elapsed.TotalMilliseconds * 1000);
+                if (ts <= _lastTsUs) ts = _lastTsUs + 1;   // sempre crescente
+                _lastTsUs = ts;
+                if (Pub.Push(au.Data, au.Key, ts, width, height))
                 {
                     Frames++; FramesWin++; BytesWin += au.Data.Length;
                     if (au.Key) { Keys++; LastKeyAt = Clock.Elapsed; KeyPendingSince = null; }
@@ -185,7 +191,6 @@ internal static class NativeShareProcess
         var cfg = JsonNode.Parse(first)!;
         string url = (string?)cfg["url"] ?? "", token = (string?)cfg["token"] ?? "", ffiPath = (string?)cfg["ffi"] ?? "", ffmpeg = (string?)cfg["ffmpeg"] ?? "";
         string encoder = (string?)cfg["encoder"] ?? "mf";
-        string gpuPriority = (string?)cfg["gpuPriority"] ?? "auto";
         bool fitSize = ((string?)cfg["onResize"] ?? "fit") != "reopen";
         int monitor = (int?)cfg["monitor"] ?? 0, fps = Math.Clamp((int?)cfg["fps"] ?? 60, 15, 60), kbps = Math.Clamp((int?)cfg["kbps"] ?? 8000, 1000, 50000);
         if (!File.Exists(ffiPath)) throw new FileNotFoundException("livekit_ffi.dll não encontrado.");
@@ -233,7 +238,7 @@ internal static class NativeShareProcess
                 {
                     long gpuFrames = 0;
                     TimeSpan noCpu = TimeSpan.Zero;
-                    try { gpuFrames = await RunGpuEncoder(s, monitor, gpuPriority, fitSize, stop.Token, () => s.Stats(null, ref noCpu, ref myCpu0, me)); }
+                    try { gpuFrames = await RunGpuEncoder(s, monitor, fitSize, stop.Token, () => s.Stats(null, ref noCpu, ref myCpu0, me)); }
                     catch (Exception ex) when (!stop.IsCancellationRequested) { LogLine("erro: " + ex.Message); lastTail = ex.Message; }
                     if (stop.IsCancellationRequested) break;
                     if (gpuFrames == 0 && s.Frames == 0)
@@ -426,7 +431,7 @@ internal static class NativeShareProcess
             LogLine($"Codificador do Windows: {mf.Encoder?.Name} ({(mf.Encoder?.Hardware == true ? "placa de vídeo" : "software")}, {(mf.Encoder?.Async == true ? "assíncrono" : "síncrono")})");
             if (mf.SequenceHeader != null) s.ParamSets.Fix(new H264Stream.AccessUnit(mf.SequenceHeader, false));   // guarda o SPS/PPS do formato
             mf.Failed += e => { Warn("O codificador do Windows parou: " + e); if (ReferenceEquals(s.Mf, mf)) s.Mf = null; try { proc.Kill(true); } catch { } };
-            mf.Output += (data, _) => OnEncoded(s, data);
+            mf.Output += (data, t) => OnEncoded(s, data, t);
         }
         s.Width = w; s.Height = h;
         if (!s.Published)
@@ -478,12 +483,12 @@ internal static class NativeShareProcess
     }
 
     /// <summary>Saída do codificador do Windows (thread dele): manda para a sala e aplica o que o LiveKit pediu.</summary>
-    static void OnEncoded(Session s, byte[] data)
+    static void OnEncoded(Session s, byte[] data, long time100ns)
     {
         bool key = false;
         foreach (var (_, p, _) in H264Stream.Nals(data)) if ((data[p] & 0x1F) == 5) { key = true; break; }
         if (!s.Published) return;
-        var fb = s.Push(new H264Stream.AccessUnit(data, key), s.Width, s.Height);
+        var fb = s.Push(new H264Stream.AccessUnit(data, key), s.Width, s.Height, time100ns > 0 ? time100ns / 10 : -1);
         var mf = s.Mf;
         if (mf == null || s.Follower == null) return;
         ulong? target; lock (s.Gate) target = s.TargetBps;
@@ -506,7 +511,7 @@ internal static class NativeShareProcess
     /// Quando o Windows tira a captura (tela de administrador, mudança de resolução, jogo em tela cheia), sai e o laço de
     /// fora reabre tudo (placa nova, codificador novo).
     /// </summary>
-    static async Task<long> RunGpuEncoder(Session s, int monitor, string gpuPriority, bool fitSize, CancellationToken stop, Action stats)
+    static async Task<long> RunGpuEncoder(Session s, int monitor, bool fitSize, CancellationToken stop, Action stats)
     {
         long framesBefore = Interlocked.Read(ref s.Frames);
         var opened = new TaskCompletionSource<(int W, int H)>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -522,8 +527,8 @@ internal static class NativeShareProcess
             TimeBeginPeriod(1);   // espera com precisão de 1 ms (o normal do Windows é ~15 ms)
             try
             {
-                cap = new GpuCapture(monitor, gpuPriority, fitSize);
-                LogLine($"Captura pela placa: {cap.AdapterName} (fabricante 0x{cap.VendorId:X4}), {cap.Width}×{cap.Height} • prioridade na placa: {cap.GpuPriority} • resolução mudou: {(fitSize ? "encaixar" : "refazer o codificador")}");
+                cap = new GpuCapture(monitor, fitSize);
+                LogLine($"Captura pela placa: {cap.AdapterName} (fabricante 0x{cap.VendorId:X4}), {cap.Width}×{cap.Height} • resolução mudou: {(fitSize ? "encaixar" : "refazer o codificador")}");
                 int start = s.EncoderBitrate > 0 ? s.EncoderBitrate : s.Kbps * 1000;
                 mf = new MfH264Encoder(cap.Width, cap.Height, s.Fps, start, hardware: true, d3dDevice: cap.Device);
                 var err = mf.WaitReady(TimeSpan.FromSeconds(15));
@@ -598,7 +603,7 @@ internal static class NativeShareProcess
             LogLine($"Codificador do Windows (direto na placa): {enc.Encoder?.Name} ({(enc.Encoder?.Async == true ? "assíncrono" : "síncrono")})");
             if (enc.RateInfo.Length > 0) LogLine("Taxa aceita pelo codificador: " + enc.RateInfo);
             if (enc.SequenceHeader != null) s.ParamSets.Fix(new H264Stream.AccessUnit(enc.SequenceHeader, false));
-            enc.Output += (data, _) => OnEncoded(s, data);
+            enc.Output += (data, t) => OnEncoded(s, data, t);
             enc.Failed += e => { Warn("O codificador do Windows parou: " + e); if (ReferenceEquals(s.Mf, enc)) s.Mf = null; quit.Set(); };
             s.Mf = enc;
             if (!s.Published)

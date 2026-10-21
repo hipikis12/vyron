@@ -256,7 +256,7 @@ internal sealed class MfH264Encoder : IDisposable
         // antes dos formatos (alguns codificadores só leem o modo de taxa aqui)
         Codec(MfApi.RateControlMode, 0u);   // CBR
         Codec(MfApi.MeanBitRate, (uint)_appliedBitrate);
-        Codec(MfApi.BufferSize, (uint)(_appliedBitrate / 2));   // ~0,5 s de "folga": responde rápido à rede
+        Codec(MfApi.BufferSize, (uint)(_appliedBitrate / 4));   // v6.53: ~0,25 s de "folga" — picos menores (antes 0,5 s)
         Codec(MfApi.LowLatency, true);
         Codec(MfApi.BPictureCount, 0u);
         Codec(MfApi.GopSize, (uint)(_fps * 10));   // segurança: uma imagem completa a cada 10 s mesmo sem pedido
@@ -285,7 +285,7 @@ internal sealed class MfH264Encoder : IDisposable
         Codec(MfApi.RateControlMode, 0u);
         Codec(MfApi.MeanBitRate, (uint)_appliedBitrate);
         Codec(MfApi.MaxBitRate, (uint)_appliedBitrate);
-        Codec(MfApi.BufferSize, (uint)(_appliedBitrate / 2));
+        Codec(MfApi.BufferSize, (uint)(_appliedBitrate / 4));
         RateInfo = $"modo {Read(MfApi.RateControlMode) ?? "?"} (0 = taxa constante), taxa {Read(MfApi.MeanBitRate) ?? "?"} bps, máximo {Read(MfApi.MaxBitRate) ?? "?"}, folga {Read(MfApi.BufferSize) ?? "?"}";
         T("taxa: " + RateInfo);
         T("pedindo GetOutputStreamInfo");
@@ -396,7 +396,7 @@ internal sealed class MfH264Encoder : IDisposable
         if (want > 0 && want != _appliedBitrate)
         {
             _wantBitrate = 0;
-            if (Codec(MfApi.MeanBitRate, (uint)want)) { _appliedBitrate = want; Codec(MfApi.MaxBitRate, (uint)want); }
+            if (Codec(MfApi.MeanBitRate, (uint)want)) { _appliedBitrate = want; Codec(MfApi.MaxBitRate, (uint)want); Codec(MfApi.BufferSize, (uint)(want / 4)); }
         }
         if (_wantKey) { _wantKey = false; Codec(MfApi.ForceKeyFrame, 1u); }
     }

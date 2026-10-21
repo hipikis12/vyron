@@ -252,13 +252,16 @@ if (mfOk)
     if (enc2.SequenceHeader != null) fixer3.Fix(new H264Stream.AccessUnit(enc2.SequenceHeader, false));
     var gate = new object(); int rej2 = 0, keys2 = 0, req2 = 0; ulong? target2 = null;
     clock2.Restart();
-    enc2.Output += (d, _) =>
+    long lastTs2 = -1;
+    enc2.Output += (d, t100) =>
     {
         bool key = H264Stream.Nals(d).Any(n => (d[n.P] & 0x1F) == 5);
         var au = fixer3.Fix(new H264Stream.AccessUnit(d, key));
         lock (gate)
         {
-            if (!pub2.Push(au.Data, au.Key, (long)(clock2.Elapsed.TotalMilliseconds * 1000))) rej2++;
+            long ts = t100 > 0 ? t100 / 10 : (long)(clock2.Elapsed.TotalMilliseconds * 1000);   // v6.53: hora da captura, como o app
+            if (ts <= lastTs2) ts = lastTs2 + 1; lastTs2 = ts;
+            if (!pub2.Push(au.Data, au.Key, ts)) rej2++;
             if (key) keys2++;
             var fb = pub2.TakeFeedback();
             if (fb.KeyframeRequested) req2++;

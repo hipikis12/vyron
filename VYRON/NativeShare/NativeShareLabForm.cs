@@ -20,7 +20,7 @@ internal sealed class NativeShareLabForm : ModernModal
 
     readonly int _channelId;
     readonly ModernCombo _encoder = new() { Width = 330 }, _monitor = new() { Width = 160 }, _fps = new() { Width = 90 }, _kbps = new() { Width = 120 },
-        _gpuPrio = new() { Width = 160 }, _onResize = new() { Width = 174 };   // v6.50: testes separados dos dois suspeitos da tela azul
+        _onResize = new() { Width = 174 };   // v6.50 (a opção "prioridade na placa" saiu na v6.53)
     readonly Label _state = new() { AutoSize = false, Height = 22, ForeColor = ModernTheme.Text, Font = ModernTheme.Semibold(10.5f) };
     readonly Label _stats = new() { AutoSize = false, Height = 104, ForeColor = ModernTheme.TextNormal, Font = ModernTheme.F(10f) };
     readonly TextBox _log = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None, Height = 150 };
@@ -60,10 +60,8 @@ internal sealed class NativeShareLabForm : ModernModal
         Row("Quadros", _fps, 0, 90);
         foreach (var k in new[] { 4000, 6000, 8000, 12000, 16000 }) _kbps.Items.Add(new Item(k.ToString(), (k / 1000) + " Mbps"));
         Row("Taxa", _kbps, 102, 120);
-        _gpuPrio.Items.Add(new Item("auto", "Automática")); _gpuPrio.Items.Add(new Item("normal", "Normal")); _gpuPrio.Items.Add(new Item("alta", "Alta (teste)"));
-        Row("Prioridade na placa", _gpuPrio, 234, 160);
         _onResize.Items.Add(new Item("fit", "Encaixar")); _onResize.Items.Add(new Item("reopen", "Refazer o codificador"));
-        Row("Se a resolução mudar", _onResize, 406, 174);
+        Row("Se a resolução mudar", _onResize, 234, 174);
         y += 62;
         _state.Location = new Point(0, y); _state.Width = 580; Body.Controls.Add(_state); y += 24;
         _stats.Location = new Point(0, y); _stats.Width = 580; Body.Controls.Add(_stats); y += 108;
@@ -72,7 +70,7 @@ internal sealed class NativeShareLabForm : ModernModal
 
         var s = AppSettings.Current;
         SelectId(_encoder, "mf-gpu");   // v6.48: começa pelo "direto na placa" (etapa 2b); com cópia e o FFmpeg ficam de reserva
-        SelectId(_monitor, "0"); SelectId(_fps, "60"); SelectId(_kbps, "8000"); SelectId(_gpuPrio, "auto"); SelectId(_onResize, "fit");
+        SelectId(_monitor, "0"); SelectId(_fps, "60"); SelectId(_kbps, "8000"); SelectId(_onResize, "fit");
 
         var save = AddFooterButton("Abrir o registro", ButtonKind.Secondary, DialogResult.None);
         save.Click += (_, _) => { SaveLog(); try { Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + LogPath + "\"") { UseShellExecute = true }); } catch { } };
@@ -130,7 +128,7 @@ internal sealed class NativeShareLabForm : ModernModal
     void SetRunning(bool on)
     {
         _start.Enabled = !on; _stop.Enabled = on;
-        _encoder.Enabled = _monitor.Enabled = _fps.Enabled = _kbps.Enabled = _gpuPrio.Enabled = _onResize.Enabled = !on;
+        _encoder.Enabled = _monitor.Enabled = _fps.Enabled = _kbps.Enabled = _onResize.Enabled = !on;
     }
 
     void AddLog(string line)
@@ -182,15 +180,15 @@ internal sealed class NativeShareLabForm : ModernModal
             var p = Process.Start(psi) ?? throw new InvalidOperationException("O processo da tela nativa não abriu.");
             _proc = p; _in = p.StandardInput; _in.AutoFlush = true;
             _startedAt = DateTime.Now;
-            _statLines.Add($"--- teste das {_startedAt:HH:mm:ss}: {Sel(_encoder)} monitor {Sel(_monitor)} {Sel(_fps)} fps {Sel(_kbps)} kbps • placa {Sel(_gpuPrio)} • resolução {Sel(_onResize)}");   // v6.45: cada teste com as suas medições
-            AddLog($"--- início: {Sel(_encoder)} monitor {Sel(_monitor)} {Sel(_fps)} fps {Sel(_kbps)} kbps • prioridade na placa {Sel(_gpuPrio)} • resolução {Sel(_onResize)} • VYRON {Application.ProductVersion} • LiveKit nativo {NativeShareRuntime.FfiVersion}");
+            _statLines.Add($"--- teste das {_startedAt:HH:mm:ss}: {Sel(_encoder)} monitor {Sel(_monitor)} {Sel(_fps)} fps {Sel(_kbps)} kbps • resolução {Sel(_onResize)}");   // v6.45: cada teste com as suas medições
+            AddLog($"--- início: {Sel(_encoder)} monitor {Sel(_monitor)} {Sel(_fps)} fps {Sel(_kbps)} kbps • resolução {Sel(_onResize)} • VYRON {Application.ProductVersion} • LiveKit nativo {NativeShareRuntime.FfiVersion}");
             var reader = p.StandardOutput;
             new Thread(() => ReadLoop(p, reader)) { IsBackground = true, Name = "tela-nativa" }.Start();
             await _in.WriteLineAsync(JsonSerializer.Serialize(new
             {
                 url, token, ffi = NativeShareRuntime.DllPath, ffmpeg, encoder = Sel(_encoder),
                 monitor = int.TryParse(Sel(_monitor), out var m) ? m : 0, fps = int.TryParse(Sel(_fps), out var f) ? f : 60, kbps = int.TryParse(Sel(_kbps), out var k) ? k : 8000,
-                gpuPriority = Sel(_gpuPrio), onResize = Sel(_onResize)
+                onResize = Sel(_onResize)
             }));
         }
         catch (Exception ex) { Fail(ex.Message); }
