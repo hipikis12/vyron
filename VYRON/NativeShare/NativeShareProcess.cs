@@ -182,6 +182,7 @@ internal static class NativeShareProcess
         var cfg = JsonNode.Parse(first)!;
         string url = (string?)cfg["url"] ?? "", token = (string?)cfg["token"] ?? "", ffiPath = (string?)cfg["ffi"] ?? "", ffmpeg = (string?)cfg["ffmpeg"] ?? "";
         string encoder = (string?)cfg["encoder"] ?? "mf";
+        bool gpuPriority = (bool?)cfg["gpuPriority"] ?? false, fitSize = ((string?)cfg["onResize"] ?? "fit") != "reopen";
         int monitor = (int?)cfg["monitor"] ?? 0, fps = Math.Clamp((int?)cfg["fps"] ?? 60, 15, 60), kbps = Math.Clamp((int?)cfg["kbps"] ?? 8000, 1000, 50000);
         if (!File.Exists(ffiPath)) throw new FileNotFoundException("livekit_ffi.dll não encontrado.");
         if (!File.Exists(ffmpeg)) throw new FileNotFoundException("ffmpeg.exe não encontrado.");
@@ -220,7 +221,7 @@ internal static class NativeShareProcess
                 {
                     long gpuFrames = 0;
                     TimeSpan noCpu = TimeSpan.Zero;
-                    try { gpuFrames = await RunGpuEncoder(s, monitor, stop.Token, () => s.Stats(null, ref noCpu, ref myCpu0, me)); }
+                    try { gpuFrames = await RunGpuEncoder(s, monitor, gpuPriority, fitSize, stop.Token, () => s.Stats(null, ref noCpu, ref myCpu0, me)); }
                     catch (Exception ex) when (!stop.IsCancellationRequested) { LogLine("erro: " + ex.Message); lastTail = ex.Message; }
                     if (stop.IsCancellationRequested) break;
                     if (gpuFrames == 0 && s.Frames == 0)
@@ -491,7 +492,7 @@ internal static class NativeShareProcess
     /// Quando o Windows tira a captura (tela de administrador, mudança de resolução, jogo em tela cheia), sai e o laço de
     /// fora reabre tudo (placa nova, codificador novo).
     /// </summary>
-    static async Task<long> RunGpuEncoder(Session s, int monitor, CancellationToken stop, Action stats)
+    static async Task<long> RunGpuEncoder(Session s, int monitor, bool gpuPriority, bool fitSize, CancellationToken stop, Action stats)
     {
         long framesBefore = Interlocked.Read(ref s.Frames);
         var opened = new TaskCompletionSource<(int W, int H)>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -507,8 +508,8 @@ internal static class NativeShareProcess
             TimeBeginPeriod(1);   // espera com precisão de 1 ms (o normal do Windows é ~15 ms)
             try
             {
-                cap = new GpuCapture(monitor);
-                LogLine($"Captura pela placa: {cap.AdapterName} (fabricante 0x{cap.VendorId:X4}), {cap.Width}×{cap.Height} • prioridade {cap.GpuPriority}");
+                cap = new GpuCapture(monitor, gpuPriority, fitSize);
+                LogLine($"Captura pela placa: {cap.AdapterName} (fabricante 0x{cap.VendorId:X4}), {cap.Width}×{cap.Height} • prioridade na placa: {cap.GpuPriority} • resolução mudou: {(fitSize ? "encaixar" : "refazer o codificador")}");
                 int start = s.EncoderBitrate > 0 ? s.EncoderBitrate : s.Kbps * 1000;
                 mf = new MfH264Encoder(cap.Width, cap.Height, s.Fps, start, hardware: true, d3dDevice: cap.Device);
                 var err = mf.WaitReady(TimeSpan.FromSeconds(15));
@@ -542,6 +543,7 @@ internal static class NativeShareProcess
                         mf.EncodeTexture(tex, s.Clock.Elapsed.Ticks);   // a referência da textura passa para o codificador
                         Interlocked.Increment(ref s.Submitted); Interlocked.Increment(ref s.SubmittedWin);
                     }
+                    catch (GpuCapture.SizeChangedException ex) { why = "A resolução mudou (" + ex.Message + ") — refazendo o codificador."; break; }
                     catch (Exception ex) when (GpuCapture.IsAccessLost(ex) || GpuCapture.IsAccessDenied(ex))
                     {
                         // v6.49: o Windows tirou a captura (mudança de resolução, jogo em tela cheia, tela de administrador):
@@ -560,7 +562,8 @@ internal static class NativeShareProcess
             }
             catch (Exception ex)
             {
-                why = GpuCapture.IsAccessLost(ex) ? "O Windows tirou a captura (" + ex.Message + ")."
+                why = ex is GpuCapture.SizeChangedException ? "A resolução mudou (" + ex.Message + ") — refazendo o codificador."
+                    : GpuCapture.IsAccessLost(ex) ? "O Windows tirou a captura (" + ex.Message + ")."
                     : GpuCapture.IsAccessDenied(ex) ? "O Windows bloqueou a captura (" + ex.Message + ")."
                     : "Captura pela placa: " + ex.Message;
                 opened.TrySetResult((0, 0));

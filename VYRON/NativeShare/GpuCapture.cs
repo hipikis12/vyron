@@ -85,8 +85,14 @@ internal sealed unsafe class GpuCapture : IDisposable
     static void T(string s) { try { Trace?.Invoke(s); } catch { } }
 
     /// <summary>Abre a placa do monitor escolhido (índice global entre todas as placas, como o ddagrab).</summary>
-    public GpuCapture(int monitor)
+    /// <summary>v6.50: true = monitor mudou de tamanho e <see cref="FixedSize"/> está desligado (o chamador refaz tudo).</summary>
+    public sealed class SizeChangedException : Exception { public SizeChangedException(string m) : base(m) { } }
+    /// <summary>true = encaixa a imagem no tamanho do começo; false = avisa (SizeChangedException) para refazer o codificador.</summary>
+    public bool FixedSize { get; }
+
+    public GpuCapture(int monitor, bool gpuPriority = false, bool fixedSize = true)
     {
+        FixedSize = fixedSize;
         T("CreateDXGIFactory1");
         Check(CreateDXGIFactory1(IID_IDXGIFactory1, out var factory), "CreateDXGIFactory1");
         IntPtr adapter = IntPtr.Zero, output = IntPtr.Zero;
@@ -128,14 +134,19 @@ internal sealed unsafe class GpuCapture : IDisposable
             }
             // v6.49: prioridade da placa — com um jogo usando a placa a 100%, o nosso pouco trabalho (cópia + conversão)
             // esperava na fila atrás do jogo. "Alta" (não "tempo real", que pede administrador). Se o Windows recusar, segue normal.
-            int st = -1, st2 = -1;
-            try { st = D3DKMTSetProcessSchedulingPriorityClass(GetCurrentProcess(), 4 /* HIGH */); } catch { }
-            if (QI(_device, IID_IDXGIDevice, out var dx) >= 0)
+            // v6.50: DESLIGADA por padrão — suspeita da tela azul/travamento no PC da RX 5600 XT; só no teste, se escolhida
+            if (gpuPriority)
             {
-                st2 = ((delegate* unmanaged[Stdcall]<IntPtr, int, int>)Vt(dx)[10])(dx, 7);   // IDXGIDevice::SetGPUThreadPriority(7)
-                Rel(ref dx);
+                int st = -1, st2 = -1;
+                try { st = D3DKMTSetProcessSchedulingPriorityClass(GetCurrentProcess(), 4 /* HIGH */); } catch { }
+                if (QI(_device, IID_IDXGIDevice, out var dx) >= 0)
+                {
+                    st2 = ((delegate* unmanaged[Stdcall]<IntPtr, int, int>)Vt(dx)[10])(dx, 7);   // IDXGIDevice::SetGPUThreadPriority(7)
+                    Rel(ref dx);
+                }
+                GpuPriority = $"alta (teste) — processo na placa: {(st == 0 ? "alta" : $"normal (0x{st:X8})")}, fila da placa: {(st2 >= 0 ? "+7" : $"normal (0x{st2:X8})")}";
             }
-            GpuPriority = $"processo na placa: {(st == 0 ? "alta" : $"normal (0x{st:X8})")}, fila da placa: {(st2 >= 0 ? "+7" : $"normal (0x{st2:X8})")}";
+            else GpuPriority = "normal";
             T("prioridade: " + GpuPriority);
             Check(QI(_device, IID_ID3D11VideoDevice, out _videoDevice), "ID3D11VideoDevice");
             Check(QI(_context, IID_ID3D11VideoContext, out _videoContext), "ID3D11VideoContext");
@@ -156,6 +167,7 @@ internal sealed unsafe class GpuCapture : IDisposable
         ((delegate* unmanaged[Stdcall]<IntPtr, uint*, void>)Vt(_dup)[7])(_dup, d);
         int w = (int)d[0] & ~1, h = (int)d[1] & ~1;   // NV12 precisa de largura/altura pares
         T($"Desktop Duplication {d[0]}×{d[1]} (formato 0x{d[4]:X}, rotação {d[7]})");
+        if (Width != 0 && !FixedSize && (w != Width || h != Height)) throw new SizeChangedException($"o monitor mudou para {w}×{h}");
         if (Width == 0) CreateRing(w, h);                       // 1ª vez: o tamanho que sai = o do monitor agora
         if (w != SourceWidth || h != SourceHeight || _vp == IntPtr.Zero) CreateSource(w, h);
     }
@@ -257,7 +269,12 @@ internal sealed unsafe class GpuCapture : IDisposable
                     var td = default(Texture2DDesc);
                     ((delegate* unmanaged[Stdcall]<IntPtr, Texture2DDesc*, void>)Vt(tex)[10])(tex, &td);   // ID3D11Texture2D::GetDesc
                     // a resolução mudou sem o Windows tirar a captura → refaz só a nossa cópia e o encaixe
-                    if (((int)td.Width & ~1) != SourceWidth || ((int)td.Height & ~1) != SourceHeight) { T($"monitor mudou para {td.Width}×{td.Height}"); CreateSource((int)td.Width & ~1, (int)td.Height & ~1); }
+                    if (((int)td.Width & ~1) != SourceWidth || ((int)td.Height & ~1) != SourceHeight)
+                    {
+                        T($"monitor mudou para {td.Width}×{td.Height}");
+                        if (!FixedSize) throw new SizeChangedException($"o monitor mudou para {td.Width}×{td.Height}");
+                        CreateSource((int)td.Width & ~1, (int)td.Height & ~1);
+                    }
                     if ((int)td.Width >= SourceWidth && (int)td.Height >= SourceHeight)
                     {
                         if (td.Width == SourceWidth && td.Height == SourceHeight) ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, void>)Vt(_context)[47])(_context, _desk, tex);   // CopyResource
