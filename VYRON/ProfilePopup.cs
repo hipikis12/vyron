@@ -74,7 +74,16 @@ internal sealed class ProfilePopup : Form
         _concern.LinkClicked += (_, _) => { int id = _seed.UserId; var n = Name; Close(); ConcernRequested?.Invoke(id, n); };
         Controls.Add(_concern);
 
-        Deactivate += (_, _) => { if (!_busy) Close(); };
+        // v6.60: fechar DEPOIS da troca de janela ativa terminar. Fechar dentro do próprio Deactivate fazia o Windows ativar
+        // a janela de outro programa (o VYRON "minimizava" e aparecia o que estava atrás) ao clicar, por exemplo, na
+        // barra de servidores com o cartão aberto. E o VYRON volta a ser a janela ativa se o clique foi nele.
+        Deactivate += (_, _) => { if (_busy) return; try { BeginInvoke(new Action(() => { if (!IsDisposed && !_busy) Close(); })); } catch { } };
+        FormClosed += (_, _) =>
+        {
+            var o = Owner;
+            if (o == null || o.IsDisposed || !o.Visible || o.WindowState == FormWindowState.Minimized) return;
+            if (o.Bounds.Contains(Cursor.Position) && Form.ActiveForm == null) { try { o.Activate(); } catch { } }
+        };
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
         AvatarCache.Loaded += OnAvatarLoaded;
         AvatarCache.Tick += OnAvatarTick;   // v4.1: avatar animado sempre toca no cartão

@@ -47,6 +47,9 @@ internal sealed class NativeScreenShare
 
     static string LogPath => Path.Combine(ErrorReporter.LogDir, "tela-nativa-sala.log");
 
+    /// <summary>v6.60: Windows 11 (lá a janela sai sem a borda amarela sem precisar recortar).</summary>
+    public static bool Win11 => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
+
     /// <summary>A tela nativa pode ser usada neste PC (Windows 10 2004+, 64 bits) e está ligada nas Configurações.</summary>
     public static bool Available =>
         Environment.Is64BitProcess && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041) && AppSettings.Current.ScreenEngine != "browser";
@@ -138,7 +141,8 @@ internal sealed class NativeScreenShare
             {
                 url, token, ffi = NativeShareRuntime.DllPath, ffmpeg = StudioLive.FfmpegPath() ?? "",
                 encoder = "mf-gpu", monitor = MonitorIndex, fps, kbps = 0, maxHeight = maxH, maxWidth = 0,
-                onResize = "fit", quality = "auto", cursor = AppSettings.Current.ScreenShowCursor, window = Window.ToInt64()
+                onResize = "fit", quality = "auto", cursor = AppSettings.Current.ScreenShowCursor, window = Window.ToInt64(),
+                cropWindow = Window != IntPtr.Zero && AppSettings.Current.ScreenWindowCrop && !Win11   // v6.60
             }));
             if (_stopping) { try { await _in.WriteLineAsync("stop"); } catch { } }
         }

@@ -344,6 +344,14 @@ namespace Vyron.Server.Controllers;
  }
 
  // ── v3.2: não lidas por canal ──────────────────────────────
+ // v6.60: quem pode ser mencionado com "@" neste canal (quem tem acesso a ele) — para a lista que aparece ao digitar "@"
+ [HttpGet("channels/{channelId:int}/mentionable")] public async Task<IActionResult> Mentionable(int channelId)
+ {
+  if(!await perms.CanAccessChannel(channelId,Uid))return Forbid();
+  var audience=await perms.ChannelAudience(channelId);
+  var rows=await db.Users.AsNoTracking().Where(u=>audience.Contains(u.Id)).Select(u=>new{u.Id,u.Username,P=db.UserProfiles.Where(p=>p.UserId==u.Id).Select(p=>new{p.DisplayName,p.AvatarUrl}).FirstOrDefault()}).Take(1000).ToListAsync();
+  return Ok(rows.Select(r=>new{userId=r.Id,username=r.Username,displayName=string.IsNullOrWhiteSpace(r.P?.DisplayName)?r.Username:r.P!.DisplayName,avatarUrl=r.P?.AvatarUrl??""}).OrderBy(r=>r.displayName,StringComparer.CurrentCultureIgnoreCase));
+ }
  [HttpPost("channels/{channelId:int}/read")] public async Task<IActionResult> MarkRead(int channelId,ReadRequest r)
  {
   if(!await perms.CanAccessChannel(channelId,Uid))return Forbid();

@@ -122,6 +122,8 @@ public sealed class ApiClient
     public async Task<List<ChannelItem>> Channels(int sid){Auth();return await _http.GetFromJsonAsync<List<ChannelItem>>(Url($"/api/servers/{sid}/channels"))??[];}
     public async Task<ChannelItem> CreateChannel(int sid,string name,string type="Text",bool isPrivate=false,int? categoryId=null){Auth();var r=await _http.PostAsJsonAsync(Url($"/api/servers/{sid}/channels"),new{Name=name,Type=type,IsPrivate=isPrivate,CategoryId=categoryId});await EnsureOk(r);return (await r.Content.ReadFromJsonAsync<ChannelItem>())!;}
     public const int PageSize = 60;
+    /// <summary>v6.60: quem pode ser mencionado com "@" no canal.</summary>
+    public async Task<List<MentionUser>> Mentionable(int cid){Auth();return await _http.GetFromJsonAsync<List<MentionUser>>(Url($"/api/channels/{cid}/mentionable"))??[];}
     public async Task<List<RichMessage>> History(int cid,long? before=null,long? around=null){Auth();var q=$"/api/channels/{cid}/messages?take={PageSize}"+(before is long b?$"&before={b}":"")+(around is long a?$"&around={a}":"");return await _http.GetFromJsonAsync<List<RichMessage>>(Url(q))??[];}
     // v3.3: fixadas e busca
     public async Task Pin(long id,bool pinned){Auth();var r=await _http.PostAsJsonAsync(Url($"/api/messages/{id}/pin"),new{Pinned=pinned});await EnsureOk(r);}

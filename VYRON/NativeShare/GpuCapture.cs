@@ -101,9 +101,12 @@ internal sealed unsafe class GpuCapture : IDisposable
     /// O processador de vídeo da placa reduz a imagem (sem custo para o processador do PC).</param>
     /// <param name="cursor">v6.57: desenha o cursor do mouse na imagem.</param>
     /// <param name="window">v6.57: transmitir só esta janela (Windows.Graphics.Capture); <paramref name="monitor"/> escolhe a placa.</param>
-    public GpuCapture(int monitor, bool fixedSize = true, int maxWidth = 0, int maxHeight = 0, bool cursor = true, IntPtr window = default)
+    /// <param name="cropWindow">v6.60 (Windows 10): a janela é recortada da imagem do monitor (sem a borda amarela, mas o
+    /// que ficar por cima dela também aparece).</param>
+    public GpuCapture(int monitor, bool fixedSize = true, int maxWidth = 0, int maxHeight = 0, bool cursor = true, IntPtr window = default, bool cropWindow = false)
     {
-        FixedSize = fixedSize || window != IntPtr.Zero; _maxW = maxWidth; _maxH = maxHeight; _drawCursor = cursor; _hwnd = window;
+        FixedSize = fixedSize || window != IntPtr.Zero; _maxW = maxWidth; _maxH = maxHeight; _drawCursor = cursor;
+        _hwnd = cropWindow ? IntPtr.Zero : window; _cropHwnd = cropWindow ? window : IntPtr.Zero;
         T("CreateDXGIFactory1");
         Check(CreateDXGIFactory1(IID_IDXGIFactory1, out var factory), "CreateDXGIFactory1");
         IntPtr adapter = IntPtr.Zero, output = IntPtr.Zero;
@@ -127,6 +130,10 @@ internal sealed unsafe class GpuCapture : IDisposable
                 if (output == IntPtr.Zero) Rel(ref ad);
             }
             if (output == IntPtr.Zero) throw new InvalidOperationException($"Monitor {monitor + 1} não encontrado.");
+            {   // v6.60: canto do monitor na área de trabalho (para recortar a janela)
+                byte* od = stackalloc byte[96];
+                if (((delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)Vt(output)[7])(output, od) >= 0) { _monX = *(int*)(od + 64); _monY = *(int*)(od + 68); }   // IDXGIOutput::GetDesc
+            }
             byte* desc = stackalloc byte[320];
             if (((delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)Vt(adapter)[10])(adapter, desc) >= 0)   // GetDesc1
             {
@@ -162,6 +169,15 @@ internal sealed unsafe class GpuCapture : IDisposable
         uint* d = stackalloc uint[9];   // DXGI_OUTDUPL_DESC: ModeDesc(Width, Height, RefreshN, RefreshD, Format, Scanline, Scaling), Rotation, InSystemMemory
         ((delegate* unmanaged[Stdcall]<IntPtr, uint*, void>)Vt(_dup)[7])(_dup, d);
         int w = (int)d[0] & ~1, h = (int)d[1] & ~1;   // NV12 precisa de largura/altura pares
+        _monW = (int)d[0]; _monH = (int)d[1];
+        if (_cropHwnd != IntPtr.Zero)
+        {
+            // v6.60: recorte da janela — o que sai começa no tamanho da janela
+            var c = CropRect();
+            if (c.W >= 64 && c.H >= 64) { _offX = c.X; _offY = c.Y; SetupSize(c.W, c.H); return; }
+            if (Width == 0) throw new InvalidOperationException("A janela está minimizada ou fora do monitor.");
+            return;
+        }
         T($"Desktop Duplication {d[0]}×{d[1]} (formato 0x{d[4]:X}, rotação {d[7]})");
         if (Width != 0 && !FixedSize && (w != _firstSrcW || h != _firstSrcH)) throw new SizeChangedException($"o monitor mudou para {w}×{h}");
         SetupSize(w, h);
@@ -361,6 +377,7 @@ internal sealed unsafe class GpuCapture : IDisposable
                     // a imagem do Windows só vale até ReleaseFrame: copia para a nossa (na placa)
                     var td = default(Texture2DDesc);
                     ((delegate* unmanaged[Stdcall]<IntPtr, Texture2DDesc*, void>)Vt(tex)[10])(tex, &td);   // ID3D11Texture2D::GetDesc
+                    if (_cropHwnd != IntPtr.Zero) { CopyCrop(tex); Rel(ref tex); goto done; }   // v6.60: só a área da janela
                     // a resolução mudou sem o Windows tirar a captura → refaz só a nossa cópia e o encaixe
                     if (((int)td.Width & ~1) != SourceWidth || ((int)td.Height & ~1) != SourceHeight)
                     {
@@ -380,6 +397,7 @@ internal sealed unsafe class GpuCapture : IDisposable
                     }
                     Rel(ref tex);
                 }
+                done:;
             }
             finally
             {
@@ -416,7 +434,7 @@ internal sealed unsafe class GpuCapture : IDisposable
         if (!_curVisible || !_hasShape || _curShape == null || _compose == IntPtr.Zero) return false;
         var si = _curInfo;
         int cw = (int)si.Width, ch = si.Type == 1 ? (int)si.Height / 2 : (int)si.Height;
-        int x0 = _curX, y0 = _curY;
+        int x0 = _curX - _offX, y0 = _curY - _offY;   // v6.60: no recorte, relativo à janela
         int cx0 = Math.Max(0, x0), cy0 = Math.Max(0, y0);
         int cx1 = Math.Min(SourceWidth, Math.Min(x0 + cw, cx0 + CurMax)), cy1 = Math.Min(SourceHeight, Math.Min(y0 + ch, cy0 + CurMax));
         if (cx1 <= cx0 || cy1 <= cy0) return false;
@@ -503,6 +521,36 @@ internal sealed unsafe class GpuCapture : IDisposable
     public sealed class WindowClosedException : Exception { public WindowClosedException() : base("A janela transmitida foi fechada.") { } }
 
     readonly IntPtr _hwnd;
+    // v6.60: recorte da janela (Windows 10 sem a borda)
+    readonly IntPtr _cropHwnd;
+    int _monX, _monY, _monW, _monH, _offX, _offY;
+    static readonly Guid IID_IGraphicsCaptureSession3 = new("f2cdd966-22ae-5ea1-9596-3a289344c3be");
+    [StructLayout(LayoutKind.Sequential)] struct WinRect { public int L, T, R, B; }
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out WinRect value, int size);
+    [DllImport("user32.dll")] static extern int IsIconic(IntPtr hwnd);
+
+    /// <summary>Área da janela dentro do monitor (sem a sombra), já cortada nas bordas do monitor e com tamanho par.</summary>
+    (int X, int Y, int W, int H) CropRect()
+    {
+        if (IsIconic(_cropHwnd) != 0 || DwmGetWindowAttribute(_cropHwnd, 9 /* DWMWA_EXTENDED_FRAME_BOUNDS */, out var r, 16) != 0) return default;
+        int x0 = Math.Max(0, r.L - _monX), y0 = Math.Max(0, r.T - _monY);
+        int x1 = Math.Min(_monW, r.R - _monX), y1 = Math.Min(_monH, r.B - _monY);
+        int w = (x1 - x0) & ~1, h = (y1 - y0) & ~1;
+        return w <= 0 || h <= 0 ? default : (x0, y0, w, h);
+    }
+
+    /// <summary>Copia só a área da janela da imagem do monitor (a janela mudou de tamanho: encaixa no tamanho do começo).</summary>
+    void CopyCrop(IntPtr tex)
+    {
+        if (IsWindow(_cropHwnd) == 0) throw new WindowClosedException();
+        var c = CropRect();
+        if (c.W < 16 || c.H < 16) return;   // minimizada ou fora deste monitor: fica a última imagem
+        if (c.W != SourceWidth || c.H != SourceHeight) CreateSource(c.W, c.H);
+        _offX = c.X; _offY = c.Y;
+        uint* box = stackalloc uint[6] { (uint)c.X, (uint)c.Y, 0, (uint)(c.X + c.W), (uint)(c.Y + c.H), 1 };
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, uint, uint, uint, IntPtr, uint, uint*, void>)Vt(_context)[46])(_context, _desk, 0, 0, 0, 0, tex, 0, box);
+        NewFrames++;
+    }
     IntPtr _wrtDevice, _item, _pool, _session;
     SizeInt32 _poolSize;
 
@@ -549,6 +597,13 @@ internal sealed unsafe class GpuCapture : IDisposable
         {
             ((delegate* unmanaged[Stdcall]<IntPtr, byte, int>)Vt(s2)[7])(s2, (byte)(_drawCursor ? 1 : 0));   // put_IsCursorCaptureEnabled
             Rel(ref s2);
+        }
+        // v6.60: sem a borda amarela (Windows 11; no Windows 10 o Windows não deixa e segue com a borda)
+        if (QI(_session, IID_IGraphicsCaptureSession3, out var s3) >= 0)
+        {
+            int hrB = ((delegate* unmanaged[Stdcall]<IntPtr, byte, int>)Vt(s3)[7])(s3, 0);   // put_IsBorderRequired(false)
+            T("sem borda: " + (hrB >= 0 ? "sim" : $"não (0x{hrB:X8})"));
+            Rel(ref s3);
         }
         Check(((delegate* unmanaged[Stdcall]<IntPtr, int>)Vt(_session)[6])(_session), "StartCapture");
         T($"janela {size.W}×{size.H}");

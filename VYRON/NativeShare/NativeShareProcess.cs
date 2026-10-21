@@ -133,6 +133,7 @@ internal static class NativeShareProcess
         public string? EndAll;           // v6.57: acabou de vez (ex.: a janela foi fechada) — não tenta de novo
         // v6.58: camada leve (faixa "tela-leve") para quem assiste com PC ou internet fraca
         public bool LowLayer = true;
+        public bool CropWindow;          // v6.60
         public MfH264Encoder? MfLow;
         public EncoderFollower? FollowerLow;
         public readonly H264Stream.ParameterSets ParamSetsLow = new();
@@ -217,6 +218,7 @@ internal static class NativeShareProcess
         bool autoQuality = ((string?)cfg["quality"] ?? "auto") != "fixed";
         bool cursor = (bool?)cfg["cursor"] ?? true;
         bool lowLayer = (bool?)cfg["lowLayer"] ?? true;   // v6.58
+        bool cropWindow = (bool?)cfg["cropWindow"] ?? false;   // v6.60: Windows 10, janela sem a borda amarela
         long window = (long?)cfg["window"] ?? 0;
         int monitor = (int?)cfg["monitor"] ?? 0, fps = Math.Clamp((int?)cfg["fps"] ?? 60, 15, 60);
         int kbpsCfg = (int?)cfg["kbps"] ?? 8000;   // v6.55: 0 = automático pelo tamanho que sai
@@ -240,7 +242,7 @@ internal static class NativeShareProcess
         State("Conectando na sala…");
         await pub.ConnectAsync(url, token);
 
-        var s = new Session { Pub = pub, Fps = fps, Kbps = kbps, Enc = encoder, AutoQuality = autoQuality, AutoKbps = kbpsCfg <= 0, MaxW = maxW, MaxH = maxH, Cursor = cursor, Window = new IntPtr(window), LowLayer = lowLayer };
+        var s = new Session { Pub = pub, Fps = fps, Kbps = kbps, Enc = encoder, AutoQuality = autoQuality, AutoKbps = kbpsCfg <= 0, MaxW = maxW, MaxH = maxH, Cursor = cursor, Window = new IntPtr(window), LowLayer = lowLayer, CropWindow = cropWindow };
         if (s.Window != IntPtr.Zero && s.Enc is not ("mf-gpu" or "gpu-sw")) s.Enc = "mf-gpu";   // janela: só pela captura do Windows (o FFmpeg não pega janela)
         LogLine("Qualidade: " + (autoQuality ? "automática (baixa os quadros/s se o PC não aguentar)" : "fixa"));
         var me = Process.GetCurrentProcess();
@@ -624,7 +626,7 @@ internal static class NativeShareProcess
             {
                 int capW = s.MaxW, capH = s.MaxH;
                 if (software) { capW = capW > 0 ? Math.Min(capW, 1280) : 1280; capH = capH > 0 ? Math.Min(capH, 720) : 720; }   // processador: até 720p
-                cap = new GpuCapture(monitor, fitSize, capW, capH, s.Cursor, s.Window);
+                cap = new GpuCapture(monitor, fitSize, capW, capH, s.Cursor, s.Window, s.CropWindow);
                 if (s.AutoKbps) s.Kbps = AutoKbps(cap.Height, software);
                 LogLine($"Captura pela placa: {cap.AdapterName} (fabricante 0x{cap.VendorId:X4}), {cap.Width}×{cap.Height} • resolução mudou: {(fitSize ? "encaixar" : "refazer o codificador")}");
                 int fps0 = s.Gov?.Fps ?? s.Fps;

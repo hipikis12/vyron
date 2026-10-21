@@ -554,3 +554,11 @@ table.pays{width:100%;border-collapse:collapse;font-size:13px}table.pays td{padd
 .tv-full-bar{display:flex;align-items:center;gap:8px;padding:8px 14px calc(8px + var(--sab,0px));background:rgba(0,0,0,.85);color:#fff}
 .tv-full-bar .sp{flex:1}
 @media (max-width:640px){.tv-grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr));padding:12px}.tv-top .tv-acts{width:100%}.tv-top .tv-acts .input{flex:1}}
+/* v6.60: menção com "@" (lista flutuante acima do campo de mensagem) */
+.composer .box,#composer .box{position:relative}
+.mention-pop{position:absolute;left:0;right:0;bottom:calc(100% + 6px);max-height:300px;overflow:auto;background:var(--panel);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.45);padding:6px;z-index:30}
+.mention-pop .mi{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:6px;cursor:pointer}
+.mention-pop .mi.sel,.mention-pop .mi:hover{background:var(--bg)}
+.mention-pop .mi .avatar,.mention-pop .mi .av{width:24px;height:24px;font-size:10px;flex:none}
+.mention-pop .mi b{font-weight:600;color:var(--text,#fff)}
+.mention-pop .mi span{color:var(--muted,#949ba4);font-size:13px}

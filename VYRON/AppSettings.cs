@@ -64,6 +64,8 @@ internal sealed class AppSettings
     public string ScreenEngine { get; set; } = "";
     /// <summary>v6.56: mostrar o cursor do mouse na transmissão da tela.</summary>
     public bool ScreenShowCursor { get; set; } = true;
+    /// <summary>v6.60 (Windows 10): transmitir janela recortada da tela inteira, sem a borda amarela.</summary>
+    public bool ScreenWindowCrop { get; set; }
     /// <summary>v6.1: visual Premium em uso (JSON do servidor; null = nenhum). Aplicado ao abrir o app.</summary>
     public string? PremiumTheme { get; set; }
 

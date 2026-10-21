@@ -1380,6 +1380,7 @@ internal sealed class Composer : Panel
         _reply.Closed += () => { HideReply(); ReplyCancelled?.Invoke(); };
         Input.KeyDown += (_, e) =>
         {
+            if (Mentions?.Open == true && e.KeyCode is Keys.Enter or Keys.Tab or Keys.Up or Keys.Down or Keys.Escape) return;   // v6.60: a lista de "@" cuida
             if (e.KeyCode == Keys.Enter && !e.Shift)
             {
                 e.SuppressKeyPress = true;
@@ -1402,6 +1403,10 @@ internal sealed class Composer : Panel
         c.DragEnter += (_, e) => { if (e.Data?.GetDataPresent(DataFormats.FileDrop) == true && !Input.ReadOnly) e.Effect = DragDropEffects.Copy; };
         c.DragDrop += (_, e) => { if (e.Data?.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0) FilesDropped?.Invoke(files.ToList()); };
     }
+
+    /// <summary>v6.60: lista de "@" (quem tem acesso ao canal). Ligada uma vez pela janela principal.</summary>
+    public MentionPopup? Mentions { get; private set; }
+    public void EnableMentions(Func<int> channel, Func<int, Task<List<MentionUser>>> loader) => Mentions ??= new MentionPopup(Input, channel, loader);
 
     public void SetPlaceholder(string text, bool enabled, bool attach = true)
     {

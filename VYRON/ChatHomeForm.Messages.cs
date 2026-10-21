@@ -28,6 +28,7 @@ public sealed partial class ChatHomeForm
             catch (Exception ex) { ModernDialog.ShowError(this, "Reação", ex.Message); }
         };
         _composer.ReplyCancelled += () => { _replyTo = null; _view.SetReplying(null); };
+        _composer.EnableMentions(() => !_homeMode && !InDm ? _channelId : 0, cid => _api.Mentionable(cid));   // v6.60: "@" em canais
         _composer.EditLastRequested += () => _view.EditLast();
         Activated += (_, _) =>
         {

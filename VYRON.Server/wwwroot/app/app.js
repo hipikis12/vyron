@@ -1192,6 +1192,7 @@
       (window.VyAudioMsg && VyAudioMsg.supported() ? '<button class="icon-btn" data-act="voiceRec" title="Mensagem de áudio (dá para escolher &quot;temporário&quot; antes de enviar)">🎙</button>' : "") +
       '<button class="icon-btn" data-act="emoji" title="Emojis">😊</button></div><input type="file" id="file" multiple class="hidden">';
     const ta = $("#input");
+    if (S.channelId) attachMentions(ta, S.channelId);   // v6.60: "@" mostra quem tem acesso ao canal
     ta.addEventListener("input", () => { fit(ta); sendTyping(); });
     ta.addEventListener("keydown", e => {
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
@@ -1209,6 +1210,66 @@
     setTimeout(() => ta.focus(), 0);
   }
   function fit(ta) { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 240) + "px"; }
+
+  // ── v6.60: menção com "@": lista flutuante de quem tem acesso ao canal, filtrando enquanto digita ──
+  const mentionCache = new Map();   // canal → { at, list }
+  async function mentionList(cid) {
+    const c = mentionCache.get(cid);
+    if (c && Date.now() - c.at < 60000) return c.list;
+    try { const list = await Api.get("/api/channels/" + cid + "/mentionable"); mentionCache.set(cid, { at: Date.now(), list }); return list; }
+    catch (e) { return c ? c.list : []; }
+  }
+  const fold = t => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  function attachMentions(ta, cid) {
+    let box = null, items = [], sel = 0, start = -1, seq = 0;
+    const close = () => { if (box) { box.remove(); box = null; } items = []; start = -1; };
+    const paint = () => {
+      if (!box) { box = document.createElement("div"); box.className = "mention-pop"; ta.closest(".box").appendChild(box); }
+      box.innerHTML = items.map((u, i) => '<div class="mi' + (i === sel ? " sel" : "") + '" data-i="' + i + '">' + avatar(u.userId, u.displayName, u.avatarUrl) +
+        '<b>' + esc(u.displayName) + '</b><span>@' + esc(u.username) + "</span></div>").join("");
+      box.querySelectorAll(".mi").forEach(el => el.onmousedown = e => { e.preventDefault(); sel = +el.dataset.i; pick(); });
+      const cur = box.querySelector(".mi.sel"); if (cur) cur.scrollIntoView({ block: "nearest" });
+    };
+    const pick = () => {
+      const u = items[sel]; if (!u || start < 0) { close(); return; }
+      const end = ta.selectionStart, ins = "@" + u.username + " ";
+      ta.value = ta.value.slice(0, start) + ins + ta.value.slice(end);
+      ta.selectionStart = ta.selectionEnd = start + ins.length;
+      close(); fit(ta); ta.focus();
+    };
+    const update = async () => {
+      const pos = ta.selectionStart, before = ta.value.slice(0, pos);
+      const m = /(^|[\s(])@([^\s@]{0,32})$/.exec(before);
+      if (!m) { close(); return; }
+      start = pos - m[2].length - 1;
+      const q = fold(m[2]), my = ++seq;
+      const list = await mentionList(cid);
+      if (my !== seq) return;
+      const meId = S.me && S.me.id;
+      const starts = [], has = [];
+      for (const u of list) {
+        if (u.userId === meId) continue;
+        const dn = fold(u.displayName), un = fold(u.username);
+        if (!q || dn.startsWith(q) || un.startsWith(q) || dn.split(/\s+/).some(w => w.startsWith(q))) starts.push(u);
+        else if (dn.includes(q) || un.includes(q)) has.push(u);
+      }
+      items = starts.concat(has).slice(0, 8); sel = 0;
+      if (!items.length) { close(); return; }
+      paint();
+    };
+    ta.addEventListener("input", update);
+    ta.addEventListener("click", update);
+    ta.addEventListener("blur", () => setTimeout(close, 150));
+    ta.addEventListener("keydown", e => {
+      if (!box || !items.length) return;
+      if (e.key === "ArrowDown") { sel = (sel + 1) % items.length; paint(); }
+      else if (e.key === "ArrowUp") { sel = (sel - 1 + items.length) % items.length; paint(); }
+      else if (e.key === "Enter" || e.key === "Tab") pick();
+      else if (e.key === "Escape") close();
+      else return;
+      e.preventDefault(); e.stopImmediatePropagation();
+    }, true);   // antes do Enter que envia
+  }
 
   async function sendMessage() {
     const ta = $("#input"); const text = ta.value.trim();

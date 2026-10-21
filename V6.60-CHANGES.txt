@@ -1,0 +1,22 @@
+VYRON 6.60 — Janela sem borda amarela, "@" para mencionar e cartão do usuário
+
+Janela sem a borda amarela
+--------------------------
+• Windows 11: a janela transmitida sai sem a borda amarela (o VYRON pede isso ao Windows automaticamente).
+• Windows 10: o Windows não deixa tirar a borda. Nova opção em Configurações › Voz e vídeo:
+  "Transmitir janela sem a borda amarela (Windows 10)" — recorta a janela da imagem da tela inteira: some a borda,
+  mas o que ficar por cima da janela também aparece. Desligada (padrão): como antes, com a borda.
+  O cursor continua no lugar certo e a janela pode mudar de tamanho/lugar (encaixa no tamanho do começo).
+
+"@" para mencionar (app e site)
+-------------------------------
+• Nos canais de texto, digitar "@" abre uma lista flutuante com quem tem acesso ao canal (foto, nome e @usuário).
+• Cada letra filtra: primeiro quem começa com o texto, depois quem tem o texto no meio (sem diferença de maiúsculas
+  nem acentos: "jo" acha "João").
+• Setas escolhem, Enter (ou Tab) insere "@usuario ", Esc fecha. A pessoa mencionada recebe o aviso de menção.
+• Servidor: GET api/channels/{id}/mentionable (só para quem tem acesso ao canal).
+
+Cartão do usuário
+-----------------
+• Com o cartão aberto (clique no nome na sala de voz), clicar na barra de servidores fazia o VYRON ir para trás
+  (aparecia o programa que estava atrás). Agora o cartão fecha e o VYRON continua na frente.
