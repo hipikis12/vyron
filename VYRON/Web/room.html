@@ -659,7 +659,8 @@ function setWatching(identity, on) {
   if (p) for (const pub of p.trackPublications.values())
     if (pub.source === LK.Track.Source.ScreenShare || pub.source === LK.Track.Source.ScreenShareAudio) { try { pub.setSubscribed(on); } catch (e) {} }
   const t = screenTileOf(identity);
-  if (t) { const w = t.querySelector(".watch"); if (w) w.style.display = on ? "none" : "flex"; if (!on) { setTileVideo(t, null); const q = t.querySelector(".inq"); if (q) q.textContent = ""; inPrev.delete(identity); } }
+  if (t) { const w = t.querySelector(".watch"); if (w) w.style.display = on ? "none" : "flex"; if (!on) { if (t.classList.contains("focused")) toggleFocus(t);   // v6.51: parou de assistir em tela grande → volta para todos da sala
+ setTileVideo(t, null); const q = t.querySelector(".inq"); if (q) q.textContent = ""; inPrev.delete(identity); } }
   post({ type: "watch", identity, on });
   if (pipOn) pipRefresh();
 }

@@ -90,7 +90,9 @@ internal sealed unsafe class GpuCapture : IDisposable
     /// <summary>true = encaixa a imagem no tamanho do começo; false = avisa (SizeChangedException) para refazer o codificador.</summary>
     public bool FixedSize { get; }
 
-    public GpuCapture(int monitor, bool gpuPriority = false, bool fixedSize = true)
+    /// <param name="gpuPriority">"normal", "alta" ou "auto" (v6.51: alta só na NVIDIA — na AMD RX 5600 XT a alta travou o PC;
+    /// na NVIDIA com o Delta Force ela foi a diferença entre 60 quadros/s limpos e ~50 com pedidos de imagem sem parar).</param>
+    public GpuCapture(int monitor, string gpuPriority = "normal", bool fixedSize = true)
     {
         FixedSize = fixedSize;
         T("CreateDXGIFactory1");
@@ -135,7 +137,8 @@ internal sealed unsafe class GpuCapture : IDisposable
             // v6.49: prioridade da placa — com um jogo usando a placa a 100%, o nosso pouco trabalho (cópia + conversão)
             // esperava na fila atrás do jogo. "Alta" (não "tempo real", que pede administrador). Se o Windows recusar, segue normal.
             // v6.50: DESLIGADA por padrão — suspeita da tela azul/travamento no PC da RX 5600 XT; só no teste, se escolhida
-            if (gpuPriority)
+            bool high = gpuPriority == "alta" || (gpuPriority == "auto" && VendorId == 0x10DE);
+            if (high)
             {
                 int st = -1, st2 = -1;
                 try { st = D3DKMTSetProcessSchedulingPriorityClass(GetCurrentProcess(), 4 /* HIGH */); } catch { }
@@ -144,9 +147,9 @@ internal sealed unsafe class GpuCapture : IDisposable
                     st2 = ((delegate* unmanaged[Stdcall]<IntPtr, int, int>)Vt(dx)[10])(dx, 7);   // IDXGIDevice::SetGPUThreadPriority(7)
                     Rel(ref dx);
                 }
-                GpuPriority = $"alta (teste) — processo na placa: {(st == 0 ? "alta" : $"normal (0x{st:X8})")}, fila da placa: {(st2 >= 0 ? "+7" : $"normal (0x{st2:X8})")}";
+                GpuPriority = $"alta ({(gpuPriority == "auto" ? "automática: NVIDIA" : "teste")}) — processo na placa: {(st == 0 ? "alta" : $"normal (0x{st:X8})")}, fila da placa: {(st2 >= 0 ? "+7" : $"normal (0x{st2:X8})")}";
             }
-            else GpuPriority = "normal";
+            else GpuPriority = gpuPriority == "auto" ? "normal (automática: não é NVIDIA)" : "normal";
             T("prioridade: " + GpuPriority);
             Check(QI(_device, IID_ID3D11VideoDevice, out _videoDevice), "ID3D11VideoDevice");
             Check(QI(_context, IID_ID3D11VideoContext, out _videoContext), "ID3D11VideoContext");

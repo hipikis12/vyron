@@ -60,7 +60,7 @@ internal sealed class NativeShareLabForm : ModernModal
         Row("Quadros", _fps, 0, 90);
         foreach (var k in new[] { 4000, 6000, 8000, 12000, 16000 }) _kbps.Items.Add(new Item(k.ToString(), (k / 1000) + " Mbps"));
         Row("Taxa", _kbps, 102, 120);
-        _gpuPrio.Items.Add(new Item("normal", "Normal")); _gpuPrio.Items.Add(new Item("alta", "Alta (teste)"));
+        _gpuPrio.Items.Add(new Item("auto", "Automática")); _gpuPrio.Items.Add(new Item("normal", "Normal")); _gpuPrio.Items.Add(new Item("alta", "Alta (teste)"));
         Row("Prioridade na placa", _gpuPrio, 234, 160);
         _onResize.Items.Add(new Item("fit", "Encaixar")); _onResize.Items.Add(new Item("reopen", "Refazer o codificador"));
         Row("Se a resolução mudar", _onResize, 406, 174);
@@ -72,7 +72,7 @@ internal sealed class NativeShareLabForm : ModernModal
 
         var s = AppSettings.Current;
         SelectId(_encoder, "mf-gpu");   // v6.48: começa pelo "direto na placa" (etapa 2b); com cópia e o FFmpeg ficam de reserva
-        SelectId(_monitor, "0"); SelectId(_fps, "60"); SelectId(_kbps, "8000"); SelectId(_gpuPrio, "normal"); SelectId(_onResize, "fit");
+        SelectId(_monitor, "0"); SelectId(_fps, "60"); SelectId(_kbps, "8000"); SelectId(_gpuPrio, "auto"); SelectId(_onResize, "fit");
 
         var save = AddFooterButton("Abrir o registro", ButtonKind.Secondary, DialogResult.None);
         save.Click += (_, _) => { SaveLog(); try { Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + LogPath + "\"") { UseShellExecute = true }); } catch { } };
@@ -190,7 +190,7 @@ internal sealed class NativeShareLabForm : ModernModal
             {
                 url, token, ffi = NativeShareRuntime.DllPath, ffmpeg, encoder = Sel(_encoder),
                 monitor = int.TryParse(Sel(_monitor), out var m) ? m : 0, fps = int.TryParse(Sel(_fps), out var f) ? f : 60, kbps = int.TryParse(Sel(_kbps), out var k) ? k : 8000,
-                gpuPriority = Sel(_gpuPrio) == "alta", onResize = Sel(_onResize)
+                gpuPriority = Sel(_gpuPrio), onResize = Sel(_onResize)
             }));
         }
         catch (Exception ex) { Fail(ex.Message); }

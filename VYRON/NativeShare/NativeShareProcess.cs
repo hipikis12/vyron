@@ -182,7 +182,8 @@ internal static class NativeShareProcess
         var cfg = JsonNode.Parse(first)!;
         string url = (string?)cfg["url"] ?? "", token = (string?)cfg["token"] ?? "", ffiPath = (string?)cfg["ffi"] ?? "", ffmpeg = (string?)cfg["ffmpeg"] ?? "";
         string encoder = (string?)cfg["encoder"] ?? "mf";
-        bool gpuPriority = (bool?)cfg["gpuPriority"] ?? false, fitSize = ((string?)cfg["onResize"] ?? "fit") != "reopen";
+        string gpuPriority = (string?)cfg["gpuPriority"] ?? "auto";
+        bool fitSize = ((string?)cfg["onResize"] ?? "fit") != "reopen";
         int monitor = (int?)cfg["monitor"] ?? 0, fps = Math.Clamp((int?)cfg["fps"] ?? 60, 15, 60), kbps = Math.Clamp((int?)cfg["kbps"] ?? 8000, 1000, 50000);
         if (!File.Exists(ffiPath)) throw new FileNotFoundException("livekit_ffi.dll não encontrado.");
         if (!File.Exists(ffmpeg)) throw new FileNotFoundException("ffmpeg.exe não encontrado.");
@@ -492,7 +493,7 @@ internal static class NativeShareProcess
     /// Quando o Windows tira a captura (tela de administrador, mudança de resolução, jogo em tela cheia), sai e o laço de
     /// fora reabre tudo (placa nova, codificador novo).
     /// </summary>
-    static async Task<long> RunGpuEncoder(Session s, int monitor, bool gpuPriority, bool fitSize, CancellationToken stop, Action stats)
+    static async Task<long> RunGpuEncoder(Session s, int monitor, string gpuPriority, bool fitSize, CancellationToken stop, Action stats)
     {
         long framesBefore = Interlocked.Read(ref s.Frames);
         var opened = new TaskCompletionSource<(int W, int H)>(TaskCreationOptions.RunContinuationsAsynchronously);

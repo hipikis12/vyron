@@ -1,0 +1,16 @@
+VYRON 6.51 — Sala: parar de assistir volta para todos • Tela nativa: prioridade automática
+
+Sala de voz
+-----------
+• Ao parar de assistir a transmissão de alguém com ela em tela grande, a sala volta para a visão de todos os
+  participantes (antes ficava a tela da pessoa ampliada, só com o botão "Assistir").
+
+Laboratório da tela nativa (resultado da v6.50)
+-----------------------------------------------
+• RX 5600 XT (CS2) com a prioridade na placa "Normal": 15 min sem travar, 60 quadros/s → a tela azul/travamento era
+  a prioridade alta na placa.
+• RX 5700 (jogo trocando para 1024×768): o encaixe funcionou e os pedidos de imagem completa caíram de ~480 para 2.
+• NVIDIA (Delta Force) com "Normal": ~52 quadros/s, ~7 quadros/s pulados e ~3 pedidos de imagem completa por segundo;
+  com "Alta" (v6.49) eram 60 quadros/s limpos.
+• Nova opção padrão "Automática": alta só na NVIDIA, normal nas outras (AMD). As opções "Normal" e "Alta (teste)"
+  continuam para comparar.
