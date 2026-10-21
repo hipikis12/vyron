@@ -281,7 +281,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
                     break;
                 }
                 case "screenAudio": if ((bool?)d!["on"] == true) StartScreenAudio(d); else StopScreenAudio(); break;
-                case "nativeScreen": StartNative(); break;                                                   // v6.55
+                case "nativeScreen": await StartNative(); break;                                                   // v6.55
                 case "stopNative": if (_native != null) _native.Stop(); else Post(new { type = "nativeShare", on = false }); break;
                 case "failed":
                     if (_closed) break;
@@ -428,7 +428,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
     // ── v6.55: tela nativa (placa de vídeo) no botão "Compartilhar tela" ──
     Vyron.NativeShare.NativeScreenShare? _native;
 
-    void StartNative()
+    async Task StartNative()
     {
         if (_closed) return;
         if (_native != null) { _native.Stop(); return; }
@@ -436,13 +436,14 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         int nativeMax = _info.Ent?.NativeMax ?? 1440;
         var (maxH, fps) = Vyron.NativeShare.NativeScreenShare.Caps(plansOn, _info.Ent?.MaxQuality, nativeMax);
         string limit = $"até {(maxH >= 2160 ? "4K" : maxH + "p")} e {fps} quadros/s, dentro do que o seu PC aguentar";
-        Screen? screen; bool audio, oldWay; IntPtr hwnd;
+        Screen? screen; bool audio; IntPtr hwnd;
         using (var pick = new Vyron.NativeShare.NativeScreenPicker(limit))
         {
             if (pick.ShowModal(TopLevelControl as IWin32Window ?? this) != DialogResult.OK) return;
-            screen = pick.Selected; audio = pick.ShareAudio; oldWay = pick.WantsWindow; hwnd = pick.SelectedWindow;
+            screen = pick.Selected; audio = pick.ShareAudio; hwnd = pick.SelectedWindow;
         }
-        if (oldWay || screen == null) { Post(new { type = "browserScreen" }); return; }   // jeito antigo (navegador interno)
+        if (screen == null || _closed) return;
+        await Vyron.NativeShare.NativeScreenPicker.RestoreIfMinimized(hwnd);   // v6.58.1: minimizada não tem imagem (ia para o jeito antigo)
         var n = Vyron.NativeShare.NativeScreenShare.Start(_info.ChannelId, screen, audio, plansOn, _info.Ent?.MaxQuality,
             text => { if (!_closed) BeginInvoke(() => Post(new { type = "toast", text })); }, hwnd, nativeMax);   // v6.57: ou só uma janela
         _native = n;

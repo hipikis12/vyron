@@ -256,8 +256,6 @@ internal sealed class NativeScreenPicker : ModernModal
     /// <summary>v6.57: a janela escolhida (0 = um monitor).</summary>
     public IntPtr SelectedWindow { get; private set; }
     public bool ShareAudio => _audio.Checked && _audio.Enabled;
-    /// <summary>A pessoa preferiu o jeito anterior (navegador interno).</summary>
-    public bool WantsWindow { get; private set; }
     readonly CheckBox _audio = new() { Text = "Compartilhar o som do PC", AutoSize = true, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand };
     readonly List<Bitmap> _thumbs = new();
 
@@ -270,7 +268,7 @@ internal sealed class NativeScreenPicker : ModernModal
         Body.Controls.Add(tabScreens); Body.Controls.Add(tabWindows);
         y += 42;
         var screensFlow = new FlowLayoutPanel { Location = new Point(0, y), Size = new Size(600, 190), AutoScroll = true, BackColor = ModernTheme.Bg, WrapContents = true };
-        var windowsFlow = new FlowLayoutPanel { Location = new Point(0, y), Size = new Size(600, 190), AutoScroll = true, BackColor = ModernTheme.Bg, WrapContents = false, FlowDirection = FlowDirection.TopDown, Visible = false };
+        var windowsFlow = new FlowLayoutPanel { Location = new Point(0, y), Size = new Size(600, 190), AutoScroll = true, BackColor = ModernTheme.Bg, WrapContents = true, Visible = false };
         void show(bool screens)
         {
             screensFlow.Visible = screens; windowsFlow.Visible = !screens;
@@ -301,16 +299,18 @@ internal sealed class NativeScreenPicker : ModernModal
             screensFlow.Controls.Add(card);
         }
         // v6.57: janelas abertas (a transmissão pega só a janela, mesmo com outra por cima)
+        // v6.57: janelas abertas (a transmissão pega só a janela, mesmo com outra por cima). v6.58.1: com miniatura;
+        // pastas/arquivos do Explorador e o Gerenciador de Tarefas ficam fora (para isso, transmita a tela inteira)
         foreach (var (hwnd, title) in Windows())
         {
-            var row = new Panel { Size = new Size(574, 36), Margin = new Padding(0, 0, 0, 6), BackColor = ModernTheme.Panel, Cursor = Cursors.Hand };
-            var icon = new PictureBox { Location = new Point(8, 6), Size = new Size(24, 24), SizeMode = PictureBoxSizeMode.Zoom, Cursor = Cursors.Hand };
-            try { var ic = WindowIcon(hwnd); if (ic != null) { _thumbs.Add(ic); icon.Image = ic; } } catch { }
-            var lbl = new Label { Text = title, Location = new Point(40, 8), Size = new Size(520, 22), ForeColor = ModernTheme.TextNormal, Font = ModernTheme.F(10f), AutoEllipsis = true, Cursor = Cursors.Hand };
-            row.Controls.Add(icon); row.Controls.Add(lbl);
+            var card = new Panel { Size = new Size(280, 176), Margin = new Padding(0, 0, 12, 12), BackColor = ModernTheme.Panel, Cursor = Cursors.Hand };
+            var pic = new PictureBox { Location = new Point(10, 10), Size = new Size(260, 130), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Black, Cursor = Cursors.Hand };
+            try { var th = WindowThumb(hwnd) ?? WindowIcon(hwnd); if (th != null) { _thumbs.Add(th); pic.Image = th; } } catch { }
+            var lbl = new Label { Text = title, Location = new Point(10, 146), Size = new Size(260, 22), ForeColor = ModernTheme.TextNormal, Font = ModernTheme.Semibold(9.5f), AutoEllipsis = true, Cursor = Cursors.Hand };
+            card.Controls.Add(pic); card.Controls.Add(lbl);
             void pick(object? _, EventArgs __) { SelectedWindow = hwnd; Selected = Screen.FromHandle(hwnd); DialogResult = DialogResult.OK; Close(); }
-            row.Click += pick; icon.Click += pick; lbl.Click += pick;
-            windowsFlow.Controls.Add(row);
+            card.Click += pick; pic.Click += pick; lbl.Click += pick;
+            windowsFlow.Controls.Add(card);
         }
         if (windowsFlow.Controls.Count == 0) windowsFlow.Controls.Add(new Label { Text = "Nenhuma janela aberta para transmitir.", AutoSize = true, ForeColor = ModernTheme.Muted });
         Body.Controls.Add(screensFlow); Body.Controls.Add(windowsFlow); y += 196;
@@ -323,13 +323,11 @@ internal sealed class NativeScreenPicker : ModernModal
         Body.Controls.Add(_audio); y += 30;
         Body.Controls.Add(new Label
         {
-            Text = "Clique no monitor ou na janela para começar. Janela: o som é só desse programa. Se o PC não aguentar, a transmissão baixa os quadros por segundo sozinha para não travar.",
+            Text = "Clique no monitor ou na janela para começar. Janela: o som é só desse programa (minimizada, ela volta a aparecer). Se o PC não aguentar, a transmissão baixa os quadros por segundo sozinha para não travar.",
             Location = new Point(0, y), Size = new Size(600, 36), ForeColor = ModernTheme.Muted, Font = ModernTheme.F(9f)
         });
         y += 40;
         SetBodyHeight(y);
-        var old = AddFooterButton("Jeito antigo (navegador)", ButtonKind.Secondary, DialogResult.None);
-        old.Click += (_, _) => { WantsWindow = true; DialogResult = DialogResult.OK; Close(); };
         AddFooterButton("Cancelar", ButtonKind.Secondary, DialogResult.Cancel);
     }
 
@@ -346,10 +344,45 @@ internal sealed class NativeScreenPicker : ModernModal
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")] static extern IntPtr GetClassLongPtr(IntPtr hwnd, int index);
 
+    /// <summary>v6.58.1: fora da lista (Explorador de arquivos/pastas e Gerenciador de Tarefas).</summary>
+    static readonly HashSet<string> Hidden = new(StringComparer.OrdinalIgnoreCase) { "explorer", "Taskmgr" };
+
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int cmd);
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+
+    /// <summary>Miniatura da janela (o Windows desenha a janela num bitmap, mesmo coberta). Minimizada: null (fica o ícone).</summary>
+    static Bitmap? WindowThumb(IntPtr h)
+    {
+        if (IsIconic(h) || !GetWindowRect(h, out var r)) return null;
+        int w = r.R - r.L, hh = r.B - r.T;
+        if (w < 16 || hh < 16 || w > 10000 || hh > 10000) return null;
+        using var full = new Bitmap(w, hh);
+        using (var g = Graphics.FromImage(full))
+        {
+            var dc = g.GetHdc();
+            bool ok;
+            try { ok = PrintWindow(h, dc, 2 /* PW_RENDERFULLCONTENT */); } finally { g.ReleaseHdc(dc); }
+            if (!ok) return null;
+        }
+        return new Bitmap(full, new Size(260, Math.Max(1, 260 * hh / w)));
+    }
+
+    /// <summary>v6.58.1: janela minimizada não tem imagem para capturar: volta a aparecer (sem roubar o foco).</summary>
+    public static async Task RestoreIfMinimized(IntPtr h)
+    {
+        if (h == IntPtr.Zero || !IsIconic(h)) return;
+        ShowWindow(h, 4 /* SW_SHOWNOACTIVATE */);
+        await Task.Delay(600);   // o Windows desenha a janela de novo
+    }
+
     static List<(IntPtr, string)> Windows()
     {
         var list = new List<(IntPtr, string)>();
         uint me = (uint)Environment.ProcessId;
+        var names = new Dictionary<uint, string>();
         EnumWindows((h, _) =>
         {
             try
@@ -360,6 +393,8 @@ internal sealed class NativeScreenPicker : ModernModal
                 if (DwmGetWindowAttribute(h, 14 /* DWMWA_CLOAKED */, out var cloaked, 4) == 0 && cloaked != 0) return true;
                 GetWindowThreadProcessId(h, out var pid);
                 if (pid == me) return true;
+                if (!names.TryGetValue(pid, out var pname)) { try { pname = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { pname = ""; } names[pid] = pname; }
+                if (Hidden.Contains(pname)) return true;   // pastas/arquivos e o Gerenciador de Tarefas
                 int len = GetWindowTextLength(h); if (len <= 0) return true;
                 var sb = new StringBuilder(len + 1); GetWindowText(h, sb, sb.Capacity);
                 var t = sb.ToString().Trim();

@@ -482,7 +482,11 @@
     const matrix = '<table class="grid tiers"><thead><tr><th></th>' + tiers.map(([, t]) => "<th>" + esc(t) + "</th>").join("") + "</tr></thead><tbody>" +
       "<tr><td>Ligar a câmera</td>" + tiers.map(([k]) => "<td>" + ck(k + ".camera", s[k].camera) + "</td>").join("") + "</tr>" +
       "<tr><td>Transmitir a tela</td>" + tiers.map(([k]) => "<td>" + ck(k + ".screen", s[k].screen) + "</td>").join("") + "</tr>" +
-      "<tr><td>Qualidade máxima da tela</td>" + tiers.map(([k]) => "<td>" + qSel(k + ".maxQuality", s[k].maxQuality) + "</td>").join("") + "</tr>" +
+      // v6.58.1: o limite da transmissão pelo app (placa de vídeo) fica aqui, na coluna do Premium
+      "<tr><td>Tela pelo app (placa de vídeo) — até<br><span class=\"muted small\">automática: baixa sozinha se o PC não aguentar</span></td>" + tiers.map(([k]) => "<td>" +
+        (k === "premium" ? '<select class="input" name="nativeMax">' + [[1080, "1080p • 60 fps"], [1440, "1440p (2K) • 60 fps"], [2160, "2160p (4K) • 60 fps"]].map(([v, t]) => '<option value="' + v + '"' + ((s.nativeMaxHeight || 1440) === v ? " selected" : "") + ">" + t + "</option>").join("") + "</select>"
+          : k === "free" ? '<span class="muted small">a mesma da linha de baixo</span>' : '<span class="muted small">—</span>') + "</td>").join("") + "</tr>" +
+      "<tr><td>Tela no Tencent e no navegador — até</td>" + tiers.map(([k]) => "<td>" + qSel(k + ".maxQuality", s[k].maxQuality) + "</td>").join("") + "</tr>" +
       "<tr><td>Assistir em alta qualidade</td>" + tiers.map(([k]) => "<td>" + ck(k + ".watchHQ", s[k].watchHQ) + "</td>").join("") + "</tr>" +
       "<tr><td>Envio de arquivos (MB, 0 = limite do site)</td>" + tiers.map(([k]) => '<td><input class="input" type="number" min="0" max="2000" name="' + k + '.maxUploadMB" value="' + s[k].maxUploadMB + '" style="width:110px"></td>').join("") + "</tr>" +
       "<tr><td>Espaço de arquivos por servidor (MB, 0 = sem limite)<br><span class=\"muted small\">vale o plano do dono do servidor</span></td>" + tiers.map(([k]) => "<td>" + (k === "serverTencent" ? '<span class="muted small">plano do dono</span>' : '<input class="input" type="number" min="0" name="' + k + '.serverStorageMB" value="' + (s[k].serverStorageMB ?? 0) + '" style="width:110px">') + "</td>").join("") + "</tr>" +
@@ -517,9 +521,7 @@
       '<div class="field">' + ck("annualEnabled", s.annualEnabled, "Anual (365 dias)") + '<div class="unit"><span>R$</span><input class="input" type="number" step="0.01" min="0.5" name="annualPrice" value="' + s.annualPrice + '"></div></div></div>' +
       '<p class="muted small">Pagamento único pelo Checkout Pro (PIX, cartão ou boleto): aprovado, soma os dias ao Premium da pessoa. Renovação: ela compra de novo (os dias se somam).</p></div>' +
       '<div class="panel"><h2>O que cada plano pode</h2>' + matrix +
-      '<div class="field" style="margin:10px 0"><label>Limite da tela nativa no Premium (e com os planos desligados)</label><select class="input" name="nativeMax" style="width:220px">' +
-      [[1080, "1080p (Full HD)"], [1440, "1440p (2K) — recomendado"], [2160, "2160p (4K)"]].map(([v, t]) => '<option value="' + v + '"' + ((s.nativeMaxHeight || 1440) === v ? " selected" : "") + ">" + t + "</option>").join("") +
-      '</select><p class="muted small">A transmissão de tela pela placa de vídeo (app para Windows) vai até a resolução do monitor de quem transmite, sem passar deste limite. 4K pede muita internet de quem transmite, de quem assiste e da VPS (cada pessoa assistindo recebe ~16 Mbps). O Grátis segue a "Qualidade máxima da tela" acima.</p></div>' +
+      '<p class="muted small">Tela pelo app no Premium (e com os planos desligados): vai até a resolução do monitor de quem transmite, sem passar do limite escolhido. 4K pede muita internet de quem transmite, de quem assiste e da VPS (cada pessoa assistindo recebe ~16 Mbps).</p>' +
       ck("freeCanUseVyronTencent", s.freeCanUseVyronTencent, "Grátis pode levar câmera/tela para o Tencent do VYRON (custa minutos). Desligado: Grátis só transmite no servidor próprio, quando houver capacidade.") + "</div>" +
       '<div class="panel"><h2>Servidores com Tencent próprio</h2>' + ck("serverTencentEnabled", s.serverTencentEnabled, "Donos de servidor podem usar o próprio Tencent (SDKAppID + chave) — salas 100% Tencent, pagas pelo dono") +
       ck("serverTencentRequiresPremium", s.serverTencentRequiresPremium, "Só donos com Premium podem ligar") + '<p class="muted small">O dono configura na versão web (Configurações do servidor → Tencent próprio). Funciona em todos os apps. O que os membros podem fazer nessas salas é a coluna "Servidor com Tencent próprio" acima (somada ao plano de cada um).</p></div>' +

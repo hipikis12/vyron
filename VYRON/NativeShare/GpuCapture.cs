@@ -533,7 +533,7 @@ internal sealed unsafe class GpuCapture : IDisposable
         finally { Rel(ref interop); }
         SizeInt32 size;
         Check(((delegate* unmanaged[Stdcall]<IntPtr, SizeInt32*, int>)Vt(_item)[7])(_item, &size), "tamanho da janela");   // get_Size
-        if (size.W < 2 || size.H < 2) size = new SizeInt32 { W = 2, H = 2 };
+        if (size.W < 64 || size.H < 64) throw new InvalidOperationException("A janela está minimizada ou pequena demais para transmitir.");   // v6.58.1
         var statics = Factory("Windows.Graphics.Capture.Direct3D11CaptureFramePool", IID_IFramePoolStatics2);
         try
         {
