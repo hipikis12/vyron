@@ -110,10 +110,11 @@ internal static class NativeShareProcess
         public int Width, Height;
         public long Frames, Rejected, Keys, KeyReq, FramesWin, BytesWin, KeyReqAtLastStats, Dropped;
         public ulong? TargetBps; public double? TargetFps;
-        public TimeSpan LastStats, LastKeyAt, LastKeyWarn, LastForcedKey = TimeSpan.FromSeconds(-10), LastRateSet = TimeSpan.FromSeconds(-10);
+        public TimeSpan LastStats, LastKeyAt, LastKeyWarn;
         public int EncoderBitrate;     // o que o codificador do Windows está usando agora (bits/s)
         public string Enc = "";
         public MfH264Encoder? Mf;
+        public EncoderFollower? Follower;
 
         /// <summary>Um quadro inteiro pronto para a sala. Devolve o que o LiveKit pediu.</summary>
         public NativeScreenPublisher.Feedback Push(H264Stream.AccessUnit raw, int width, int height)
@@ -360,6 +361,7 @@ internal static class NativeShareProcess
             var err = mf.WaitReady(TimeSpan.FromSeconds(15));
             if (err != null) { mf.Dispose(); LogLine("Codificador do Windows: " + err); return 0; }
             s.Mf = mf; s.EncoderBitrate = start;
+            s.Follower ??= new EncoderFollower(s.Kbps * 1000, start);
             LogLine($"Codificador do Windows: {mf.Encoder?.Name} ({(mf.Encoder?.Hardware == true ? "placa de vídeo" : "software")}, {(mf.Encoder?.Async == true ? "assíncrono" : "síncrono")})");
             if (mf.SequenceHeader != null) s.ParamSets.Fix(new H264Stream.AccessUnit(mf.SequenceHeader, false));   // guarda o SPS/PPS do formato
             mf.Failed += e => { Warn("O codificador do Windows parou: " + e); if (ReferenceEquals(s.Mf, mf)) s.Mf = null; try { proc.Kill(true); } catch { } };
@@ -422,18 +424,8 @@ internal static class NativeShareProcess
         if (!s.Published) return;
         var fb = s.Push(new H264Stream.AccessUnit(data, key), s.Width, s.Height);
         var mf = s.Mf;
-        if (mf == null) return;
-        var now = s.Clock.Elapsed;
-        if (fb.KeyframeRequested && now - s.LastForcedKey > TimeSpan.FromMilliseconds(500)) { s.LastForcedKey = now; mf.ForceKeyframe(); }
-        if (s.TargetBps is ulong target)
-        {
-            int want = (int)Math.Clamp((long)(target * 0.95), 300_000, (long)s.Kbps * 1000);   // um pouco abaixo do que a rede aguenta
-            int cur = s.EncoderBitrate;
-            bool bigDrop = want < cur * 0.8;
-            if (Math.Abs(want - cur) > cur * 0.05 && (bigDrop || now - s.LastRateSet > TimeSpan.FromSeconds(1)))
-            {
-                s.LastRateSet = now; s.EncoderBitrate = want; mf.SetBitrate(want);
-            }
-        }
+        if (mf == null || s.Follower == null) return;
+        ulong? target; lock (s.Gate) target = s.TargetBps;
+        s.Follower.OnFeedback(fb, target, s.Clock.Elapsed, mf.ForceKeyframe, b => { mf.SetBitrate(b); s.EncoderBitrate = b; });
     }
 }

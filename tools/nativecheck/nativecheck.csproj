@@ -19,5 +19,6 @@
     <Compile Include="..\..\VYRON\NativeShare\H264Stream.cs" Link="H264Stream.cs" />
     <Compile Include="..\..\VYRON\NativeShare\MfInterop.cs" Link="MfInterop.cs" />
     <Compile Include="..\..\VYRON\NativeShare\MfH264Encoder.cs" Link="MfH264Encoder.cs" />
+    <Compile Include="..\..\VYRON\NativeShare\EncoderFollower.cs" Link="EncoderFollower.cs" />
   </ItemGroup>
 </Project>

@@ -120,7 +120,7 @@ try
 }
 catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { Console.WriteLine("::notice::Media Foundation não existe neste Windows do GitHub — teste do codificador pulado (" + ex.Message + ")"); }
 if (onlyMf) { Console.WriteLine(fails == 0 ? "MF OK" : "MF FALHOU"); return fails == 0 ? 0 : 1; }
-if (mfFrames.Count >= 170) { frames = mfFrames; Console.WriteLine("::notice::a sala de teste vai receber o vídeo do codificador do Windows"); }
+bool mfOk = mfFrames.Count >= 170;
 
 // ── 2) LiveKit de verdade ─────────────────────────────────────
 var ffi = LiveKitFfi.Load(dll, captureLogs: true);
@@ -188,6 +188,75 @@ Check("na resolução certa (640×360)", sizes.Count == 1 && sizes.Contains((640
 Check("o LiveKit mandou a taxa alvo", rates > 0 && lastRate > 0);
 Check("o LiveKit pediu quadro-chave para quem entrou (o app vai atender na etapa 2)", keyReq > 0);
 await pub.DisconnectAsync();
+
+// ── 3) v6.47: o codificador do Windows AO VIVO numa sala nova, seguindo o LiveKit (EncoderFollower, o mesmo do app):
+//        responde aos pedidos de imagem completa e à taxa — quem entra precisa ver o vídeo em pouco tempo.
+if (mfOk)
+{
+    string room2 = room + "-mf";
+    int got2 = 0; var sizes2 = new HashSet<(uint, uint)>(); ulong subRoom2 = 0;
+    var subscribed2 = new TaskCompletionSource<OwnedTrack>(TaskCreationOptions.RunContinuationsAsynchronously);
+    ffi.RoomEvent += ev => { if (subRoom2 != 0 && ev.RoomHandle == subRoom2 && ev.MessageCase == RoomEvent.MessageOneofCase.TrackSubscribed) subscribed2.TrySetResult(ev.TrackSubscribed.Track); };
+    ulong stream2 = 0; double firstFrameAt = -1; var clock2 = Stopwatch.StartNew();
+    ffi.VideoStreamEvent += ev =>
+    {
+        if (ev.StreamHandle != stream2 || ev.MessageCase != VideoStreamEvent.MessageOneofCase.FrameReceived) return;
+        var b = ev.FrameReceived.Buffer;
+        if (Interlocked.Increment(ref got2) == 1) firstFrameAt = clock2.Elapsed.TotalSeconds;
+        lock (sizes2) sizes2.Add((b.Info.Width, b.Info.Height));
+        ffi.Drop(b.Handle.Id);
+    };
+    {
+        var (id, done) = ffi.NewAsync(TimeSpan.FromSeconds(20));
+        ffi.Request(new FfiRequest { Connect = new ConnectRequest { Url = url, Token = Token("u3_assiste", room2, true, true, null), RequestAsyncId = id, Options = new RoomOptions { AutoSubscribe = true } } });
+        var cb = (await done).Connect;
+        subRoom2 = cb.Result.Room.Handle.Id;
+        ffi.Request(new FfiRequest { ReadyForRoomEvent = new ReadyForRoomEventRequest { RoomHandle = subRoom2 } });
+    }
+    var pub2 = new NativeScreenPublisher(ffi);
+    await pub2.ConnectAsync(url, Token("u4_teste.tela", room2, true, false, new[] { "screen_share" }));
+    await pub2.PublishAsync(640, 360, 2_000_000, 30);
+    var track2 = await subscribed2.Task.WaitAsync(TimeSpan.FromSeconds(15));
+    stream2 = ffi.Request(new FfiRequest { NewVideoStream = new NewVideoStreamRequest { TrackHandle = track2.Handle.Id, Type = VideoStreamType.VideoStreamNative, Format = VideoBufferType.I420, QueueSizeFrames = 0 } }).NewVideoStream.Stream.Handle.Id;
+
+    using var enc2 = new MfH264Encoder(640, 360, 30, 2_000_000, hardware: false);
+    Check("codificador do Windows abriu de novo (ao vivo)", enc2.WaitReady(TimeSpan.FromSeconds(20)) == null);
+    var follower = new EncoderFollower(2_000_000, 2_000_000);
+    var fixer3 = new H264Stream.ParameterSets();
+    if (enc2.SequenceHeader != null) fixer3.Fix(new H264Stream.AccessUnit(enc2.SequenceHeader, false));
+    var gate = new object(); int rej2 = 0, keys2 = 0, req2 = 0; ulong? target2 = null;
+    clock2.Restart();
+    enc2.Output += (d, _) =>
+    {
+        bool key = H264Stream.Nals(d).Any(n => (d[n.P] & 0x1F) == 5);
+        var au = fixer3.Fix(new H264Stream.AccessUnit(d, key));
+        lock (gate)
+        {
+            if (!pub2.Push(au.Data, au.Key, (long)(clock2.Elapsed.TotalMilliseconds * 1000))) rej2++;
+            if (key) keys2++;
+            var fb = pub2.TakeFeedback();
+            if (fb.KeyframeRequested) req2++;
+            if (fb.TargetBps is ulong tb) target2 = tb;
+            follower.OnFeedback(fb, target2, clock2.Elapsed, enc2.ForceKeyframe, enc2.SetBitrate);
+        }
+    };
+    for (int i = 0; i < 180; i++)
+    {
+        var f = enc2.Rent();
+        for (int y = 0; y < 360; y++) for (int x = 0; x < 640; x++) f[y * 640 + x] = (byte)((x * 2 + y + i * 6) & 0xFF);
+        for (int k = 640 * 360; k < f.Length; k += 2) { f[k] = (byte)(100 + (i % 60)); f[k + 1] = (byte)(160 - (i % 60)); }
+        enc2.Encode(f, clock2.Elapsed.Ticks);
+        var wait = TimeSpan.FromSeconds((i + 1) / 30.0) - clock2.Elapsed;
+        if (wait > TimeSpan.Zero) await Task.Delay(wait);
+    }
+    await Task.Delay(1500);
+    Console.WriteLine($"::notice::ao vivo: decodificados {got2} {string.Join(",", sizes2)}, 1º quadro em {firstFrameAt:0.00} s, imagens completas {keys2} (forçadas {follower.KeysForced}), pedidos {req2}, recusados {rej2}, taxa {follower.Bitrate} bps, pulados {enc2.Dropped}");
+    Check("ao vivo: quem assiste decodificou ≥ 100 quadros", got2 >= 100);
+    Check("ao vivo: vídeo apareceu em até 2,5 s", firstFrameAt is > 0 and <= 2.5);
+    Check("ao vivo: na resolução certa (640×360)", sizes2.Count == 1 && sizes2.Contains((640u, 360u)));
+    Check("ao vivo: respondeu aos pedidos de imagem completa", follower.KeysForced > 0);
+    await pub2.DisconnectAsync();
+}
 Check("sem erro grave no livekit_ffi", panic == null);
 ffi.Dispose();
 }
