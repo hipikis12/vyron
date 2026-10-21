@@ -1,6 +1,16 @@
 import json, threading, http.server, functools, sys, time
 from playwright.sync_api import sync_playwright
 ROOT = sys.argv[1]
+# v6.55: como o app, embute phonecam.js e relief.js na página (se estiverem junto) — sem eles a página nem abre
+import os
+for page in ("room.html", "call.html"):
+    fp = os.path.join(ROOT, page)
+    if not os.path.exists(fp): continue
+    html = open(fp, encoding="utf-8").read()
+    for mark, js in (("/*VYPHONECAM*/", "phonecam.js"), ("/*VYRELIEF*/", "relief.js")):
+        jp = os.path.join(ROOT, js)
+        if mark in html and os.path.exists(jp): html = html.replace(mark, open(jp, encoding="utf-8").read())
+    open(fp, "w", encoding="utf-8").write(html)
 class Q(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 8765), functools.partial(Q, directory=ROOT))
@@ -71,6 +81,43 @@ with sync_playwright() as p:
     check(len(f) == 1 and "pc connection" in f[0]["message"], "room: falha de conexão avisada uma vez (o app pede o Tencent)")
     check(len(posts(pg, "disconnected")) == 0, "room: falha ao entrar não dispara também 'disconnected' (sem tratamento duplo)")
     check("trocando de servidor" in pg.inner_text("#statusText"), "room: status explica a troca de servidor")
+    pg.close()
+
+    # ── room.html (v6.55): tela nativa de outra pessoa ("u2_bia.tela") e "só a tela no meio" ──
+    pg = ctx.new_page(); pg.add_init_script(WEBVIEW)
+    pg.goto("http://127.0.0.1:8765/room.html"); pg.wait_for_timeout(200)
+    pg.evaluate("d => window.__send(d)", dict(INIT, video=True, native=True)); pg.wait_for_timeout(1200)
+    pg.evaluate("""() => {
+      const R = window.__mock.rooms[0], S = LivekitClient.Track.Source;
+      const mk = (identity, name) => ({ identity, name, metadata: "", isMicrophoneEnabled: true, trackPublications: new Map(),
+        getTrackPublication(src) { for (const x of this.trackPublications.values()) if (x.source === src) return x; return undefined; } });
+      const bia = mk("u2_bia", "Bia"), tela = mk("u2_bia.tela", "Bia (tela)");
+      window.__subs = [];
+      const pub = { source: S.ScreenShare, isMuted: false, isSubscribed: false, setSubscribed(on) { window.__subs.push(on); this.isSubscribed = on; } };
+      tela.trackPublications.set("tv", pub);
+      R.remoteParticipants.set(bia.identity, bia); R.emit("pc", bia);
+      R.remoteParticipants.set(tela.identity, tela); R.emit("pc", tela); R.emit("tp", pub, tela);
+      window.__tela = tela;
+    }""")
+    pg.wait_for_timeout(150)
+    check(pg.locator('.tile.screen[data-sid="u2_bia"]').count() == 1, "room: tela nativa aparece como 'Tela de Bia' (chave da própria pessoa)")
+    check(pg.locator('.tile:not(.screen)[data-id="u2_bia.tela"]').count() == 0, "room: a tela nativa não vira um quadradinho de pessoa")
+    check("sharing" in (pg.get_attribute("#app", "class") or ""), "room: com tela no ar, a sala entra no modo 'só a tela'")
+    check(not pg.locator('.tile[data-id="u2_bia"]').is_visible(), "room: o quadradinho de voz da Bia some do meio enquanto ela transmite")
+    check(pg.evaluate("window.__subs") == [False], "room: a tela nativa não é recebida antes de clicar em Assistir")
+    pg.click('.tile.screen[data-sid="u2_bia"] .watch button'); pg.wait_for_timeout(100)
+    check(pg.evaluate("window.__subs")[-1] is True, "room: Assistir recebe a tela nativa (….tela)")
+    check(any(x.get("identity") == "u2_bia" and x.get("on") for x in posts(pg, "watch")), "room: o app é avisado de que você assiste a Bia")
+    pg.evaluate("() => { const R = window.__mock.rooms[0]; R.remoteParticipants.delete('u2_bia.tela'); R.emit('pd', window.__tela); }"); pg.wait_for_timeout(100)
+    check(pg.locator('.tile.screen').count() == 0 and "sharing" not in (pg.get_attribute("#app", "class") or ""), "room: a tela nativa saiu → a sala volta a mostrar todos")
+    check(pg.locator('.tile[data-id="u2_bia"]').is_visible(), "room: a Bia continua na sala (só a tela saiu)")
+    pg.click("#bScreen"); pg.wait_for_timeout(100)
+    check(len(posts(pg, "nativeScreen")) == 1, "room: 'Compartilhar tela' pede a tela nativa ao app")
+    pg.evaluate("window.__send({type:'nativeShare', on:true, audio:false, hmon:'123'})"); pg.wait_for_timeout(100)
+    med = posts(pg, "media")
+    check(med and med[-1].get("native") is True and "on" in (pg.get_attribute("#bScreen", "class") or ""), "room: tela nativa no ar → botão ligado e o app avisado")
+    pg.click("#bScreen"); pg.wait_for_timeout(100)
+    check(len(posts(pg, "stopNative")) == 1, "room: clicar de novo para a tela nativa")
     pg.close()
 
     # ── call.html: qualidade da tela ──

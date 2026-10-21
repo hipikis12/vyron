@@ -131,19 +131,22 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
     }
 
     /// <summary>
-    /// v6.44 — Laboratório da tela nativa: passe para o app mandar a tela já codificada pela placa de vídeo para a sala
-    /// (participante "…·tela", só publica a tela, não recebe nada). Só para quem está na sala, na sala do servidor próprio
-    /// (modo áudio/LiveKit), com tela liberada no plano e vídeo permitido nesta VPS. Desligável: Voice__NativeScreenLab=false.
+    /// v6.44 — Tela nativa (v6.55: a transmissão normal da sala; antes só o laboratório): passe para o app mandar a tela já
+    /// codificada pela placa de vídeo para a sala (participante "…·tela", só publica a tela, não recebe nada). Só para quem
+    /// está na sala, na sala do servidor próprio (modo áudio/LiveKit), com tela liberada no plano e vídeo permitido nesta VPS.
+    /// Desligável: Voice__NativeScreen=false (o app volta a transmitir pelo navegador interno). Voice__NativeScreenLab=false
+    /// (nome antigo) também desliga.
     /// </summary>
     [Authorize, HttpGet("api/voice/channels/{channelId:int}/native-screen")]
     public async Task<IActionResult> NativeScreen(int channelId)
     {
-        if (!(cfg.GetValue<bool?>("Voice:NativeScreenLab") ?? true)) return StatusCode(403, "O laboratório da tela nativa está desligado neste servidor.");
+        if (!(cfg.GetValue<bool?>("Voice:NativeScreen") ?? true) || !(cfg.GetValue<bool?>("Voice:NativeScreenLab") ?? true))
+            return StatusCode(403, "A tela nativa está desligada neste servidor.");
         if (!livekit.Enabled) return StatusCode(409, "Este servidor não tem sala de voz própria (LiveKit).");
         var member = VoiceTracker.ConnectionsOf(Uid).Select(x => x.Member).FirstOrDefault(m => m.ChannelId == channelId);
-        if (member == null) return StatusCode(403, "Entre na sala de voz antes de testar.");
+        if (member == null) return StatusCode(403, "Entre na sala de voz antes de transmitir.");
         if (!await perms.CanAccessChannel(channelId, Uid)) return Forbid();
-        if (VoiceModes.Get(channelId, true) != VoiceModes.Audio) return StatusCode(409, "Esta sala está no Tencent (modo vídeo) agora — o teste é só nas salas do servidor próprio.");
+        if (VoiceModes.Get(channelId, true) != VoiceModes.Audio) return StatusCode(409, "Esta sala está no Tencent (modo vídeo) agora — a tela nativa é só nas salas do servidor próprio.");
         var node = livekit.NodeOfChannel(channelId);
         if (node == null) return StatusCode(409, "A sala ainda não está no servidor próprio. Tente de novo em alguns segundos.");
         var mod = VoiceTracker.GetModeration(member.ServerId, Uid);

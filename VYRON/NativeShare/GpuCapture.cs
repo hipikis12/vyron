@@ -85,10 +85,14 @@ internal sealed unsafe class GpuCapture : IDisposable
     public sealed class SizeChangedException : Exception { public SizeChangedException(string m) : base(m) { } }
     /// <summary>true = encaixa a imagem no tamanho do começo; false = avisa (SizeChangedException) para refazer o codificador.</summary>
     public bool FixedSize { get; }
+    readonly int _maxW, _maxH;
+    int _firstSrcW, _firstSrcH;
 
-    public GpuCapture(int monitor, bool fixedSize = true)
+    /// <param name="maxWidth">v6.55: limite do que sai (0 = sem limite) — plano Grátis até 720p, processador até 1280×720.
+    /// O processador de vídeo da placa reduz a imagem (sem custo para o processador do PC).</param>
+    public GpuCapture(int monitor, bool fixedSize = true, int maxWidth = 0, int maxHeight = 0)
     {
-        FixedSize = fixedSize;
+        FixedSize = fixedSize; _maxW = maxWidth; _maxH = maxHeight;
         T("CreateDXGIFactory1");
         Check(CreateDXGIFactory1(IID_IDXGIFactory1, out var factory), "CreateDXGIFactory1");
         IntPtr adapter = IntPtr.Zero, output = IntPtr.Zero;
@@ -148,8 +152,16 @@ internal sealed unsafe class GpuCapture : IDisposable
         ((delegate* unmanaged[Stdcall]<IntPtr, uint*, void>)Vt(_dup)[7])(_dup, d);
         int w = (int)d[0] & ~1, h = (int)d[1] & ~1;   // NV12 precisa de largura/altura pares
         T($"Desktop Duplication {d[0]}×{d[1]} (formato 0x{d[4]:X}, rotação {d[7]})");
-        if (Width != 0 && !FixedSize && (w != Width || h != Height)) throw new SizeChangedException($"o monitor mudou para {w}×{h}");
-        if (Width == 0) CreateRing(w, h);                       // 1ª vez: o tamanho que sai = o do monitor agora
+        if (Width != 0 && !FixedSize && (w != _firstSrcW || h != _firstSrcH)) throw new SizeChangedException($"o monitor mudou para {w}×{h}");
+        if (Width == 0)
+        {
+            // 1ª vez: o tamanho que sai = o do monitor agora (v6.55: reduzido ao limite, mantendo a proporção)
+            _firstSrcW = w; _firstSrcH = h;
+            double k = 1;
+            if (_maxW > 0 && w > _maxW) k = Math.Min(k, (double)_maxW / w);
+            if (_maxH > 0 && h > _maxH) k = Math.Min(k, (double)_maxH / h);
+            CreateRing(Math.Max(2, (int)(w * k) & ~1), Math.Max(2, (int)(h * k) & ~1));
+        }
         if (w != SourceWidth || h != SourceHeight || _vp == IntPtr.Zero) CreateSource(w, h);
     }
 
@@ -253,7 +265,7 @@ internal sealed unsafe class GpuCapture : IDisposable
                     if (((int)td.Width & ~1) != SourceWidth || ((int)td.Height & ~1) != SourceHeight)
                     {
                         T($"monitor mudou para {td.Width}×{td.Height}");
-                        if (!FixedSize) throw new SizeChangedException($"o monitor mudou para {td.Width}×{td.Height}");
+                        if (!FixedSize && (((int)td.Width & ~1) != _firstSrcW || ((int)td.Height & ~1) != _firstSrcH)) throw new SizeChangedException($"o monitor mudou para {td.Width}×{td.Height}");
                         CreateSource((int)td.Width & ~1, (int)td.Height & ~1);
                     }
                     if ((int)td.Width >= SourceWidth && (int)td.Height >= SourceHeight)
@@ -291,6 +303,71 @@ internal sealed unsafe class GpuCapture : IDisposable
 
     public static void Release(IntPtr texture) { var t = texture; Rel(ref t); }
 
+    // ── v6.55: PC sem codificador na placa → a imagem NV12 (já reduzida pela placa) vem para a memória e o codificador
+    // do Windows por software faz o H.264. Uma cópia pequena por quadro (1280×720 NV12 = 1,4 MB).
+    IntPtr _staging;
+    int _stagingW, _stagingH;
+    [StructLayout(LayoutKind.Sequential)] struct Mapped { public IntPtr Data; public uint RowPitch, DepthPitch; }
+
+    /// <summary>Copia a textura NV12 (de <see cref="ConvertFrame"/>) para <paramref name="dest"/> (Width×Height×1,5 bytes).</summary>
+    public void ReadNv12(IntPtr nv12, byte[] dest)
+    {
+        if (_staging == IntPtr.Zero || _stagingW != Width || _stagingH != Height)
+        {
+            Rel(ref _staging);
+            var sd = new Texture2DDesc { Width = (uint)Width, Height = (uint)Height, MipLevels = 1, ArraySize = 1, Format = FMT_NV12, SampleCount = 1, Usage = 3 /* STAGING */, CpuAccessFlags = 0x20000 /* READ */ };
+            IntPtr t;
+            Check(((delegate* unmanaged[Stdcall]<IntPtr, Texture2DDesc*, IntPtr, IntPtr*, int>)Vt(_device)[5])(_device, &sd, IntPtr.Zero, &t), "CreateTexture2D (cópia para a memória)");
+            _staging = t; _stagingW = Width; _stagingH = Height;
+        }
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, void>)Vt(_context)[47])(_context, _staging, nv12);   // CopyResource
+        Mapped m;
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, int, uint, Mapped*, int>)Vt(_context)[14])(_context, _staging, 0, 1 /* READ */, 0, &m), "Map");   // ID3D11DeviceContext::Map
+        try
+        {
+            int w = Width, h = Height, pitch = (int)m.RowPitch;
+            fixed (byte* d = dest)
+            {
+                byte* src = (byte*)m.Data;
+                for (int y = 0; y < h; y++) Buffer.MemoryCopy(src + (long)y * pitch, d + (long)y * w, w, w);              // Y
+                byte* uv = src + (long)pitch * h;                                                                          // UV logo depois do Y
+                for (int y = 0; y < h / 2; y++) Buffer.MemoryCopy(uv + (long)y * pitch, d + (long)w * h + (long)y * w, w, w);
+            }
+        }
+        finally { ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void>)Vt(_context)[15])(_context, _staging, 0); }   // Unmap
+    }
+
+    /// <summary>v6.55: número do monitor (na ordem do Desktop Duplication/ddagrab) pelo nome do Windows ("\\.\DISPLAY2"). -1 = não achou.</summary>
+    public static int OutputIndexOf(string deviceName)
+    {
+        if (CreateDXGIFactory1(IID_IDXGIFactory1, out var factory) < 0) return -1;
+        try
+        {
+            int global = 0;
+            byte* desc = stackalloc byte[96];   // DXGI_OUTPUT_DESC: DeviceName[32] (WCHAR), RECT, BOOL, rotação, HMONITOR
+            for (uint a = 0; ; a++)
+            {
+                IntPtr ad;
+                if (((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Vt(factory)[12])(factory, a, &ad) < 0) return -1;   // EnumAdapters1
+                try
+                {
+                    for (uint o = 0; ; o++)
+                    {
+                        IntPtr op;
+                        if (((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Vt(ad)[7])(ad, o, &op) < 0) break;   // EnumOutputs
+                        string name = "";
+                        if (((delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)Vt(op)[7])(op, desc) >= 0) name = new string((char*)desc).TrimEnd('\0');   // IDXGIOutput::GetDesc
+                        Rel(ref op);
+                        if (string.Equals(name, deviceName, StringComparison.OrdinalIgnoreCase)) return global;
+                        global++;
+                    }
+                }
+                finally { Rel(ref ad); }
+            }
+        }
+        finally { Rel(ref factory); }
+    }
+
     public static bool IsAccessLost(Exception ex) => ex is COMException c && c.HResult == DXGI_ERROR_ACCESS_LOST;
     public static bool IsAccessDenied(Exception ex) => ex is COMException c && (c.HResult == E_ACCESSDENIED || c.HResult == unchecked((int)0x887A0022) /* DXGI_ERROR_NOT_CURRENTLY_AVAILABLE */);
 
@@ -305,6 +382,7 @@ internal sealed unsafe class GpuCapture : IDisposable
         Rel(ref _dup);
         FreeSource();
         for (int i = 0; i < Ring; i++) Rel(ref _nv12[i]);
+        Rel(ref _staging);
         Rel(ref _output1); Rel(ref _videoContext); Rel(ref _videoDevice); Rel(ref _context); Rel(ref _device);
     }
 }

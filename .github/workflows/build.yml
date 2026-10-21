@@ -95,7 +95,7 @@ jobs:
 
   web:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -112,6 +112,17 @@ jobs:
       - name: Scripts de instalação (bash)
         shell: bash
         run: for f in $(git ls-files 'deploy/*.sh' 'VYRON.Server/deploy/*.sh' '*.sh'); do bash -n "$f"; done
+      # v6.55: a sala (room.html) e a chamada (call.html) num Chromium com um LiveKit falso — inclui a tela nativa e "só a tela no meio"
+      - name: Páginas da sala e da chamada (Chromium)
+        shell: bash
+        run: |
+          set -e
+          python3 -m pip install --quiet playwright==1.47.0
+          python3 -m playwright install --with-deps chromium > /dev/null
+          T=$(mktemp -d)
+          cp VYRON/Web/room.html VYRON/Web/call.html VYRON/Web/phonecam.js VYRON/Web/relief.js "$T"/
+          cp -r tools/page-tests/vendor "$T"/
+          python3 tools/page-tests/test_pages.py "$T"
 
   # v6.22: a criptografia do push (feita só com o .NET) conferida pela biblioteca de referência do Web Push
   push:

@@ -1,0 +1,44 @@
+VYRON 6.55 — Etapa 3 (parte 1): a tela nativa vira a transmissão normal da sala
+
+Transmitir a tela (app para Windows)
+------------------------------------
+• "Compartilhar tela" na sala de voz do servidor VYRON agora transmite pela placa de vídeo (a tela nativa testada no
+  laboratório). Escolha o monitor e pronto — sem escolher qualidade:
+  - Grátis: até 720p e 60 quadros/s; Premium (ou servidor sem planos): o máximo que o PC aguentar (resolução do
+    monitor, 60 quadros/s).
+  - A qualidade automática baixa os quadros/s sozinha se o PC não aguentar (placa ou processador fraco, jogo pesado).
+  - PC sem codificador na placa: a captura continua pela placa e o H.264 é feito pelo processador (até 720p, 30 fps).
+  - O som do PC (opcional) vai junto, só dos programas do monitor transmitido.
+• "Transmitir uma janela" (no mesmo seletor): por enquanto pelo jeito anterior (navegador interno). A captura de
+  janela pela placa vem na próxima parte.
+• Se a tela nativa não começar, o app avisa e transmite pelo jeito anterior sozinho. Salas no Tencent continuam
+  como antes (segunda opção).
+• Configurações › Voz e vídeo › "Transmitir a tela pela placa de vídeo (recomendado)" — desligado volta ao jeito antigo.
+• O registro da transmissão fica em tela-nativa-sala.log (pasta de registros do VYRON).
+
+Sala de voz (app e web)
+-----------------------
+• Com alguém transmitindo, o meio da sala mostra só a(s) tela(s) — cada um escolhe "Assistir". Os quadradinhos de
+  voz voltam quando a transmissão para. Os ícones pequenos do canto (quem está falando) continuam normais.
+• A tela nativa aparece como "Tela de Fulano" (não mais "Fulano (tela)"), no app e no site.
+
+Planos (servidor)
+-----------------
+• Grátis passa de 720p 30 fps para 720p 60 fps (uma vez só; depois vale o que o painel escolher).
+• Premium no máximo da lista (1080p 60 fps) = na tela nativa, o máximo que o PC aguentar.
+• A tela nativa pode ser desligada no servidor com Voice__NativeScreen=false.
+
+Testes automáticos
+------------------
+• As páginas da sala e da chamada voltaram a ser testadas no GitHub (Chromium), agora com a tela nativa de outra
+  pessoa, "Assistir", "só a tela no meio" e o botão de transmitir.
+
+Próxima parte (v6.56): cursor do mouse (opção nas Configurações), janela pela placa de vídeo e regra no firewall
+pelo instalador.
+
+Como testar
+-----------
+1. Atualizar o SERVIDOR e o app. Entrar numa sala do servidor VYRON e clicar em "Compartilhar tela".
+2. Escolher o monitor; conferir se os outros veem "Tela de Fulano" com "Assistir" e se os quadradinhos somem do meio.
+3. Parar e conferir se os quadradinhos voltam.
+4. Com uma conta Grátis: a tela deve sair em 720p.

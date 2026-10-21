@@ -76,6 +76,11 @@
       const E = LK.RoomEvent;
       room.on(E.ParticipantConnected, () => render())
         .on(E.ParticipantDisconnected, p => {
+          if (isNativeScreen(p.identity)) {   // v6.55: só a tela nativa saiu (a pessoa continua)
+            const sid = baseOf(p.identity);
+            if (!screenPubOf(sid)) { V.screens.delete(sid); if (V.watching.delete(sid)) notifyWatch(sid, false); if (V.focus === "s:" + sid) V.focus = null; }
+            render(); return;
+          }
           const el = V.audios.get(p.identity); if (el) { el.remove(); V.audios.delete(p.identity); }
           V.cams.delete(p.identity); V.screens.delete(p.identity); V.watching.delete(p.identity);
           const sa = V.screenAudios.get(p.identity); if (sa) { sa.el.remove(); V.screenAudios.delete(p.identity); }
@@ -84,7 +89,7 @@
         .on(E.TrackPublished, (pub, p) => { if (V.video) onRemotePub(pub, p); })
         .on(E.TrackUnpublished, (pub, p) => {
           const S = LK.Track.Source;
-          if (pub.source === S.ScreenShare) { V.screens.delete(p.identity); if (V.watching.delete(p.identity)) notifyWatch(p.identity, false); if (V.focus === "s:" + p.identity) V.focus = null; }
+          if (pub.source === S.ScreenShare) { const sid = baseOf(p.identity); V.screens.delete(sid); if (V.watching.delete(sid)) notifyWatch(sid, false); if (V.focus === "s:" + sid) V.focus = null; }
           if (pub.source === S.Camera) V.cams.delete(p.identity);
           render();
         })
@@ -92,7 +97,7 @@
           const S = LK.Track.Source;
           if (track.kind === "video") {
             vq.delete(pub);   // v6.9: assinatura nova → manda a qualidade de novo
-            if (pub.source === S.ScreenShare) V.screens.set(p.identity, track); else V.cams.set(p.identity, track);
+            if (pub.source === S.ScreenShare) V.screens.set(baseOf(p.identity), track); else V.cams.set(p.identity, track);
             render(); return;
           }
           if (track.kind !== "audio") return;
@@ -107,7 +112,7 @@
         })
         .on(E.TrackUnsubscribed, (track, pub, p) => {
           const S = LK.Track.Source;
-          if (track.kind === "video") { track.detach().forEach(x => x.remove()); if (pub.source === S.ScreenShare) { if (V.screens.get(p.identity) === track) V.screens.set(p.identity, null); } else V.cams.delete(p.identity); render(); return; }
+          if (track.kind === "video") { track.detach().forEach(x => x.remove()); if (pub.source === S.ScreenShare) { const sid = baseOf(p.identity); if (V.screens.get(sid) === track) V.screens.set(sid, null); } else V.cams.delete(p.identity); render(); return; }
           if (pub.source === S.ScreenShareAudio) { track.detach().forEach(x => x.remove()); V.screenAudios.delete(p.identity); return; }
           if (track.kind === "audio") { track.detach().forEach(x => x.remove()); V.audios.delete(p.identity); }
         })
@@ -350,10 +355,19 @@
     for (const [id, sa] of V.screenAudios) { const s = V.screenVol.get(id) || { muted: false, v: 100 }; sa.el.muted = V.deaf || s.muted; sa.el.volume = Math.max(0, Math.min(1, s.v / 100)); }   // v5.11
   }
 
+  // ── v6.55: tela nativa do app ("u12_ana.tela" = a tela da Ana, transmitida pela placa de vídeo) ──
+  const isNativeScreen = id => /\.tela$/.test(id || "");
+  const baseOf = id => isNativeScreen(id) ? id.slice(0, -5) : id;
+  function screenPubOf(sid) {
+    const S = V.LK && V.LK.Track.Source; if (!V.room || !S) return null;
+    for (const id of [sid, sid + ".tela"]) { const rp = V.room.remoteParticipants.get(id), pub = rp && rp.getTrackPublication ? rp.getTrackPublication(S.ScreenShare) : null; if (pub) return pub; }
+    return null;
+  }
+
   // ── v5.10: câmera e tela no servidor próprio ────────────────
   function onRemotePub(pub, p) {
     const S = V.LK.Track.Source;
-    if (pub.source === S.ScreenShare) { if (!V.screens.has(p.identity)) V.screens.set(p.identity, null); try { pub.setSubscribed(V.watching.has(p.identity)); } catch (e) {} render(); }
+    if (pub.source === S.ScreenShare) { const sid = baseOf(p.identity); if (!V.screens.has(sid)) V.screens.set(sid, null); try { pub.setSubscribed(V.watching.has(sid)); } catch (e) {} render(); }
     else if (pub.source === S.ScreenShareAudio) { try { pub.setSubscribed(V.watching.has(p.identity)); } catch (e) {} }
     else { try { if (!pub.isSubscribed) pub.setSubscribed(true); } catch (e) {} }
   }
@@ -369,9 +383,11 @@
       else { V.trtc.watch(identity, "sub", false); if (V.screens.has(identity)) V.screens.set(identity, null); }
       notifyWatch(identity, on); render(); return;
     }
-    const p = V.room && V.room.remoteParticipants.get(identity);
     const S = V.LK.Track.Source;
-    if (p) for (const pub of p.trackPublications.values()) if (pub.source === S.ScreenShare || pub.source === S.ScreenShareAudio) { try { pub.setSubscribed(on); } catch (e) {} }
+    for (const pid of [identity, identity + ".tela"]) {   // v6.55: tela nativa em "….tela", o som na própria pessoa
+      const p = V.room && V.room.remoteParticipants.get(pid);
+      if (p) for (const pub of p.trackPublications.values()) if (pub.source === S.ScreenShare || pub.source === S.ScreenShareAudio) { try { pub.setSubscribed(on); } catch (e) {} }
+    }
     if (!on && V.screens.has(identity)) V.screens.set(identity, null);
     notifyWatch(identity, on); render();
   }
@@ -633,8 +649,7 @@
       : why.startsWith("reduzido") ? "\n\nO servidor mandou uma qualidade menor porque a sua internet (ou a de quem transmite) não aguentou a maior." : "";
   }
   async function recvLk(id) {
-    const S = V.LK && V.LK.Track.Source, rp = V.room && V.room.remoteParticipants.get(id);
-    const pub = rp && S && rp.getTrackPublication ? rp.getTrackPublication(S.ScreenShare) : null;
+    const pub = screenPubOf(id);   // v6.55: também a tela nativa
     const rc = pub && pub.track && pub.track.receiver;
     if (!rc || typeof rc.getStats !== "function") return null;
     let r = null; const codecs = new Map();
@@ -783,6 +798,7 @@
     if (!V.room) return list;
     list.push({ id: V.room.localParticipant.identity, name: me.displayName + " (você)", uid: me.id, avatar: me.avatarUrl, muted: V.muted || V.deaf, local: true });
     for (const p of V.room.remoteParticipants.values()) {
+      if (isNativeScreen(p.identity)) continue;   // v6.55: a tela nativa não é uma pessoa
       const m = /^u(\d+)_/.exec(p.identity); const uid = m ? +m[1] : 0;
       const mem = A().S.members.find(x => x.userId === uid);
       let muted = true;
@@ -820,12 +836,15 @@
     const S = V.LK && V.LK.Track.Source;
     for (const [id, track] of V.screens) {
       const w = V.watching.has(id);
-      const rp = V.room && V.room.remoteParticipants.get(id), spub = rp && S && rp.getTrackPublication ? rp.getTrackPublication(S.ScreenShare) : null;
+      const spub = S ? screenPubOf(id) : null;   // v6.55
       const paused = w && spub && spub.isMuted ? '<div class="paused"><b>⏸ Tela pausada</b><small>' + esc(nameOf(id)) + ' minimizou a janela transmitida ou ela parou de desenhar. A imagem volta sozinha.</small></div>' : "";
       tiles.push({ key: "s:" + id, video: w && !!track, remote: true, screen: true, html: '<div class="vtile screen" data-screen="' + esc(id) + '"><span class="live">AO VIVO</span>' + (w ? inqHtml(id) : "") + '<span class="vn">Tela de ' + esc(nameOf(id)) + '</span>' +
         (w ? paused + '<button class="vx" data-unwatch="' + esc(id) + '">Parar de assistir</button>' + screenCtl(id) : '<div class="watch"><span>' + esc(nameOf(id)) + ' está transmitindo</span><button class="btn primary" data-watch="' + esc(id) + '">Assistir</button></div>') + "</div>" });
     }
+    // v6.55: alguém transmitindo → no meio fica só a tela (cada um escolhe se assiste); a voz continua na lista da sala
+    const sharing = tiles.length > 0;
     for (const p of list) {
+      if (sharing && V.focus !== "p:" + p.id) continue;
       const hasVid = p.local ? !!(V.camPub && V.camPub.track) : !!V.cams.get(p.id);
       tiles.push({ key: "p:" + p.id, video: hasVid, remote: !p.local, html: '<div class="vtile' + (V.speaking.has(p.id) ? " speaking" : "") + '" data-id="' + esc(p.id) + '">' + A().avatar(p.uid, p.name, p.avatar) +
         '<span class="vn">' + esc(p.name) + '</span>' + (p.muted ? '<span class="vm" title="Microfone desligado">🔇</span>' : "") +

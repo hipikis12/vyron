@@ -60,6 +60,10 @@ internal sealed class AppSettings
     public string Theme { get; set; } = "red";
     /// <summary>v6.44: último codificador escolhido no laboratório da tela nativa.</summary>
     public string NativeLabEncoder { get; set; } = "";
+    /// <summary>v6.55: como transmitir a tela na sala de voz: "" / "native" = tela nativa (placa de vídeo), "browser" = navegador interno.</summary>
+    public string ScreenEngine { get; set; } = "";
+    /// <summary>v6.56: mostrar o cursor do mouse na transmissão da tela.</summary>
+    public bool ScreenShowCursor { get; set; } = true;
     /// <summary>v6.1: visual Premium em uso (JSON do servidor; null = nenhum). Aplicado ao abrir o app.</summary>
     public string? PremiumTheme { get; set; }
 

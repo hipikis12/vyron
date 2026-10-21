@@ -6,6 +6,6 @@ Confere: TURN passado ao LiveKit, queda → reconexão, falha → troca para o T
 
 ```bash
 pip install playwright && python -m playwright install chromium
-cp ../../VYRON/Web/room.html ../../VYRON/Web/call.html .
+cp ../../VYRON/Web/room.html ../../VYRON/Web/call.html ../../VYRON/Web/phonecam.js ../../VYRON/Web/relief.js .
 python test_pages.py .
 ```
