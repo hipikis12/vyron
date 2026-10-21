@@ -290,6 +290,12 @@ internal static class MfApi
     [DllImport("mfplat.dll")] public static extern int MFCreateMediaType(out IMFMediaType type);
     [DllImport("mfplat.dll")] public static extern int MFCreateSample(out IMFSample sample);
     [DllImport("mfplat.dll")] public static extern int MFCreateMemoryBuffer(uint maxLength, out IMFMediaBuffer buffer);
+    // v6.48: imagem direto da placa (Direct3D 11)
+    [DllImport("mfplat.dll")] public static extern int MFCreateDXGIDeviceManager(out uint resetToken, out IntPtr manager);
+    [DllImport("mfplat.dll")] public static extern int MFCreateDXGISurfaceBuffer(in Guid riid, IntPtr surface, uint subresource, int bottomUp, out IMFMediaBuffer buffer);
+    public static readonly Guid IID_ID3D11Texture2D = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
+    public static readonly Guid IID_IMF2DBuffer = new("7dc9d5f9-9ed9-44ec-9bbf-0600bb589fbb");
+    public const uint MsgSetD3DManager = 2;
 
     // categorias, formatos e atributos (mfapi.h / mfidl.idl / mftransform.idl)
     public static readonly Guid VideoEncoderCategory = new("f79eac7d-e545-4387-bdee-d647d7bde42a");

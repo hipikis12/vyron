@@ -1,0 +1,33 @@
+VYRON 6.48 — Laboratório da tela nativa: etapa 2b (tudo na placa de vídeo)
+==========================================================================
+
+Novo no laboratório (botão direito na câmera/tela → "Laboratório: tela nativa (teste)")
+-------------------------------------------------------------------------------------
+• Opção nova e padrão: "Windows direto na placa — segue a rede (etapa 2b)".
+  Sem FFmpeg: a captura do monitor (Desktop Duplication), a conversão de cor para NV12 e a codificação H.264
+  acontecem todas na placa de vídeo. A imagem não passa mais pela memória do PC — deve pesar bem menos no
+  processador, principalmente com o PC no limite (jogo pesado).
+  Se não funcionar no PC, troca sozinho: direto na placa → Windows com cópia → NVIDIA → AMD direto → AMD com cópia.
+  Nesta etapa o cursor do mouse ainda NÃO aparece na transmissão (vem na próxima).
+• AMD: o codificador ignorava a taxa pedida (saía 20–27 Mbps com 10–13 pedidos). Agora o modo de taxa constante,
+  a taxa, o máximo e a folga são configurados de novo depois do formato e lidos de volta — o registro mostra a
+  linha "Taxa aceita pelo codificador: ..." com o que a placa aceitou de verdade.
+• Prioridade acima do normal para o processo da tela nativa, o FFmpeg e as threads de captura/codificação.
+• Imagem completa de segurança a cada 10 s contados no relógio (antes era por quadros: com o processador no limite
+  chegou a passar de 20 s). Aparece nas estatísticas como "segurança: N".
+• O aviso "pode estar vendo tela preta" agora só aparece quando um pedido de imagem completa está realmente
+  esperando há mais de 3 s (antes podia avisar por pedidos já atendidos).
+
+Teste automático (GitHub)
+-------------------------
+• O teste do codificador do Windows mostra a taxa lida de volta.
+• Sonda da captura direto na placa: o Windows do GitHub não tem placa nem tela, então só informa até onde chegou
+  (não reprova).
+
+Como testar
+-----------
+1. Abrir o laboratório e deixar "Windows direto na placa" (padrão), 60 fps, 8 Mbps. Testar no PC NVIDIA e no AMD.
+2. Conferir no registro (tela-nativa.log): "Captura pela placa: <placa>", "Codificador do Windows (direto na placa)",
+   "Taxa aceita pelo codificador", e nas estatísticas o processador do envio (sem FFmpeg).
+3. Repetir o teste com o processador no limite no PC NVIDIA e comparar com o da v6.47.
+4. Abrir uma tela de administrador (UAC) no meio: deve avisar, esperar e voltar sozinho.

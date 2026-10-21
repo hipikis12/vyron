@@ -24,7 +24,9 @@ internal sealed class MfH264Encoder : IDisposable
     readonly ManualResetEventSlim _ready = new(false);
     readonly AutoResetEvent _signal = new(false);
     readonly object _gate = new();
-    readonly Queue<(byte[] Frame, long Time)> _queue = new();
+    readonly Queue<(byte[]? Frame, IntPtr Texture, long Time)> _queue = new();
+    readonly IntPtr _d3dDevice;   // v6.48: placa de vídeo (ID3D11Device) — a imagem chega como textura, sem cópia
+    IntPtr _dxgiManager;
     readonly ConcurrentBag<byte[]> _pool = new();
     volatile bool _stop;
     volatile int _wantBitrate;     // bits/s pedidos (0 = sem mudança)
@@ -48,11 +50,17 @@ internal sealed class MfH264Encoder : IDisposable
     public long Dropped => Interlocked.Read(ref _dropped);
     public int AppliedBitrate => _appliedBitrate;
 
-    public MfH264Encoder(int width, int height, int fps, int bitrate, bool hardware)
+    /// <summary>O que o codificador aceitou de verdade (lido de volta depois de configurar): modo e taxa.</summary>
+    public string RateInfo { get; private set; } = "";
+    /// <summary>Recebe a imagem como textura da placa (Direct3D).</summary>
+    public bool Direct3D => _d3dDevice != IntPtr.Zero;
+
+    public MfH264Encoder(int width, int height, int fps, int bitrate, bool hardware, IntPtr d3dDevice = default)
     {
+        if (d3dDevice != IntPtr.Zero) { Marshal.AddRef(d3dDevice); _d3dDevice = d3dDevice; }
         if (width % 2 != 0 || height % 2 != 0) throw new ArgumentException("Largura e altura precisam ser pares.");
         _width = width; _height = height; _fps = Math.Max(1, fps); _hardware = hardware; _appliedBitrate = bitrate;
-        _thread = new Thread(Run) { IsBackground = true, Name = "mf-h264" };
+        _thread = new Thread(Run) { IsBackground = true, Name = "mf-h264", Priority = ThreadPriority.AboveNormal };   // v6.48
         _thread.SetApartmentState(ApartmentState.MTA);
         _thread.Start();
     }
@@ -68,10 +76,27 @@ internal sealed class MfH264Encoder : IDisposable
     {
         lock (_gate)
         {
-            while (_queue.Count >= 2) { _pool.Add(_queue.Dequeue().Frame); Interlocked.Increment(ref _dropped); }
-            _queue.Enqueue((nv12, time100ns));
+            while (_queue.Count >= 2) { Discard(_queue.Dequeue()); Interlocked.Increment(ref _dropped); }
+            _queue.Enqueue((nv12, IntPtr.Zero, time100ns));
         }
         _signal.Set();
+    }
+
+    /// <summary>v6.48: entrega uma textura NV12 da placa (com uma referência que passa a ser do codificador).</summary>
+    public void EncodeTexture(IntPtr nv12Texture, long time100ns)
+    {
+        lock (_gate)
+        {
+            while (_queue.Count >= 2) { Discard(_queue.Dequeue()); Interlocked.Increment(ref _dropped); }
+            _queue.Enqueue((null, nv12Texture, time100ns));
+        }
+        _signal.Set();
+    }
+
+    void Discard((byte[]? Frame, IntPtr Texture, long Time) f)
+    {
+        if (f.Frame != null) _pool.Add(f.Frame);
+        if (f.Texture != IntPtr.Zero) Marshal.Release(f.Texture);
     }
 
     /// <summary>Nova taxa (bits/s), aplicada antes do próximo quadro.</summary>
@@ -212,6 +237,20 @@ internal sealed class MfH264Encoder : IDisposable
             Marshal.ReleaseComObject(attrs);
         }
         T("atributos ok (assíncrono: " + _async + ")");
+        if (_d3dDevice != IntPtr.Zero)
+        {
+            // v6.48: o codificador usa a MESMA placa da captura (a imagem chega como textura)
+            if (_dxgiManager == IntPtr.Zero)
+            {
+                MfApi.Check(MfApi.MFCreateDXGIDeviceManager(out var token, out var mgr), "MFCreateDXGIDeviceManager");
+                int hrReset;
+                unsafe { hrReset = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, int>)(*(IntPtr**)mgr)[7])(mgr, _d3dDevice, token); }   // IMFDXGIDeviceManager::ResetDevice
+                if (hrReset < 0) { Marshal.Release(mgr); MfApi.Check(hrReset, "ResetDevice"); }
+                _dxgiManager = mgr;
+            }
+            MfApi.Check(_mft.ProcessMessage(MfApi.MsgSetD3DManager, (UIntPtr)(ulong)_dxgiManager), "o codificador aceitar a placa (SET_D3D_MANAGER)");
+            T("codificador ligado à placa da captura");
+        }
         _codec = _mft as ICodecAPI;
         T("ICodecAPI: " + (_codec != null));
         // antes dos formatos (alguns codificadores só leem o modo de taxa aqui)
@@ -242,8 +281,13 @@ internal sealed class MfH264Encoder : IDisposable
         Marshal.ReleaseComObject(it);
         MfApi.Check(hr, "formato de entrada NV12");
         T("formato de entrada ok");
+        // v6.48: alguns codificadores (AMD) esquecem o modo de taxa ao receber o formato — configura de novo e lê de volta
+        Codec(MfApi.RateControlMode, 0u);
         Codec(MfApi.MeanBitRate, (uint)_appliedBitrate);
-        T("taxa ok");
+        Codec(MfApi.MaxBitRate, (uint)_appliedBitrate);
+        Codec(MfApi.BufferSize, (uint)(_appliedBitrate / 2));
+        RateInfo = $"modo {Read(MfApi.RateControlMode) ?? "?"} (0 = taxa constante), taxa {Read(MfApi.MeanBitRate) ?? "?"} bps, máximo {Read(MfApi.MaxBitRate) ?? "?"}, folga {Read(MfApi.BufferSize) ?? "?"}";
+        T("taxa: " + RateInfo);
         T("pedindo GetOutputStreamInfo");
         int hrInfo = _mft.GetOutputStreamInfo(0, out var outInfo);
         T($"GetOutputStreamInfo: 0x{hrInfo:X8}");
@@ -272,6 +316,13 @@ internal sealed class MfH264Encoder : IDisposable
     }
 
     static void Set(IMFMediaType t, Guid key, uint value) { var k = key; t.SetUINT32(ref k, value); }
+
+    string? Read(Guid api)
+    {
+        if (_codec == null) return null;
+        var k = api;
+        try { return _codec.GetValue(ref k, out var v) >= 0 ? Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) : null; } catch { return null; }
+    }
 
     bool Codec(Guid api, object value)
     {
@@ -317,20 +368,20 @@ internal sealed class MfH264Encoder : IDisposable
                     if (type == MfApi.EventNeedInput) _needInput++;
                     else if (type == MfApi.EventHaveOutput) DrainOne();
                 }
-                if (_needInput > 0 && TryTake(out var f)) { Feed(f.Frame, f.Time); _needInput--; any = true; }
+                if (_needInput > 0 && TryTake(out var f)) { Feed(f); _needInput--; any = true; }
                 if (!any) _signal.WaitOne(2);
             }
             else
             {
                 if (!TryTake(out var f)) { _signal.WaitOne(20); continue; }
-                Feed(f.Frame, f.Time);
+                Feed(f);
                 while (!_stop && DrainOne()) { }
             }
         }
         _ = mft;
     }
 
-    bool TryTake(out (byte[] Frame, long Time) f)
+    bool TryTake(out (byte[]? Frame, IntPtr Texture, long Time) f)
     {
         lock (_gate)
         {
@@ -345,24 +396,50 @@ internal sealed class MfH264Encoder : IDisposable
         if (want > 0 && want != _appliedBitrate)
         {
             _wantBitrate = 0;
-            if (Codec(MfApi.MeanBitRate, (uint)want)) _appliedBitrate = want;
+            if (Codec(MfApi.MeanBitRate, (uint)want)) { _appliedBitrate = want; Codec(MfApi.MaxBitRate, (uint)want); }
         }
         if (_wantKey) { _wantKey = false; Codec(MfApi.ForceKeyFrame, 1u); }
     }
 
-    void Feed(byte[] frame, long time)
+    void Feed((byte[]? Frame, IntPtr Texture, long Time) f)
     {
-        MfApi.Check(MfApi.MFCreateMemoryBuffer((uint)frame.Length, out var buf), "MFCreateMemoryBuffer");
+        IMFMediaBuffer? buf = null;
         IMFSample? sample = null;
         try
         {
-            MfApi.Check(buf.Lock(out var p, out _, out _), "Lock");
-            Marshal.Copy(frame, 0, p, frame.Length);
-            buf.Unlock();
-            buf.SetCurrentLength((uint)frame.Length);
+            if (f.Texture != IntPtr.Zero)
+            {
+                // v6.48: a textura da placa vai direto (sem cópia)
+                MfApi.Check(MfApi.MFCreateDXGISurfaceBuffer(MfApi.IID_ID3D11Texture2D, f.Texture, 0, 0, out buf), "MFCreateDXGISurfaceBuffer");
+                var unk = Marshal.GetIUnknownForObject(buf);
+                try
+                {
+                    unsafe
+                    {
+                        var iid = MfApi.IID_IMF2DBuffer;
+                        IntPtr b2;
+                        if (((delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)(*(IntPtr**)unk)[0])(unk, &iid, &b2) >= 0 && b2 != IntPtr.Zero)   // QueryInterface
+                        {
+                            uint len;
+                            if (((delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)(*(IntPtr**)b2)[7])(b2, &len) >= 0) buf.SetCurrentLength(len);   // IMF2DBuffer::GetContiguousLength
+                            Marshal.Release(b2);
+                        }
+                    }
+                }
+                finally { Marshal.Release(unk); }
+            }
+            else
+            {
+                var frame = f.Frame!;
+                MfApi.Check(MfApi.MFCreateMemoryBuffer((uint)frame.Length, out buf), "MFCreateMemoryBuffer");
+                MfApi.Check(buf.Lock(out var p, out _, out _), "Lock");
+                Marshal.Copy(frame, 0, p, frame.Length);
+                buf.Unlock();
+                buf.SetCurrentLength((uint)frame.Length);
+            }
             MfApi.Check(MfApi.MFCreateSample(out sample), "MFCreateSample");
             sample.AddBuffer(buf);
-            sample.SetSampleTime(time);
+            sample.SetSampleTime(f.Time);
             sample.SetSampleDuration(10_000_000L / _fps);
             int hr = _mft!.ProcessInput(0, sample, 0);
             if (hr == MfApi.E_NotAccepting) Interlocked.Increment(ref _dropped);
@@ -371,8 +448,8 @@ internal sealed class MfH264Encoder : IDisposable
         finally
         {
             if (sample != null) Marshal.ReleaseComObject(sample);
-            Marshal.ReleaseComObject(buf);
-            _pool.Add(frame);
+            if (buf != null) Marshal.ReleaseComObject(buf);
+            Discard(f);
         }
     }
 
@@ -444,7 +521,10 @@ internal sealed class MfH264Encoder : IDisposable
 
     void Close()
     {
+        if (_mft != null && _dxgiManager != IntPtr.Zero) { try { _mft.ProcessMessage(MfApi.MsgSetD3DManager, UIntPtr.Zero); } catch { } }
         CloseTransform();
+        if (_dxgiManager != IntPtr.Zero) { Marshal.Release(_dxgiManager); _dxgiManager = IntPtr.Zero; }
+        lock (_gate) { while (_queue.Count > 0) Discard(_queue.Dequeue()); }
         if (_activate != null) { try { _activate.ShutdownObject(); } catch { } try { Marshal.ReleaseComObject(_activate); } catch { } _activate = null; }
     }
 
@@ -452,6 +532,7 @@ internal sealed class MfH264Encoder : IDisposable
     {
         _stop = true; _signal.Set();
         if (!_thread.Join(3000)) { /* o codificador travou: o processo vai fechar logo */ }
+        else if (_d3dDevice != IntPtr.Zero) Marshal.Release(_d3dDevice);
         _ready.Dispose();
     }
 }

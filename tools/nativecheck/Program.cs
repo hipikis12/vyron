@@ -70,6 +70,7 @@ try
     else
     {
         Console.WriteLine($"::notice::codificador do Windows: {enc.Encoder?.Name} (placa: {enc.Encoder?.Hardware}, assíncrono: {enc.Encoder?.Async})");
+        Console.WriteLine("::notice::MF: taxa aceita (lida de volta): " + enc.RateInfo);
         var outs = new List<byte[]>();
         enc.Output += (d, _) => { lock (outs) { outs.Add(d); if (firstMfOut) { firstMfOut = false; Console.WriteLine($"::notice::MF: 1º quadro ({d.Length} bytes)"); } } };
         enc.Failed += e => Console.WriteLine("::error::MF parou: " + e);
@@ -119,6 +120,31 @@ try
     }
 }
 catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { Console.WriteLine("::notice::Media Foundation não existe neste Windows do GitHub — teste do codificador pulado (" + ex.Message + ")"); }
+// ── 1c) v6.48: captura direto na placa. O Windows do GitHub não tem placa de vídeo nem tela de verdade: só informa
+//        até onde chegou (placa Direct3D, Desktop Duplication, codificador com textura). Não reprova o teste.
+if (onlyMf)
+{
+    GpuCapture.Trace = step => Console.WriteLine("GPU: " + step);
+    try
+    {
+        using var cap = new GpuCapture(0);
+        Console.WriteLine($"::notice::direto na placa: {cap.AdapterName} (0x{cap.VendorId:X4}), Desktop Duplication {cap.Width}×{cap.Height}");
+        int got = 0;
+        for (int i = 0; i < 10; i++) { var t = cap.NextFrame(50); if (t != IntPtr.Zero) { got++; GpuCapture.Release(t); } }
+        Console.WriteLine($"::notice::direto na placa: {got} texturas NV12 convertidas ({cap.NewFrames} imagens novas)");
+        using var genc = new MfH264Encoder(cap.Width, cap.Height, 30, 2_000_000, hardware: false, d3dDevice: cap.Device);
+        var gerr = genc.WaitReady(TimeSpan.FromSeconds(20));
+        if (gerr != null) Console.WriteLine("::notice::direto na placa: o codificador por software não aceita textura (esperado sem placa): " + gerr);
+        else
+        {
+            int outs = 0; genc.Output += (_, _) => Interlocked.Increment(ref outs);
+            for (int i = 0; i < 30; i++) { genc.EncodeTexture(cap.NextFrame(30), i * 333_333L); Thread.Sleep(30); }
+            Thread.Sleep(1500);
+            Console.WriteLine($"::notice::direto na placa: codificador {genc.Encoder?.Name} entregou {outs} quadros de 30 texturas");
+        }
+    }
+    catch (Exception ex) { Console.WriteLine("::notice::direto na placa indisponível no GitHub (sem placa/tela): " + ex.GetType().Name + ": " + ex.Message); }
+}
 if (onlyMf) { Console.WriteLine(fails == 0 ? "MF OK" : "MF FALHOU"); return fails == 0 ? 0 : 1; }
 bool mfOk = mfFrames.Count >= 170;
 

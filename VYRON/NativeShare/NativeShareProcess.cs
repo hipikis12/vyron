@@ -16,6 +16,8 @@ namespace Vyron.NativeShare;
 /// Etapa 2 (v6.47, opção "Codificador do Windows"): o FFmpeg só captura (imagem NV12) e o H.264 é feito aqui dentro pelo
 /// Media Foundation do Windows (MfH264Encoder, que usa o codificador da placa), SEGUINDO a taxa que o LiveKit pede e
 /// mandando imagem completa só quando alguém precisa.
+/// Etapa 2b (v6.48, opção "direto na placa"): sem FFmpeg — captura (Desktop Duplication), conversão para NV12 e codificação
+/// acontecem todas na placa de vídeo (GpuCapture + MfH264Encoder com a mesma placa); a imagem não passa pela memória do PC.
 ///
 /// Conversa com o VYRON pela entrada/saída padrão, uma linha JSON por mensagem:
 ///   entrada: {"url","token","ffi","ffmpeg","encoder","monitor","fps","kbps"} e depois "stop"
@@ -40,7 +42,8 @@ internal static class NativeShareProcess
     /// <summary>Codificadores do laboratório. "direto" = a imagem não sai da placa de vídeo.</summary>
     public static IReadOnlyList<Encoder> Encoders(int kbps, int gop) => new[]
     {
-        new Encoder("mf", "Codificador do Windows — segue a rede (etapa 2)", Array.Empty<string>()),
+        new Encoder("mf-gpu", "Windows direto na placa — segue a rede (etapa 2b)", Array.Empty<string>()),
+        new Encoder("mf", "Codificador do Windows com cópia — segue a rede (etapa 2)", Array.Empty<string>()),
         new Encoder("nvenc", "NVIDIA (NVENC) — direto na placa", new[]
         {
             "-c:v", "h264_nvenc", "-preset", "p4", "-tune", "ll", "-rc", "cbr", "-b:v", kbps + "k", "-maxrate", kbps + "k", "-bufsize", (kbps / 2) + "k",
@@ -77,7 +80,7 @@ internal static class NativeShareProcess
             return a;
         }
         int gop = Math.Max(10, fps);   // 1 s entre quadros-chave (quem entra vê a tela em até ~1 s)
-        var enc = Encoders(kbps, gop).FirstOrDefault(e => e.Id == encoderId && e.Args.Length > 0) ?? Encoders(kbps, gop)[1];
+        var enc = Encoders(kbps, gop).FirstOrDefault(e => e.Id == encoderId && e.Args.Length > 0) ?? Encoders(kbps, gop).First(e => e.Id == "nvenc");
         var b = new List<string> { "-loglevel", "warning" };
         b.AddRange(input);
         b.AddRange(enc.Args);
@@ -95,7 +98,7 @@ internal static class NativeShareProcess
 
     static string Label(string enc) => enc switch
     {
-        "mf" => "codificador do Windows", "nvenc" => "NVIDIA", "amf" => "AMD direto", "amf-copy" => "AMD com cópia", "x264" => "processador", _ => enc
+        "mf-gpu" => "Windows direto na placa", "mf" => "codificador do Windows", "nvenc" => "NVIDIA", "amf" => "AMD direto", "amf-copy" => "AMD com cópia", "x264" => "processador", _ => enc
     };
 
     /// <summary>Estado de uma transmissão (dividido entre a leitura do FFmpeg e a thread do codificador do Windows).</summary>
@@ -110,7 +113,9 @@ internal static class NativeShareProcess
         public int Width, Height;
         public long Frames, Rejected, Keys, KeyReq, FramesWin, BytesWin, KeyReqAtLastStats, Dropped;
         public ulong? TargetBps; public double? TargetFps;
-        public TimeSpan LastStats, LastKeyAt, LastKeyWarn;
+        public TimeSpan LastStats, LastKeyAt, LastKeyWarn, LastSafetyKey;
+        public TimeSpan? KeyPendingSince;   // v6.48: há um pedido de imagem completa ainda sem resposta desde...
+        public long SafetyKeys;
         public int EncoderBitrate;     // o que o codificador do Windows está usando agora (bits/s)
         public string Enc = "";
         public MfH264Encoder? Mf;
@@ -125,11 +130,11 @@ internal static class NativeShareProcess
                 if (Pub.Push(au.Data, au.Key, (long)(Clock.Elapsed.TotalMilliseconds * 1000), width, height))
                 {
                     Frames++; FramesWin++; BytesWin += au.Data.Length;
-                    if (au.Key) { Keys++; LastKeyAt = Clock.Elapsed; }
+                    if (au.Key) { Keys++; LastKeyAt = Clock.Elapsed; KeyPendingSince = null; }
                 }
                 else Rejected++;
                 var fb = Pub.TakeFeedback();
-                if (fb.KeyframeRequested) KeyReq++;
+                if (fb.KeyframeRequested) { KeyReq++; KeyPendingSince ??= Clock.Elapsed; }
                 if (fb.TargetBps is ulong tb) { TargetBps = tb; TargetFps = fb.TargetFps; }
                 return fb;
             }
@@ -150,15 +155,15 @@ internal static class NativeShareProcess
                     t = "stats", width = Width, height = Height, fps = Math.Round(FramesWin / secs, 1), mbps = Math.Round(BytesWin * 8 / secs / 1e6, 2),
                     frames = Frames, rejected = Rejected, keys = Keys, keyReq = KeyReq,
                     targetMbps = TargetBps is ulong t ? Math.Round(t / 1e6, 2) : (double?)null, targetFps = TargetFps,
-                    encMbps = Mf != null ? Math.Round(EncoderBitrate / 1e6, 2) : (double?)null, dropped = Mf != null ? Mf.Dropped : (long?)null,
+                    encMbps = Mf != null ? Math.Round(EncoderBitrate / 1e6, 2) : (double?)null, dropped = Mf != null ? Mf.Dropped : (long?)null, safetyKeys = SafetyKeys,
                     cpuFfmpeg = Math.Round(ffCpu, 1), cpuSelf = Math.Round(myCpu, 1), encoder = Enc
                 });
                 FramesWin = 0; BytesWin = 0;
-                // v6.45: alguém pede imagem completa e não sai nenhuma há > 3 s → quem assiste pode estar com tela preta
-                if (KeyReq > KeyReqAtLastStats && Published && now - LastKeyAt > TimeSpan.FromSeconds(3) && now - LastKeyWarn > TimeSpan.FromSeconds(10))
+                // v6.48: só avisa quando um pedido de imagem completa está esperando há > 3 s (antes avisava por pedidos já atendidos)
+                if (KeyPendingSince is TimeSpan since && Published && now - since > TimeSpan.FromSeconds(3) && now - LastKeyWarn > TimeSpan.FromSeconds(10))
                 {
                     LastKeyWarn = now;
-                    Warn($"Sem imagem completa há {(int)(now - LastKeyAt).TotalSeconds} s e quem assiste está pedindo — pode estar vendo tela preta.");
+                    Warn($"Quem assiste pediu uma imagem completa há {(int)(now - since).TotalSeconds} s e ainda não saiu — pode estar vendo tela preta.");
                 }
                 KeyReqAtLastStats = KeyReq;
             }
@@ -193,6 +198,8 @@ internal static class NativeShareProcess
 
         var s = new Session { Pub = pub, Fps = fps, Kbps = kbps, Enc = encoder };
         var me = Process.GetCurrentProcess();
+        // v6.48: acima do normal — com o processador no limite (jogo pesado) a transmissão não pode ficar para trás
+        try { me.PriorityClass = ProcessPriorityClass.AboveNormal; } catch { }
         TimeSpan myCpu0 = me.TotalProcessorTime;
         var tried = new HashSet<string> { encoder };
         int zeroRuns = 0, exitCode = 0;
@@ -204,11 +211,45 @@ internal static class NativeShareProcess
             while (!stop.IsCancellationRequested)
             {
                 State("Abrindo a captura e o codificador…");
+                if (s.Enc == "mf-gpu")
+                {
+                    long gpuFrames = 0;
+                    TimeSpan noCpu = TimeSpan.Zero;
+                    try { gpuFrames = await RunGpuEncoder(s, monitor, stop.Token, () => s.Stats(null, ref noCpu, ref myCpu0, me)); }
+                    catch (Exception ex) when (!stop.IsCancellationRequested) { LogLine("erro: " + ex.Message); lastTail = ex.Message; }
+                    if (stop.IsCancellationRequested) break;
+                    if (gpuFrames == 0 && s.Frames == 0)
+                    {
+                        Warn("Windows direto na placa não funcionou neste PC — tentando o codificador do Windows com cópia.");
+                        s.Enc = "mf"; tried.Add("mf");
+                        continue;
+                    }
+                    if (gpuFrames == 0)
+                    {
+                        if (++zeroRuns <= 60)
+                        {
+                            if (zeroRuns == 1) Warn("O Windows bloqueou a captura por enquanto (tela de permissão ou de administrador aberta?) — tentando de novo a cada 1 s…");
+                            await Task.Delay(1000);
+                            continue;
+                        }
+                        Send(new { t = "error", text = "A captura ficou bloqueada pelo Windows por mais de 1 minuto — parei.\n" + lastTail });
+                        exitCode = 3; break;
+                    }
+                    zeroRuns = 0;
+                    var g0 = s.Clock.Elapsed;
+                    while (restarts.Count > 0 && g0 - restarts.Peek() > TimeSpan.FromMinutes(1)) restarts.Dequeue();
+                    if (restarts.Count >= 10) { Send(new { t = "error", text = "A captura caiu 10 vezes em 1 minuto — parei.\n" + lastTail }); exitCode = 3; break; }
+                    restarts.Enqueue(g0);
+                    Warn("A captura foi interrompida pelo Windows — reabrindo…");
+                    await Task.Delay(300);
+                    continue;
+                }
                 var args = FfmpegArgs(s.Enc, monitor, fps, kbps);
                 LogLine("ffmpeg " + string.Join(' ', args));
                 var psi = new ProcessStartInfo(ffmpeg) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = false, CreateNoWindow = true };
                 foreach (var x in args) psi.ArgumentList.Add(x);
                 using var proc = Process.Start(psi) ?? throw new InvalidOperationException("O FFmpeg não abriu.");
+                try { proc.PriorityClass = ProcessPriorityClass.AboveNormal; } catch { }
                 var errTail = new Queue<string>();
                 var rawSize = new TaskCompletionSource<(int W, int H)>(TaskCreationOptions.RunContinuationsAsynchronously);
                 bool raw = s.Enc == "mf";
@@ -426,6 +467,131 @@ internal static class NativeShareProcess
         var mf = s.Mf;
         if (mf == null || s.Follower == null) return;
         ulong? target; lock (s.Gate) target = s.TargetBps;
-        s.Follower.OnFeedback(fb, target, s.Clock.Elapsed, mf.ForceKeyframe, b => { mf.SetBitrate(b); s.EncoderBitrate = b; });
+        var now = s.Clock.Elapsed;
+        s.Follower.OnFeedback(fb, target, now, mf.ForceKeyframe, b => { mf.SetBitrate(b); s.EncoderBitrate = b; });
+        // v6.48: imagem completa de segurança contada no relógio (o intervalo do codificador conta quadros, e com a tela parada
+        // ou o processador no limite saem menos quadros — chegou a passar de 20 s sem nenhuma)
+        TimeSpan lastKey; lock (s.Gate) lastKey = s.LastKeyAt;
+        if (now - lastKey > TimeSpan.FromSeconds(10) && now - s.LastSafetyKey > TimeSpan.FromSeconds(2))
+        {
+            s.LastSafetyKey = now; s.SafetyKeys++;
+            mf.ForceKeyframe();
+        }
+    }
+
+    /// <summary>
+    /// Etapa 2b (v6.48): tudo na placa de vídeo, sem FFmpeg. Uma thread (prioridade acima do normal) pega a imagem do monitor
+    /// no ritmo escolhido (fps), converte para NV12 na própria placa e entrega a textura ao codificador do Windows, que usa a
+    /// mesma placa. Sem cursor do mouse nesta etapa. Devolve quantos quadros saíram (0 = não funcionou / bloqueado).
+    /// Quando o Windows tira a captura (tela de administrador, mudança de resolução, jogo em tela cheia), sai e o laço de
+    /// fora reabre tudo (placa nova, codificador novo).
+    /// </summary>
+    static async Task<long> RunGpuEncoder(Session s, int monitor, CancellationToken stop, Action stats)
+    {
+        long framesBefore = Interlocked.Read(ref s.Frames);
+        var opened = new TaskCompletionSource<(int W, int H)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        MfH264Encoder? mf = null;
+        GpuCapture? cap = null;
+        using var quit = new ManualResetEventSlim();
+        using var reg = stop.Register(() => quit.Set());
+
+        var thread = new Thread(() =>
+        {
+            string? why = null;
+            try
+            {
+                cap = new GpuCapture(monitor);
+                LogLine($"Captura pela placa: {cap.AdapterName} (fabricante 0x{cap.VendorId:X4}), {cap.Width}×{cap.Height}");
+                int start = s.EncoderBitrate > 0 ? s.EncoderBitrate : s.Kbps * 1000;
+                mf = new MfH264Encoder(cap.Width, cap.Height, s.Fps, start, hardware: true, d3dDevice: cap.Device);
+                var err = mf.WaitReady(TimeSpan.FromSeconds(15));
+                if (err != null) { why = "Codificador do Windows (direto na placa): " + err; opened.TrySetResult((0, 0)); return; }
+                opened.TrySetResult((cap.Width, cap.Height));
+                if (!WaitPublished(s, mf, quit)) return;
+
+                var interval = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / s.Fps);
+                var due = s.Clock.Elapsed;
+                while (!quit.IsSet && ReferenceEquals(s.Mf, mf))
+                {
+                    var remain = due - s.Clock.Elapsed;
+                    if (remain > TimeSpan.Zero)
+                    {
+                        cap.Grab((int)Math.Ceiling(remain.TotalMilliseconds));   // espera imagem nova até a hora do próximo quadro
+                        if (s.Clock.Elapsed < due) continue;
+                    }
+                    else cap.Grab(0);
+                    due += interval;
+                    if (s.Clock.Elapsed - due > interval * 2) due = s.Clock.Elapsed + interval;   // atrasou: não manda rajada
+                    mf.EncodeTexture(cap.ConvertFrame(), s.Clock.Elapsed.Ticks);   // a referência da textura passa para o codificador
+                }
+            }
+            catch (Exception ex)
+            {
+                why = GpuCapture.IsAccessLost(ex) ? "O Windows tirou a captura (" + ex.Message + ")."
+                    : GpuCapture.IsAccessDenied(ex) ? "O Windows bloqueou a captura (" + ex.Message + ")."
+                    : "Captura pela placa: " + ex.Message;
+                opened.TrySetResult((0, 0));
+            }
+            finally { finished.TrySetResult(why); }
+        }) { IsBackground = true, Name = "tela-placa", Priority = ThreadPriority.AboveNormal };
+        thread.Start();
+
+        try
+        {
+            var (w, h) = await opened.Task;
+            if (w <= 0 || h <= 0) { var why = await finished.Task; if (why != null) LogLine(why); return 0; }
+            if (s.Width != 0 && (s.Width != w || s.Height != h)) LogLine($"A resolução mudou: {s.Width}×{s.Height} → {w}×{h}");
+            s.Width = w; s.Height = h;
+            var enc = mf!;
+            s.Follower ??= new EncoderFollower(s.Kbps * 1000, enc.AppliedBitrate);
+            s.EncoderBitrate = enc.AppliedBitrate;
+            LogLine($"Codificador do Windows (direto na placa): {enc.Encoder?.Name} ({(enc.Encoder?.Async == true ? "assíncrono" : "síncrono")})");
+            if (enc.RateInfo.Length > 0) LogLine("Taxa aceita pelo codificador: " + enc.RateInfo);
+            if (enc.SequenceHeader != null) s.ParamSets.Fix(new H264Stream.AccessUnit(enc.SequenceHeader, false));
+            enc.Output += (data, _) => OnEncoded(s, data);
+            enc.Failed += e => { Warn("O codificador do Windows parou: " + e); if (ReferenceEquals(s.Mf, enc)) s.Mf = null; quit.Set(); };
+            s.Mf = enc;
+            if (!s.Published)
+            {
+                State($"Publicando {w}×{h}…");
+                await s.Pub.PublishAsync(w, h, (ulong)s.Kbps * 1000, s.Fps);
+                s.Published = true;
+            }
+            enc.ForceKeyframe();   // quem já está assistindo precisa de uma imagem completa depois de reabrir
+            State($"Ao vivo: {w}×{h} {s.Fps} fps (direto na placa: {enc.Encoder?.Name})");
+
+            var startedAt = s.Clock.Elapsed;
+            while (!finished.Task.IsCompleted)
+            {
+                await Task.WhenAny(finished.Task, Task.Delay(500));
+                long n = Interlocked.Read(ref s.Frames) - framesBefore;
+                if (n == 0 && s.Clock.Elapsed - startedAt > TimeSpan.FromSeconds(6))
+                {
+                    LogLine("Direto na placa: nenhum quadro em 6 s.");
+                    break;
+                }
+                stats();
+            }
+            var reason = finished.Task.IsCompleted ? await finished.Task : null;
+            if (reason != null) LogLine(reason);
+        }
+        finally
+        {
+            quit.Set();
+            if (ReferenceEquals(s.Mf, mf)) s.Mf = null;
+            thread.Join(5000);
+            mf?.Dispose();      // antes da captura: o codificador usa a mesma placa
+            if (cap != null) LogLine($"Captura pela placa: {cap.NewFrames} imagens novas do monitor nesta abertura.");
+            cap?.Dispose();
+        }
+        return Interlocked.Read(ref s.Frames) - framesBefore;
+    }
+
+    /// <summary>A thread de captura espera o laço principal ligar o codificador e publicar antes de mandar quadros.</summary>
+    static bool WaitPublished(Session s, MfH264Encoder mf, ManualResetEventSlim quit)
+    {
+        while (!s.Published || !ReferenceEquals(s.Mf, mf)) { if (quit.Wait(20)) return false; }
+        return true;
     }
 }
