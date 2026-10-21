@@ -44,6 +44,7 @@ internal static class NativeShareProcess
     {
         new Encoder("mf-gpu", "Windows direto na placa — segue a rede (etapa 2b)", Array.Empty<string>()),
         new Encoder("mf", "Codificador do Windows com cópia — segue a rede (etapa 2)", Array.Empty<string>()),
+        new Encoder("mf-sw", "Sem placa de vídeo — Windows pelo processador (30 fps, até 720p)", Array.Empty<string>()),
         new Encoder("nvenc", "NVIDIA (NVENC) — direto na placa", new[]
         {
             "-c:v", "h264_nvenc", "-preset", "p4", "-tune", "ll", "-rc", "cbr", "-b:v", kbps + "k", "-maxrate", kbps + "k", "-bufsize", (kbps / 2) + "k",
@@ -62,7 +63,7 @@ internal static class NativeShareProcess
         }),
         new Encoder("x264", "Processador (x264) — só para comparar", new[]
         {
-            "-vf", "hwdownload,format=bgra,format=yuv420p",
+            "-vf", "hwdownload,format=bgra,scale=w='min(1280,iw)':h=-2:flags=bilinear,format=yuv420p",
             "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-b:v", kbps + "k", "-maxrate", kbps + "k", "-bufsize", (kbps / 2) + "k",
             "-bf", "0", "-g", gop.ToString(), "-profile:v", "high",
         }),
@@ -71,12 +72,14 @@ internal static class NativeShareProcess
     public static List<string> FfmpegArgs(string encoderId, int monitor, int fps, int kbps)
     {
         var input = new List<string> { "-hide_banner", "-nostdin", "-f", "lavfi", "-i", $"ddagrab=output_idx={Math.Max(0, monitor)}:framerate={fps}:draw_mouse=1" };
-        if (encoderId == "mf")
+        if (encoderId is "mf" or "mf-sw")
         {
-            // etapa 2: o FFmpeg só captura; sai a imagem crua NV12 (largura/altura pares) e o tamanho aparece no registro dele
+            // etapa 2: o FFmpeg só captura; sai a imagem crua NV12 (largura/altura pares) e o tamanho aparece no registro dele.
+            // v6.52 "mf-sw" (PC sem codificador na placa): reduz para no máximo 1280 de largura — o processador codifica menos
             var a = new List<string> { "-loglevel", "info", "-nostats" };
             a.AddRange(input);
-            a.AddRange(new[] { "-vf", "hwdownload,format=bgra,crop=trunc(iw/2)*2:trunc(ih/2)*2,format=nv12", "-f", "rawvideo", "-pix_fmt", "nv12", "pipe:1" });
+            string scale = encoderId == "mf-sw" ? "scale=w='min(1280,iw)':h=-2:flags=bilinear," : "";
+            a.AddRange(new[] { "-vf", "hwdownload,format=bgra," + scale + "crop=trunc(iw/2)*2:trunc(ih/2)*2,format=nv12", "-f", "rawvideo", "-pix_fmt", "nv12", "pipe:1" });
             return a;
         }
         int gop = Math.Max(10, fps);   // 1 s entre quadros-chave (quem entra vê a tela em até ~1 s)
@@ -98,7 +101,7 @@ internal static class NativeShareProcess
 
     static string Label(string enc) => enc switch
     {
-        "mf-gpu" => "Windows direto na placa", "mf" => "codificador do Windows", "nvenc" => "NVIDIA", "amf" => "AMD direto", "amf-copy" => "AMD com cópia", "x264" => "processador", _ => enc
+        "mf-gpu" => "Windows direto na placa", "mf" => "codificador do Windows", "mf-sw" => "Windows pelo processador", "nvenc" => "NVIDIA", "amf" => "AMD direto", "amf-copy" => "AMD com cópia", "x264" => "processador", _ => enc
     };
 
     /// <summary>Estado de uma transmissão (dividido entre a leitura do FFmpeg e a thread do codificador do Windows).</summary>
@@ -158,7 +161,7 @@ internal static class NativeShareProcess
                     t = "stats", width = Width, height = Height, fps = Math.Round(FramesWin / secs, 1), mbps = Math.Round(BytesWin * 8 / secs / 1e6, 2),
                     frames = Frames, rejected = Rejected, keys = Keys, keyReq = KeyReq,
                     targetMbps = TargetBps is ulong t ? Math.Round(t / 1e6, 2) : (double?)null, targetFps = TargetFps,
-                    encMbps = Mf != null ? Math.Round(EncoderBitrate / 1e6, 2) : (double?)null, dropped = Mf != null ? Mf.Dropped : (long?)null, safetyKeys = SafetyKeys,
+                    encMbps = Mf != null ? Math.Round(EncoderBitrate / 1e6, 2) : (double?)null, dropped = Mf != null ? Mf.Dropped : (long?)null, safetyKeys = SafetyKeys, keysSlowed = Follower?.KeysSlowed,
                     inFps = gpu ? Math.Round(subWin / secs, 1) : (double?)null,
                     convMs = gpu ? Math.Round(TimeSpan.FromTicks(convWin).TotalMilliseconds / Math.Max(1, subWin), 2) : (double?)null,
                     cpuFfmpeg = Math.Round(ffCpu, 1), cpuSelf = Math.Round(myCpu, 1), encoder = Enc
@@ -208,7 +211,15 @@ internal static class NativeShareProcess
         // v6.48: acima do normal — com o processador no limite (jogo pesado) a transmissão não pode ficar para trás
         try { me.PriorityClass = ProcessPriorityClass.AboveNormal; } catch { }
         TimeSpan myCpu0 = me.TotalProcessorTime;
-        var tried = new HashSet<string> { encoder };
+        // v6.52: PC sem codificador H.264 na placa (sem placa de vídeo, placa antiga, máquina virtual) → direto pelo processador
+        if (s.Enc is "mf-gpu" or "mf")
+        {
+            var hw = MfH264Encoder.HardwareNames();
+            LogLine("Codificadores da placa neste PC: " + (hw.Count > 0 ? string.Join(", ", hw) : "nenhum"));
+            if (hw.Count == 0) { Warn("Este PC não tem codificador de vídeo na placa — transmitindo pelo processador (30 fps, até 720p)."); s.Enc = "mf-sw"; }
+        }
+        if (s.Enc is "mf-sw" or "x264") UseCpuLimits(s);
+        var tried = new HashSet<string> { encoder, s.Enc };
         int zeroRuns = 0, exitCode = 0;
         var restarts = new Queue<TimeSpan>();
         string lastTail = "";
@@ -251,7 +262,7 @@ internal static class NativeShareProcess
                     await Task.Delay(300);
                     continue;
                 }
-                var args = FfmpegArgs(s.Enc, monitor, fps, kbps);
+                var args = FfmpegArgs(s.Enc, monitor, s.Fps, s.Kbps);
                 LogLine("ffmpeg " + string.Join(' ', args));
                 var psi = new ProcessStartInfo(ffmpeg) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = false, CreateNoWindow = true };
                 foreach (var x in args) psi.ArgumentList.Add(x);
@@ -259,7 +270,7 @@ internal static class NativeShareProcess
                 try { proc.PriorityClass = ProcessPriorityClass.AboveNormal; } catch { }
                 var errTail = new Queue<string>();
                 var rawSize = new TaskCompletionSource<(int W, int H)>(TaskCreationOptions.RunContinuationsAsynchronously);
-                bool raw = s.Enc == "mf";
+                bool raw = s.Enc is "mf" or "mf-sw";
                 _ = Task.Run(async () =>
                 {
                     var rx = new Regex(@"Video: rawvideo.*?(\d{2,5})x(\d{2,5})");
@@ -311,11 +322,13 @@ internal static class NativeShareProcess
                         exitCode = 3; break;
                     }
                     // codificador que não funcionou neste PC → o próximo (Windows → NVIDIA → AMD direto → AMD com cópia)
-                    var next = s.Enc switch { "mf" => "nvenc", "nvenc" => "amf", "amf" => "amf-copy", _ => null };
+                    // v6.52: por último, sem placa: o codificador do Windows pelo processador e depois o x264 do FFmpeg
+                    var next = s.Enc switch { "mf" => "nvenc", "nvenc" => "amf", "amf" => "amf-copy", "amf-copy" => "mf-sw", "mf-sw" => "x264", _ => null };
                     if (next != null && tried.Add(next))
                     {
                         Warn($"{Label(s.Enc)} não funcionou neste PC — tentando {Label(next)}.");
                         s.Enc = next;
+                        if (next is "mf-sw" or "x264") UseCpuLimits(s);
                         continue;
                     }
                     Send(new { t = "error", text = "O FFmpeg não entregou imagem.\n" + lastTail });
@@ -403,9 +416,9 @@ internal static class NativeShareProcess
         if (s.Mf != null && (s.Width != w || s.Height != h)) { s.Mf.Dispose(); s.Mf = null; LogLine($"A resolução mudou: {s.Width}×{s.Height} → {w}×{h}"); }
         if (s.Mf == null)
         {
-            State("Abrindo o codificador do Windows (placa de vídeo)…");
+            State(s.Enc == "mf-sw" ? "Abrindo o codificador do Windows (processador)…" : "Abrindo o codificador do Windows (placa de vídeo)…");
             int start = s.EncoderBitrate > 0 ? s.EncoderBitrate : s.Kbps * 1000;
-            var mf = new MfH264Encoder(w, h, s.Fps, start, hardware: true);
+            var mf = new MfH264Encoder(w, h, s.Fps, start, hardware: s.Enc != "mf-sw");
             var err = mf.WaitReady(TimeSpan.FromSeconds(15));
             if (err != null) { mf.Dispose(); LogLine("Codificador do Windows: " + err); return 0; }
             s.Mf = mf; s.EncoderBitrate = start;
@@ -629,6 +642,13 @@ internal static class NativeShareProcess
 
     [System.Runtime.InteropServices.DllImport("winmm.dll", EntryPoint = "timeBeginPeriod")] static extern uint TimeBeginPeriod(uint ms);
     [System.Runtime.InteropServices.DllImport("winmm.dll", EntryPoint = "timeEndPeriod")] static extern uint TimeEndPeriod(uint ms);
+
+    /// <summary>v6.52: pelo processador, no máximo 30 quadros/s e 4 Mbps (a imagem também é reduzida para até 1280 de largura).</summary>
+    static void UseCpuLimits(Session s)
+    {
+        s.Fps = Math.Min(s.Fps, 30); s.Kbps = Math.Min(s.Kbps, 4000);
+        LogLine($"Pelo processador: {s.Fps} quadros/s, até {s.Kbps / 1000} Mbps.");
+    }
 
     /// <summary>Reabre o Desktop Duplication (a cada 1 s enquanto o Windows bloquear, por até 1 minuto).</summary>
     static bool ReopenCapture(GpuCapture cap, ManualResetEventSlim quit)

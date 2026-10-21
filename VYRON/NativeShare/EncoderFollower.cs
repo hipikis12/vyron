@@ -21,11 +21,22 @@ internal sealed class EncoderFollower
     /// <summary>Taxa que o codificador está usando agora (bits/s).</summary>
     public int Bitrate { get; private set; }
     public long KeysForced { get; private set; }
+    /// <summary>Imagens completas que saíram no ritmo mais lento (enxurrada de pedidos).</summary>
+    public long KeysSlowed { get; private set; }
+    readonly Queue<TimeSpan> _forced = new();
 
     public void OnFeedback(NativeScreenPublisher.Feedback fb, ulong? latestTarget, TimeSpan now, Action forceKey, Action<int> setBitrate)
     {
         if (fb.KeyframeRequested) _deferred = true;
-        if (_deferred && now - _lastKey >= TimeSpan.FromMilliseconds(500)) { _deferred = false; _lastKey = now; KeysForced++; forceKey(); }
+        // v6.52: "enxurrada" de pedidos (rede ruim: quem assiste perde pacotes e pede de novo) → no máximo 1 a cada 1,5 s.
+        // Imagem completa é grande; mandar 2 por segundo com a rede ruim piora a perda e gera mais pedidos.
+        while (_forced.Count > 0 && now - _forced.Peek() > TimeSpan.FromSeconds(4)) _forced.Dequeue();
+        var min = _forced.Count >= 4 ? TimeSpan.FromMilliseconds(1500) : TimeSpan.FromMilliseconds(500);
+        if (_deferred && now - _lastKey >= min)
+        {
+            if (min.TotalMilliseconds > 500) KeysSlowed++;
+            _deferred = false; _lastKey = now; KeysForced++; _forced.Enqueue(now); forceKey();
+        }
         if (latestTarget is not ulong target) return;
         int want = (int)Math.Clamp((long)(target * 0.95), 300_000L, _maxBps);
         int cur = Bitrate;
