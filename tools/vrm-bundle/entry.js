@@ -1,4 +1,10 @@
 // v6.62 — o que o Estúdio usa do three.js e do three-vrm (o resto fica de fora do pacote).
-export { WebGLRenderer, Scene, PerspectiveCamera, DirectionalLight, AmbientLight, Group, Box3, Vector3, MathUtils, SRGBColorSpace } from "three";
+// v6.64 — e o que a cidade 3D usa (pedestres animados, luzes, partículas, placas).
+export {
+  WebGLRenderer, Scene, PerspectiveCamera, DirectionalLight, AmbientLight, HemisphereLight, Group, Object3D, Box3, Vector3, MathUtils,
+  SRGBColorSpace, Color, Fog, Mesh, PlaneGeometry, BoxGeometry, MeshBasicMaterial, MeshStandardMaterial, CanvasTexture, Sprite, SpriteMaterial,
+  Points, PointsMaterial, BufferGeometry, BufferAttribute, AdditiveBlending, DoubleSide, AnimationMixer, LoopOnce, LoopRepeat,
+} from "three";
 export { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+export { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 export { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
