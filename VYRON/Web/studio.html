@@ -94,6 +94,9 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 body.present #side,body.present #controls,body.present #hint{display:none}
 body.present #stage{padding:0} body.present #viewWrap{border-radius:0}
 #exitPresent{position:absolute;right:12px;bottom:12px;display:none}
+/* v6.61: em pé (9:16, TikTok) */
+body.vert #out,body.vert #ui{width:auto;height:100%;max-width:100%;aspect-ratio:9/16}
+#ttStatus.on{color:var(--green)} #ttStatus.bad{color:#f0b232}
 body.present #viewWrap:hover #exitPresent{display:block}
 </style>
 </head>
@@ -115,6 +118,7 @@ body.present #viewWrap:hover #exitPresent{display:block}
         <button data-scene="screen" title="Atalho: 2">Só a tela</button>
         <button data-scene="cam" title="Atalho: 3">Só a câmera</button>
         <button data-scene="parts" title="Atalho: 4 — junte pedaços de telas e janelas">Pedaços</button>
+        <button data-scene="video" title="Atalho: 5 — um vídeo do PC repetindo (ex.: caminhada pela cidade)">Vídeo de fundo</button>
       </div>
       <div class="seg" id="corners" title="Canto da câmera">
         <button data-corner="tl">↖</button><button data-corner="tr">↗</button><button data-corner="bl">↙</button><button data-corner="br">↘</button>
@@ -143,6 +147,51 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <div class="src" id="screenLabel">Nenhuma tela escolhida</div>
     <label class="l">Zoom que segue o mouse <span style="color:var(--muted)">(Ctrl+Shift+Z)</span></label>
     <select id="zoomSel"><option value="0">Desligado</option><option value="1.5">1,5×</option><option value="2">2×</option><option value="3">3×</option></select>
+
+    <h3>Formato</h3>
+    <div class="seg" id="formatSeg"><button data-f="h">▭ Deitado 16:9</button><button data-f="v">▯ Em pé 9:16 (TikTok)</button></div>
+    <div class="src wrap" id="formatHint"></div>
+
+    <h3>Vídeo de fundo <span style="text-transform:none;letter-spacing:0">(cena 5)</span></h3>
+    <div class="row"><button class="btn" id="bgPick" style="flex:1">🎬 Escolher vídeo do PC…</button><button class="btn sm" id="bgClear" title="Tirar o vídeo">✕</button></div>
+    <input type="file" id="bgFile" accept="video/mp4,video/webm,video/quicktime,video/x-matroska,.mp4,.m4v,.webm,.mov,.mkv" style="display:none">
+    <div class="src" id="bgLabel">Nenhum vídeo escolhido</div>
+    <label class="l">Encaixe</label>
+    <select id="bgFit"><option value="cover">Preencher a tela (corta as bordas)</option><option value="blur">Inteiro, com o fundo desfocado</option></select>
+    <label class="chk"><input type="checkbox" id="bgSound"> Som do vídeo na gravação e no ao vivo</label>
+    <input type="range" id="bgGain" min="0" max="200" value="60" title="Volume do som do vídeo">
+    <div class="src wrap">O vídeo repete sem parar. Grave você mesmo (celular em pé, andando devagar): vídeo baixado de outra pessoa pode derrubar a live por direito autoral.</div>
+
+    <h3>Chat do TikTok</h3>
+    <label class="l">Seu @ no TikTok</label>
+    <input type="text" id="ttUser" maxlength="40" placeholder="@seuperfil" autocomplete="off" spellcheck="false">
+    <div class="row" style="margin-top:8px"><button class="btn pri" id="ttConnect" style="flex:1">Ler o chat da live</button><button class="btn" id="ttWindow" title="Mostra a janela do chat (para entrar na conta do TikTok, se pedir)">Janela</button></div>
+    <div class="src wrap" id="ttStatus">Desligado. Entre ao vivo no TikTok e clique em "Ler o chat da live".</div>
+    <div class="src" id="ttCount"></div>
+    <label class="chk"><input type="checkbox" id="ttShowGifts"> Aviso de presente e de quem seguiu no vídeo</label>
+    <label class="chk"><input type="checkbox" id="ttShowChat"> Mostrar os comentários no vídeo</label>
+    <select id="ttChatPos"><option value="left">Comentários à esquerda, no meio</option><option value="top">Comentários em cima</option></select>
+    <div class="row" style="margin-top:8px"><button class="btn sm" id="ttSimChat">Simular comentário</button><button class="btn sm" id="ttSimGift">Simular presente</button><button class="btn sm" id="ttLog">Registro</button></div>
+    <div class="src wrap">O TikTok não tem um jeito oficial de ler o chat: o VYRON abre a página da sua live numa janela própria e lê de lá. Se o TikTok mudar a página, a leitura pode parar — a live continua normal.</div>
+
+    <h3>Voz que lê o chat</h3>
+    <label class="chk"><input type="checkbox" id="vOn"> Ler em voz alta (entra na gravação e no ao vivo)</label>
+    <label class="l">Voz</label>
+    <select id="vVoice"></select>
+    <div class="src wrap" id="vMsg"></div>
+    <label class="l">Velocidade</label><input type="range" id="vRate" min="-10" max="10" value="1">
+    <label class="l">Volume</label><input type="range" id="vGain" min="0" max="200" value="100">
+    <label class="chk"><input type="checkbox" id="vChat"> Comentários</label>
+    <label class="chk"><input type="checkbox" id="vName"> Falar o nome de quem comentou</label>
+    <label class="chk"><input type="checkbox" id="vGifts"> Presentes ("Fulano mandou Rosa. Valeu!")</label>
+    <label class="chk"><input type="checkbox" id="vFollows"> Quem começou a seguir</label>
+    <label class="l">Comentários lidos por minuto, no máximo</label>
+    <select id="vMax"><option value="4">4</option><option value="8">8</option><option value="15">15</option><option value="30">30</option></select>
+    <label class="chk"><input type="checkbox" id="vFilter"> Pular palavrões, ofensas e links</label>
+    <label class="l">Outras palavras para pular (separe com vírgula)</label>
+    <input type="text" id="vBlock" maxlength="1500" placeholder="ex.: nome de alguém, assunto chato">
+    <label class="chk"><input type="checkbox" id="vMonitor"> Ouvir a voz e o vídeo aqui também (use fone)</label>
+    <div class="row" style="margin-top:6px"><input type="text" id="vTestText" maxlength="140" placeholder="Olá! Eu sou o NPC da cidade." style="flex:1;width:auto"><button class="btn sm" id="vTest">Testar</button></div>
 
     <h3>Pedaços da tela</h3>
     <div id="caps"></div>
@@ -282,7 +331,7 @@ body.present #viewWrap:hover #exitPresent{display:block}
       <div class="row" style="margin-top:6px"><button class="btn sm" id="liveLog" title="O que o FFmpeg disse da última vez que o ao vivo caiu (sem as chaves)">Ver o registro do ao vivo</button></div>
       <button class="btn red wide" id="liveBtn" style="margin-top:10px">● Entrar ao vivo</button>
     </div>
-    <div class="keys">De qualquer programa: <b>Ctrl+Shift+R</b> grava/para • <b>Ctrl+Shift+P</b> pausa • <b>Ctrl+Shift+L</b> ao vivo • <b>Ctrl+Shift+1/2/3/4</b> trocam a cena • <b>Ctrl+Shift+Z</b> zoom • <b>Ctrl+Shift+D</b> desenhar na tela • <b>Ctrl+Shift+X</b> apaga o desenho • <b>Ctrl+Shift+M</b> marcador.</div>
+    <div class="keys">De qualquer programa: <b>Ctrl+Shift+R</b> grava/para • <b>Ctrl+Shift+P</b> pausa • <b>Ctrl+Shift+L</b> ao vivo • <b>Ctrl+Shift+1/2/3/4/5</b> trocam a cena • <b>Ctrl+Shift+Z</b> zoom • <b>Ctrl+Shift+D</b> desenhar na tela • <b>Ctrl+Shift+X</b> apaga o desenho • <b>Ctrl+Shift+M</b> marcador.</div>
   </div>
 </div>
 <div id="cropBox"><div class="cropIn">
@@ -298,7 +347,7 @@ const $ = id => document.getElementById(id);
 const post = m => { try { chrome.webview.postMessage(m); } catch (e) {} };
 const toast = (t, ms) => { const el = $("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = "none", ms || 4000); };
 const Q = { "720p30": { w: 1280, h: 720, fps: 30, kbps: 5000 }, "1080p30": { w: 1920, h: 1080, fps: 30, kbps: 8000 }, "1080p60": { w: 1920, h: 1080, fps: 60, kbps: 12000 } };
-let cfg = { shareMode: "video", inkColor: 0, inkSize: 1, inkKeep: false, countdown: 0, clock: { mode: "off", min: 5, label: "Começa em", corner: "tr" }, layers: [], layout: "side", zoom: 0, zoomLast: 2, camBg: "none", logoCorner: "tr", logoSize: 12, logoAlpha: 85, splitAudio: false, quality: "1080p30", scene: "both", cam: { x: 0.77, y: 0.68, w: 0.2 }, shape: "circle", mirror: true, border: true, camId: "", micId: "", micGain: 100, pcGain: 100, pcMode: "captured", noise: true, text: "", textOn: false };
+let cfg = { shareMode: "video", inkColor: 0, inkSize: 1, inkKeep: false, countdown: 0, clock: { mode: "off", min: 5, label: "Começa em", corner: "tr" }, layers: [], layout: "side", zoom: 0, zoomLast: 2, camBg: "none", logoCorner: "tr", logoSize: 12, logoAlpha: 85, splitAudio: false, quality: "1080p30", scene: "both", cam: { x: 0.77, y: 0.68, w: 0.2 }, shape: "circle", mirror: true, border: true, camId: "", micId: "", micGain: 100, pcGain: 100, pcMode: "captured", noise: true, text: "", textOn: false, vertical: false, bgFit: "cover", bgSound: true, bgGain: 60 };
 const st = { screen: null, cam: null, screenEl: null, camEl: null, screenTrack: null, camTrack: null, micStream: null, screenInfo: null, rec: null, recStart: 0, recPausedAt: 0, recPausedTotal: 0, recBytes: 0, chunkQ: Promise.resolve(), opened: null, drag: null, hover: false };
 const out = $("out"), ctx = out.getContext("2d", { alpha: false }), ui = $("ui"), uctx = ui.getContext("2d");
 const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#e5222e";
@@ -319,6 +368,7 @@ function applyCfgUi() {
   $("phoneQ").value = cfg.phoneQ === "1080" ? "1080" : "720";
   $("camBg").value = cfg.camBg || "none"; $("logoSize").value = cfg.logoSize; $("logoAlpha").value = cfg.logoAlpha; $("splitAudio").checked = !!cfg.splitAudio;
   document.querySelectorAll("#logoCorner button").forEach(b => b.classList.toggle("on", b.dataset.c === cfg.logoCorner));
+  ui61();
 }
 
 // ── quadros: tela e câmera ─────────────────────────────────
@@ -415,12 +465,13 @@ function draw() {
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
   const scr = img("screen"), cam = camImage();
   if (cfg.scene === "parts") drawParts(W, H);
+  else if (cfg.scene === "video") drawBg(W, H);   // v6.61
   else if (cfg.scene !== "cam") {
     if (scr) drawScreen(scr, W, H);
     else { ctx.fillStyle = "#16171b"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#6d6f78"; ctx.font = `600 ${H * 0.035}px Segoe UI`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("Escolha uma tela ou janela", W / 2, H / 2); }
   }
   if (cam && cfg.scene === "cam") drawCover(ctx, cam, { x: 0, y: 0, w: W, h: H }, camMirror());
-  else if (cam && (cfg.scene === "both" || cfg.scene === "parts")) {
+  else if (cam && camPip()) {
     const r = camRect(W, H);
     ctx.save(); shapePath(ctx, r); ctx.clip(); drawCover(ctx, cam, r, camMirror()); ctx.restore();
     if (cfg.border) { ctx.save(); shapePath(ctx, r); ctx.lineWidth = Math.max(3, W * 0.003); ctx.strokeStyle = accent; ctx.stroke(); ctx.restore(); }
@@ -439,6 +490,7 @@ function draw() {
     ctx.fillStyle = "#fff"; ctx.fillText(cfg.text, bx + pad + fs * 0.25, by + bh / 2);
   }
   drawClock(W, H);   // v6.32
+  drawOverlays61(W, H);   // v6.61: aviso de presente e comentários
   // saída para a gravação
   if (genWriter && genWriter.desiredSize > 0) {
     try { genWriter.write(new VideoFrame(out, { timestamp: Math.round(performance.now() * 1000) })).catch(() => {}); } catch (e) {}
@@ -448,7 +500,7 @@ function draw() {
 /** O que dá para arrastar na prévia (o de cima primeiro): a câmera e, na cena "Pedaços", cada pedaço. */
 function items(W, H) {
   const list = [];
-  if (img("cam") && (cfg.scene === "both" || cfg.scene === "parts")) list.push({ kind: "cam", r: camRect(W, H) });
+  if (img("cam") && camPip()) list.push({ kind: "cam", r: camRect(W, H) });
   if (cfg.scene === "parts") for (let i = cfg.layers.length - 1; i >= 0; i--) list.push({ kind: "layer", L: cfg.layers[i], r: layerRect(cfg.layers[i], W, H) });
   return list;
 }
@@ -468,7 +520,7 @@ function drawUi() {
   const show = st.drag ? st.drag.it : st.hoverIt;
   const marks = [];
   if (cfg.scene === "parts" && st.sel && cfg.layers.includes(st.sel)) marks.push({ kind: "layer", L: st.sel, dim: true });
-  if (show && (show.kind === "cam" ? (img("cam") && (cfg.scene === "both" || cfg.scene === "parts")) : cfg.scene === "parts")) marks.push(show);
+  if (show && (show.kind === "cam" ? (img("cam") && camPip()) : cfg.scene === "parts")) marks.push(show);
   for (const it of marks) {
     const r = it.kind === "cam" ? camRect(W, H) : layerRect(it.L, W, H);
     uctx.save(); uctx.setLineDash([12, 8]); uctx.lineWidth = 3; uctx.strokeStyle = it.dim ? "rgba(255,255,255,.45)" : "rgba(255,255,255,.9)"; uctx.strokeRect(r.x - 4, r.y - 4, r.w + 8, r.h + 8); uctx.restore();
@@ -489,7 +541,9 @@ tick.onmessage = draw;
 let genTrack = null, genWriter = null;
 function setupOutput() {
   const q = Q[cfg.quality] || Q["1080p30"];
-  if (out.width !== q.w) { out.width = ui.width = q.w; out.height = ui.height = q.h; }
+  const sz = canvasSize();   // v6.61: em pé troca largura e altura
+  if (out.width !== sz.w || out.height !== sz.h) { out.width = ui.width = sz.w; out.height = ui.height = sz.h; }
+  document.body.classList.toggle("vert", !!cfg.vertical);
   tick.postMessage(Math.round(1000 / q.fps));
   if (!genTrack) {
     if ("MediaStreamTrackGenerator" in window) { genTrack = new MediaStreamTrackGenerator({ kind: "video" }); genWriter = genTrack.writable.getWriter(); }
@@ -534,7 +588,7 @@ document.querySelectorAll("#corners button").forEach(b => b.onclick = () => {
   const r = camRect(out.width, out.height), m = 0.03, W = out.width, H = out.height;
   const c = b.dataset.corner;
   cfg.cam.x = c.endsWith("l") ? m : 1 - m - r.w / W;
-  cfg.cam.y = c.startsWith("t") ? m * 16 / 9 : 1 - m * 16 / 9 - r.h / H;
+  cfg.cam.y = c.startsWith("t") ? m * W / H : 1 - m * W / H - r.h / H;
   applyCfgUi(); save();
 });
 document.querySelectorAll("#sizes button").forEach(b => b.onclick = () => {
@@ -701,12 +755,12 @@ function b64(blob) { return new Promise((res, rej) => { const r = new FileReader
 
 function startRec() {   // v6.32: com a contagem antes
   if (st.rec) return;
-  if (!st.cd && !img("screen") && !img("cam")) { toast("Escolha uma tela, uma janela ou uma câmera antes de gravar."); return; }
+  if (!st.cd && !hasSource()) { toast("Escolha uma tela, uma janela, uma câmera ou um vídeo de fundo antes de gravar."); return; }
   withCountdown("rec", startRecNow);
 }
 async function startRecNow() {
   if (st.rec) return;
-  if (!img("screen") && !img("cam")) { toast("Escolha uma tela, uma janela ou uma câmera antes de gravar."); return; }
+  if (!hasSource()) { toast("Escolha uma tela, uma janela, uma câmera ou um vídeo de fundo antes de gravar."); return; }
   await ensureAudio();
   setupOutput();
   const mime = pickMime();
@@ -776,7 +830,7 @@ $("exitPresent").onclick = () => present(false);
 window.addEventListener("keydown", e => {
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
   if (e.key === "Escape") present(false);
-  else if (e.key === "1") setScene("both"); else if (e.key === "2") setScene("screen"); else if (e.key === "3") setScene("cam"); else if (e.key === "4") setScene("parts");
+  else if (e.key === "1") setScene("both"); else if (e.key === "2") setScene("screen"); else if (e.key === "3") setScene("cam"); else if (e.key === "4") setScene("parts"); else if (e.key === "5") setScene("video");
 });
 
 
@@ -949,7 +1003,7 @@ $("addPart").onclick = () => openCrop(null);
 function arrange(kind) {
   cfg.layout = kind;
   const n = cfg.layers.length; if (!n) return;
-  const W = out.width, H = out.height, m = 0.03, my = m * 16 / 9;
+  const W = out.width, H = out.height, m = 0.03, my = m * W / H;
   const boxes = [];
   if (kind === "big" && n > 1) {
     boxes.push({ x: m, y: my, w: 0.66 - m * 1.5, h: 1 - 2 * my });
@@ -1239,7 +1293,7 @@ function renderShareMode() {
 document.querySelectorAll("#shareMode button").forEach(b => b.onclick = () => { cfg.shareMode = b.dataset.m; save(); renderShareMode(); });
 async function shareRoom(mode) {
   mode = mode || cfg.shareMode || "video";
-  if (!img("screen") && !img("cam")) { toast("Escolha uma tela, uma janela ou uma câmera antes de transmitir."); return; }
+  if (!hasSource()) { toast("Escolha uma tela, uma janela, uma câmera ou um vídeo de fundo antes de transmitir."); return; }
   if (mode === "video") {
     if (!openOut()) return;
     await new Promise(r => setTimeout(r, 400));   // a janela de saída aparecer antes de a sala capturar
@@ -1333,14 +1387,14 @@ function startLive() {   // v6.32: com a contagem antes
   if (live || liveWantStart) return;
   if (!st.cd) {
     if (!dests.some(d => d.enabled)) { toast("Marque pelo menos um destino (e coloque a chave de transmissão)."); return; }
-    if (!img("screen") && !img("cam")) { toast("Escolha uma tela, uma janela ou uma câmera antes de entrar ao vivo."); return; }
+    if (!hasSource()) { toast("Escolha uma tela, uma janela, uma câmera ou um vídeo de fundo antes de entrar ao vivo."); return; }
   }
   withCountdown("live", startLiveNow);
 }
 async function startLiveNow() {
   if (live || liveWantStart) return;
   if (!dests.some(d => d.enabled)) { toast("Marque pelo menos um destino (e coloque a chave de transmissão)."); return; }
-  if (!img("screen") && !img("cam")) { toast("Escolha uma tela, uma janela ou uma câmera antes de entrar ao vivo."); return; }
+  if (!hasSource()) { toast("Escolha uma tela, uma janela, uma câmera ou um vídeo de fundo antes de entrar ao vivo."); return; }
   const mime = pickLiveMime(); if (!mime) { toast("Este computador não consegue gerar o vídeo do ao vivo aqui."); return; }
   await ensureAudio(); setupOutput();
   liveWantStart = true;
@@ -1415,9 +1469,384 @@ function onLiveMessage(m) {
   }
   return false;
 }
+// ── v6.61: em pé (TikTok), vídeo de fundo, chat do TikTok e voz que lê o chat ──
+const DEF61 = {
+  tt: { user: "", showChat: false, chatPos: "left", showGifts: true },
+  voice: { on: false, name: "", rate: 1, gain: 100, chat: true, gifts: true, follows: false, sayName: true, max: 8, filter: true, block: "", monitor: false },
+};
+function clampN(v, a, b, d) { v = +v; return Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : d; }
+function fix61() {
+  cfg.vertical = !!cfg.vertical;
+  cfg.bgFit = cfg.bgFit === "blur" ? "blur" : "cover";
+  cfg.bgSound = cfg.bgSound !== false; cfg.bgGain = clampN(cfg.bgGain, 0, 200, 60);
+  cfg.tt = Object.assign({}, DEF61.tt, cfg.tt && typeof cfg.tt === "object" ? cfg.tt : {});
+  cfg.voice = Object.assign({}, DEF61.voice, cfg.voice && typeof cfg.voice === "object" ? cfg.voice : {});
+  cfg.tt.user = String(cfg.tt.user || "").slice(0, 40);
+  cfg.tt.chatPos = cfg.tt.chatPos === "top" ? "top" : "left";
+  cfg.voice.max = [4, 8, 15, 30].includes(+cfg.voice.max) ? +cfg.voice.max : 8;
+  cfg.voice.rate = clampN(cfg.voice.rate, -10, 10, 1); cfg.voice.gain = clampN(cfg.voice.gain, 0, 200, 100);
+  cfg.voice.block = String(cfg.voice.block || "").slice(0, 1500); cfg.voice.name = String(cfg.voice.name || "").slice(0, 200);
+}
+fix61();
+function canvasSize() { const q = Q[cfg.quality] || Q["1080p30"]; return cfg.vertical ? { w: q.h, h: q.w } : { w: q.w, h: q.h }; }
+function camPip() { return cfg.scene === "both" || cfg.scene === "parts" || cfg.scene === "video"; }
+function hasSource() { return !!(img("screen") || img("cam") || (cfg.scene === "video" && bgReady())); }
+function busy61() { return !!(st.rec || live || liveWantStart); }
+function ui61() {
+  document.querySelectorAll("#formatSeg button").forEach(b => b.classList.toggle("on", (b.dataset.f === "v") === !!cfg.vertical));
+  const sz = canvasSize();
+  $("formatHint").textContent = cfg.vertical
+    ? `Em pé ${sz.w}×${sz.h}, o formato da live do TikTok. Deixe livre o alto (nome e quem assiste) e a parte de baixo (o chat e os presentes que o próprio TikTok mostra).`
+    : `Deitado ${sz.w}×${sz.h} (YouTube, Twitch, sala do VYRON).`;
+  $("bgFit").value = cfg.bgFit; $("bgSound").checked = cfg.bgSound; $("bgGain").value = cfg.bgGain;
+  if (document.activeElement !== $("ttUser")) $("ttUser").value = cfg.tt.user;
+  $("ttShowChat").checked = cfg.tt.showChat; $("ttShowGifts").checked = cfg.tt.showGifts; $("ttChatPos").value = cfg.tt.chatPos;
+  $("ttChatPos").style.display = cfg.tt.showChat ? "" : "none";
+  const v = cfg.voice;
+  $("vOn").checked = v.on; $("vRate").value = v.rate; $("vGain").value = v.gain; $("vChat").checked = v.chat; $("vName").checked = v.sayName;
+  $("vGifts").checked = v.gifts; $("vFollows").checked = v.follows; $("vMax").value = String(v.max); $("vFilter").checked = v.filter;
+  if (document.activeElement !== $("vBlock")) $("vBlock").value = v.block;
+  $("vMonitor").checked = v.monitor;
+  ["vVoice", "vRate", "vGain", "vChat", "vName", "vGifts", "vFollows", "vMax"].forEach(id => $(id).disabled = !v.on);
+  gains61();
+}
+document.querySelectorAll("#formatSeg button").forEach(b => b.onclick = () => {
+  const v = b.dataset.f === "v";
+  if (v === !!cfg.vertical) return;
+  if (busy61()) { toast("Pare a gravação e o ao vivo para trocar o formato."); return; }
+  cfg.vertical = v; save(); setupOutput(); applyCfgUi();
+});
+
+// vídeo de fundo: o arquivo do PC (o VYRON entrega só para leitura) toca repetindo; o som vai só para a mistura
+const bgv = document.createElement("video");
+bgv.loop = true; bgv.playsInline = true; bgv.preload = "auto"; bgv.muted = true;
+let bgUrl = "", bgName = "", bgSrcN = null, bgGainN = null, bgUseInput = false;
+let ttsGainN = null, monGainN = null;
+function bgReady() { return !!bgUrl && bgv.readyState >= 2 && bgv.videoWidth > 0; }
+async function nodes61() {
+  await ensureAudio();
+  if (!monGainN) { monGainN = ac.createGain(); monGainN.connect(ac.destination); }
+  if (!ttsGainN) { ttsGainN = ac.createGain(); ttsGainN.connect(dest); ttsGainN.connect(pcDest); ttsGainN.connect(monGainN); }
+  if (!bgSrcN) {
+    try {
+      bgSrcN = ac.createMediaElementSource(bgv); bgGainN = ac.createGain();
+      bgSrcN.connect(bgGainN); bgGainN.connect(dest); bgGainN.connect(pcDest); bgGainN.connect(monGainN);
+    } catch (e) { bgSrcN = null; }
+  }
+  if (bgSrcN) bgv.muted = false;   // agora o som do vídeo sai pela mistura (não direto nos alto-falantes)
+  gains61();
+}
+function gains61() {
+  if (bgGainN) bgGainN.gain.value = cfg.bgSound && cfg.scene === "video" ? cfg.bgGain / 100 : 0;
+  if (ttsGainN) ttsGainN.gain.value = cfg.voice.gain / 100;
+  if (monGainN) monGainN.gain.value = cfg.voice.monitor ? 1 : 0;
+}
+async function setBgFile(file, name, picked) {
+  if (bgUrl) { try { URL.revokeObjectURL(bgUrl); } catch (e) {} }
+  bgUrl = URL.createObjectURL(file); bgName = String(name || file.name || "vídeo").slice(0, 120);
+  bgv.src = bgUrl;
+  $("bgLabel").textContent = "Vídeo: " + bgName;
+  await nodes61();
+  if (picked && cfg.scene !== "video") setScene("video");
+  bgSync();
+}
+function bgSync() {
+  if (!bgUrl) return;
+  const want = cfg.scene === "video";
+  if (want && bgv.paused) bgv.play().catch(() => {});
+  else if (!want && !bgv.paused) bgv.pause();   // fora da cena, não gasta o PC
+  gains61();
+}
+setInterval(bgSync, 1000);
+bgv.onerror = () => {
+  if (!bgUrl) return;
+  $("bgLabel").textContent = "Não abriu: " + bgName;
+  toast("Este vídeo não abriu aqui. Se foi gravado no iPhone, grave em \"Mais compatível\" (Ajustes › Câmera › Formatos) ou converta para MP4 (H.264).", 9000);
+};
+const bgBlurCv = document.createElement("canvas");
+function drawBg(W, H) {
+  if (!bgReady()) {
+    ctx.fillStyle = "#16171b"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#6d6f78"; ctx.font = `600 ${Math.min(W, H) * 0.045}px Segoe UI`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(bgUrl ? "Abrindo o vídeo…" : "Escolha o vídeo de fundo", W / 2, H / 2); return;
+  }
+  const im = { src: bgv, w: bgv.videoWidth, h: bgv.videoHeight };
+  if (cfg.bgFit === "blur") {
+    // fundo: o mesmo vídeo bem pequeno e esticado (desfoca quase sem custo); por cima, o vídeo inteiro
+    const bw = 48, bh = Math.max(1, Math.round(48 * H / W));
+    if (bgBlurCv.width !== bw || bgBlurCv.height !== bh) { bgBlurCv.width = bw; bgBlurCv.height = bh; }
+    const bc = bgBlurCv.getContext("2d"); drawCover(bc, im, { x: 0, y: 0, w: bw, h: bh }, false);
+    ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high"; ctx.drawImage(bgBlurCv, 0, 0, W, H);
+    ctx.fillStyle = "rgba(0,0,0,.25)"; ctx.fillRect(0, 0, W, H); ctx.restore();
+    const k = Math.min(W / im.w, H / im.h), w = im.w * k, h = im.h * k;
+    ctx.drawImage(bgv, (W - w) / 2, (H - h) / 2, w, h);
+  } else drawCover(ctx, im, { x: 0, y: 0, w: W, h: H }, false);
+}
+$("bgPick").onclick = () => { if (bgUseInput) $("bgFile").click(); else post({ type: "bgPick" }); };
+$("bgFile").onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) setBgFile(f, f.name, true); };
+$("bgClear").onclick = () => {
+  if (bgUrl) { try { URL.revokeObjectURL(bgUrl); } catch (e) {} }
+  bgUrl = ""; bgName = ""; bgv.removeAttribute("src"); try { bgv.load(); } catch (e) {}
+  $("bgLabel").textContent = "Nenhum vídeo escolhido"; post({ type: "bgClear" });
+};
+$("bgFit").onchange = e => { cfg.bgFit = e.target.value === "blur" ? "blur" : "cover"; save(); };
+$("bgSound").onchange = e => { cfg.bgSound = e.target.checked; save(); gains61(); };
+$("bgGain").oninput = e => { cfg.bgGain = +e.target.value; save(); gains61(); };
+
+// ── filtro (palavrões, ofensas, links) ──
+const BAD_WORDS = new Set(("porra caralho caralha krl crl puta puto putas putos putaria merda bosta foda fodase fuder foder fodido fodida fdp pqp vsf tnc tmnc vtnc " +
+  "buceta boceta bct xoxota xota piroca cu cuzao cuzona arrombado arrombada viado viadinho bicha bichona sapatao traveco vagabunda vagabundo vadia " +
+  "prostituta corno corna otario otaria babaca idiota imbecil retardado retardada mongol desgraca desgracado desgracada crioulo estupro estuprar estuprador " +
+  "pinto rola xereca punheta siririca gozar gozei porno nudes pelada pelado").split(" "));
+const BAD_JOIN = ["caralh", "bucet", "arromb", "filhodaput", "filhadaput", "tomarnocu", "tomanocu", "vaisefud", "vaisefod", "punhet"];
+const BAD_PHRASES = [" se mata ", " vai se matar ", " vai morrer ", " te mato ", " filho da puta ", " filha da puta "];
+const LINK_RE = /(https?:\/\/|www\.|\b[a-z0-9-]{2,}\.(com|net|org|br|me|ly|gg|io|tv|xyz|app|link|site|shop|store|online|click)\b)/i;
+function fold(t) { return String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, ""); }
+function tokens(t) {
+  return fold(t).replace(/[0134@$5!7]/g, c => ({ "0": "o", "1": "i", "3": "e", "4": "a", "@": "a", "$": "s", "5": "s", "!": "i", "7": "t" }[c]))
+    .replace(/([a-z])\1{2,}/g, "$1$1").split(/[^a-z]+/).filter(Boolean);
+}
+function userBlocks() { return cfg.voice.block.split(",").map(x => tokens(x).join(" ")).filter(x => x.length >= 2); }
+function isBlocked(t) {
+  const w0 = tokens(t), w = [];
+  // letras soltas juntas ("f d p" → "fdp")
+  for (let i = 0; i < w0.length; i++) {
+    if (w0[i].length === 1 && w0[i + 1] && w0[i + 1].length === 1) { let j = i, s = ""; while (j < w0.length && w0[j].length === 1) s += w0[j++]; w.push(s); i = j - 1; }
+    else w.push(w0[i]);
+  }
+  const line = " " + w.join(" ") + " ";
+  if (userBlocks().some(b => line.includes(" " + b + " "))) return true;
+  if (!cfg.voice.filter) return false;
+  if (LINK_RE.test(t)) return true;
+  if (w.some(x => BAD_WORDS.has(x) || BAD_WORDS.has(x.replace(/([a-z])\1+/g, "$1")))) return true;
+  const joined = w.join("");
+  if (BAD_JOIN.some(b => joined.includes(b))) return true;
+  return BAD_PHRASES.some(p => line.includes(p));
+}
+const EMOJI_RE = /[\p{Extended_Pictographic}\p{Emoji_Modifier}‍️⃣]/gu;
+function cleanName(n) {
+  let t = String(n || "").replace(EMOJI_RE, " ").replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/[_.]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 24);
+  if (!/[\p{L}\p{N}]/u.test(t) || (cfg.voice.filter && isBlocked(t))) t = "alguém";
+  return t;
+}
+/** O que a voz fala: sem emoji, sem "kkkkkkkk" comprido, até 140 letras. */
+function speechText(t) {
+  let s = String(t || "").replace(EMOJI_RE, " ").replace(/[\u0000-\u001f]/g, " ").replace(/(.)\1{3,}/gu, "$1$1$1").replace(/\s+/g, " ").trim();
+  if (!/[\p{L}\p{N}]/u.test(s)) return "";
+  if (s.length > 140) { s = s.slice(0, 140); const i = s.lastIndexOf(" "); if (i > 80) s = s.slice(0, i); }
+  return s;
+}
+
+// ── voz: a página escolhe o que falar; o VYRON gera o áudio com a voz do Windows; toca aqui, dentro da mistura ──
+const voice = { q: [], busy: false, times: [], seq: 0, wait: null, src: null, list: [] };
+function say(text, prio) {
+  text = String(text || "").trim(); if (!text) return false;
+  const now = performance.now();
+  voice.times = voice.times.filter(t => now - t < 60000);
+  if (!prio && voice.times.length >= cfg.voice.max) return false;   // chat rápido demais: pula
+  if (voice.q.length >= 4) {
+    if (!prio) return false;
+    const i = voice.q.findIndex(x => !x.prio); if (i < 0) return false; voice.q.splice(i, 1);
+  }
+  if (!prio) voice.times.push(now);
+  const item = { text, prio: !!prio };
+  if (prio) { const i = voice.q.findIndex(x => !x.prio); if (i < 0) voice.q.push(item); else voice.q.splice(i, 0, item); }
+  else voice.q.push(item);
+  sayNext();
+  return true;
+}
+function sayNext() {
+  if (voice.busy || !voice.q.length) return;
+  const it = voice.q.shift(), id = ++voice.seq;
+  voice.busy = true;
+  voice.wait = { id, t: setTimeout(() => { if (voice.wait && voice.wait.id === id) { voice.wait = null; voice.busy = false; sayNext(); } }, 10000) };
+  post({ type: "tts", id, text: it.text, voice: cfg.voice.name, rate: cfg.voice.rate });
+}
+async function onTtsAudio(m) {
+  if (!voice.wait || voice.wait.id !== m.id) return;
+  clearTimeout(voice.wait.t); voice.wait = null;
+  let finished = false;
+  const done = () => { if (finished) return; finished = true; voice.busy = false; voice.src = null; sayNext(); };
+  if (!m.wav) { done(); return; }
+  try {
+    await nodes61();
+    const bin = atob(m.wav), buf = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+    const ab = await ac.decodeAudioData(buf.buffer);
+    const s = ac.createBufferSource(); s.buffer = ab; s.connect(ttsGainN);
+    s.onended = done; voice.src = s; s.start();
+    setTimeout(done, ab.duration * 1000 + 1500);   // garantia: se o "acabou" não vier
+  } catch (e) { done(); }
+}
+function voicesUi(items) {
+  voice.list = Array.isArray(items) ? items.filter(v => v && v.name) : [];
+  const sel = $("vVoice");
+  sel.innerHTML = voice.list.map(v => '<option value="' + escP(v.name) + '">' + escP(v.name.replace(/^Microsoft /, "") + (v.lang ? " (" + v.lang + ")" : "")) + "</option>").join("");
+  if (!voice.list.some(v => v.name === cfg.voice.name)) { const pt = voice.list.find(v => /^pt/i.test(v.lang || "")) || voice.list[0]; cfg.voice.name = pt ? pt.name : ""; }
+  sel.value = cfg.voice.name;
+  $("vMsg").textContent = !voice.list.length ? "Nenhuma voz encontrada neste Windows."
+    : !voice.list.some(v => /^pt/i.test(v.lang || "")) ? "Nenhuma voz em português instalada. No Windows: Configurações › Hora e idioma › Fala › Adicionar vozes (Português do Brasil)." : "";
+}
+$("vVoice").onchange = e => { cfg.voice.name = e.target.value; save(); };
+$("vOn").onchange = e => { cfg.voice.on = e.target.checked; save(); applyCfgUi(); if (cfg.voice.on) nodes61(); };
+$("vRate").oninput = e => { cfg.voice.rate = +e.target.value; save(); };
+$("vGain").oninput = e => { cfg.voice.gain = +e.target.value; save(); gains61(); };
+$("vChat").onchange = e => { cfg.voice.chat = e.target.checked; save(); };
+$("vName").onchange = e => { cfg.voice.sayName = e.target.checked; save(); };
+$("vGifts").onchange = e => { cfg.voice.gifts = e.target.checked; save(); };
+$("vFollows").onchange = e => { cfg.voice.follows = e.target.checked; save(); };
+$("vMax").onchange = e => { cfg.voice.max = +e.target.value; save(); };
+$("vFilter").onchange = e => { cfg.voice.filter = e.target.checked; save(); };
+$("vBlock").oninput = e => { cfg.voice.block = e.target.value.slice(0, 1500); save(); };
+$("vMonitor").onchange = e => { cfg.voice.monitor = e.target.checked; save(); gains61(); };
+$("vTest").onclick = () => { const t = speechText($("vTestText").value) || "Olá! Eu sou o NPC da cidade."; nodes61(); say(t, true); };
+
+// ── chat do TikTok (a janela "Chat do TikTok" lê e o VYRON passa para cá) ──
+const tt = { on: false, mode: "", n: { chat: 0, gift: 0, follow: 0 } };
+const ov = { chat: [], gifts: [], cur: null };
+function ttUi() {
+  $("ttConnect").textContent = tt.on ? "Parar de ler o chat" : "Ler o chat da live";
+  $("ttConnect").className = "btn " + (tt.on ? "" : "pri");
+  $("ttWindow").disabled = !tt.on;
+  const s = $("ttStatus"); s.classList.toggle("on", tt.mode === "eventos" || tt.mode === "pagina"); s.classList.toggle("bad", tt.mode === "login" || tt.mode === "erro");
+  const n = tt.n;
+  $("ttCount").textContent = n.chat || n.gift || n.follow ? `Lidos: ${n.chat} comentário${n.chat === 1 ? "" : "s"} • ${n.gift} presente${n.gift === 1 ? "" : "s"} • ${n.follow} seguidor${n.follow === 1 ? "" : "es"}` : "";
+}
+$("ttConnect").onclick = () => {
+  if (tt.on) { post({ type: "ttDisconnect" }); return; }
+  const u = $("ttUser").value.trim();
+  if (!u) { toast("Escreva o seu @ do TikTok."); $("ttUser").focus(); return; }
+  cfg.tt.user = u.slice(0, 40); save();
+  tt.on = true; tt.mode = "abrindo"; $("ttStatus").textContent = "Abrindo a página da sua live…"; ttUi();
+  post({ type: "ttConnect", user: cfg.tt.user });
+};
+$("ttUser").onchange = e => { cfg.tt.user = e.target.value.trim().slice(0, 40); save(); };
+$("ttWindow").onclick = () => post({ type: "ttWindow" });
+$("ttLog").onclick = () => post({ type: "ttLog" });
+$("ttShowChat").onchange = e => { cfg.tt.showChat = e.target.checked; save(); applyCfgUi(); };
+$("ttShowGifts").onchange = e => { cfg.tt.showGifts = e.target.checked; save(); };
+$("ttChatPos").onchange = e => { cfg.tt.chatPos = e.target.value === "top" ? "top" : "left"; save(); };
+$("ttSimChat").onclick = () => { nodes61(); onTT({ kind: "chat", name: "visitante_teste", text: "Oi NPC! Dá um tchau 👋" }); };
+$("ttSimGift").onclick = () => { nodes61(); onTT({ kind: "gift", name: "Fã de Teste", gift: "Rosa", count: 5 }); };
+function onTT(ev) {
+  if (!ev || typeof ev !== "object") return;
+  const name = cleanName(ev.name || ev.handle);
+  if (ev.kind === "chat") {
+    const text = String(ev.text || "").slice(0, 300);
+    if (!text) return;
+    tt.n.chat++;
+    const blocked = isBlocked(text);
+    if (!blocked && cfg.tt.showChat) { ov.chat.push({ name, text: text.replace(/[\u0000-\u001f]/g, " ").slice(0, 150), t: performance.now() }); if (ov.chat.length > 8) ov.chat.shift(); }
+    if (!blocked && cfg.voice.on && cfg.voice.chat) { const t = speechText(text); if (t) say((cfg.voice.sayName ? name + " disse: " : "") + t, false); }
+  } else if (ev.kind === "gift") {
+    tt.n.gift++;
+    let gift = speechText(ev.gift).slice(0, 30); if (!gift || isBlocked(gift)) gift = "um presente";
+    const n = Math.max(1, Math.min(100000, ev.count | 0));
+    if (cfg.tt.showGifts) { if (ov.gifts.length >= 12) ov.gifts.shift(); ov.gifts.push({ kind: "gift", name, gift, n }); }
+    if (cfg.voice.on && cfg.voice.gifts) say(name + " mandou " + gift + (n > 1 ? ", " + n + " vezes" : "") + ". Valeu!", true);
+  } else if (ev.kind === "follow") {
+    tt.n.follow++;
+    if (cfg.tt.showGifts) { if (ov.gifts.length >= 12) ov.gifts.shift(); ov.gifts.push({ kind: "follow", name }); }
+    if (cfg.voice.on && cfg.voice.follows) say("Valeu por seguir, " + name + "!", true);
+  }
+  ttUi();
+}
+
+// ── desenhado no vídeo: aviso (um de cada vez) e os últimos comentários ──
+function fitText(c, t, maxW) {
+  if (c.measureText(t).width <= maxW) return t;
+  while (t.length > 1 && c.measureText(t + "…").width > maxW) t = t.slice(0, -1);
+  return t + "…";
+}
+function wrap2(c, t, firstW, maxW) {
+  const words = t.split(" "), lines = [];
+  let cur = "", lim = firstW;
+  for (const w of words) {
+    const next = cur ? cur + " " + w : w;
+    if (c.measureText(next).width <= lim || !cur) { cur = next; continue; }
+    lines.push(cur); cur = w; lim = maxW;
+    if (lines.length === 2) break;
+  }
+  if (lines.length < 2 && cur) lines.push(cur);
+  if (lines.length === 2 && words.join(" ").length > lines.join(" ").length) lines[1] = fitText(c, lines[1] + " …", maxW);
+  lines[0] = fitText(c, lines[0], firstW);
+  return lines.slice(0, 2);
+}
+function drawOverlays61(W, H) {
+  const now = performance.now(), base = Math.min(W, H);
+  if (!ov.cur && ov.gifts.length) ov.cur = Object.assign(ov.gifts.shift(), { t: now });
+  if (ov.cur) {
+    const a = now - ov.cur.t, life = 4500;
+    if (a > life) ov.cur = null;
+    else {
+      const k = Math.max(0, Math.min(1, a / 250, (life - a) / 400));
+      const f = Math.round(base * 0.042);
+      const text = ov.cur.kind === "follow" ? "⭐ " + ov.cur.name + " começou a seguir" : "🎁 " + ov.cur.name + " mandou " + ov.cur.gift + (ov.cur.n > 1 ? " ×" + ov.cur.n : "");
+      ctx.save(); ctx.globalAlpha = k;
+      ctx.font = `700 ${f}px "Segoe UI", "Segoe UI Emoji", sans-serif`;
+      const t2 = fitText(ctx, text, W * 0.86 - f * 1.6), bw = ctx.measureText(t2).width + f * 1.6, bh = f * 2;
+      const x = (W - bw) / 2, y = (cfg.vertical ? H * 0.15 : H * 0.05) - (1 - k) * f;
+      ctx.fillStyle = "rgba(0,0,0,.62)"; ctx.beginPath(); ctx.roundRect(x, y, bw, bh, bh / 2); ctx.fill();
+      ctx.lineWidth = Math.max(2, f * 0.1); ctx.strokeStyle = accent; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(t2, W / 2, y + bh / 2);
+      ctx.restore();
+    }
+  }
+  if (!cfg.tt.showChat) return;
+  ov.chat = ov.chat.filter(c => now - c.t < 30000);
+  if (!ov.chat.length) return;
+  const f = Math.round(base * 0.032), lh = f * 1.3, pad = f * 0.45, maxW = W * (cfg.vertical ? 0.7 : 0.34), x = W * 0.03;
+  ctx.save();
+  const blocks = ov.chat.slice(-6).map(c => {
+    ctx.font = `700 ${f}px "Segoe UI", sans-serif`; const nw = Math.min(ctx.measureText(c.name).width, maxW * 0.5);
+    ctx.font = `500 ${f}px "Segoe UI", "Segoe UI Emoji", sans-serif`;
+    const lines = wrap2(ctx, c.text, maxW - nw - f * 0.5, maxW);
+    const w = Math.max(nw + f * 0.5 + ctx.measureText(lines[0] || "").width, lines[1] ? ctx.measureText(lines[1]).width : 0) + pad * 2;
+    return { c, nw, lines, w: Math.min(maxW + pad * 2, w), h: lines.length * lh + pad * 1.2, a: Math.min(1, (30000 - (now - c.t)) / 1500) };
+  });
+  const total = blocks.reduce((s, b) => s + b.h + f * 0.3, 0);
+  let y = cfg.tt.chatPos === "top" ? (cfg.vertical ? H * 0.24 : H * 0.14) : (cfg.vertical ? H * 0.64 : H * 0.82) - total;
+  for (const b of blocks) {
+    ctx.globalAlpha = b.a;
+    ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.beginPath(); ctx.roundRect(x, y, b.w, b.h, f * 0.5); ctx.fill();
+    ctx.textAlign = "left"; ctx.textBaseline = "top";
+    const ty = y + pad * 0.6;
+    ctx.font = `700 ${f}px "Segoe UI", sans-serif`; ctx.fillStyle = accent; ctx.fillText(fitText(ctx, b.c.name, maxW * 0.5), x + pad, ty);
+    ctx.font = `500 ${f}px "Segoe UI", "Segoe UI Emoji", sans-serif`; ctx.fillStyle = "#fff";
+    if (b.lines[0]) ctx.fillText(b.lines[0], x + pad + b.nw + f * 0.5, ty);
+    if (b.lines[1]) ctx.fillText(b.lines[1], x + pad, ty + lh);
+    y += b.h + f * 0.3;
+  }
+  ctx.restore();
+}
+
+/** Mensagens do VYRON desta parte (true = tratada). */
+async function on61(m, e) {
+  switch (m.type) {
+    case "bgVideo": {
+      if (m.missing) { $("bgLabel").textContent = "O vídeo \"" + String(m.name || "").slice(0, 80) + "\" não está mais lá. Escolha de novo."; return true; }
+      const h = e && e.additionalObjects && e.additionalObjects[0];
+      if (!h || typeof h.getFile !== "function") { bgUseInput = true; $("bgLabel").textContent = "Clique em \"Escolher vídeo do PC\" de novo."; return true; }
+      try { await setBgFile(await h.getFile(), m.name, !!m.picked); }
+      catch (err) { $("bgLabel").textContent = "Não deu para abrir o vídeo (" + err.message + ")."; }
+      return true;
+    }
+    case "bgNoHandle": bgUseInput = true; toast("Clique em \"Escolher vídeo do PC\" de novo para escolher o arquivo."); return true;
+    case "voices": voicesUi(m.items); return true;
+    case "ttsAudio": onTtsAudio(m); return true;
+    case "tt": onTT(m.ev); return true;
+    case "ttStatus":
+      tt.on = !!m.on; tt.mode = String(m.mode || "");
+      $("ttStatus").textContent = String(m.text || "");
+      ttUi(); return true;
+  }
+  return false;
+}
+ttUi();
+
 // ── mensagens do VYRON ─────────────────────────────────────
 chrome.webview.addEventListener("message", async e => {
   const m = e.data || {};
+  if (await on61(m, e)) return;
   if (onLiveMessage(m)) return;
   if (onPhoneMessage(m)) return;
   if (onInkMessage(m)) return;
@@ -1435,11 +1864,14 @@ chrome.webview.addEventListener("message", async e => {
       cfg.layers = cfg.layers.filter(L => L && L.crop && L.rect && ["screen", "cap1", "cap2"].includes(L.src)).slice(0, 6);
       if (!cfg.clock || typeof cfg.clock !== "object") cfg.clock = { mode: "off", min: 5, label: "Começa em", corner: "tr" };
       if (cfg.shareMode !== "window") cfg.shareMode = "video";
+      if (!["both", "screen", "cam", "parts", "video"].includes(cfg.scene)) cfg.scene = "both";
+      fix61();
       applyCfgUi(); setupOutput(); renderParts(); renderCaps(); inkCfg();
       try { const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); s.getTracks().forEach(t => t.stop()); } catch (err) {}
       await listDevices();
       await ensureAudio(); await startMic(); await startCam();
       if (m.quick) quickShow(true);   // v6.34: aberto pelo "Tela + câmera" da sala
+      post({ type: "voices" });   // v6.61
       if (cfg.pcMode === "program") post({ type: "programs" });
       else if (cfg.pcMode === "all") pcAudio();
       break;
@@ -1459,11 +1891,11 @@ chrome.webview.addEventListener("message", async e => {
       else if (m.k === "pause") togglePause();
       else if (m.k === "live") st.cd && st.cd.kind === "live" ? cancelCountdown() : (live || liveWantStart) ? stopLive() : startLive();
       else if (m.k === "zoom") setZoom(cfg.zoom > 1 ? 0 : (cfg.zoomLast || 2));
-      else if (m.k === "s4") setScene("parts");
+      else if (m.k === "s4") setScene("parts"); else if (m.k === "s5") setScene("video");
       else if (m.k === "s1") setScene("both"); else if (m.k === "s2") setScene("screen"); else if (m.k === "s3") setScene("cam");
       break;
     case "quick": quickShow(true); break;
-    case "closing": closeOut(); cancelCountdown(); if (st.rec) stopRec(); if (live) stopLive(true); break;
+    case "closing": closeOut(); cancelCountdown(); if (st.rec) stopRec(); if (live) stopLive(true); if (tt.on) post({ type: "ttDisconnect" }); break;
   }
 });
 navigator.mediaDevices.addEventListener("devicechange", () => listDevices());

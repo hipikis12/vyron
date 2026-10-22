@@ -31,6 +31,8 @@ internal sealed class StudioForm : Form
     ScreenInk? _ink;                 // v6.32: caneta na tela
     CountdownOverlay? _countdown;    // v6.32: contagem antes de gravar
     string? _pendingMarks;           // v6.32: capítulos da gravação (gravados ao fechar o arquivo)
+    TikTokChatWindow? _tt;           // v6.61: chat da live do TikTok
+    StudioVoice? _voice;             // v6.61: voz que lê o chat
 
     /// <summary>Transmitir uma janela na sala de voz (janela, só o vídeo?). Devolve o aviso (null = começou).</summary>
     public static Func<IntPtr, bool, string?>? ShareHandler { get; set; }
@@ -203,6 +205,26 @@ internal sealed class StudioForm : Form
                 case "ready":
                     Post(new { type = "init", cfg = StudioSettings.Load(), logo = StudioSettings.Logo, folder = StudioSettings.Folder, pcAudio = ScreenAudioCapture.IsSupported, dests = StudioDestinations.ForPage(), ffmpeg = StudioLive.FfmpegPath() != null, quick = _quick });
                     _quick = false;
+                    SendBgVideo();   // v6.61
+                    break;
+                case "bgPick": PickBgVideo(); break;
+                case "bgClear": StudioSettings.BgVideo = ""; break;
+                case "voices": Post(new { type = "voices", items = StudioVoice.Voices() }); break;
+                case "tts":
+                    {
+                        int id = (int?)d!["id"] ?? 0;
+                        _voice ??= new StudioVoice((vid, wav) => PostAny(wav == null ? new { type = "ttsAudio", id = vid, wav = "" } : new { type = "ttsAudio", id = vid, wav = Convert.ToBase64String(wav) }));
+                        if (!_voice.Speak(id, (string?)d["text"] ?? "", (string?)d["voice"] ?? "", (int?)d["rate"] ?? 0)) Post(new { type = "ttsAudio", id, wav = "" });
+                        break;
+                    }
+                case "ttConnect": TikTokConnect((string?)d!["user"]); break;
+                case "ttDisconnect": try { _tt?.Close(); } catch { } break;
+                case "ttWindow":
+                    if (_tt != null && !_tt.IsDisposed) { if (_tt.WindowState == FormWindowState.Minimized) _tt.WindowState = FormWindowState.Normal; _tt.Activate(); }
+                    break;
+                case "ttLog":
+                    if (File.Exists(TikTokChatWindow.LogPath)) try { Process.Start(new ProcessStartInfo("notepad.exe", $"\"{TikTokChatWindow.LogPath}\"") { UseShellExecute = true }); } catch { }
+                    else Post(new { type = "toast", text = "Ainda não há registro do chat do TikTok neste computador." });
                     break;
                 case "destSave": case "destToggle": case "liveStart": case "liveChunk": case "liveStop": case "ffmpegDownload": case "ffmpegPick":
                     OnLive(d!); break;
@@ -268,6 +290,57 @@ internal sealed class StudioForm : Form
             }
         }
         catch (Exception ex) { ErrorReporter.Crumb("estudio", "mensagem: " + ex.Message); }
+    }
+
+    // ── v6.61: vídeo de fundo (o arquivo vai para a página só para leitura, sem copiar) ──
+    void PickBgVideo()
+    {
+        using var dlg = new OpenFileDialog
+        {
+            Title = "Escolha o vídeo de fundo",
+            Filter = "Vídeos (MP4, WebM, MOV, MKV)|*.mp4;*.m4v;*.webm;*.mov;*.mkv|Todos os arquivos|*.*",
+            CheckFileExists = true,
+        };
+        try { var cur = StudioSettings.BgVideo; if (cur.Length > 0 && Directory.Exists(Path.GetDirectoryName(cur))) dlg.InitialDirectory = Path.GetDirectoryName(cur); } catch { }
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        StudioSettings.BgVideo = dlg.FileName;
+        SendBgVideo(true);
+    }
+
+    void SendBgVideo(bool picked = false)
+    {
+        var path = StudioSettings.BgVideo;
+        if (path.Length == 0) return;
+        var name = Path.GetFileName(path);
+        if (!File.Exists(path)) { Post(new { type = "bgVideo", name, missing = true }); return; }
+        try
+        {
+            var core = _web.CoreWebView2;
+            if (core == null || !core.Source.StartsWith($"https://{PageHost}/", StringComparison.OrdinalIgnoreCase)) return;
+            var handle = core.Environment.CreateWebFileSystemFileHandle(path, CoreWebView2FileSystemHandlePermission.ReadOnly);
+            core.PostWebMessageAsJsonWithAdditionalObjects(JsonSerializer.Serialize(new { type = "bgVideo", name, picked }), new List<object> { handle });
+        }
+        catch (Exception ex)
+        {
+            // WebView2 antigo: a página pede o arquivo ela mesma
+            ErrorReporter.Crumb("estudio", "vídeo de fundo: " + ex.Message);
+            Post(new { type = "bgNoHandle", name });
+        }
+    }
+
+    // ── v6.61: chat da live do TikTok ─────────────────────────
+    void TikTokConnect(string? raw)
+    {
+        var user = TikTokChatWindow.CleanUser(raw);
+        if (user == null) { Post(new { type = "ttStatus", on = false, mode = "erro", text = "Escreva o seu @ do TikTok (só letras, números, ponto e _)." }); return; }
+        try { _tt?.Close(); } catch { }
+        var w = new TikTokChatWindow(user);
+        _tt = w;
+        w.ChatEvent += ev => { if (ReferenceEquals(_tt, w)) PostAny(new { type = "tt", ev }); };
+        w.StatusChanged += (mode, text) => { if (ReferenceEquals(_tt, w)) PostAny(new { type = "ttStatus", on = mode != "fechado" && mode != "erro", mode, text }); };
+        w.FormClosed += (_, _) => { if (ReferenceEquals(_tt, w)) _tt = null; };
+        w.Show();
+        BeginInvoke(new Action(() => { if (!IsDisposed) Activate(); }));   // o Estúdio fica na frente; o chat atrás
     }
 
     // ── v6.29: onde está o mouse (para o zoom que segue o mouse) ──
@@ -506,7 +579,7 @@ internal sealed class StudioForm : Form
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
     const int WM_HOTKEY = 0x0312;
     const uint MOD_CONTROL = 0x2, MOD_SHIFT = 0x4, MOD_NOREPEAT = 0x4000;
-    static readonly (int Id, uint Vk, string Key)[] HotKeys = { (1, 0x52, "rec"), (2, 0x50, "pause"), (3, 0x31, "s1"), (4, 0x32, "s2"), (5, 0x33, "s3"), (6, 0x4C, "live"), (7, 0x5A, "zoom"), (8, 0x34, "s4"), (9, 0x44, "draw"), (10, 0x58, "inkClear"), (11, 0x4D, "mark") };
+    static readonly (int Id, uint Vk, string Key)[] HotKeys = { (1, 0x52, "rec"), (2, 0x50, "pause"), (3, 0x31, "s1"), (4, 0x32, "s2"), (5, 0x33, "s3"), (6, 0x4C, "live"), (7, 0x5A, "zoom"), (8, 0x34, "s4"), (9, 0x44, "draw"), (10, 0x58, "inkClear"), (11, 0x4D, "mark"), (12, 0x35, "s5") };
 
     void RegisterHotkeys()
     {
@@ -553,6 +626,8 @@ internal sealed class StudioForm : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         try { _out?.Close(); } catch { }
+        try { _tt?.Close(); } catch { }
+        try { _voice?.Dispose(); } catch { }
         if (_hotkeys) foreach (var k in HotKeys) try { UnregisterHotKey(Handle, k.Id); } catch { }
         StopPcAudio();
         CloseFile(true);
@@ -599,6 +674,13 @@ internal static class StudioSettings
             }
             catch { }
         }
+    }
+
+    /// <summary>v6.61: o vídeo de fundo escolhido (caminho no PC).</summary>
+    public static string BgVideo
+    {
+        get { try { var f = File.ReadAllText(Path.Combine(Dir, "studio-bgvideo.txt"), Encoding.UTF8).Trim(); return f.Length < 1000 ? f : ""; } catch { return ""; } }
+        set { try { Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, "studio-bgvideo.txt"), value ?? "", Encoding.UTF8); } catch { } }
     }
 
     public static string Folder

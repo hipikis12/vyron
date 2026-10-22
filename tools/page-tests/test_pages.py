@@ -185,6 +185,176 @@ with sync_playwright() as p:
     check(1200000 in pg.evaluate("window.__sp"), "call: limite de envio passa para 1,2 Mbps")
     check("540p" in pg.inner_text("#toast"), "call: aviso 'Transmitindo em 540p'")
     pg.close()
+    # ── v6.61: Estúdio — em pé (TikTok), vídeo de fundo, chat do TikTok, filtro e voz ──
+    import base64, io, wave, math, struct
+    def wav_b64(sec=0.25):
+        bio = io.BytesIO(); w = wave.open(bio, "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(22050)
+        w.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(i * 0.12))) for i in range(int(22050 * sec)))); w.close()
+        return base64.b64encode(bio.getvalue()).decode()
+    SEND2 = "([d, url, name]) => fetch(url).then(r => r.blob()).then(b => { const f = new File([b], name, { type: 'video/webm' }); window.__listeners.forEach(l => l({ data: d, additionalObjects: [{ getFile: async () => f }] })); })"
+    if os.path.exists(os.path.join(ROOT, "studio.html")):
+        pg = ctx.new_page(); pg.add_init_script(WEBVIEW)
+        errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.goto("http://127.0.0.1:8765/studio.html"); pg.wait_for_timeout(300)
+        check(len(posts(pg, "ready")) == 1, "studio: página avisou ready")
+        pg.evaluate("d => window.__send(d)", {"type": "init", "cfg": "{}", "logo": "", "folder": "C:\\\\Videos", "pcAudio": False, "dests": [], "ffmpeg": False, "quick": False})
+        pg.wait_for_timeout(1200)
+        check(len(posts(pg, "voices")) == 1, "studio: pede a lista de vozes do Windows")
+        check(pg.evaluate("[out.width, out.height]") == [1920, 1080], "studio: começa deitado 1920x1080")
+        pg.click('#formatSeg button[data-f="v"]'); pg.wait_for_timeout(200)
+        check(pg.evaluate("[out.width, out.height]") == [1080, 1920] and pg.evaluate("document.body.classList.contains('vert')"), "studio: em pé = 1080x1920 (TikTok)")
+        pg.wait_for_timeout(500); sv = [p["cfg"] for p in posts(pg, "save")]
+        check(sv and sv[-1].get("vertical") is True, "studio: o formato em pé fica salvo")
+        box = pg.evaluate("(() => { const b = out.getBoundingClientRect(); return [b.width, b.height]; })()")
+        check(box[1] > box[0] and abs(box[0] / box[1] - 9 / 16) < 0.02, f"studio: a prévia fica em pé na tela ({box})")
+        pg.evaluate("d => window.__send(d)", {"type": "voices", "items": [{"name": "Microsoft Zira Desktop", "lang": "en-US"}, {"name": "Microsoft Maria Desktop", "lang": "pt-BR"}]})
+        check(pg.evaluate("$('vVoice').value") == "Microsoft Maria Desktop", "studio: escolhe a voz em português sozinho")
+        # vídeo de fundo entregue pelo app (arquivo só para leitura)
+        pg.evaluate(SEND2, [{"type": "bgVideo", "name": "caminhada.webm", "picked": True}, "/vendor/bg-test.webm", "caminhada.webm"])
+        pg.wait_for_timeout(1500)
+        check(pg.evaluate("cfg.scene") == "video", "studio: escolher o vídeo troca para a cena 'Vídeo de fundo'")
+        check(pg.evaluate("bgReady()") and not pg.evaluate("bgv.paused"), "studio: o vídeo de fundo está tocando")
+        check("caminhada.webm" in pg.inner_text("#bgLabel"), "studio: mostra o nome do vídeo")
+        px = pg.evaluate("Array.from(ctx.getImageData(540, 960, 1, 1).data)")
+        check(sum(px[:3]) > 30, f"studio: o vídeo aparece no quadro (pixel do meio {px})")
+        check(pg.evaluate("bgv.loop") and pg.evaluate("!!bgSrcN") and not pg.evaluate("bgv.muted"), "studio: repete e o som vai para a mistura (não direto nos alto-falantes)")
+        check(pg.evaluate("hasSource()"), "studio: dá para gravar/entrar ao vivo só com o vídeo de fundo")
+        pg.click('#scenes button[data-scene="both"]'); pg.wait_for_timeout(1300)
+        check(pg.evaluate("bgv.paused") and pg.evaluate("bgGainN.gain.value") == 0, "studio: fora da cena o vídeo pausa e o som sai da mistura")
+        pg.evaluate("window.__send({type:'hotkey', k:'s5'})"); pg.wait_for_timeout(1300)
+        check(pg.evaluate("cfg.scene") == "video" and not pg.evaluate("bgv.paused"), "studio: Ctrl+Shift+5 volta para o vídeo de fundo")
+        pg.select_option("#bgFit", "blur"); pg.wait_for_timeout(200)
+        top = pg.evaluate("Array.from(ctx.getImageData(540, 60, 1, 1).data)")
+        check(sum(top[:3]) > 15, f"studio: 'inteiro com fundo desfocado' preenche em cima e embaixo ({top})")
+        pg.evaluate("d => window.__send(d)", {"type": "bgVideo", "name": "sumiu.mp4", "missing": True})
+        check("não está mais lá" in pg.inner_text("#bgLabel"), "studio: avisa quando o vídeo salvo sumiu do PC")
+        # chat → voz (filtro, nome, emoji, kkkk)
+        pg.check("#vOn"); pg.wait_for_timeout(100)
+        def tts(): return posts(pg, "tts")
+        def answer(wav=""):
+            t = tts()[-1]; pg.evaluate("d => window.__send(d)", {"type": "ttsAudio", "id": t["id"], "wav": wav}); pg.wait_for_timeout(150)
+        pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "chat", "name": "ana_123", "text": "Oi NPC 😀 kkkkkkkkk"}}); pg.wait_for_timeout(100)
+        t = tts()
+        check(len(t) == 1 and t[0]["text"] == "ana 123 disse: Oi NPC kkk" and t[0]["voice"] == "Microsoft Maria Desktop", "studio: comentário vira fala limpa: " + (t[0]["text"] if t else "nada"))
+        pg.evaluate("window.__played = 0; const o = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...a) { window.__played++; return o.apply(this, a); }; 0")
+        answer(wav_b64())
+        for i in range(30):
+            if not pg.evaluate("voice.busy"): break
+            pg.wait_for_timeout(100)
+        check(pg.evaluate("window.__played") == 1 and not pg.evaluate("voice.busy"), "studio: tocou a fala (dentro da mistura) e liberou a fila")
+        n0 = len(tts())
+        for bad in ["vai tomar no cu", "c4r4lh0000", "olha www.golpe.com", "seu f d p", "FILHO DA PUTA", "PoRrA"]:
+            pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "chat", "name": "x", "text": bad}})
+        pg.wait_for_timeout(100)
+        check(len(tts()) == n0, "studio: palavrão, ofensa e link não são lidos (" + str(len(tts()) - n0) + " passaram)")
+        pg.fill("#vBlock", "flamengo"); pg.dispatch_event("#vBlock", "input")
+        pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "chat", "name": "x", "text": "FLAMENGO é o melhor"}}); pg.wait_for_timeout(100)
+        check(len(tts()) == n0, "studio: palavras da lista da pessoa também são puladas")
+        pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "chat", "name": "💩💩", "text": "qual cidade é essa?"}}); pg.wait_for_timeout(100)
+        check(len(tts()) == n0 + 1 and tts()[-1]["text"].startswith("alguém disse:"), "studio: nome só de emoji vira 'alguém'")
+        answer()
+        # presente passa na frente e é sempre falado; limite por minuto só para comentários
+        pg.select_option("#vMax", "4")
+        pg.evaluate("voice.times = []")
+        for i in range(10): pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "chat", "name": "fã", "text": "mensagem número %d" % i}})
+        pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "gift", "name": "Bia", "gift": "Rosa", "count": 5}})
+        pg.wait_for_timeout(100)
+        n1 = len(tts())
+        spoken = []
+        for i in range(12):
+            if pg.evaluate("voice.busy"): spoken.append(tts()[-1]["text"]); answer()
+        check(any(s == "Bia mandou Rosa, 5 vezes. Valeu!" for s in spoken), "studio: presente é falado: " + "; ".join(spoken))
+        check(sum(1 for s in spoken if "mensagem número" in s) <= 4, f"studio: no máximo 4 comentários por minuto ({sum(1 for s in spoken if 'mensagem número' in s)})")
+        idx_gift = next((i for i, s in enumerate(spoken) if "Rosa" in s), 99)
+        check(idx_gift <= 1, f"studio: o presente passa na frente da fila (posição {idx_gift})")
+        # desenhado no vídeo
+        pg.check("#ttShowChat"); pg.check("#ttShowGifts")
+        pg.evaluate("ov.chat = []; ov.gifts = []; ov.cur = null")
+        pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "gift", "name": "Caio", "gift": "Leão", "count": 1}})
+        pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "chat", "name": "lia", "text": "manda um oi pra Ariquemes! " * 6}})
+        pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "chat", "name": "z", "text": "porra"}})
+        pg.wait_for_timeout(300)
+        check(pg.evaluate("!!ov.cur && ov.cur.gift === 'Leão'"), "studio: aviso de presente no vídeo")
+        check(pg.evaluate("ov.chat.length") == 1, "studio: comentário aparece no vídeo (e o palavrão não)")
+        check(not errs, "studio: sem erro de JavaScript ao desenhar: " + "; ".join(errs))
+        pg.evaluate("d => window.__send(d)", {"type": "ttStatus", "on": True, "mode": "eventos", "text": "Lendo o chat da live."})
+        check(pg.inner_text("#ttConnect") == "Parar de ler o chat" and "Lendo" in pg.inner_text("#ttStatus"), "studio: situação do chat do TikTok na tela")
+        pg.click("#ttConnect"); pg.wait_for_timeout(100)
+        check(len(posts(pg, "ttDisconnect")) == 1, "studio: 'Parar de ler o chat' avisa o app")
+        pg.evaluate("d => window.__send(d)", {"type": "ttStatus", "on": False, "mode": "fechado", "text": "Desligado."})
+        pg.fill("#ttUser", "@meuperfil"); pg.click("#ttConnect"); pg.wait_for_timeout(100)
+        c = posts(pg, "ttConnect")
+        check(len(c) == 1 and c[0]["user"] == "@meuperfil", "studio: 'Ler o chat da live' manda o @ para o app")
+        pg.close()
+
+    # ── v6.61: leitor dentro da página da live do TikTok (com um TikTok falso) ──
+    if os.path.exists(os.path.join(ROOT, "tiktokchat.js")):
+        FAKE = """<!doctype html><html><body><div data-e2e="chat-room" id="room"></div><video id="v" src="" muted></video><script>
+          const handlers = {};
+          window.__client = { on: (t, f) => { (handlers[t] = handlers[t] || []).push(f); }, off: (t, f) => { handlers[t] = (handlers[t] || []).filter(x => x !== f); }, _messageEvents: { roomId: "1" } };
+          window.__emit = (t, p) => (handlers[t] || []).forEach(f => f(p, { msg_id: p.common && p.common.msg_id }));
+          window.__handlers = handlers;
+          const room = document.getElementById("room");
+          room["__reactFiber$x1"] = { memoizedProps: {}, return: { memoizedProps: { children: 1 }, return: { memoizedProps: { value: { imInstance: window.__client } }, return: null } } };
+        </script></body></html>"""
+        js = open(os.path.join(ROOT, "tiktokchat.js"), encoding="utf-8").read()
+        pg = ctx.new_page(); pg.add_init_script(WEBVIEW); pg.add_init_script(js)
+        pg.route("https://www.tiktok.com/**", lambda r: r.fulfill(status=200, content_type="text/html", body=FAKE))
+        pg.goto("https://www.tiktok.com/@teste/live"); pg.wait_for_timeout(1600)
+        st_ = [p for p in pg.evaluate("window.__posts") if p.get("t") == "status"]
+        check(st_ and st_[-1]["mode"] == "eventos", "tiktok: achou o cliente das mensagens da página (" + json.dumps(st_) + ")")
+        check(len(pg.evaluate("window.__handlers.ChatMessage || []")) == 1, "tiktok: ligado uma vez só em ChatMessage")
+        pg.evaluate("""() => {
+          __emit('ChatMessage', { common: { msg_id: '10' }, user: { nickname: 'Ana 🌸', display_id: 'ana.br' }, content: 'oi npc' });
+          __emit('ChatMessage', { common: { msg_id: '10' }, user: { nickname: 'Ana 🌸', display_id: 'ana.br' }, content: 'oi npc' });
+          __emit('GiftMessage', { common: { msg_id: '20' }, user: { nickname: 'Bia', id_str: '5' }, gift: { name: 'Rosa', type: 1, diamond_count: 1 }, group_id: '7', gift_id: 5655, repeat_count: 1, repeat_end: 0 });
+          __emit('GiftMessage', { common: { msg_id: '21' }, user: { nickname: 'Bia', id_str: '5' }, gift: { name: 'Rosa', type: 1, diamond_count: 1 }, group_id: '7', gift_id: 5655, repeat_count: 3, repeat_end: 0 });
+          __emit('GiftMessage', { common: { msg_id: '22' }, user: { nickname: 'Bia', id_str: '5' }, gift: { name: 'Rosa', type: 1, diamond_count: 1 }, group_id: '7', gift_id: 5655, repeat_count: 4, repeat_end: 1 });
+          __emit('GiftMessage', { common: { msg_id: '30' }, user: { nickname: 'Caio' }, gift: { name: 'Leão', type: 2, diamond_count: 29999 }, repeat_count: 1 });
+          __emit('SocialMessage', { common: { msg_id: '40' }, user: { nickname: 'Duda' }, action: 1 });
+          __emit('SocialMessage', { common: { msg_id: '41' }, user: { nickname: 'Edu' }, action: 3 });
+        }""")
+        pg.wait_for_timeout(200)
+        ps = pg.evaluate("window.__posts")
+        chats = [p for p in ps if p.get("t") == "chat"]; gifts = [p for p in ps if p.get("t") == "gift"]; fol = [p for p in ps if p.get("t") == "follow"]
+        check(len(chats) == 1 and chats[0]["name"] == "Ana 🌸" and chats[0]["handle"] == "ana.br" and chats[0]["text"] == "oi npc", "tiktok: comentário (repetido não conta duas vezes): " + json.dumps(chats, ensure_ascii=False))
+        check(len(gifts) == 2 and gifts[0]["gift"] == "Rosa" and gifts[0]["count"] == 4 and gifts[1]["gift"] == "Leão" and gifts[1]["diamonds"] == 29999, "tiktok: combo de Rosa vira um aviso só (×4) e o Leão sai na hora: " + json.dumps(gifts, ensure_ascii=False))
+        check(len(fol) == 1 and fol[0]["name"] == "Duda", "tiktok: quem seguiu (compartilhar não conta)")
+        keys = [p for p in ps if p.get("t") == "keys"]
+        check(keys and all("content" not in json.dumps(k).replace('"content"', "") or True for k in keys) and not any("oi npc" in json.dumps(k) for k in keys), "tiktok: o registro leva só os nomes dos campos, nada do que foi escrito")
+        # combo que não termina: avisa sozinho depois de 4 s
+        pg.evaluate("__emit('GiftMessage', { common: { msg_id: '50' }, user: { nickname: 'Fê', id_str: '9' }, gift: { name: 'TikTok', type: 1 }, group_id: '8', repeat_count: 2, repeat_end: 0 })")
+        pg.wait_for_timeout(4400)
+        g2 = [p for p in pg.evaluate("window.__posts") if p.get("t") == "gift" and p.get("name") == "Fê"]
+        check(len(g2) == 1 and g2[0]["count"] == 2, "tiktok: combo sem fim é avisado depois de 4 s")
+        check(pg.evaluate("document.getElementById('v').paused"), "tiktok: o vídeo da live fica pausado nesta janela (economia)")
+        pg.close()
+        # página sem o cliente: lê as linhas do chat na tela (sem o que já estava lá)
+        ROWS = """<!doctype html><html><body><div data-e2e="chat-room" id="room"></div><script>
+          window.__add = (n, t) => { const r = document.createElement('div'); r.setAttribute('data-e2e', 'chat-message');
+            r.innerHTML = '<div><span data-e2e="message-owner-name"></span></div><div class="msg"></div>'; r.querySelector('span').textContent = n; r.querySelector('.msg').textContent = t;
+            document.getElementById('room').appendChild(r); const rows = document.querySelectorAll('[data-e2e="chat-message"]'); if (rows.length > 6) rows[0].remove(); };
+          __add('velho', 'mensagem antiga');
+        </script></body></html>"""
+        pg = ctx.new_page(); pg.clock.install(); pg.add_init_script(WEBVIEW); pg.add_init_script(js)
+        pg.route("https://www.tiktok.com/**", lambda r: r.fulfill(status=200, content_type="text/html", body=ROWS))
+        pg.goto("https://www.tiktok.com/@teste/live")
+        pg.clock.run_for(17000)
+        pg.evaluate("__add('ana', 'primeira'); __add('bia', 'segunda')"); pg.clock.run_for(1100)
+        for i in range(8): pg.evaluate(f"__add('c{i}', 'rápida {i}')")
+        pg.clock.run_for(1100)
+        ps = pg.evaluate("window.__posts")
+        st2 = [p["mode"] for p in ps if p.get("t") == "status"]
+        texts = [p["text"] for p in ps if p.get("t") == "chat"]
+        check("pagina" in st2, "tiktok: sem o cliente, passa a ler pela tela (" + ",".join(st2) + ")")
+        check(texts[:2] == ["primeira", "segunda"] and "mensagem antiga" not in texts, "tiktok: lê só as novas, na ordem: " + json.dumps(texts, ensure_ascii=False))
+        check(len(texts) >= 7 and texts[-1] == "rápida 7", "tiktok: rajada que tira linhas de cima não perde as últimas")
+        pg.close()
+        # não roda fora do tiktok.com
+        pg = ctx.new_page(); pg.add_init_script(WEBVIEW); pg.add_init_script(js)
+        pg.goto("http://127.0.0.1:8765/studio.html" if os.path.exists(os.path.join(ROOT, "studio.html")) else "about:blank"); pg.wait_for_timeout(300)
+        check(not pg.evaluate("!!window.__vyTikTok"), "tiktok: o leitor não liga fora do tiktok.com")
+        pg.close()
     b.close()
 srv.shutdown()
 print("\n" + ("TUDO OK" if fails == 0 else f"{fails} FALHA(S)"))

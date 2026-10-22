@@ -15,7 +15,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
     <!-- v3.4: versão usada pelo instalador/atualizador (o script publish-release.ps1 troca na hora de publicar) -->
-    <Version>6.60.0</Version>
+    <Version>6.61.0</Version>
     <!-- v3.9: marca VYRON (nome no Gerenciador de Tarefas, propriedades do .exe e atalhos) -->
     <Product>VYRON</Product>
     <AssemblyTitle>VYRON</AssemblyTitle>
@@ -46,11 +46,13 @@
     <EmbeddedResource Include="Web\relief.js" LogicalName="relief.js" />
     <EmbeddedResource Include="Web\tips.js" LogicalName="tips.js" />   <!-- v6.42/v6.43: dicas dentro das páginas (sem a dica nativa presa no canto) -->   <!-- v6.39: escada que protege a voz (vai dentro das páginas) -->   <!-- v6.26: Estúdio -->
     <EmbeddedResource Include="Web\screenaudio.html" LogicalName="screenaudio.html" />
+    <EmbeddedResource Include="Web\tiktokchat.js" LogicalName="tiktokchat.js" />   <!-- v6.61: leitor do chat da live do TikTok (roda na janela do chat) -->
     <!-- v3.8: o mesmo ícone para as janelas e a bandeja -->
     <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="System.Speech" Version="8.0.0" />   <!-- v6.61: voz do Windows que lê o chat no Estúdio -->
     <PackageReference Include="QRCoder" Version="1.6.0" />   <!-- v6.30: QR Code da câmera do celular no Estúdio -->
     <PackageReference Include="DotNetZip" Version="1.16.0" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="8.0.10" />

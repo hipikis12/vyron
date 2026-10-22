@@ -113,6 +113,7 @@ jobs:
         shell: bash
         run: for f in $(git ls-files 'deploy/*.sh' 'VYRON.Server/deploy/*.sh' '*.sh'); do bash -n "$f"; done
       # v6.55: a sala (room.html) e a chamada (call.html) num Chromium com um LiveKit falso — inclui a tela nativa e "só a tela no meio"
+      # v6.61: e o Estúdio (em pé, vídeo de fundo, voz que lê o chat) e o leitor do chat do TikTok (com um TikTok falso)
       - name: Páginas da sala e da chamada (Chromium)
         shell: bash
         run: |
@@ -120,7 +121,7 @@ jobs:
           python3 -m pip install --quiet playwright==1.47.0
           python3 -m playwright install --with-deps chromium > /dev/null
           T=$(mktemp -d)
-          cp VYRON/Web/room.html VYRON/Web/call.html VYRON/Web/phonecam.js VYRON/Web/relief.js "$T"/
+          cp VYRON/Web/room.html VYRON/Web/call.html VYRON/Web/phonecam.js VYRON/Web/relief.js VYRON/Web/studio.html VYRON/Web/tiktokchat.js "$T"/
           cp -r tools/page-tests/vendor "$T"/
           python3 tools/page-tests/test_pages.py "$T"
 
