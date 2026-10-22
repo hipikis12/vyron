@@ -254,8 +254,8 @@ internal sealed class StudioForm : Form
                 case "ask":
                     {
                         int id = (int?)d!["id"] ?? 0;
-                        var (text, error) = await StudioAI.Ask((string?)d["model"] ?? "", (string?)d["persona"] ?? "", (string?)d["name"] ?? "", (string?)d["q"] ?? "", (int?)d["daily"] ?? 300);
-                        Post(new { type = "aiAnswer", id, text = text ?? "", error = error ?? "", today = StudioAI.Today() });
+                        var (text, error, mood) = await StudioAI.Ask((string?)d["model"] ?? "", (string?)d["persona"] ?? "", (string?)d["name"] ?? "", (string?)d["q"] ?? "", (int?)d["daily"] ?? 300);
+                        Post(new { type = "aiAnswer", id, text = text ?? "", error = error ?? "", emotion = mood, today = StudioAI.Today() });
                         break;
                     }
                 case "charClear": StudioSettings.CharModel = ""; break;
@@ -421,7 +421,7 @@ internal sealed class StudioForm : Form
     // ── v6.62: personagem 3D (arquivo .vrm do VRoid Studio) ──
     void PickCharModel()
     {
-        using var dlg = new OpenFileDialog { Title = "Escolha o personagem (.vrm — o .vrma é movimento, vai em \"Adicionar movimentos\")", Filter = "Personagem VRM (*.vrm)|*.vrm", CheckFileExists = true };
+        using var dlg = new OpenFileDialog { Title = "Escolha o personagem (.vrm ou mascote .glb — o .vrma é movimento, vai em \"Adicionar movimentos\")", Filter = "Personagem (*.vrm;*.glb)|*.vrm;*.glb|VRM (*.vrm)|*.vrm|Mascote 3D (*.glb)|*.glb", CheckFileExists = true };
         try { var cur = StudioSettings.CharModel; if (cur.Length > 0 && Directory.Exists(Path.GetDirectoryName(cur))) dlg.InitialDirectory = Path.GetDirectoryName(cur); } catch { }
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         StudioSettings.CharModel = dlg.FileName;

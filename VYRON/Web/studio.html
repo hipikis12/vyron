@@ -192,9 +192,9 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <div class="src wrap">Presente: fogos; presente grande: a rua toda pula. Quem seguir ganha um aceno de um pedestre. Na cidade a "Câmera do personagem" (abaixo) fica atrás, no estilo GTA, e vai para a frente (cara a cara) quando ele responde. Peças 3D: Kenney (CC0).</div>
 
     <h3>Personagem 3D</h3>
-    <div class="row"><button class="btn" id="chPick" style="flex:1">🧍 Escolher personagem (.vrm)…</button><button class="btn sm" id="chClear" title="Tirar o personagem">✕</button></div>
-    <input type="file" id="chFile" accept=".vrm" style="display:none">
-    <div class="src wrap" id="chLabel">Nenhum personagem. Crie o seu de graça no VRoid Studio e exporte como VRM.</div>
+    <div class="row"><button class="btn" id="chPick" style="flex:1">🧍 Escolher personagem (.vrm ou .glb)…</button><button class="btn sm" id="chClear" title="Tirar o personagem">✕</button></div>
+    <input type="file" id="chFile" accept=".vrm,.glb" style="display:none">
+    <div class="src wrap" id="chLabel">Nenhum personagem. Crie o seu de graça no VRoid Studio e exporte como VRM, ou use um mascote .glb (Blender).</div>
     <label class="chk"><input type="checkbox" id="chOn"> Mostrar o personagem</label>
     <label class="l">Tamanho</label><input type="range" id="chSize" min="15" max="95" value="55">
     <label class="l">Câmera do personagem</label>
@@ -204,10 +204,15 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <label class="l">Presente que faz dançar (valor total em moedas)</label>
     <select id="chBig"><option value="1">Qualquer presente</option><option value="10">10 moedas ou mais</option><option value="100">100 moedas ou mais</option><option value="1000">1000 moedas ou mais</option></select>
     <div class="row" id="chTest" style="margin-top:8px"></div>
+    <label class="l">Estilo de desenho animado</label>
+    <label class="chk"><input type="checkbox" id="chOutline"> Contorno preto</label>
+    <label class="chk"><input type="checkbox" id="chFlat"> Cores chapadas (o .vrm já costuma vir assim)</label>
+    <label class="l">Boca quando fala</label>
+    <select id="chLips"><option value="vowels">Forma as vogais (A, E, I, O, U), se o modelo tiver</option><option value="simple">Só abre e fecha</option></select>
     <label class="l">Movimentos prontos (.vrma)</label>
     <div id="animList"></div>
     <button class="btn sm" id="animAdd" style="margin-top:6px">＋ Adicionar movimentos (.vrma)…</button>
-    <div class="src wrap" id="animHint">O personagem é o arquivo .vrm. Os arquivos .vrma são movimentos (ex.: os gratuitos do VRoid: cumprimentar, sinal de paz, girar…). Cada um ganha um botão de teste e um comando no chat.</div>
+    <div class="src wrap" id="animHint">O personagem é o arquivo .vrm (os .vrma não servem para mascote .glb: ele usa os movimentos que vêm dentro do próprio arquivo). Os arquivos .vrma são movimentos (ex.: os gratuitos do VRoid: cumprimentar, sinal de paz, girar…). Cada um ganha um botão de teste e um comando no chat.</div>
     <div class="src wrap">Arraste o personagem na prévia para mudar de lugar e puxe o canto para mudar o tamanho. Cada comando do chat tem 5 s de espera (ninguém faz o personagem repetir sem parar). Quando a voz lê o chat, a boca mexe junto.</div>
 
     <h3>IA que responde perguntas</h3>
@@ -229,6 +234,7 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <select id="aiDaily"><option value="100">100</option><option value="300">300</option><option value="1000">1000</option><option value="3000">3000</option></select>
     <div class="src" id="aiToday"></div>
     <label class="chk"><input type="checkbox" id="aiShow"> Mostrar a pergunta e a resposta no vídeo</label>
+    <label class="chk"><input type="checkbox" id="aiFace"> O rosto mostra a emoção da resposta (feliz, triste, surpreso, bravo, pensativo)</label>
     <div class="row" style="margin-top:6px"><input type="text" id="aiTestQ" maxlength="200" placeholder="Qual o melhor lugar para comer em Ariquemes?" style="flex:1;width:auto"><button class="btn sm" id="aiTest">Perguntar</button></div>
     <div class="src wrap" id="aiMsg"></div>
     <div class="src wrap">A voz lê "Fulano perguntou: … " e a resposta, com a boca mexendo. A mesma pessoa só pergunta de novo depois de 45 s. A pergunta passa pelo filtro de palavrões antes de ir para a IA, e a resposta também. Lembre de marcar a live como conteúdo feito com IA no TikTok.</div>
@@ -1652,7 +1658,7 @@ async function nodes61() {
   await ensureAudio();
   if (!monGainN) { monGainN = ac.createGain(); monGainN.connect(ac.destination); }
   if (!ttsGainN) { ttsGainN = ac.createGain(); ttsGainN.connect(dest); ttsGainN.connect(pcDest); ttsGainN.connect(monGainN); }
-  if (!CH.an) { CH.an = ac.createAnalyser(); CH.an.fftSize = 512; CH.buf = new Float32Array(CH.an.fftSize); ttsGainN.connect(CH.an); }   // v6.62: boca do personagem
+  if (!CH.an) { CH.an = ac.createAnalyser(); CH.an.fftSize = 1024; CH.an.smoothingTimeConstant = 0.5; CH.buf = new Float32Array(CH.an.fftSize); CH.fbuf = new Float32Array(CH.an.frequencyBinCount); ttsGainN.connect(CH.an); }   // v6.62: boca do personagem (v6.70: e as vogais)
   if (!bgSrcN) {
     try {
       bgSrcN = ac.createMediaElementSource(bgv); bgGainN = ac.createGain();
@@ -1846,6 +1852,7 @@ function ttsWarn(t) {   // o motor escolhido falhou (a frase saiu na voz do Wind
 function voiceFx(src) {
   const fx = cfg.voice.fx;
   src.detune.value = cfg.voice.pitch * 100 + (fx === "deep" ? -350 : fx === "high" ? 400 : 0);
+  CH.lipShift = Math.pow(2, src.detune.value / 1200);   // v6.70: o tom muda as frequências das vogais
   if (fx === "robot") {   // modulação em anel: o som "metálico" de robô
     const ring = ac.createGain(); ring.gain.value = 0;
     const osc = ac.createOscillator(); osc.frequency.value = 55; osc.connect(ring.gain); osc.start();
@@ -2077,7 +2084,8 @@ function fix62() {
   const c = cfg.char && typeof cfg.char === "object" ? cfg.char : {};
   cfg.char = { on: c.on !== false, x: clampN(c.x, -0.5, 1, NaN), y: clampN(c.y, -0.5, 1, NaN), h: clampN(c.h, 0.15, 0.95, 0.55),
     cmds: c.cmds !== false, gifts: c.gifts !== false, big: [1, 10, 100, 1000].includes(+c.big) ? +c.big : 100,
-    animCmds: c.animCmds && typeof c.animCmds === "object" ? c.animCmds : {} };
+    animCmds: c.animCmds && typeof c.animCmds === "object" ? c.animCmds : {},
+    outline: !!c.outline, flat: !!c.flat, lips: c.lips === "simple" ? "simple" : "vowels" };   // v6.70
 }
 fix62();
 function charShown() { return !!(CH.vrm && cfg.char.on); }
@@ -2093,13 +2101,14 @@ function chLib() {
   return CH.libLoading;
 }
 function chDispose() {
-  const v = CH.vrm; CH.vrm = null; CH.q = []; CH.cur = null;
-  if (v) { try { CH.root.remove(v.scene); CH.lib.VRMUtils.deepDispose(v.scene); } catch (e) {} }
+  const v = CH.vrm; CH.vrm = null; CH.q = []; CH.cur = null; CH.body = null;
+  for (const k of Object.keys(CH_ACTS)) if (k.startsWith("glb:")) delete CH_ACTS[k];   // v6.70
+  if (v) { try { chStyleOff(v); if (v.mascot) v.mascot.mixer.stopAllAction(); CH.root.remove(v.scene); CH.lib.VRMUtils.deepDispose(v.scene); } catch (e) {} }
 }
 async function chLoad(file, name, picked) {
   if (CH.loading) return;
   if (/\.vrma$/i.test(String(name || file.name || ""))) {   // v6.65
-    $("chLabel").textContent = "Esse arquivo (.vrma) é um movimento, não um personagem. Use \"Adicionar movimentos\" abaixo; o personagem é um arquivo .vrm (VRoid Studio › Exportar VRM).";
+    $("chLabel").textContent = "Esse arquivo (.vrma) é um movimento, não um personagem. Use \"Adicionar movimentos\" abaixo; o personagem é um arquivo .vrm (VRoid Studio › Exportar VRM) ou um mascote .glb.";
     return;
   }
   CH.loading = true; $("chLabel").textContent = "Abrindo o personagem…";
@@ -2109,11 +2118,13 @@ async function chLoad(file, name, picked) {
     const loader = new L.GLTFLoader();
     loader.register(p => new L.VRMLoaderPlugin(p));
     const gltf = await loader.loadAsync(url);
-    const vrm = gltf.userData && gltf.userData.vrm;
-    if (!vrm || !vrm.humanoid) throw new Error("o arquivo não é um modelo VRM");
-    try { L.VRMUtils.removeUnnecessaryVertices(gltf.scene); } catch (e) {}
-    try { (L.VRMUtils.combineSkeletons || L.VRMUtils.removeUnnecessaryJoints)(gltf.scene); } catch (e) {}
-    L.VRMUtils.rotateVRM0(vrm);   // modelos VRM 0.x olham para o outro lado
+    let vrm = gltf.userData && gltf.userData.vrm;
+    if (vrm && vrm.humanoid) {
+      try { L.VRMUtils.removeUnnecessaryVertices(gltf.scene); } catch (e) {}
+      try { (L.VRMUtils.combineSkeletons || L.VRMUtils.removeUnnecessaryJoints)(gltf.scene); } catch (e) {}
+      L.VRMUtils.rotateVRM0(vrm);   // modelos VRM 0.x olham para o outro lado
+    } else if (/\.vrm$/i.test(String(name || file.name || ""))) throw new Error("o arquivo não é um modelo VRM");
+    else vrm = chMascot(L, gltf);   // v6.70: mascote .glb (qualquer formato, com os movimentos que vierem nele)
     vrm.scene.traverse(o => { o.frustumCulled = false; });
     if (!CH.r) {
       CH.cv = document.createElement("canvas"); CH.cv.width = 300; CH.cv.height = 400;
@@ -2127,6 +2138,7 @@ async function chLoad(file, name, picked) {
     }
     chDispose();
     CH.root.add(vrm.scene); CH.vrm = vrm;
+    if (vrm.mascot) { CH.body = vrm.mascot.body; Object.assign(CH_ACTS, vrm.mascot.cmdActs); }   // v6.70
     // altura do modelo (em pé, braços para baixo) para enquadrar o corpo inteiro com folga para o pulo
     chResetPose(); vrm.update(0);
     const box = new L.Box3().setFromObject(vrm.scene), size = new L.Vector3(); box.getSize(size);
@@ -2134,16 +2146,17 @@ async function chLoad(file, name, picked) {
     CH.full = { cy: box.min.y + CH.h * 0.56, viewH: CH.h * 1.22 };
     // v6.63: cara a cara — cabeça e ombros
     const hp = new L.Vector3(); const head = chBone("head"); if (head) head.getWorldPosition(hp); else hp.set(0, box.min.y + CH.h * 0.9, 0);
-    CH.face = { cy: hp.y + CH.h * 0.035, viewH: CH.h * 0.34 };
+    CH.face = vrm.mascot ? { cy: box.min.y + CH.h * 0.66, viewH: CH.h * 0.75 } : { cy: hp.y + CH.h * 0.035, viewH: CH.h * 0.34 };   // mascote: a parte de cima inteira
     CH.camK = cfg.char.cam === "face" ? 1 : 0;
     chCamera(0);
     if (vrm.lookAt) { try { vrm.lookAt.target = CH.cam; vrm.lookAt.autoUpdate = true; } catch (e) {} }
     CH.name = String(name || file.name || "personagem").slice(0, 120);
-    $("chLabel").textContent = "Personagem: " + CH.name;
+    $("chLabel").textContent = "Personagem: " + CH.name + (vrm.mascot ? chMascotInfo(vrm.mascot) : "");
     chBuildAnims();   // v6.65: os movimentos .vrma para este esqueleto
+    chStyle();   // v6.70: contorno e cores chapadas
     if (picked) { cfg.char.on = true; save(); applyCfgUi(); chAct("wave", true); }
   } catch (e) {
-    $("chLabel").textContent = "Não abriu o personagem (" + (e && e.message ? e.message : e) + "). Use um arquivo .vrm (VRoid Studio › Exportar VRM).";
+    $("chLabel").textContent = "Não abriu o personagem (" + (e && e.message ? e.message : e) + "). Use um arquivo .vrm (VRoid Studio › Exportar VRM) ou .glb (Blender › Exportar glTF binário).";
   } finally { URL.revokeObjectURL(url); CH.loading = false; }
 }
 function chCamera(dt) {
@@ -2167,6 +2180,7 @@ function chResetPose() {
   for (const n of CH.touched) { const b = chBone(n); if (b) b.rotation.set(0, 0, 0); }
   if (CH.mixer) { for (const nd of chHumanNodes()) nd.rotation.set(0, 0, 0); const hp = chBone("hips"); if (hp && CH.hipsRest) hp.position.copy(CH.hipsRest); }   // v6.65
   CH.root.position.set(0, 0, 0); CH.root.rotation.set(0, 0, 0);
+  if (CH.body) { CH.body.position.set(0, 0, 0); CH.body.rotation.set(0, 0, 0); CH.body.scale.set(1, 1, 1); }   // v6.70: mascote
   // descanso: braços para baixo (o modelo vem de braços abertos), cotovelo um pouco dobrado
   chRot("leftUpperArm", 0, 0, -1.22); chRot("rightUpperArm", 0, 0, 1.22);
   chRot("leftLowerArm", 0, -0.22, 0); chRot("rightLowerArm", 0, 0.22, 0);
@@ -2197,6 +2211,8 @@ function chAct(name, prio) {
   if (!prio) { if (CH.cool[name] && now - CH.cool[name] < 5) return false; CH.cool[name] = now; }
   if (CH.q.length >= 3) { if (!prio) return false; const i = CH.q.map(x => x.prio).lastIndexOf(false); if (i < 0) return false; CH.q.splice(i, 1); }
   const it = { name, prio: !!prio };
+  const mc = CH.vrm && CH.vrm.mascot && CH.vrm.mascot.acts[name];   // v6.70: o mascote usa o tempo do próprio movimento
+  if (mc) it.d = Math.max(1, Math.min(8, mc.getClip().duration || CH_ACTS[name].d));
   if (prio) { const i = CH.q.findIndex(x => !x.prio); if (i < 0) CH.q.push(it); else CH.q.splice(i, 0, it); } else CH.q.push(it);
   return true;
 }
@@ -2204,6 +2220,7 @@ function chAct(name, prio) {
 function chCommand(text) {
   const m = fold(text).trim().match(/^[!/]\s*([a-z]+)/);
   if (m && chAnimCommand(m[1])) return true;   // v6.65: movimentos .vrma (o comando escolhido vale primeiro)
+  if (m && CH_ACTS["glb:" + m[1]]) { if (cfg.char.cmds) chAct("glb:" + m[1], false); return true; }   // v6.70: movimentos de dentro do mascote
   if (m && cfg.scene === "city" && CITY_CMDS[m[1]]) { if (cfg.city.cmds) cityCmd(m[1]); return true; }   // v6.64
   const a = m && CH_CMDS[m[1]];
   if (!a) return false;
@@ -2229,15 +2246,21 @@ function chFrame(now) {
     chAdd("leftUpperArm", s * k * 0.8, 0, 0); chAdd("rightUpperArm", -s * k * 0.8, 0, 0);
     chAdd("spine", CH.walk > 2.5 ? 0.12 : 0.03, Math.sin(CH.wphase) * 0.06, 0);
     CH.root.position.y = Math.abs(Math.cos(CH.wphase)) * 0.025 * Math.min(1, CH.walk);
+    if (CH.body && !(v.mascot && v.mascot.walk)) CH.body.rotation.z = Math.sin(CH.wphase) * 0.12 * Math.min(1, CH.walk);   // v6.70: mascote sem "andar" gingando
   }
   // ação da vez
   if (!CH.cur && CH.q.length) { CH.cur = Object.assign(CH.q.shift(), { at: t }); }
   let expr = null, ew = 0, vrmaW = -1;
   if (CH.cur) {
-    const A = CH_ACTS[CH.cur.name], a = t - CH.cur.at;
-    if (a >= A.d) { if (A.item && A.item.action) { A.item.action.stop(); A.item.started = false; } CH.cur = null; }
-    else { const w = Math.max(0, Math.min(1, a / 0.25, (A.d - a) / 0.35)); A.f(a / A.d, t, w); expr = A.e; ew = w; if (A.item) vrmaW = w; }
+    const A = CH_ACTS[CH.cur.name], a = t - CH.cur.at, D = CH.cur.d || (A && A.d) || 1;
+    if (!A || a >= D) { if (A && A.item && A.item.action) { A.item.action.stop(); A.item.started = false; } CH.cur = null; }
+    else {
+      const w = Math.max(0, Math.min(1, a / 0.25, (D - a) / 0.35)); A.f(a / D, t, w); expr = A.e; ew = w; if (A.item) vrmaW = w;
+      if (CH.body && CH_FX[CH.cur.name] && !(v.mascot && v.mascot.acts[CH.cur.name])) CH_FX[CH.cur.name](a / D, t, w, CH.body);   // v6.70
+    }
   }
+  if (v.mascot) chMascotFrame(v.mascot, t);   // v6.70: os movimentos do próprio .glb (parado, andando, falando, ações)
+  const mood = chMood(t);   // v6.70: a emoção da resposta da IA
   // expressões: piscar, boca com a voz, a da ação
   const em = v.expressionManager;
   if (em) {
@@ -2247,11 +2270,12 @@ function chFrame(now) {
     if (CH.an) { CH.an.getFloatTimeDomainData(CH.buf); let s = 0; for (let i = 0; i < CH.buf.length; i++) s += CH.buf[i] * CH.buf[i]; target = Math.max(0, Math.min(1, (Math.sqrt(s / CH.buf.length) - 0.015) * 10)); }
     CH.mouth += (target - CH.mouth) * (target > CH.mouth ? 0.6 : 0.3);
     const set = (n, val) => { try { if (em.getExpression(n)) em.setValue(n, val); } catch (e) {} };
-    for (const n of ["happy", "surprised", "sad"]) set(n, n === expr ? ew * 0.85 : 0);
-    set("blink", expr === "happy" && ew > 0.4 ? 0 : blink);
-    set("aa", CH.mouth * 0.8);
+    for (const n of ["happy", "surprised", "sad", "angry"]) set(n, Math.max(n === expr ? ew * 0.85 : 0, mood && mood.e === n ? mood.w * 0.7 : 0));
+    set("blink", (expr === "happy" && ew > 0.4) || (mood && mood.e === "happy" && mood.w > 0.4) ? 0 : blink);
+    chLips(em, set);   // v6.70: a boca forma as vogais
   }
   if (CH.talk) chAdd("head", Math.sin(t * 2.3) * 0.04, Math.sin(t * 1.3) * 0.07, Math.sin(t * 1.7) * 0.05);   // v6.63: mexe a cabeça falando
+  if (mood) chMoodPose(mood, t);
   // v6.65: movimento .vrma por cima, entrando e saindo suave (mistura com a pose de agora)
   if (vrmaW >= 0 && CH.cur && CH_ACTS[CH.cur.name] && CH_ACTS[CH.cur.name].item) {
     const it = CH_ACTS[CH.cur.name].item;
@@ -2285,9 +2309,261 @@ function drawChar(W, H) {
     else if (CH.ms < 5 && CH.scale < 1) CH.scale = Math.min(1, CH.scale * 1.15);
   }
 }
+// ── v6.70: mascote (.glb livre), boca nas vogais, contorno de desenho animado e a emoção da resposta da IA ──
+// Mascote: qualquer modelo .glb (do Blender, por exemplo), sem precisar do esqueleto humano do VRM. Os movimentos que vêm
+// dentro do arquivo são reconhecidos pelo nome (idle/parado, walk/andar, talk/falar, wave/acenar, jump/pular, dance…);
+// os outros viram comandos do chat (!nome). Sem movimento no arquivo, o Estúdio mexe o corpo inteiro: estica, amassa,
+// ginga e balança. As "formas" (morphs) com nomes conhecidos viram boca, piscar e expressões.
+const MORPH_KEYS = {
+  aa: ["aa", "a", "mouthopen", "jawopen", "openmouth", "boca", "bocaaberta", "visemeaa", "mtha", "fclmtha", "talk", "mouth"],
+  ih: ["ih", "i", "visemei", "visemeih", "mthi", "fclmthi"],
+  ou: ["ou", "u", "visemeu", "visemeou", "mthu", "fclmthu", "mouthpucker"],
+  ee: ["ee", "e", "visemee", "visemeee", "mthe", "fclmthe"],
+  oh: ["oh", "o", "visemeo", "visemeoh", "mtho", "fclmtho", "mouthfunnel"],
+  blink: ["blink", "eyesclosed", "eyeclose", "eyesclose", "eyeblink", "eyeblinkleft", "eyeblinkright", "piscar", "piscada", "olhosfechados", "fclblink", "fcleyeclose"],
+  happy: ["happy", "joy", "smile", "feliz", "sorriso", "mouthsmile", "mouthsmileleft", "mouthsmileright", "fun", "fclalljoy", "fclallfun"],
+  sad: ["sad", "sorrow", "triste", "fclallsorrow"],
+  surprised: ["surprised", "surprise", "shock", "susto", "surpreso", "fclallsurprised"],
+  angry: ["angry", "anger", "bravo", "raiva", "fclallangry"],
+};
+function morphKey(n) { return fold(String(n)).replace(/^blendshape\d*[._]?/, "").replace(/[^a-z0-9]/g, "").replace(/\d+$/, ""); }
+const MASCOT_ROLES = [
+  ["idle", /idle|parad|stand|breath|respir|espera|wait/], ["walk", /walk|andar|caminh|run|corr/], ["talk", /talk|fala|speak|convers/],
+  ["wave", /wave|acen|hello|tchau|greet|cumpriment/], ["jump", /jump|pul/], ["dance", /danc/], ["spin", /spin|gir/],
+  ["celebrate", /celebr|comemor|victory|vitoria|cheer/], ["happy", /happy|feliz|joy|alegr|laugh/], ["surprised", /surpri|susto|shock/],
+  ["sad", /sad|trist|cry|chor/],
+];
+function chMascot(L, gltf) {
+  const scene = gltf.scene; let meshes = 0;
+  scene.traverse(o => { if (o.isMesh) meshes++; });
+  if (!meshes) throw new Error("o arquivo não tem nenhum objeto 3D");
+  scene.updateMatrixWorld(true);
+  const box = new L.Box3().setFromObject(scene), size = new L.Vector3(), c = new L.Vector3(); box.getSize(size); box.getCenter(c);
+  if (!(size.y > 0) || !Number.isFinite(size.y)) throw new Error("o objeto 3D não tem altura");
+  const k = size.y >= 0.2 && size.y <= 4 ? 1 : 1.2 / size.y;   // feito em centímetros (ou minúsculo): vira ~1,2 m
+  const wrap = new L.Group(); wrap.add(scene); wrap.scale.setScalar(k); wrap.position.set(-c.x * k, -box.min.y * k, -c.z * k);   // pés no chão, no meio
+  const body = new L.Group(); body.name = "VyMascot"; body.add(wrap);   // o corpo inteiro: estica, amassa e ginga a partir dos pés
+  const ex = {};
+  scene.traverse(o => {
+    if (!o.isMesh || !o.morphTargetDictionary || !o.morphTargetInfluences) return;
+    for (const [nm, i] of Object.entries(o.morphTargetDictionary)) {
+      const key = morphKey(nm);
+      for (const [e, list] of Object.entries(MORPH_KEYS)) if (list.includes(key)) (ex[e] = ex[e] || []).push([o, i]);
+    }
+  });
+  const em = { names: Object.keys(ex), getExpression: n => ex[n] ? true : null, setValue: (n, val) => { for (const [o, i] of ex[n] || []) o.morphTargetInfluences[i] = val; } };
+  const mixer = new L.AnimationMixer(scene), M = { mixer, body, em, idle: null, walk: null, talk: null, acts: {}, extra: [], all: [], cmdActs: {}, curAt: null };
+  const clips = (gltf.animations || []).filter(a => a && a.duration > 0);
+  for (const clip of clips) {
+    const a = mixer.clipAction(clip), n = fold(clip.name || "");
+    a.setLoop(L.LoopRepeat, Infinity);
+    let role = null;
+    for (const [r, re] of MASCOT_ROLES) if (re.test(n)) { role = r; break; }
+    if (!role && clips.length === 1) role = "idle";   // um movimento só, sem nome conhecido: fica de "parado"
+    if (role && (role === "idle" || role === "walk" || role === "talk" ? !M[role] : !M.acts[role])) {
+      if (role === "idle" || role === "walk" || role === "talk") M[role] = a; else M.acts[role] = a;
+      M.all.push(a); continue;
+    }
+    const cmd = n.replace(/^.*\|/, "").replace(/[^a-z0-9]+/g, "").slice(0, 20);   // "Armature|Ataque" → !ataque
+    if (cmd.length >= 2 && !M.cmdActs["glb:" + cmd] && !CH_CMDS[cmd] && !CITY_CMDS[cmd] && M.extra.length < 20) {
+      M.extra.push({ cmd, name: clip.name });
+      M.cmdActs["glb:" + cmd] = { d: Math.max(1, Math.min(8, clip.duration)), e: null, f: () => {} };
+      M.acts["glb:" + cmd] = a; M.all.push(a);
+    }
+  }
+  return { scene: body, mascot: M, humanoid: null, lookAt: null, expressionManager: em, update: dt => mixer.update(dt) };
+}
+function chMascotInfo(M) {
+  const got = [];
+  if (M.idle) got.push("parado"); if (M.walk) got.push("andando"); if (M.talk) got.push("falando");
+  for (const k of Object.keys(M.acts)) if (!k.startsWith("glb:")) got.push((CH_NAMES[k] || k).toLowerCase());
+  const cmds = M.extra.map(x => "!" + x.cmd), face = M.em.names;
+  return " (mascote .glb). " + (got.length ? "Movimentos do arquivo: " + got.join(", ") + ". " : "Sem movimentos no arquivo: o Estúdio mexe o corpo todo (pula, gira, estica e amassa). ") +
+    (cmds.length ? "Comandos novos no chat: " + cmds.join(" ") + ". " : "") +
+    (face.length ? "Rosto: " + face.join(", ") + "." : "Sem formas de rosto (boca, piscar): o corpo balança com a voz.");
+}
+/** Um quadro dos movimentos do mascote: mistura parado, andando, falando e a ação da vez (pesos que entram e saem suave). */
+function chMascotFrame(M, t) {
+  const cur = CH.cur, act = cur ? M.acts[cur.name] : null;
+  let aw = 0;
+  if (act) {
+    const D = cur.d || (CH_ACTS[cur.name] && CH_ACTS[cur.name].d) || 1, a = t - cur.at;
+    aw = Math.max(0, Math.min(1, a / 0.25, (D - a) / 0.35));
+    if (M.curAt !== cur.at) { M.curAt = cur.at; act.reset(); act.play(); }
+  }
+  const talking = CH.talk || performance.now() < (CH.talkEnd || 0);
+  const ww = M.walk && cfg.scene === "city" ? Math.min(1, (CH.walk || 0) / 0.6) * (1 - aw) : 0;
+  const tw = M.talk && talking ? Math.max(0, 1 - aw - ww) * 0.85 : 0;
+  const iw = M.idle ? Math.max(0, 1 - aw - ww - tw) : 0;
+  for (const a of M.all) {
+    const w = a === act ? aw : a === M.walk ? ww : a === M.talk ? tw : a === M.idle ? iw : 0;
+    if (w > 0.001 || a === act) { if (!a.isRunning()) a.play(); a.setEffectiveWeight(w); }
+    else if (a.isRunning()) a.stop();
+  }
+  if (!act) M.curAt = null;
+  if (M.walk) M.walk.timeScale = Math.max(0.5, (CH.walk || 0) / 1.25);
+  const b = CH.body; if (!b) return;
+  const br = Math.sin(t * 1.7) * (M.idle ? 0.006 : 0.015);   // respira
+  b.scale.y *= 1 + br; b.scale.x *= 1 - br * 0.5; b.scale.z *= 1 - br * 0.5;
+  if (talking && !M.talk) { b.rotation.z += Math.sin(t * 2.1) * 0.03; b.scale.y *= 1 + CH.mouth * 0.04; }   // fala: balança com a voz
+}
+// o corpo inteiro do mascote nas ações (quando o arquivo não tem o movimento): estica, amassa e ginga
+const CH_FX = {
+  wave: (p, t, w, b) => { b.rotation.z += Math.sin(t * 8) * 0.12 * w; },
+  jump: (p, t, w, b) => { const s = Math.cos(p * Math.PI * 4); b.scale.y *= 1 + 0.12 * s * w; b.scale.x *= 1 - 0.06 * s * w; b.scale.z *= 1 - 0.06 * s * w; },
+  celebrate: (p, t, w, b) => { b.scale.y *= 1 + Math.sin(t * 18) * 0.08 * w; b.rotation.z += Math.sin(t * 9) * 0.1 * w; },
+  dance: (p, t, w, b) => { b.rotation.z += Math.sin(t * 5.2) * 0.2 * w; b.scale.y *= 1 + Math.abs(Math.cos(t * 5.2)) * 0.06 * w; },
+  happy: (p, t, w, b) => { b.scale.y *= 1 + Math.sin(t * 14) * 0.05 * w; },
+  surprised: (p, t, w, b) => { b.scale.y *= 1 + 0.16 * w; b.scale.x *= 1 - 0.07 * w; b.scale.z *= 1 - 0.07 * w; },
+  nod: (p, t, w, b) => { b.rotation.x += Math.sin(p * Math.PI * 4) * 0.15 * w; },
+  shake: (p, t, w, b) => { b.rotation.y += Math.sin(p * Math.PI * 4) * 0.35 * w; },
+  sad: (p, t, w, b) => { b.scale.y *= 1 - 0.1 * w; b.rotation.x += 0.12 * w; },
+};
+
+// Boca nas vogais: estima as duas primeiras ressonâncias da voz (F1 e F2) no espectro e compara com A, E, I, O, U do
+// português. É aproximado (vem do som, não do texto), mas a boca deixa de só abrir e fechar.
+const LIP_REF = { aa: [750, 1300], ee: [430, 2000], ih: [300, 2300], oh: [470, 880], ou: [330, 800] };
+function chVowel(db, sr, fft, shift) {
+  const hz = sr / fft, n = db.length, p = new Float32Array(n);
+  shift = shift > 0.3 && shift < 3 ? shift : 1;
+  for (let i = 0; i < n; i++) { const f = i * hz / 1000, v = Math.pow(10, Math.max(-160, db[i]) / 10) * f * f; p[i] = Number.isFinite(v) ? v : 0; }   // + 6 dB por oitava
+  const s = i => (p[Math.max(0, i - 1)] + p[i] + p[Math.min(n - 1, i + 1)]) / 3;
+  const lo = Math.floor(250 * shift / hz), hi = Math.min(n - 2, Math.floor(1000 * shift / hz));
+  let w = 0, c = 0; for (let i = lo; i <= hi; i++) { const v = s(i); w += v; c += v * i * hz; }
+  if (!(w > 0)) return null;
+  const F1 = c / w, a = Math.floor(Math.max(F1 + 300, 750 * shift) / hz), b = Math.min(n - 2, Math.floor(3000 * shift / hz));
+  let k = a, best = -1; for (let i = a; i <= b; i++) { const v = s(i); if (v > best) { best = v; k = i; } }
+  const f1 = F1 / shift, f2 = k * hz / shift, out = {}; let sum = 0;
+  for (const [v, r] of Object.entries(LIP_REF)) { const d = Math.pow(Math.log(f1 / r[0]) * 1.4, 2) + Math.pow(Math.log(f2 / r[1]), 2); sum += (out[v] = Math.exp(-d * 12)); }
+  for (const v in out) out[v] = sum > 0 ? out[v] / sum : (v === "aa" ? 1 : 0);
+  return out;
+}
+function chLips(em, set) {
+  const open = CH.mouth;
+  if (CH.lipFor !== em) { CH.lipFor = em; CH.lipHas = ["ih", "ou", "ee", "oh"].some(n => { try { return !!em.getExpression(n); } catch (e) { return false; } }); }
+  const vowels = cfg.char.lips === "vowels" && CH.lipHas;
+  CH.vw = CH.vw || { aa: 1, ih: 0, ou: 0, ee: 0, oh: 0 };
+  if (vowels && open > 0.05 && CH.an && CH.fbuf) {
+    CH.an.getFloatFrequencyData(CH.fbuf);
+    const v = chVowel(CH.fbuf, CH.an.context.sampleRate, CH.an.fftSize, CH.lipShift || 1);
+    if (v) for (const k in CH.vw) CH.vw[k] += ((v[k] || 0) - CH.vw[k]) * 0.35;
+  }
+  for (const k of ["aa", "ih", "ou", "ee", "oh"]) set(k, vowels ? open * CH.vw[k] * 0.95 : k === "aa" ? open * 0.8 : 0);
+}
+
+// Estilo desenho animado: contorno preto (uma "casca" um pouco maior, virada do avesso, só com o lado de dentro aparecendo)
+// e cores chapadas (luz em 3 degraus). Liga e desliga sem precisar abrir o modelo de novo.
+function chStyleOff(v) {
+  if (!v) return;
+  for (const o of v._outl || []) { if (o.parent) o.parent.remove(o); for (const m of [].concat(o.material)) if (m && m !== CH.outHide && m.dispose) m.dispose(); }
+  v._outl = null;
+  for (const [o, orig] of v._flat || []) { const cur = o.material, keep = [].concat(orig); o.material = orig; for (const m of [].concat(cur)) if (m && !keep.includes(m) && m.dispose) m.dispose(); }
+  v._flat = null;
+}
+function chStyle() {
+  const v = CH.vrm, L = CH.lib; if (!v || !L) return;
+  chStyleOff(v);
+  try {
+    if (cfg.char.flat && L.MeshToonMaterial) chFlat(v, L);
+    if (cfg.char.outline) chOutline(v, L);
+  } catch (e) { chStyleOff(v); toast("O estilo de desenho não deu certo neste modelo (" + (e && e.message || e) + ").", 7000); }
+}
+function chToonGrad(L) {
+  if (CH.grad) return CH.grad;
+  const c = document.createElement("canvas"); c.width = 3; c.height = 1; const g = c.getContext("2d");
+  ["#5c5c5c", "#b8b8b8", "#ffffff"].forEach((col, i) => { g.fillStyle = col; g.fillRect(i, 0, 1, 1); });
+  const t = new L.CanvasTexture(c); t.minFilter = t.magFilter = L.NearestFilter || 1003; t.generateMipmaps = false;
+  return (CH.grad = t);
+}
+function chFlat(v, L) {
+  v._flat = [];
+  const grad = chToonGrad(L);
+  const conv = m => {
+    if (!m || m.isMToonMaterial || m.isShaderMaterial || !(m.isMeshStandardMaterial || m.isMeshPhongMaterial || m.isMeshLambertMaterial)) return m;
+    const t = new L.MeshToonMaterial({ color: m.color, map: m.map || null, gradientMap: grad, transparent: m.transparent, opacity: m.opacity, alphaTest: m.alphaTest,
+      side: m.side, vertexColors: m.vertexColors, alphaMap: m.alphaMap || null, emissive: m.emissive, emissiveMap: m.emissiveMap || null, emissiveIntensity: m.emissiveIntensity, depthWrite: m.depthWrite });
+    t.name = m.name; return t;
+  };
+  v.scene.traverse(o => {
+    if (!o.isMesh || o.userData.vyOutline) return;
+    const orig = o.material, nm = Array.isArray(orig) ? orig.map(conv) : conv(orig);
+    if (Array.isArray(orig) ? nm.some((x, i) => x !== orig[i]) : nm !== orig) { v._flat.push([o, orig]); o.material = nm; }
+  });
+}
+/** Normais "soldadas" (a média nos cantos): sem isso, a casca de um modelo quadrado abre nas quinas. */
+function outlineNormals(L, g) {
+  if (g.userData.vyOutN) return g.userData.vyOutN;
+  const p = g.attributes.position, n = g.attributes.normal, cnt = p.count;
+  if (!g.boundingBox) g.computeBoundingBox();
+  const bb = g.boundingBox, q = Math.max(bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z) * 1e-4 || 1e-6;
+  const acc = new Map(), keys = new Array(cnt), out = new Float32Array(cnt * 3);
+  for (let i = 0; i < cnt; i++) {
+    const key = Math.round(p.getX(i) / q) + "," + Math.round(p.getY(i) / q) + "," + Math.round(p.getZ(i) / q);
+    keys[i] = key; let a = acc.get(key); if (!a) acc.set(key, a = [0, 0, 0]);
+    a[0] += n.getX(i); a[1] += n.getY(i); a[2] += n.getZ(i);
+  }
+  for (let i = 0; i < cnt; i++) {
+    const a = acc.get(keys[i]); let x = a[0], y = a[1], z = a[2], l = Math.hypot(x, y, z);
+    if (l < 1e-6) { x = n.getX(i); y = n.getY(i); z = n.getZ(i); l = Math.hypot(x, y, z); }
+    if (l > 1e-6) { out[i * 3] = x / l; out[i * 3 + 1] = y / l; out[i * 3 + 2] = z / l; }
+  }
+  return (g.userData.vyOutN = new L.BufferAttribute(out, 3));
+}
+function chOutline(v, L) {
+  v._outl = [];
+  CH.outHide = CH.outHide || new L.MeshBasicMaterial({ visible: false });
+  const meshes = []; v.scene.traverse(o => { if (o.isMesh && !o.userData.vyOutline) meshes.push(o); });
+  const ws = new L.Vector3();
+  const FEAT = /eye|mouth|brow|lash|iris|highlight|teeth|tooth|tongue|olho|boca|sobrancel|cilio|dente|lingua/i;   // olhos, boca, sobrancelha: sem casca (mancharia o rosto)
+  const solid = x => !!x && x.visible !== false && !x.transparent && !x.isLineBasicMaterial && !x.isPointsMaterial && !FEAT.test(x.name || "");
+  for (const m of meshes) {
+    const g = m.geometry, mats = [].concat(m.material);
+    if (!g || !g.attributes.position || !g.attributes.normal || g.attributes.position.count > 300000 || !mats.some(solid)) continue;
+    m.getWorldScale(ws);
+    const sc = (Math.abs(ws.x) + Math.abs(ws.y) + Math.abs(ws.z)) / 3 || 1, width = (0.0013 / sc).toExponential(4);   // por metro de distância: a linha fica com a mesma grossura perto ou longe
+    const mk = x => {
+      if (!solid(x)) return CH.outHide;
+      const cut = x.alphaTest > 0 && x.map;   // recortado (cílios, franja): a casca segue o recorte
+      const om = new L.MeshBasicMaterial({ color: cut ? 0x000000 : 0x0b0b0e, side: 1, map: cut ? x.map : null, alphaTest: cut ? x.alphaTest : 0 });
+      om.onBeforeCompile = sh => {
+        sh.vertexShader = "attribute vec3 vyOutN;\n" + sh.vertexShader
+          .replace("#include <begin_vertex>", "#include <begin_vertex>\n\ttransformed += vyOutN * (" + width + " * max(0.3, -(modelViewMatrix * vec4(transformed, 1.0)).z));")
+          .replace("#include <project_vertex>", "#include <project_vertex>\n\tgl_Position.z += 0.0006 * gl_Position.w;");   // um pouco para trás: não atravessa o rosto
+      };
+      om.customProgramCacheKey = () => "vyOutline" + width;
+      return om;
+    };
+    if (!g.attributes.vyOutN) g.setAttribute("vyOutN", outlineNormals(L, g));
+    const o = m.clone(false);   // mesmo esqueleto e as mesmas formas (morphs): a casca acompanha tudo
+    if (m.morphTargetInfluences) o.morphTargetInfluences = m.morphTargetInfluences;
+    o.material = Array.isArray(m.material) ? mats.map(mk) : mk(m.material);
+    o.position.set(0, 0, 0); o.quaternion.identity(); o.scale.set(1, 1, 1);
+    o.userData = { vyOutline: true }; o.name = "VyOutline"; o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
+    m.add(o); v._outl.push(o);
+  }
+}
+
+// Emoção da resposta: a IA começa a resposta com [feliz], [triste]… (o app separa); o rosto e o corpo acompanham enquanto fala.
+const MOOD_MAP = { feliz: "happy", triste: "sad", surpreso: "surprised", bravo: "angry", pensativo: "think" };
+function chSetMood(word) { const e = MOOD_MAP[String(word || "")]; CH.mood = e && cfg.ai.face ? { e, at: performance.now() } : null; }
+function chMood() {
+  const M = CH.mood; if (!M) return null;
+  const now = performance.now(), end = CH.talk ? Infinity : (CH.talkEnd || 0) + 600;
+  if (now > end) { CH.mood = null; return null; }
+  return { e: M.e, w: Math.max(0, Math.min(1, (now - M.at) / 400, CH.talk ? 1 : (end - now) / 900)) };
+}
+function chMoodPose(m, t) {
+  const w = m.w, b = CH.body;
+  if (m.e === "sad") { chAdd("head", 0.18 * w, 0, 0); chAdd("spine", 0.06 * w, 0, 0); if (b) { b.scale.y *= 1 - 0.06 * w; b.rotation.x += 0.08 * w; } }
+  else if (m.e === "surprised") { chAdd("head", -0.1 * w, 0, 0); if (b) b.scale.y *= 1 + 0.08 * w; }
+  else if (m.e === "angry") { chAdd("head", 0.08 * w, 0, 0); chAdd("spine", 0.05 * w, 0, 0); if (b) b.rotation.z += Math.sin(t * 20) * 0.015 * w; }
+  else if (m.e === "happy") { chAdd("head", 0, 0, Math.sin(t * 3) * 0.06 * w); if (b) b.scale.y *= 1 + Math.abs(Math.sin(t * 6)) * 0.03 * w; }
+  else if (m.e === "think") { chAdd("head", -0.06 * w, 0, 0.14 * w); if (b) b.rotation.z += 0.07 * w; }
+}
 function ui62() {
   $("chOn").checked = cfg.char.on; $("chSize").value = Math.round(cfg.char.h * 100); $("chCmds").checked = cfg.char.cmds;
   $("chGifts").checked = cfg.char.gifts; $("chBig").value = String(cfg.char.big);
+  $("chOutline").checked = cfg.char.outline; $("chFlat").checked = cfg.char.flat; $("chLips").value = cfg.char.lips;   // v6.70
 }
 let chUseInput = false;
 $("chPick").onclick = () => { if (chUseInput) $("chFile").click(); else post({ type: "charPick" }); };
@@ -2298,8 +2574,11 @@ $("chSize").oninput = e => { const W = out.width, H = out.height, old = charRect
 $("chCmds").onchange = e => { cfg.char.cmds = e.target.checked; save(); };
 $("chGifts").onchange = e => { cfg.char.gifts = e.target.checked; save(); };
 $("chBig").onchange = e => { cfg.char.big = +e.target.value; save(); };
+$("chOutline").onchange = e => { cfg.char.outline = e.target.checked; save(); chStyle(); };   // v6.70
+$("chFlat").onchange = e => { cfg.char.flat = e.target.checked; save(); chStyle(); };
+$("chLips").onchange = e => { cfg.char.lips = e.target.value; save(); };
 $("chTest").innerHTML = ["wave", "jump", "dance", "spin", "happy", "surprised", "nod", "shake", "sad"].map(a => '<button class="btn sm" data-a="' + a + '">' + CH_NAMES[a] + "</button>").join("");
-$("chTest").addEventListener("click", e => { const a = e.target.dataset && e.target.dataset.a; if (!a) return; if (!charShown()) { toast("Escolha um personagem (.vrm) e deixe \"Mostrar o personagem\" ligado."); return; } chAct(a, true); });
+$("chTest").addEventListener("click", e => { const a = e.target.dataset && e.target.dataset.a; if (!a) return; if (!charShown()) { toast("Escolha um personagem (.vrm ou .glb) e deixe \"Mostrar o personagem\" ligado."); return; } chAct(a, true); });
 async function on62(m, e) {
   switch (m.type) {
     case "charModel": {
@@ -2320,14 +2599,15 @@ const ai = { q: [], busy: false, seq: 0, wait: null, times: [], users: {}, hasKe
 function fix63() {
   const a = cfg.ai && typeof cfg.ai === "object" ? cfg.ai : {};
   cfg.ai = { on: !!a.on, model: String(a.model || "google/gemini-2.5-flash-lite").slice(0, 100), persona: String(a.persona == null ? AI_PERSONA : a.persona).slice(0, 1500),
-    mode: a.mode === "cmd" ? "cmd" : "q", perMin: [1, 2, 3, 5].includes(+a.perMin) ? +a.perMin : 3, daily: [100, 300, 1000, 3000].includes(+a.daily) ? +a.daily : 300, show: a.show !== false };
+    mode: a.mode === "cmd" ? "cmd" : "q", perMin: [1, 2, 3, 5].includes(+a.perMin) ? +a.perMin : 3, daily: [100, 300, 1000, 3000].includes(+a.daily) ? +a.daily : 300, show: a.show !== false,
+    face: a.face !== false };   // v6.70: o rosto acompanha a emoção da resposta
   cfg.char.cam = ["full", "face", "auto", "autoBody", "front"].includes(cfg.char.cam) ? cfg.char.cam : "auto";
 }
 fix63();
 function ui63() {
   $("aiOn").checked = cfg.ai.on; if (document.activeElement !== $("aiModel")) $("aiModel").value = cfg.ai.model;
   if (document.activeElement !== $("aiPersona")) $("aiPersona").value = cfg.ai.persona;
-  $("aiMode").value = cfg.ai.mode; $("aiPerMin").value = String(cfg.ai.perMin); $("aiDaily").value = String(cfg.ai.daily); $("aiShow").checked = cfg.ai.show;
+  $("aiMode").value = cfg.ai.mode; $("aiPerMin").value = String(cfg.ai.perMin); $("aiDaily").value = String(cfg.ai.daily); $("aiShow").checked = cfg.ai.show; $("aiFace").checked = cfg.ai.face;
   $("chCam").value = cfg.char.cam;
   aiKeyUi();
 }
@@ -2381,7 +2661,7 @@ function onAiAnswer(m) {
   const q = speechText(it.q, 100), ans = speechText(a, 240) || "Hum, não sei responder essa.";
   const qa = { name: it.name, q: it.q.replace(/[\u0000-\u001f]/g, " ").slice(0, 160), a: a.slice(0, 300), on: false, end: 0 };
   say(it.name + " perguntou: " + q.replace(/[\s.,;:!?…]+$/u, "") + "? " + ans, true, {
-    start: () => { qa.on = true; ai.qa = qa; CH.talk = true; CH.talkEnd = 0; },
+    start: () => { qa.on = true; ai.qa = qa; CH.talk = true; CH.talkEnd = 0; chSetMood(m.emotion); },   // v6.70: e a emoção
     end: () => { qa.end = performance.now() + 3000; CH.talk = false; CH.talkEnd = performance.now() + 1500; },
   });
 }
@@ -2431,6 +2711,7 @@ $("aiMode").onchange = e => { cfg.ai.mode = e.target.value === "cmd" ? "cmd" : "
 $("aiPerMin").onchange = e => { cfg.ai.perMin = +e.target.value; save(); };
 $("aiDaily").onchange = e => { cfg.ai.daily = +e.target.value; save(); aiKeyUi(); };
 $("aiShow").onchange = e => { cfg.ai.show = e.target.checked; save(); };
+$("aiFace").onchange = e => { cfg.ai.face = e.target.checked; save(); };
 $("aiKeySave").onclick = () => { const k = $("aiKey").value.trim(); if (!k) { toast("Cole a chave do OpenRouter."); return; } post({ type: "aiKey", key: k }); $("aiKey").value = ""; };
 $("aiKeyDel").onclick = () => post({ type: "aiKey", key: "" });
 $("aiTest").onclick = () => {
@@ -2938,7 +3219,7 @@ CH.anims = [];   // { name, va (VRMAnimation), clip, action }
 function animSlug(name) { return fold(String(name).replace(/\.vrma$/i, "")).replace(/[^a-z0-9]+/g, "").slice(0, 20) || "mov"; }
 function animCmd(name) { const c = cfg.char.animCmds && cfg.char.animCmds[name]; return c != null ? String(c) : animSlug(name); }
 function chHumanNodes() {
-  if (!CH.vrm) return [];
+  if (!CH.vrm || !CH.vrm.humanoid) return [];
   if (CH.nodesFor !== CH.vrm) {
     CH.nodesFor = CH.vrm;
     const hb = CH.vrm.humanoid.normalizedHumanBones || {};
@@ -2950,13 +3231,18 @@ function chHumanNodes() {
 /** Monta os movimentos para o personagem atual (cada modelo tem o seu esqueleto). */
 function chBuildAnims() {
   if (!CH.vrm || !CH.lib) return;
+  if (!CH.vrm.humanoid) {   // v6.70: mascote .glb não tem o esqueleto do VRM — os .vrma ficam de lado
+    for (const a of CH.anims) { a.clip = a.action = null; a.err = "só para personagem .vrm"; }
+    for (const k of Object.keys(CH_ACTS)) if (k.startsWith("vrma:")) delete CH_ACTS[k];
+    CH.mixerFor = null; if (typeof animsUi === "function" && $("animList")) animsUi([]); return;
+  }
   const L = CH.lib;
   if (CH.mixerFor !== CH.vrm) {
     CH.mixer = new L.AnimationMixer(CH.vrm.scene); CH.mixerFor = CH.vrm;
     if (CH.vrm.lookAt && !CH.vrm.scene.children.some(o => o.name === "VRMLookAtQuaternionProxy")) {
       try { const px = new L.VRMLookAtQuaternionProxy(CH.vrm.lookAt); px.name = "VRMLookAtQuaternionProxy"; CH.vrm.scene.add(px); } catch (e) {}
     }
-    for (const a of CH.anims) a.clip = a.action = null;
+    for (const a of CH.anims) { a.clip = a.action = null; if (a.err === "só para personagem .vrm") a.err = ""; }
   }
   for (const a of CH.anims) {
     if (a.action || !a.va) continue;

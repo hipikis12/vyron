@@ -163,6 +163,8 @@ jobs:
           curl -sSfL -o "$T/anim-test.vrma" "https://raw.githubusercontent.com/pixiv/three-vrm/ff42fae4fcee1fcbca2cd262c7f5f8cbddeaf5ab/packages/three-vrm-animation/examples/models/test.vrma"
           echo "38d0fd12d61e896f1a970b5e358ebb41a96c8d5ee8e284496ea18f0ba1f04e7b  $T/anim-test.vrma" | sha256sum -c -
           cp -r tools/page-tests/vendor "$T"/
+          # v6.70: mascote .glb de teste (gerado aqui, nada baixado)
+          python3 tools/page-tests/make_mascot.py "$T/mascot-test.glb"
           python3 tools/page-tests/test_pages.py "$T"
 
   # v6.22: a criptografia do push (feita só com o .NET) conferida pela biblioteca de referência do Web Push

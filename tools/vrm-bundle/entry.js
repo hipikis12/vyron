@@ -4,6 +4,8 @@ export {
   WebGLRenderer, Scene, PerspectiveCamera, DirectionalLight, AmbientLight, HemisphereLight, Group, Object3D, Box3, Vector3, MathUtils,
   SRGBColorSpace, Color, Fog, Mesh, PlaneGeometry, BoxGeometry, MeshBasicMaterial, MeshStandardMaterial, CanvasTexture, Sprite, SpriteMaterial,
   Points, PointsMaterial, BufferGeometry, BufferAttribute, AdditiveBlending, DoubleSide, AnimationMixer, LoopOnce, LoopRepeat,
+  // v6.70 — estilo desenho animado (cores chapadas e contorno)
+  MeshToonMaterial, NearestFilter, BackSide,
 } from "three";
 export { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 export { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";

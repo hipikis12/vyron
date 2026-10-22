@@ -45,6 +45,22 @@ def until(page, expr, ms=6000):
 
 def posts(page, t=None): return [p for p in page.evaluate("window.__posts") if t is None or p.get("type") == t]
 
+import math
+def vowel_db(F, f0, k=1.0, sr=48000, n=1024):
+    """v6.70: espectro (dB, como o AnalyserNode) de uma vogal sintética: harmônicos de f0 passando por 3 ressonâncias."""
+    out = [-120.0] * (n // 2)
+    for h in range(1, 80):
+        f = f0 * h
+        if f >= sr / 2: break
+        g = 1.0 / h
+        for i, Fi in enumerate(F):
+            Fi *= k; B = 80 + i * 40
+            g *= 1.0 / math.sqrt((1 - (f / Fi) ** 2) ** 2 + (f * B / Fi ** 2) ** 2)
+        b = int(round(f / (sr / n)))
+        for d, att in ((0, 0), (-1, -8), (1, -8)):
+            if 0 <= b + d < n // 2: out[b + d] = max(out[b + d], 20 * math.log10(g + 1e-12) + att)
+    return out
+
 with sync_playwright() as p:
     b = p.chromium.launch(args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
     ctx = b.new_context(permissions=["microphone", "camera"])
@@ -358,12 +374,13 @@ with sync_playwright() as p:
         a = posts(pg, "ask")
         check(len(a) == 1 and a[0]["q"] == "qual é a melhor comida daqui?" and a[0]["name"] == "ana" and a[0]["model"] == "google/gemini-2.5-flash-lite" and "Ariquemes" in a[0]["persona"], "ia: comentário com '?' vai para a IA com o modelo e a instrução do personagem")
         check(len(posts(pg, "tts")) == 0, "ia: a pergunta não é lida duas vezes (a resposta já fala a pergunta)")
-        pg.evaluate("d => window.__send(d)", {"type": "aiAnswer", "id": a[0]["id"], "text": "Tacacá na feira, sem dúvida!", "error": "", "today": 8}); pg.wait_for_timeout(100)
+        pg.evaluate("d => window.__send(d)", {"type": "aiAnswer", "id": a[0]["id"], "text": "Tacacá na feira, sem dúvida!", "error": "", "emotion": "feliz", "today": 8}); pg.wait_for_timeout(100)
         t = posts(pg, "tts")
         check(t and t[-1]["text"] == "ana perguntou: qual é a melhor comida daqui? Tacacá na feira, sem dúvida!", "ia: a voz fala a pergunta e a resposta: " + (t[-1]["text"] if t else "nada"))
         pg.evaluate("window.__played = 0; const o = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...a) { window.__played++; return o.apply(this, a); }; 0")
         pg.evaluate("d => window.__send(d)", {"type": "ttsAudio", "id": t[-1]["id"], "wav": wav_b64(1.2)}); pg.wait_for_timeout(500)
         check(pg.evaluate("!!(ai.qa && ai.qa.on) && CH.talk"), "ia: cartão de pergunta e resposta no vídeo e personagem 'falando' enquanto a voz toca")
+        check(pg.evaluate("!!CH.mood && CH.mood.e === 'happy'") and pg.evaluate("$('aiFace').checked"), "ia: a emoção da resposta ([feliz]) vai para o rosto enquanto fala")
         for i in range(40):
             if not pg.evaluate("CH.talk"): break
             pg.wait_for_timeout(100)
@@ -469,6 +486,104 @@ with sync_playwright() as p:
         pg.close()
     else:
         print("-- personagem: sem vendor3d.js/char-test.vrm, testes do personagem pulados")
+
+    # ── v6.70: mascote .glb (sem esqueleto humano), boca nas vogais, contorno e cores chapadas, emoção da IA ──
+    if os.path.exists(os.path.join(ROOT, "studio.html")) and os.path.exists(os.path.join(ROOT, "vendor3d.js")) and os.path.exists(os.path.join(ROOT, "mascot-test.glb")):
+        pg = ctx.new_page(); pg.set_viewport_size({"width": 1400, "height": 900}); pg.add_init_script(WEBVIEW)
+        errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.goto("http://127.0.0.1:8765/studio.html"); pg.wait_for_timeout(300)
+        pg.evaluate("d => window.__send(d)", {"type": "init", "cfg": json.dumps({"vertical": True, "scene": "cam", "quality": "720p30"}), "logo": "", "folder": "C:\\\\V", "pcAudio": False, "dests": [], "ffmpeg": False, "quick": False})
+        pg.wait_for_timeout(800)
+        SEND2M = "([d, url, name]) => fetch(url).then(r => r.blob()).then(b => { const f = new File([b], name); window.__listeners.forEach(l => l({ data: d, additionalObjects: [{ getFile: async () => f }] })); })"
+        pg.evaluate(SEND2M, [{"type": "charModel", "name": "mascote.glb", "picked": True}, "/mascot-test.glb", "mascote.glb"])
+        until(pg, "!!CH.vrm || /Não abriu/.test($('chLabel').textContent)", 30000)
+        lbl = pg.evaluate("$('chLabel').textContent")
+        check(pg.evaluate("!!(CH.vrm && CH.vrm.mascot)") and "mascote .glb" in lbl, "mascote: abre um .glb sem esqueleto humano (" + lbl + ")")
+        check(1.1 < pg.evaluate("CH.h") < 1.3, f"mascote: feito em centímetros, vira ~1,2 m ({pg.evaluate('CH.h')})")
+        check(pg.evaluate("!!CH.vrm.mascot.idle && !!CH.vrm.mascot.acts.wave && !!CH_ACTS['glb:ataque']") and "!ataque" in lbl, "mascote: reconhece Idle (parado) e Acenar; o movimento desconhecido vira !ataque")
+        names = pg.evaluate("CH.vrm.mascot.em.names")
+        check(all(n in names for n in ["aa", "blink", "happy", "ih", "ou"]), f"mascote: formas do rosto viram boca, piscar e sorriso ({names})")
+        pg.evaluate("CH.q = []; CH.cur = null; draw()")
+        px = pg.evaluate("(() => { const r = charRect(out.width, out.height); return Array.from(ctx.getImageData(Math.round(r.x + r.w / 2), Math.round(r.y + r.h * 0.6), 1, 1).data); })()")
+        check(px[0] > 120 and px[1] > 90 and px[2] < 90, f"mascote: desenhado no quadro (amarelo: {px})")
+        arm = "CH.vrm.scene.getObjectByName('Braco')"
+        pg.evaluate("(() => { CH.q = []; CH.cur = { name: 'wave', at: CH.t, d: 1.5 }; const n = performance.now() / 1000; for (let i = 0; i < 7; i++) { CH.last = n - 0.05 * (7 - i); chFrame(n - 0.05 * (6 - i)); } })()")   # 0,35 s de movimento
+        check(pg.evaluate(arm + ".rotation.z") > 0.3, f"mascote: '!oi' usa o movimento Acenar do próprio arquivo (braço {pg.evaluate(arm + '.rotation.z'):.2f})")
+        n0 = len(posts(pg, "tts")); pg.check("#vOn")
+        pg.evaluate("CH.q = []; CH.cur = null; CH.cool = {}")
+        pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "chat", "name": "ana", "text": "!ataque"}}); pg.wait_for_timeout(50)
+        check(pg.evaluate("CH.q.concat(CH.cur ? [CH.cur] : []).some(x => x.name === 'glb:ataque')") and len(posts(pg, "tts")) == n0, "mascote: '!ataque' no chat faz o movimento (e não é lido)")
+        pg.evaluate("(() => { CH.q = []; CH.cur = { name: 'surprised', at: CH.t - 1 }; CH.last = performance.now() / 1000 - 0.05; chFrame(performance.now() / 1000); })()")
+        check(pg.evaluate("CH.body.scale.y") > 1.08, f"mascote: sem o movimento no arquivo, o corpo estica no susto ({pg.evaluate('CH.body.scale.y'):.3f})")
+        wz = pg.evaluate("(() => { CH.cur = null; const s = cfg.scene; cfg.scene = 'city'; CH.walk = 1; CH.wphase = 1.2; chFrame(performance.now() / 1000); const r = CH.body.rotation.z; cfg.scene = s; CH.walk = 0; return r; })()")
+        check(abs(wz) > 0.05, f"mascote: sem 'andar' no arquivo, ginga para andar na cidade ({wz:.3f})")
+        # boca nas vogais: um analisador de mentira com o espectro de cada vogal
+        SPEC = """([db]) => { CH.__an = CH.an; CH.an = { fftSize: 1024, context: { sampleRate: 48000 }, getFloatTimeDomainData: b => { for (let i = 0; i < b.length; i++) b[i] = Math.sin(i * 0.2) * 0.3; }, getFloatFrequencyData: b => b.set(db) };
+          CH.buf = new Float32Array(1024); CH.fbuf = new Float32Array(512); CH.vw = null; CH.cur = null; CH.q = [];
+          for (let i = 0; i < 12; i++) { CH.last = performance.now() / 1000 - 0.03; chFrame(performance.now() / 1000); }
+          const r = {}; for (const k of ['aa', 'ih', 'ou']) r[k] = CH.vrm.mascot.em.names.includes(k) ? (() => { let v = 0; CH.vrm.scene.traverse(o => { if (o.morphTargetDictionary && o.morphTargetDictionary[k === 'aa' ? 'MouthOpen' : k === 'ih' ? 'viseme_I' : 'viseme_U'] != null) v = o.morphTargetInfluences[o.morphTargetDictionary[k === 'aa' ? 'MouthOpen' : k === 'ih' ? 'viseme_I' : 'viseme_U']]; }); return v; })() : 0;
+          CH.an = CH.__an; return r; }"""
+        r_i = pg.evaluate(SPEC, [vowel_db((300, 2250, 3000), 120)])
+        r_a = pg.evaluate(SPEC, [vowel_db((750, 1300, 2500), 120)])
+        check(r_i["ih"] > r_i["aa"] and r_a["aa"] > r_a["ih"], f"mascote: a boca forma as vogais pelo som (I: {r_i}, A: {r_a})")
+        pg.select_option("#chLips", "simple")
+        r_s = pg.evaluate(SPEC, [vowel_db((300, 2250, 3000), 120)])
+        check(r_s["ih"] == 0 and r_s["aa"] > 0.3, f"mascote: 'Só abre e fecha' usa só a boca aberta ({r_s})")
+        pg.select_option("#chLips", "vowels")
+        # contorno preto e cores chapadas
+        DARK = """() => { CH.cur = null; CH.q = []; chFrame(performance.now() / 1000); CH.r.render(CH.scene, CH.cam); const c = document.createElement('canvas'); c.width = CH.cv.width; c.height = CH.cv.height;
+          const g = c.getContext('2d'); g.drawImage(CH.cv, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && d[i] + d[i + 1] + d[i + 2] < 60) n++; return n; }"""
+        d0 = pg.evaluate(DARK)
+        pg.check("#chOutline"); pg.wait_for_timeout(50)
+        d1 = pg.evaluate(DARK)
+        check(pg.evaluate("CH.vrm._outl && CH.vrm._outl.length") >= 2 and d1 > d0 + 50, f"mascote: contorno preto ligado (pixels escuros {d0} → {d1})")
+        check(pg.evaluate("!!CH.vrm.scene.getObjectByName('Corpo').geometry.attributes.vyOutN"), "mascote: o contorno usa normais soldadas (não abre nas quinas)")
+        pg.uncheck("#chOutline"); pg.wait_for_timeout(50)
+        check(not pg.evaluate("CH.vrm._outl") and not pg.evaluate("!!CH.vrm.scene.getObjectByName('VyOutline')"), "mascote: desligar tira o contorno")
+        if pg.evaluate("!!CH.lib.MeshToonMaterial"):
+            pg.check("#chFlat"); pg.wait_for_timeout(50)
+            check(pg.evaluate("CH.vrm.scene.getObjectByName('Corpo').material.isMeshToonMaterial === true"), "mascote: cores chapadas (luz em degraus)")
+            pg.uncheck("#chFlat"); pg.wait_for_timeout(50)
+            check(pg.evaluate("CH.vrm.scene.getObjectByName('Corpo').material.isMeshStandardMaterial === true"), "mascote: desligar volta as cores de antes")
+        else:
+            print("-- mascote: pacote 3D antigo (sem MeshToonMaterial), teste das cores chapadas pulado")
+        # emoção da IA no mascote
+        pg.evaluate("chSetMood('triste'); CH.mood.at = performance.now() - 1000; CH.talk = true; CH.cur = null; chFrame(performance.now() / 1000)")
+        check(pg.evaluate("CH.body.scale.y") < 0.99, f"mascote: triste encolhe o corpo enquanto fala ({pg.evaluate('CH.body.scale.y'):.3f})")
+        pg.evaluate("CH.talk = false; CH.talkEnd = 0; CH.mood = null")
+        # trocar para o .vrm: o mascote sai inteiro
+        if os.path.exists(os.path.join(ROOT, "char-test.vrm")):
+            pg.evaluate(SEND2M, [{"type": "charModel", "name": "char-test.vrm", "picked": True}, "/char-test.vrm", "char-test.vrm"])
+            until(pg, "!!(CH.vrm && CH.vrm.humanoid) || /Não abriu/.test($('chLabel').textContent)", 60000)
+            check(pg.evaluate("!!(CH.vrm && CH.vrm.humanoid) && !CH.body && !CH_ACTS['glb:ataque']"), "mascote: trocar para .vrm tira o mascote e os comandos dele")
+            r_v = pg.evaluate(SPEC.replace("CH.vrm.mascot.em.names.includes(k) ? (() => { let v = 0; CH.vrm.scene.traverse(o => { if (o.morphTargetDictionary && o.morphTargetDictionary[k === 'aa' ? 'MouthOpen' : k === 'ih' ? 'viseme_I' : 'viseme_U'] != null) v = o.morphTargetInfluences[o.morphTargetDictionary[k === 'aa' ? 'MouthOpen' : k === 'ih' ? 'viseme_I' : 'viseme_U']]; }); return v; })() : 0", "CH.vrm.expressionManager.getValue(k)"), [vowel_db((300, 2250, 3000), 120)])
+            check(r_v["ih"] > r_v["aa"], f"personagem: o .vrm também forma as vogais (I: {r_v})")
+            pg.check("#chOutline"); pg.wait_for_timeout(100)
+            check(pg.evaluate("CH.vrm._outl && CH.vrm._outl.length") >= 1, f"personagem: contorno no .vrm ({pg.evaluate('CH.vrm._outl && CH.vrm._outl.length')} partes)")
+            pg.evaluate("draw()")
+            pg.uncheck("#chOutline")
+            pg.evaluate("chSetMood('surpreso'); CH.mood.at = performance.now() - 1000; CH.talk = true; CH.cur = null; chFrame(performance.now() / 1000)")
+            check(pg.evaluate("CH.vrm.expressionManager.getValue('surprised')") > 0.4, "personagem: [surpreso] na resposta da IA muda o rosto")
+            pg.evaluate("CH.talk = false; CH.mood = null")
+            pg.uncheck("#aiFace"); pg.evaluate("chSetMood('feliz')")
+            check(pg.evaluate("CH.mood") is None, "personagem: dá para desligar a emoção no rosto")
+        check(not errs, "mascote: sem erro de JavaScript: " + "; ".join(errs))
+        pg.close()
+    else:
+        print("-- mascote: sem vendor3d.js/mascot-test.glb, testes do mascote pulados")
+    # chVowel puro (A, E, I, O, U de vozes graves e agudas)
+    if os.path.exists(os.path.join(ROOT, "studio.html")):
+        pg = ctx.new_page(); pg.add_init_script(WEBVIEW)
+        pg.goto("http://127.0.0.1:8765/studio.html"); pg.wait_for_timeout(300)
+        bad = []
+        for v, F in {"aa": (750, 1300, 2500), "ee": (450, 1900, 2600), "ih": (300, 2250, 3000), "oh": (450, 850, 2500)}.items():
+            for f0, k in ((120, 1.0), (160, 1.08)):
+                r = pg.evaluate("([db]) => chVowel(Float32Array.from(db), 48000, 1024, 1)", [vowel_db(F, f0, k)])
+                if max(r, key=r.get) != v: bad.append(f"{v}@{f0}→{max(r, key=r.get)}")
+        r = pg.evaluate("([db]) => chVowel(Float32Array.from(db), 48000, 1024, Math.pow(2, 400 / 1200))", [vowel_db((300, 2250, 3000), 120, 2 ** (400 / 1200))])
+        if max(r, key=r.get) != "ih": bad.append("ih com tom mais agudo")
+        check(not bad, "boca: vogais reconhecidas pelo som " + ("(todas)" if not bad else str(bad)))
+        pg.close()
     # ── v6.64: cidade 3D (cena 6) ──
     if os.path.exists(os.path.join(ROOT, "studio.html")) and os.path.exists(os.path.join(ROOT, "vendor3d.js")) and os.path.isdir(os.path.join(ROOT, "city")):
         pg = ctx.new_page(); pg.set_viewport_size({"width": 1400, "height": 900}); pg.add_init_script(WEBVIEW)
