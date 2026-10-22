@@ -318,7 +318,7 @@ internal sealed class StudioForm : Form
             var core = _web.CoreWebView2;
             if (core == null || !core.Source.StartsWith($"https://{PageHost}/", StringComparison.OrdinalIgnoreCase)) return;
             var handle = core.Environment.CreateWebFileSystemFileHandle(path, CoreWebView2FileSystemHandlePermission.ReadOnly);
-            core.PostWebMessageAsJsonWithAdditionalObjects(JsonSerializer.Serialize(new { type = "bgVideo", name, picked }), new List<object> { handle });
+            core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "bgVideo", name, picked }), new List<object> { handle });
         }
         catch (Exception ex)
         {
