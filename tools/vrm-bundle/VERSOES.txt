@@ -2,4 +2,4 @@ three 0.180.0
 @pixiv/three-vrm 3.5.5
 @pixiv/three-vrm-animation 3.5.5
 esbuild 0.25.0
-sha256 286d360b206e957198e80549f1d66c4abf33f2b9fbb1df4b1fee248b5b1ea166
+sha256 e9d8ff6f8c99d6eef8db37c99bd62a22586ec582db343a539d06f37e36e4d13e
