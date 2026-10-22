@@ -34,6 +34,15 @@ def check(cond, msg):
         fails += 1
         if os.environ.get("GITHUB_ACTIONS"): print("::error title=Teste de página::" + msg.replace("\n", " ")[:900], flush=True)   # v6.63: aparece nas anotações
 
+def until(page, expr, ms=6000):
+    """v6.66: espera a condição (até ms) em vez de um tempo fixo — o CI às vezes está lento."""
+    for i in range(ms // 100):
+        try:
+            if page.evaluate(expr): return True
+        except Exception: pass
+        page.wait_for_timeout(100)
+    return bool(page.evaluate(expr))
+
 def posts(page, t=None): return [p for p in page.evaluate("window.__posts") if t is None or p.get("type") == t]
 
 with sync_playwright() as p:
@@ -205,7 +214,7 @@ with sync_playwright() as p:
         check(pg.evaluate("[out.width, out.height]") == [1920, 1080], "studio: começa deitado 1920x1080")
         pg.click('#formatSeg button[data-f="v"]'); pg.wait_for_timeout(200)
         check(pg.evaluate("[out.width, out.height]") == [1080, 1920] and pg.evaluate("document.body.classList.contains('vert')"), "studio: em pé = 1080x1920 (TikTok)")
-        pg.wait_for_timeout(500); sv = [p["cfg"] for p in posts(pg, "save")]
+        until(pg, "window.__posts.some(p => p.type === 'save' && p.cfg && p.cfg.vertical === true)"); sv = [p["cfg"] for p in posts(pg, "save")]
         check(sv and sv[-1].get("vertical") is True, "studio: o formato em pé fica salvo")
         box = pg.evaluate("(() => { const b = out.getBoundingClientRect(); return [b.width, b.height]; })()")
         check(box[1] > box[0] and abs(box[0] / box[1] - 9 / 16) < 0.02, f"studio: a prévia fica em pé na tela ({box})")
@@ -213,7 +222,7 @@ with sync_playwright() as p:
         check(pg.evaluate("$('vVoice').value") == "Microsoft Maria Desktop", "studio: escolhe a voz em português sozinho")
         # vídeo de fundo entregue pelo app (arquivo só para leitura)
         pg.evaluate(SEND2, [{"type": "bgVideo", "name": "caminhada.webm", "picked": True}, "/vendor/bg-test.webm", "caminhada.webm"])
-        pg.wait_for_timeout(1500)
+        until(pg, "cfg.scene === 'video' && bgReady() && !bgv.paused", 10000)
         check(pg.evaluate("cfg.scene") == "video", "studio: escolher o vídeo troca para a cena 'Vídeo de fundo'")
         check(pg.evaluate("bgReady()") and not pg.evaluate("bgv.paused"), "studio: o vídeo de fundo está tocando")
         check("caminhada.webm" in pg.inner_text("#bgLabel"), "studio: mostra o nome do vídeo")
