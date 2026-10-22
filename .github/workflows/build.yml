@@ -121,7 +121,10 @@ jobs:
           python3 -m pip install --quiet playwright==1.47.0
           python3 -m playwright install --with-deps chromium > /dev/null
           T=$(mktemp -d)
-          cp VYRON/Web/room.html VYRON/Web/call.html VYRON/Web/phonecam.js VYRON/Web/relief.js VYRON/Web/studio.html VYRON/Web/tiktokchat.js "$T"/
+          cp VYRON/Web/room.html VYRON/Web/call.html VYRON/Web/phonecam.js VYRON/Web/relief.js VYRON/Web/studio.html VYRON/Web/tiktokchat.js VYRON/Web/vendor3d.js "$T"/
+          # v6.62: personagem de teste (exemplo do próprio three-vrm, versão e SHA-256 fixos)
+          curl -sSfL -o "$T/char-test.vrm" "https://raw.githubusercontent.com/pixiv/three-vrm/ff42fae4fcee1fcbca2cd262c7f5f8cbddeaf5ab/packages/three-vrm/examples/models/VRM1_Constraint_Twist_Sample.vrm"
+          echo "12c2b97e95e700783a6a550dc0eee2d7880aeedccef9ae67bc4c5a2f0f2631a2  $T/char-test.vrm" | sha256sum -c -
           cp -r tools/page-tests/vendor "$T"/
           python3 tools/page-tests/test_pages.py "$T"
 

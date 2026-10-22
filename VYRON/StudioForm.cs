@@ -78,6 +78,18 @@ internal sealed class StudioForm : Form
         var path = Path.Combine(dir, "studio.html");
         try { if (!File.Exists(path) || File.ReadAllText(path, Encoding.UTF8) != html) File.WriteAllText(path, html, Encoding.UTF8); }
         catch (IOException) { }
+        // v6.62: o pacote 3D do personagem (three.js + three-vrm), carregado pela página só quando há personagem
+        try
+        {
+            using var v = Assembly.GetExecutingAssembly().GetManifestResourceStream("vendor3d.js");
+            if (v != null)
+            {
+                using var ms = new MemoryStream(); v.CopyTo(ms); var bytes = ms.ToArray();
+                var vp = Path.Combine(dir, "vendor3d.js");
+                if (!File.Exists(vp) || new FileInfo(vp).Length != bytes.Length || !File.ReadAllBytes(vp).AsSpan().SequenceEqual(bytes)) File.WriteAllBytes(vp, bytes);
+            }
+        }
+        catch (IOException) { }
         return dir;
     }
 
@@ -206,9 +218,12 @@ internal sealed class StudioForm : Form
                     Post(new { type = "init", cfg = StudioSettings.Load(), logo = StudioSettings.Logo, folder = StudioSettings.Folder, pcAudio = ScreenAudioCapture.IsSupported, dests = StudioDestinations.ForPage(), ffmpeg = StudioLive.FfmpegPath() != null, quick = _quick });
                     _quick = false;
                     SendBgVideo();   // v6.61
+                    SendFile("charModel", "charNoHandle", StudioSettings.CharModel, false);   // v6.62
                     break;
                 case "bgPick": PickBgVideo(); break;
                 case "bgClear": StudioSettings.BgVideo = ""; break;
+                case "charPick": PickCharModel(); break;   // v6.62
+                case "charClear": StudioSettings.CharModel = ""; break;
                 case "voices": Post(new { type = "voices", items = StudioVoice.Voices() }); break;
                 case "tts":
                     {
@@ -307,24 +322,36 @@ internal sealed class StudioForm : Form
         SendBgVideo(true);
     }
 
-    void SendBgVideo(bool picked = false)
+    void SendBgVideo(bool picked = false) => SendFile("bgVideo", "bgNoHandle", StudioSettings.BgVideo, picked);
+
+    // ── v6.62: personagem 3D (arquivo .vrm do VRoid Studio) ──
+    void PickCharModel()
     {
-        var path = StudioSettings.BgVideo;
+        using var dlg = new OpenFileDialog { Title = "Escolha o personagem (VRM)", Filter = "Personagem VRM (*.vrm)|*.vrm", CheckFileExists = true };
+        try { var cur = StudioSettings.CharModel; if (cur.Length > 0 && Directory.Exists(Path.GetDirectoryName(cur))) dlg.InitialDirectory = Path.GetDirectoryName(cur); } catch { }
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        StudioSettings.CharModel = dlg.FileName;
+        SendFile("charModel", "charNoHandle", dlg.FileName, true);
+    }
+
+    /// <summary>Entrega um arquivo do PC à página só para leitura (sem copiar).</summary>
+    void SendFile(string type, string noHandleType, string path, bool picked)
+    {
         if (path.Length == 0) return;
         var name = Path.GetFileName(path);
-        if (!File.Exists(path)) { Post(new { type = "bgVideo", name, missing = true }); return; }
+        if (!File.Exists(path)) { Post(new { type, name, missing = true }); return; }
         try
         {
             var core = _web.CoreWebView2;
             if (core == null || !core.Source.StartsWith($"https://{PageHost}/", StringComparison.OrdinalIgnoreCase)) return;
             var handle = core.Environment.CreateWebFileSystemFileHandle(path, CoreWebView2FileSystemHandlePermission.ReadOnly);
-            core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "bgVideo", name, picked }), new List<object> { handle });
+            core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type, name, picked }), new List<object> { handle });
         }
         catch (Exception ex)
         {
             // WebView2 antigo: a página pede o arquivo ela mesma
-            ErrorReporter.Crumb("estudio", "vídeo de fundo: " + ex.Message);
-            Post(new { type = "bgNoHandle", name });
+            ErrorReporter.Crumb("estudio", type + ": " + ex.Message);
+            Post(new { type = noHandleType, name });
         }
     }
 
@@ -681,6 +708,13 @@ internal static class StudioSettings
     {
         get { try { var f = File.ReadAllText(Path.Combine(Dir, "studio-bgvideo.txt"), Encoding.UTF8).Trim(); return f.Length < 1000 ? f : ""; } catch { return ""; } }
         set { try { Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, "studio-bgvideo.txt"), value ?? "", Encoding.UTF8); } catch { } }
+    }
+
+    /// <summary>v6.62: o personagem 3D escolhido (arquivo .vrm no PC).</summary>
+    public static string CharModel
+    {
+        get { try { var f = File.ReadAllText(Path.Combine(Dir, "studio-char.txt"), Encoding.UTF8).Trim(); return f.Length < 1000 ? f : ""; } catch { return ""; } }
+        set { try { Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, "studio-char.txt"), value ?? "", Encoding.UTF8); } catch { } }
     }
 
     public static string Folder

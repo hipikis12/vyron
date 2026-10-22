@@ -162,6 +162,19 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <input type="range" id="bgGain" min="0" max="200" value="60" title="Volume do som do vídeo">
     <div class="src wrap">O vídeo repete sem parar. Grave você mesmo (celular em pé, andando devagar): vídeo baixado de outra pessoa pode derrubar a live por direito autoral.</div>
 
+    <h3>Personagem 3D</h3>
+    <div class="row"><button class="btn" id="chPick" style="flex:1">🧍 Escolher personagem (.vrm)…</button><button class="btn sm" id="chClear" title="Tirar o personagem">✕</button></div>
+    <input type="file" id="chFile" accept=".vrm" style="display:none">
+    <div class="src wrap" id="chLabel">Nenhum personagem. Crie o seu de graça no VRoid Studio e exporte como VRM.</div>
+    <label class="chk"><input type="checkbox" id="chOn"> Mostrar o personagem</label>
+    <label class="l">Tamanho</label><input type="range" id="chSize" min="15" max="95" value="55">
+    <label class="chk"><input type="checkbox" id="chCmds"> Comandos do chat: !oi !pula !dança !gira !feliz !susto !sim !não !triste</label>
+    <label class="chk"><input type="checkbox" id="chGifts"> Comemorar presentes e acenar para quem seguir</label>
+    <label class="l">Presente que faz dançar (valor total em moedas)</label>
+    <select id="chBig"><option value="1">Qualquer presente</option><option value="10">10 moedas ou mais</option><option value="100">100 moedas ou mais</option><option value="1000">1000 moedas ou mais</option></select>
+    <div class="row" id="chTest" style="margin-top:8px"></div>
+    <div class="src wrap">Arraste o personagem na prévia para mudar de lugar e puxe o canto para mudar o tamanho. Cada comando do chat tem 5 s de espera (ninguém faz o personagem repetir sem parar). Quando a voz lê o chat, a boca mexe junto.</div>
+
     <h3>Chat do TikTok</h3>
     <label class="l">Seu @ no TikTok</label>
     <input type="text" id="ttUser" maxlength="40" placeholder="@seuperfil" autocomplete="off" spellcheck="false">
@@ -368,7 +381,7 @@ function applyCfgUi() {
   $("phoneQ").value = cfg.phoneQ === "1080" ? "1080" : "720";
   $("camBg").value = cfg.camBg || "none"; $("logoSize").value = cfg.logoSize; $("logoAlpha").value = cfg.logoAlpha; $("splitAudio").checked = !!cfg.splitAudio;
   document.querySelectorAll("#logoCorner button").forEach(b => b.classList.toggle("on", b.dataset.c === cfg.logoCorner));
-  ui61();
+  ui61(); ui62();
 }
 
 // ── quadros: tela e câmera ─────────────────────────────────
@@ -476,6 +489,7 @@ function draw() {
     ctx.save(); shapePath(ctx, r); ctx.clip(); drawCover(ctx, cam, r, camMirror()); ctx.restore();
     if (cfg.border) { ctx.save(); shapePath(ctx, r); ctx.lineWidth = Math.max(3, W * 0.003); ctx.strokeStyle = accent; ctx.stroke(); ctx.restore(); }
   }
+  drawChar(W, H);   // v6.62: personagem 3D
   if (logoImg) {
     const lw = W * cfg.logoSize / 100, lh = lw * logoImg.height / logoImg.width, m = W * 0.02;
     const lx = cfg.logoCorner.endsWith("l") ? m : W - m - lw, ly = cfg.logoCorner.startsWith("t") ? m : H - m - lh;
@@ -500,6 +514,7 @@ function draw() {
 /** O que dá para arrastar na prévia (o de cima primeiro): a câmera e, na cena "Pedaços", cada pedaço. */
 function items(W, H) {
   const list = [];
+  if (charShown()) list.push({ kind: "char", r: charRect(W, H) });   // v6.62: o personagem fica por cima da câmera
   if (img("cam") && camPip()) list.push({ kind: "cam", r: camRect(W, H) });
   if (cfg.scene === "parts") for (let i = cfg.layers.length - 1; i >= 0; i--) list.push({ kind: "layer", L: cfg.layers[i], r: layerRect(cfg.layers[i], W, H) });
   return list;
@@ -520,9 +535,9 @@ function drawUi() {
   const show = st.drag ? st.drag.it : st.hoverIt;
   const marks = [];
   if (cfg.scene === "parts" && st.sel && cfg.layers.includes(st.sel)) marks.push({ kind: "layer", L: st.sel, dim: true });
-  if (show && (show.kind === "cam" ? (img("cam") && camPip()) : cfg.scene === "parts")) marks.push(show);
+  if (show && (show.kind === "char" ? charShown() : show.kind === "cam" ? (img("cam") && camPip()) : cfg.scene === "parts")) marks.push(show);
   for (const it of marks) {
-    const r = it.kind === "cam" ? camRect(W, H) : layerRect(it.L, W, H);
+    const r = it.kind === "char" ? charRect(W, H) : it.kind === "cam" ? camRect(W, H) : layerRect(it.L, W, H);
     uctx.save(); uctx.setLineDash([12, 8]); uctx.lineWidth = 3; uctx.strokeStyle = it.dim ? "rgba(255,255,255,.45)" : "rgba(255,255,255,.9)"; uctx.strokeRect(r.x - 4, r.y - 4, r.w + 8, r.h + 8); uctx.restore();
     const k = Math.max(22, W * 0.016);
     uctx.fillStyle = "#fff"; uctx.fillRect(r.x + r.w - k / 2, r.y + r.h - k / 2, k, k);
@@ -536,8 +551,9 @@ function drawUi() {
 }
 
 // relógio num Worker: continua batendo com a janela atrás de outras
-const tick = new Worker(URL.createObjectURL(new Blob(["let t=null;onmessage=e=>{clearInterval(t);t=setInterval(()=>postMessage(0),e.data)}"], { type: "application/javascript" })));
-tick.onmessage = draw;
+// v6.62: cada batida leva a hora; batida atrasada (a página estava ocupada) é pulada em vez de acumular
+const tick = new Worker(URL.createObjectURL(new Blob(["let t=null;onmessage=e=>{clearInterval(t);t=setInterval(()=>postMessage(Date.now()),e.data)}"], { type: "application/javascript" })));
+tick.onmessage = e => { if (typeof e.data === "number" && Date.now() - e.data > 60) return; draw(); };
 let genTrack = null, genWriter = null;
 function setupOutput() {
   const q = Q[cfg.quality] || Q["1080p30"];
@@ -568,6 +584,9 @@ window.addEventListener("mousemove", e => {
       if (d.mode === "move") { cfg.cam.x = Math.max(0, Math.min(1, (p.x - d.dx) / W)); cfg.cam.y = Math.max(0, Math.min(1, (p.y - d.dy) / H)); }
       else { const w = Math.max(W * 0.08, Math.min(W * 0.6, d.w0 + (p.x - d.x0))); cfg.cam.w = w / W; }
       applyCfgUi();
+    } else if (d.it.kind === "char") {   // v6.62
+      if (d.mode === "move") { cfg.char.x = (p.x - d.dx) / W; cfg.char.y = (p.y - d.dy) / H; }
+      else { const w = Math.max(W * 0.08, Math.min(H * 0.95 * CH_ASPECT, d.w0 + (p.x - d.x0))); cfg.char.h = w / CH_ASPECT / H; $("chSize").value = Math.round(cfg.char.h * 100); }
     } else {
       const L = d.it.L;
       if (d.mode === "move") { L.rect.x = (p.x - d.dx) / W; L.rect.y = (p.y - d.dy) / H; }
@@ -1527,6 +1546,7 @@ async function nodes61() {
   await ensureAudio();
   if (!monGainN) { monGainN = ac.createGain(); monGainN.connect(ac.destination); }
   if (!ttsGainN) { ttsGainN = ac.createGain(); ttsGainN.connect(dest); ttsGainN.connect(pcDest); ttsGainN.connect(monGainN); }
+  if (!CH.an) { CH.an = ac.createAnalyser(); CH.an.fftSize = 512; CH.buf = new Float32Array(CH.an.fftSize); ttsGainN.connect(CH.an); }   // v6.62: boca do personagem
   if (!bgSrcN) {
     try {
       bgSrcN = ac.createMediaElementSource(bgv); bgGainN = ac.createGain();
@@ -1734,6 +1754,7 @@ function onTT(ev) {
     const text = String(ev.text || "").slice(0, 300);
     if (!text) return;
     tt.n.chat++;
+    if (chCommand(text)) { ttUi(); return; }   // v6.62: "!pula", "!dança"… o personagem faz (e a voz não lê)
     const blocked = isBlocked(text);
     if (!blocked && cfg.tt.showChat) { ov.chat.push({ name, text: text.replace(/[\u0000-\u001f]/g, " ").slice(0, 150), t: performance.now() }); if (ov.chat.length > 8) ov.chat.shift(); }
     if (!blocked && cfg.voice.on && cfg.voice.chat) { const t = speechText(text); if (t) say((cfg.voice.sayName ? name + " disse: " : "") + t, false); }
@@ -1742,10 +1763,12 @@ function onTT(ev) {
     let gift = speechText(ev.gift).slice(0, 30); if (!gift || isBlocked(gift)) gift = "um presente";
     const n = Math.max(1, Math.min(100000, ev.count | 0));
     if (cfg.tt.showGifts) { if (ov.gifts.length >= 12) ov.gifts.shift(); ov.gifts.push({ kind: "gift", name, gift, n }); }
+    if (cfg.char.gifts) chAct((Math.max(0, ev.diamonds | 0) || 1) * n >= cfg.char.big ? "dance" : "celebrate", true);   // v6.62
     if (cfg.voice.on && cfg.voice.gifts) say(name + " mandou " + gift + (n > 1 ? ", " + n + " vezes" : "") + ". Valeu!", true);
   } else if (ev.kind === "follow") {
     tt.n.follow++;
     if (cfg.tt.showGifts) { if (ov.gifts.length >= 12) ov.gifts.shift(); ov.gifts.push({ kind: "follow", name }); }
+    if (cfg.char.gifts) chAct("wave", true);   // v6.62
     if (cfg.voice.on && cfg.voice.follows) say("Valeu por seguir, " + name + "!", true);
   }
   ttUi();
@@ -1843,10 +1866,213 @@ async function on61(m, e) {
 }
 ttUi();
 
+// ── v6.62: personagem 3D (modelo VRM, ex.: do VRoid Studio) por cima da cena, animado pelo próprio Estúdio ──
+// three.js + three-vrm (vendor3d.js, carregado só quando há personagem). Desenhado numa tela 3D à parte, com fundo
+// transparente, e colado no quadro. Respira, pisca, olha para a câmera, mexe a boca com a voz que lê o chat e faz ações
+// pedidas no chat (!pula, !dança…) e quando chega presente ou alguém segue.
+const CH = { lib: null, libLoading: null, r: null, scene: null, cam: null, root: null, vrm: null, cv: null, url: "", name: "", h: 1.6,
+  last: 0, t: 0, q: [], cur: null, cool: {}, blinkAt: 2, blinkT: -9, an: null, buf: null, mouth: 0, touched: new Set(), loading: false, scale: 1, ms: 0, frames: 0 };
+const CH_ASPECT = 0.75;   // largura/altura da área do personagem (cabe o braço levantado e a dança)
+const CH_CMDS = { oi: "wave", ola: "wave", tchau: "wave", acena: "wave", pula: "jump", danca: "dance", gira: "spin", feliz: "happy", susto: "surprised", sim: "nod", nao: "shake", triste: "sad" };
+const CH_NAMES = { wave: "Acenar", jump: "Pular", dance: "Dançar", spin: "Girar", happy: "Feliz", surprised: "Susto", nod: "Sim", shake: "Não", sad: "Triste", celebrate: "Comemorar" };
+function fix62() {
+  const c = cfg.char && typeof cfg.char === "object" ? cfg.char : {};
+  cfg.char = { on: c.on !== false, x: clampN(c.x, -0.5, 1, NaN), y: clampN(c.y, -0.5, 1, NaN), h: clampN(c.h, 0.15, 0.95, 0.55),
+    cmds: c.cmds !== false, gifts: c.gifts !== false, big: [1, 10, 100, 1000].includes(+c.big) ? +c.big : 100 };
+}
+fix62();
+function charShown() { return !!(CH.vrm && cfg.char.on); }
+function charRect(W, H) {
+  const h = cfg.char.h * H, w = h * CH_ASPECT;
+  if (!Number.isFinite(cfg.char.x)) cfg.char.x = 0.5 - w / W / 2;   // começo: no meio, um pouco para baixo
+  if (!Number.isFinite(cfg.char.y)) cfg.char.y = Math.min(0.9, (cfg.vertical ? 0.62 : 0.95)) - cfg.char.h;
+  return { x: cfg.char.x * W, y: cfg.char.y * H, w, h };
+}
+function chLib() {
+  if (CH.lib) return Promise.resolve(CH.lib);
+  if (!CH.libLoading) CH.libLoading = loadScript("vendor3d.js").then(() => { if (!window.VyVRM) throw new Error("pacote 3D vazio"); return (CH.lib = window.VyVRM); }).catch(e => { CH.libLoading = null; throw e; });
+  return CH.libLoading;
+}
+function chDispose() {
+  const v = CH.vrm; CH.vrm = null; CH.q = []; CH.cur = null;
+  if (v) { try { CH.root.remove(v.scene); CH.lib.VRMUtils.deepDispose(v.scene); } catch (e) {} }
+}
+async function chLoad(file, name, picked) {
+  if (CH.loading) return;
+  CH.loading = true; $("chLabel").textContent = "Abrindo o personagem…";
+  const url = URL.createObjectURL(file);
+  try {
+    const L = await chLib();
+    const loader = new L.GLTFLoader();
+    loader.register(p => new L.VRMLoaderPlugin(p));
+    const gltf = await loader.loadAsync(url);
+    const vrm = gltf.userData && gltf.userData.vrm;
+    if (!vrm || !vrm.humanoid) throw new Error("o arquivo não é um modelo VRM");
+    try { L.VRMUtils.removeUnnecessaryVertices(gltf.scene); } catch (e) {}
+    try { (L.VRMUtils.combineSkeletons || L.VRMUtils.removeUnnecessaryJoints)(gltf.scene); } catch (e) {}
+    L.VRMUtils.rotateVRM0(vrm);   // modelos VRM 0.x olham para o outro lado
+    vrm.scene.traverse(o => { o.frustumCulled = false; });
+    if (!CH.r) {
+      CH.cv = document.createElement("canvas"); CH.cv.width = 300; CH.cv.height = 400;
+      CH.r = new L.WebGLRenderer({ canvas: CH.cv, alpha: true, antialias: true, premultipliedAlpha: true });
+      CH.r.setPixelRatio(1); CH.r.setClearColor(0x000000, 0); CH.r.outputColorSpace = L.SRGBColorSpace;
+      CH.scene = new L.Scene();
+      const sun = new L.DirectionalLight(0xffffff, 2.2); sun.position.set(0.6, 1.4, 2); CH.scene.add(sun);
+      CH.scene.add(new L.AmbientLight(0xffffff, 0.9));
+      CH.cam = new L.PerspectiveCamera(20, CH_ASPECT, 0.1, 30);
+      CH.root = new L.Group(); CH.scene.add(CH.root);
+    }
+    chDispose();
+    CH.root.add(vrm.scene); CH.vrm = vrm;
+    // altura do modelo (em pé, braços para baixo) para enquadrar o corpo inteiro com folga para o pulo
+    chResetPose(); vrm.update(0);
+    const box = new L.Box3().setFromObject(vrm.scene), size = new L.Vector3(); box.getSize(size);
+    CH.h = size.y > 0.3 && size.y < 10 ? size.y : 1.6;
+    const viewH = CH.h * 1.22, cy = box.min.y + CH.h * 0.56;
+    const d = viewH / 2 / Math.tan(L.MathUtils.degToRad(CH.cam.fov / 2));
+    CH.cam.position.set(0, cy, d); CH.cam.lookAt(0, cy, 0);
+    if (vrm.lookAt) { try { vrm.lookAt.target = CH.cam; vrm.lookAt.autoUpdate = true; } catch (e) {} }
+    CH.name = String(name || file.name || "personagem").slice(0, 120);
+    $("chLabel").textContent = "Personagem: " + CH.name;
+    if (picked) { cfg.char.on = true; save(); applyCfgUi(); chAct("wave", true); }
+  } catch (e) {
+    $("chLabel").textContent = "Não abriu o personagem (" + (e && e.message ? e.message : e) + "). Use um arquivo .vrm (VRoid Studio › Exportar VRM).";
+  } finally { URL.revokeObjectURL(url); CH.loading = false; }
+}
+function chBone(n) { try { return CH.vrm.humanoid.getNormalizedBoneNode(n); } catch (e) { return null; } }
+function chRot(n, x, y, z, w) {   // vai até (x, y, z) com o peso w (1 = inteiro)
+  const b = chBone(n); if (!b) return;
+  CH.touched.add(n); w = w == null ? 1 : w;
+  if (x != null) b.rotation.x += (x - b.rotation.x) * w;
+  if (y != null) b.rotation.y += (y - b.rotation.y) * w;
+  if (z != null) b.rotation.z += (z - b.rotation.z) * w;
+}
+function chAdd(n, x, y, z) { const b = chBone(n); if (!b) return; CH.touched.add(n); b.rotation.x += x || 0; b.rotation.y += y || 0; b.rotation.z += z || 0; }
+function chResetPose() {
+  for (const n of CH.touched) { const b = chBone(n); if (b) b.rotation.set(0, 0, 0); }
+  CH.root.position.set(0, 0, 0); CH.root.rotation.set(0, 0, 0);
+  // descanso: braços para baixo (o modelo vem de braços abertos), cotovelo um pouco dobrado
+  chRot("leftUpperArm", 0, 0, -1.22); chRot("rightUpperArm", 0, 0, 1.22);
+  chRot("leftLowerArm", 0, -0.22, 0); chRot("rightLowerArm", 0, 0.22, 0);
+}
+// ações: d = duração (s); f(p 0..1, t segundos, w peso); e = expressão
+const CH_ACTS = {
+  wave: { d: 2.6, e: "happy", f: (p, t, w) => { chRot("rightUpperArm", 0, 0, -1.05, w); chRot("rightLowerArm", 0, 0.1, -0.7 + Math.sin(t * 11) * 0.45, w); chAdd("head", 0, 0, -0.06 * w); } },
+  jump: { d: 1.3, e: "happy", f: (p, t, w) => { CH.root.position.y = Math.abs(Math.sin(p * Math.PI * 2)) * CH.h * 0.09 * w; chRot("leftUpperArm", 0, 0, -0.55, w); chRot("rightUpperArm", 0, 0, 0.55, w); } },
+  celebrate: { d: 2.2, e: "happy", f: (p, t, w) => { CH.root.position.y = Math.abs(Math.sin(p * Math.PI * 3)) * CH.h * 0.07 * w; chRot("leftUpperArm", 0, 0, 0.95 + Math.sin(t * 9) * 0.15, w); chRot("rightUpperArm", 0, 0, -0.95 - Math.sin(t * 9) * 0.15, w); chRot("leftLowerArm", 0, 0, 0.3, w); chRot("rightLowerArm", 0, 0, -0.3, w); } },
+  dance: { d: 4.8, e: "happy", f: (p, t, w) => {
+    const s = Math.sin(t * 5.2), c = Math.cos(t * 5.2);
+    CH.root.position.x = s * CH.h * 0.025 * w; CH.root.position.y = Math.abs(c) * CH.h * 0.02 * w; CH.root.rotation.y = Math.sin(t * 2.6) * 0.35 * w;
+    chAdd("spine", 0, 0, s * 0.12 * w); chAdd("head", c * 0.08 * w, 0, -s * 0.1 * w);
+    chRot("leftUpperArm", 0, 0, -1.22 + (0.5 + 0.5 * s) * 1.6, w); chRot("rightUpperArm", 0, 0, 1.22 - (0.5 - 0.5 * s) * 1.6, w);
+    chRot("leftLowerArm", 0, -0.6, 0, w); chRot("rightLowerArm", 0, 0.6, 0, w);
+    chRot("leftUpperLeg", 0, 0, Math.max(0, s) * 0.12, w); chRot("rightUpperLeg", 0, 0, Math.min(0, s) * 0.12, w); } },
+  spin: { d: 1.7, e: "happy", f: (p, t, w) => { const k = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2; CH.root.rotation.y = k * Math.PI * 2; chRot("leftUpperArm", 0, 0, -0.7, w); chRot("rightUpperArm", 0, 0, 0.7, w); } },
+  happy: { d: 2.6, e: "happy", f: (p, t, w) => { CH.root.position.y = Math.abs(Math.sin(t * 7)) * CH.h * 0.012 * w; chAdd("head", 0, 0, Math.sin(t * 3.5) * 0.08 * w); } },
+  surprised: { d: 2.2, e: "surprised", f: (p, t, w) => { chAdd("head", -0.12 * w, 0, 0); chAdd("spine", -0.06 * w, 0, 0); chRot("leftUpperArm", 0, 0, -0.85, w); chRot("rightUpperArm", 0, 0, 0.85, w); chRot("leftLowerArm", 0, -1.1, 0, w); chRot("rightLowerArm", 0, 1.1, 0, w); } },
+  nod: { d: 1.6, e: "happy", f: (p, t, w) => { chAdd("head", Math.sin(p * Math.PI * 4) * 0.22 * w, 0, 0); } },
+  shake: { d: 1.6, e: null, f: (p, t, w) => { chAdd("head", 0, Math.sin(p * Math.PI * 4) * 0.35 * w, 0); } },
+  sad: { d: 3, e: "sad", f: (p, t, w) => { chAdd("head", 0.22 * w, 0, 0); chAdd("spine", 0.1 * w, 0, 0); chRot("leftUpperArm", 0, 0, -1.35, w); chRot("rightUpperArm", 0, 0, 1.35, w); } },
+};
+/** Pede uma ação (prio: presente/seguidor, passa na frente e não tem espera). */
+function chAct(name, prio) {
+  if (!CH_ACTS[name] || !charShown()) return false;
+  const now = performance.now() / 1000;
+  if (!prio) { if (CH.cool[name] && now - CH.cool[name] < 5) return false; CH.cool[name] = now; }
+  if (CH.q.length >= 3) { if (!prio) return false; const i = CH.q.map(x => x.prio).lastIndexOf(false); if (i < 0) return false; CH.q.splice(i, 1); }
+  const it = { name, prio: !!prio };
+  if (prio) { const i = CH.q.findIndex(x => !x.prio); if (i < 0) CH.q.push(it); else CH.q.splice(i, 0, it); } else CH.q.push(it);
+  return true;
+}
+/** "!pula" no chat → ação. Devolve true quando é um comando (aí a voz não lê). */
+function chCommand(text) {
+  const m = fold(text).trim().match(/^[!/]\s*([a-z]+)/);
+  const a = m && CH_CMDS[m[1]];
+  if (!a) return false;
+  if (cfg.char.cmds) chAct(a, false);
+  return true;
+}
+function chFrame(now) {
+  const v = CH.vrm, dt = Math.min(0.25, Math.max(0, now - (CH.last || now))); CH.last = now; CH.t += dt;
+  const t = CH.t;
+  chResetPose();
+  // parado: respira, mexe um pouco a cabeça e o peso do corpo
+  chAdd("spine", Math.sin(t * 1.7) * 0.015, 0, Math.sin(t * 0.8) * 0.012);
+  chAdd("chest", Math.sin(t * 1.7 + 0.6) * 0.02, 0, 0);
+  chAdd("head", Math.sin(t * 0.7) * 0.03, Math.sin(t * 0.45) * 0.09, 0);
+  chAdd("leftUpperArm", 0, 0, Math.sin(t * 1.7) * 0.02); chAdd("rightUpperArm", 0, 0, -Math.sin(t * 1.7) * 0.02);
+  // ação da vez
+  if (!CH.cur && CH.q.length) { CH.cur = Object.assign(CH.q.shift(), { at: t }); }
+  let expr = null, ew = 0;
+  if (CH.cur) {
+    const A = CH_ACTS[CH.cur.name], a = t - CH.cur.at;
+    if (a >= A.d) CH.cur = null;
+    else { const w = Math.max(0, Math.min(1, a / 0.25, (A.d - a) / 0.35)); A.f(a / A.d, t, w); expr = A.e; ew = w; }
+  }
+  // expressões: piscar, boca com a voz, a da ação
+  const em = v.expressionManager;
+  if (em) {
+    if (t > CH.blinkAt) { CH.blinkT = t; CH.blinkAt = t + 2 + Math.random() * 4; }
+    const b = t - CH.blinkT, blink = b < 0.16 ? Math.sin(b / 0.16 * Math.PI) : 0;
+    let target = 0;
+    if (CH.an) { CH.an.getFloatTimeDomainData(CH.buf); let s = 0; for (let i = 0; i < CH.buf.length; i++) s += CH.buf[i] * CH.buf[i]; target = Math.max(0, Math.min(1, (Math.sqrt(s / CH.buf.length) - 0.015) * 10)); }
+    CH.mouth += (target - CH.mouth) * (target > CH.mouth ? 0.6 : 0.3);
+    const set = (n, val) => { try { if (em.getExpression(n)) em.setValue(n, val); } catch (e) {} };
+    for (const n of ["happy", "surprised", "sad"]) set(n, n === expr ? ew * 0.85 : 0);
+    set("blink", expr === "happy" && ew > 0.4 ? 0 : blink);
+    set("aa", CH.mouth * 0.8);
+  }
+  v.update(dt);
+}
+function drawChar(W, H) {
+  if (!charShown()) return;
+  const r = charRect(W, H);
+  // resolução que se ajusta: se o personagem pesar (placa fraca), desenha menor e estica
+  const rh = Math.max(64, Math.min(1024, Math.round(r.h * CH.scale))), rw = Math.round(rh * CH_ASPECT);
+  if (CH.cv.width !== rw || CH.cv.height !== rh) CH.r.setSize(rw, rh, false);
+  const t0 = performance.now();
+  try { chFrame(t0 / 1000); CH.r.render(CH.scene, CH.cam); ctx.drawImage(CH.cv, r.x, r.y, r.w, r.h); }
+  catch (e) { if (!CH.err) { CH.err = String(e && e.message || e); toast("O personagem parou: " + CH.err, 8000); } }
+  CH.ms += (performance.now() - t0 - CH.ms) * 0.1;
+  if (++CH.frames % 20 === 0) {
+    if (CH.ms > 14 && CH.scale > 0.35) CH.scale = Math.max(0.35, CH.scale * 0.8);
+    else if (CH.ms < 5 && CH.scale < 1) CH.scale = Math.min(1, CH.scale * 1.15);
+  }
+}
+function ui62() {
+  $("chOn").checked = cfg.char.on; $("chSize").value = Math.round(cfg.char.h * 100); $("chCmds").checked = cfg.char.cmds;
+  $("chGifts").checked = cfg.char.gifts; $("chBig").value = String(cfg.char.big);
+}
+let chUseInput = false;
+$("chPick").onclick = () => { if (chUseInput) $("chFile").click(); else post({ type: "charPick" }); };
+$("chFile").onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) chLoad(f, f.name, true); };
+$("chClear").onclick = () => { chDispose(); CH.name = ""; $("chLabel").textContent = "Nenhum personagem."; post({ type: "charClear" }); };
+$("chOn").onchange = e => { cfg.char.on = e.target.checked; save(); };
+$("chSize").oninput = e => { const W = out.width, H = out.height, old = charRect(W, H); cfg.char.h = clampN(+e.target.value / 100, 0.15, 0.95, 0.55); const n = charRect(W, H); cfg.char.x = (old.x + old.w / 2 - n.w / 2) / W; cfg.char.y = (old.y + old.h - n.h) / H; save(); };
+$("chCmds").onchange = e => { cfg.char.cmds = e.target.checked; save(); };
+$("chGifts").onchange = e => { cfg.char.gifts = e.target.checked; save(); };
+$("chBig").onchange = e => { cfg.char.big = +e.target.value; save(); };
+$("chTest").innerHTML = ["wave", "jump", "dance", "spin", "happy", "surprised", "nod", "shake", "sad"].map(a => '<button class="btn sm" data-a="' + a + '">' + CH_NAMES[a] + "</button>").join("");
+$("chTest").addEventListener("click", e => { const a = e.target.dataset && e.target.dataset.a; if (!a) return; if (!charShown()) { toast("Escolha um personagem (.vrm) e deixe \"Mostrar o personagem\" ligado."); return; } chAct(a, true); });
+async function on62(m, e) {
+  switch (m.type) {
+    case "charModel": {
+      if (m.missing) { $("chLabel").textContent = "O personagem \"" + String(m.name || "").slice(0, 80) + "\" não está mais lá. Escolha de novo."; return true; }
+      const h = e && e.additionalObjects && e.additionalObjects[0];
+      if (!h || typeof h.getFile !== "function") { chUseInput = true; $("chLabel").textContent = "Clique em \"Escolher personagem\" de novo."; return true; }
+      try { await chLoad(await h.getFile(), m.name, !!m.picked); } catch (err) { $("chLabel").textContent = "Não deu para abrir o personagem (" + err.message + ")."; }
+      return true;
+    }
+    case "charNoHandle": chUseInput = true; toast("Clique em \"Escolher personagem\" de novo para escolher o arquivo."); return true;
+  }
+  return false;
+}
+
 // ── mensagens do VYRON ─────────────────────────────────────
 chrome.webview.addEventListener("message", async e => {
   const m = e.data || {};
   if (await on61(m, e)) return;
+  if (await on62(m, e)) return;
   if (onLiveMessage(m)) return;
   if (onPhoneMessage(m)) return;
   if (onInkMessage(m)) return;
@@ -1865,7 +2091,7 @@ chrome.webview.addEventListener("message", async e => {
       if (!cfg.clock || typeof cfg.clock !== "object") cfg.clock = { mode: "off", min: 5, label: "Começa em", corner: "tr" };
       if (cfg.shareMode !== "window") cfg.shareMode = "video";
       if (!["both", "screen", "cam", "parts", "video"].includes(cfg.scene)) cfg.scene = "both";
-      fix61();
+      fix61(); fix62();
       applyCfgUi(); setupOutput(); renderParts(); renderCaps(); inkCfg();
       try { const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); s.getTracks().forEach(t => t.stop()); } catch (err) {}
       await listDevices();

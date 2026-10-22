@@ -1,0 +1,32 @@
+VYRON 6.62 — Estúdio: personagem 3D animado (live de "NPC da cidade", etapa 2)
+
+Personagem 3D
+-------------
+• Estúdio › Personagem 3D: "Escolher personagem (.vrm)" — um modelo VRM (crie o seu de graça no VRoid Studio e
+  exporte como VRM). O app entrega o arquivo só para leitura e lembra dele na próxima vez.
+• Aparece por cima de qualquer cena (vídeo de fundo, tela, câmera…), com fundo transparente. Arraste na prévia para
+  mudar de lugar e puxe o canto (ou use "Tamanho") para o tamanho. Começa no meio, acima da área do chat do TikTok.
+• Sempre vivo: respira, mexe a cabeça, pisca, olha para a câmera; cabelo e roupa balançam (física do próprio modelo).
+• A boca mexe junto com a voz que lê o chat.
+• Ações: acenar, pular, dançar, girar, feliz, susto, sim, não, triste (botões para testar) e comemorar.
+
+Chat e presentes mexem o personagem
+-----------------------------------
+• Comandos no chat: !oi (ou !tchau), !pula, !dança, !gira, !feliz, !susto, !sim, !não, !triste — sem diferença de
+  maiúscula ou acento. Cada comando tem 5 s de espera e a fila guarda no máximo 3 (ninguém faz o personagem repetir
+  sem parar). O comando não é lido pela voz. "!" seguido de outra palavra é lido normalmente.
+• Presente: comemora (pula com os braços para cima). Presente grande dança — "grande" se escolhe: qualquer, 10, 100
+  ou 1000 moedas ou mais (valor total do combo). Quem começa a seguir ganha um aceno. Presentes passam na frente.
+
+Desempenho
+----------
+• O 3D (three.js r180 + three-vrm 3.5.5, MIT) vem dentro do app (≈ 700 KB) e só carrega quando há personagem.
+• Se o personagem pesar (placa de vídeo fraca), ele mesmo desenha em resolução menor e estica.
+• O relógio do Estúdio pula quadros atrasados em vez de acumular (a janela não trava se o PC engasgar).
+
+Para quem mantém o código
+-------------------------
+• VYRON/Web/vendor3d.js é gerado pelo workflow "Pacote 3D do Estúdio" (tools/vrm-bundle: versões fixas, roda sozinho
+  quando package.json/entry.js mudam e grava o arquivo no branch; SHA-256 em tools/vrm-bundle/VERSOES.txt).
+• Testes automáticos com o modelo de exemplo do three-vrm (baixado no CI com SHA-256 conferido): abre o VRM, desenha
+  no quadro, braços para baixo no descanso, comandos, espera de 5 s, presentes, seguidor, arrastar e desligar.

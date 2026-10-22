@@ -35,7 +35,7 @@ def check(cond, msg):
 def posts(page, t=None): return [p for p in page.evaluate("window.__posts") if t is None or p.get("type") == t]
 
 with sync_playwright() as p:
-    b = p.chromium.launch(args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required"])
+    b = p.chromium.launch(args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
     ctx = b.new_context(permissions=["microphone", "camera"])
     INIT = {"type": "init", "me": {"id": 1, "name": "Ana", "identity": "u1_ana", "avatar": None}, "url": "wss://x", "token": "t",
             "settings": {"ai": False, "gate": True}, "muted": False, "deaf": False, "serverMute": False, "serverDeaf": False,
@@ -287,6 +287,57 @@ with sync_playwright() as p:
         check(len(c) == 1 and c[0]["user"] == "@meuperfil", "studio: 'Ler o chat da live' manda o @ para o app")
         pg.close()
 
+    # ── v6.62: personagem 3D (VRM) — o modelo de exemplo do three-vrm, baixado pelo CI com SHA-256 conferido ──
+    if os.path.exists(os.path.join(ROOT, "studio.html")) and os.path.exists(os.path.join(ROOT, "vendor3d.js")) and os.path.exists(os.path.join(ROOT, "char-test.vrm")):
+        pg = ctx.new_page(); pg.set_viewport_size({"width": 1400, "height": 900}); pg.add_init_script(WEBVIEW)
+        errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.goto("http://127.0.0.1:8765/studio.html"); pg.wait_for_timeout(300)
+        pg.evaluate("d => window.__send(d)", {"type": "init", "cfg": json.dumps({"vertical": True, "scene": "cam", "quality": "720p30"}), "logo": "", "folder": "C:\\\\V", "pcAudio": False, "dests": [], "ffmpeg": False, "quick": False})
+        pg.wait_for_timeout(800)
+        pg.evaluate("d => window.__send(d)", {"type": "charModel", "name": "sumiu.vrm", "missing": True})
+        check("não está mais lá" in pg.evaluate("$('chLabel').textContent"), "personagem: avisa quando o .vrm salvo sumiu do PC")
+        pg.evaluate(SEND2, [{"type": "charModel", "name": "char-test.vrm", "picked": True}, "/char-test.vrm", "char-test.vrm"])
+        for i in range(60):
+            pg.wait_for_timeout(500)
+            if pg.evaluate("!!CH.vrm || /Não abriu/.test($('chLabel').textContent)"): break
+        check(pg.evaluate("!!CH.vrm") and "char-test.vrm" in pg.evaluate("$('chLabel').textContent"), "personagem: abre o modelo VRM (" + pg.evaluate("$('chLabel').textContent") + ")")
+        check(pg.evaluate("cfg.char.on") and pg.evaluate("!!(CH.cur || CH.q.length)"), "personagem: aparece e acena ao ser escolhido")
+        check(1.0 < pg.evaluate("CH.h") < 2.5, "personagem: altura do modelo medida para enquadrar")
+        pg.evaluate("CH.q = []; CH.cur = null; draw()")
+        px = pg.evaluate("(() => { const r = charRect(out.width, out.height); return Array.from(ctx.getImageData(Math.round(r.x + r.w / 2), Math.round(r.y + r.h * 0.42), 1, 1).data); })()")
+        check(sum(px[:3]) > 200, f"personagem: desenhado no quadro (pixel do corpo {px})")
+        rest = pg.evaluate("[CH.vrm.humanoid.getNormalizedBoneNode('leftUpperArm').rotation.z, CH.vrm.humanoid.getNormalizedBoneNode('rightUpperArm').rotation.z]")
+        check(rest[0] < -1 and rest[1] > 1, f"personagem: braços para baixo no descanso ({rest})")
+        # comandos do chat
+        n0 = len(posts(pg, "tts")); pg.check("#vOn")
+        pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "chat", "name": "ana", "text": "!pula"}}); pg.wait_for_timeout(50)
+        check(pg.evaluate("CH.q.some(x => x.name === 'jump') || (CH.cur && CH.cur.name === 'jump')"), "personagem: '!pula' no chat faz pular")
+        check(len(posts(pg, "tts")) == n0, "personagem: o comando não é lido pela voz")
+        pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "chat", "name": "bia", "text": "!PULA"}}); pg.wait_for_timeout(50)
+        check(pg.evaluate("CH.q.filter(x => x.name === 'jump').length + (CH.cur && CH.cur.name === 'jump' ? 1 : 0)") == 1, "personagem: o mesmo comando espera 5 s (sem repetir sem parar)")
+        pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "chat", "name": "caio", "text": "!Dança"}}); pg.wait_for_timeout(50)
+        check(pg.evaluate("CH.q.some(x => x.name === 'dance') || (CH.cur && CH.cur.name === 'dance')"), "personagem: '!Dança' (com acento e maiúscula) faz dançar")
+        pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "chat", "name": "duda", "text": "!naoexiste oi"}}); pg.wait_for_timeout(50)
+        check(len(posts(pg, "tts")) == n0 + 1, "personagem: '!' que não é comando é lido normalmente")
+        # presentes e seguidores passam na frente
+        pg.evaluate("CH.q = []; CH.cur = { name: 'nod', at: CH.t }")
+        pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "gift", "name": "Bia", "gift": "Rosa", "count": 5, "diamonds": 1}})
+        pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "gift", "name": "Caio", "gift": "Leão", "count": 1, "diamonds": 29999}})
+        pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "follow", "name": "Edu"}}); pg.wait_for_timeout(50)
+        q = pg.evaluate("CH.q.map(x => x.name)")
+        check(q == ["celebrate", "dance", "wave"], f"personagem: Rosa ×5 comemora, Leão (≥ 100 moedas) dança, quem segue ganha aceno ({q})")
+        check(pg.evaluate("!!CH.an"), "personagem: a boca está ligada à voz que lê o chat")
+        # arrastar na prévia
+        x0 = pg.evaluate("cfg.char.x")
+        bp = pg.evaluate("(() => { const b = ui.getBoundingClientRect(), r = charRect(out.width, out.height), k = b.width / ui.width; return [b.left + (r.x + r.w / 2) * k, b.top + (r.y + r.h / 2) * k]; })()")
+        pg.mouse.move(bp[0], bp[1]); pg.mouse.down(); pg.mouse.move(bp[0] + 60, bp[1], steps=4); pg.mouse.up(); pg.wait_for_timeout(100)
+        check(pg.evaluate("cfg.char.x") > x0, "personagem: dá para arrastar na prévia")
+        pg.uncheck("#chOn"); pg.wait_for_timeout(50)
+        check(not pg.evaluate("charShown()") and not pg.evaluate("chAct('jump', true)"), "personagem: desligado não aparece nem faz ações")
+        check(not errs, "personagem: sem erro de JavaScript: " + "; ".join(errs))
+        pg.close()
+    else:
+        print("-- personagem: sem vendor3d.js/char-test.vrm, testes do personagem pulados")
     # ── v6.61: leitor dentro da página da live do TikTok (com um TikTok falso) ──
     if os.path.exists(os.path.join(ROOT, "tiktokchat.js")):
         FAKE = """<!doctype html><html><body><div data-e2e="chat-room" id="room"></div><video id="v" src="" muted></video><script>
