@@ -1,4 +1,4 @@
 three 0.180.0
 @pixiv/three-vrm 3.5.5
 esbuild 0.25.0
-sha256 2a6aedbf5450183fe1d2f7580cacf51a9491fbeca5264b520faf0b6e82ec463c
+sha256 c83bdcd43c6c2c83ebf1707353dc10a9e9044d772a7949c6fa8d975d6ec1a441
