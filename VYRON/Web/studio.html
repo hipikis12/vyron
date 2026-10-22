@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; media-src blob: mediastream:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src 'self' blob: data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob: 'self'; media-src blob: mediastream:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src 'self' blob: data:">
 <title>VYRON - Estúdio</title>
 <!--
   v6.26 — Estúdio do VYRON: tela (ou janela) ao fundo + câmera numa telinha que dá para arrastar e redimensionar,
@@ -119,6 +119,7 @@ body.present #viewWrap:hover #exitPresent{display:block}
         <button data-scene="cam" title="Atalho: 3">Só a câmera</button>
         <button data-scene="parts" title="Atalho: 4 — junte pedaços de telas e janelas">Pedaços</button>
         <button data-scene="video" title="Atalho: 5 — um vídeo do PC repetindo (ex.: caminhada pela cidade)">Vídeo de fundo</button>
+        <button data-scene="city" title="Atalho: 6 — cidade 3D com o seu personagem andando">Cidade 3D</button>
       </div>
       <div class="seg" id="corners" title="Canto da câmera">
         <button data-corner="tl">↖</button><button data-corner="tr">↗</button><button data-corner="bl">↙</button><button data-corner="br">↘</button>
@@ -161,6 +162,25 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <label class="chk"><input type="checkbox" id="bgSound"> Som do vídeo na gravação e no ao vivo</label>
     <input type="range" id="bgGain" min="0" max="200" value="60" title="Volume do som do vídeo">
     <div class="src wrap">O vídeo repete sem parar. Grave você mesmo (celular em pé, andando devagar): vídeo baixado de outra pessoa pode derrubar a live por direito autoral.</div>
+
+    <h3>Cidade 3D <span style="text-transform:none;letter-spacing:0">(cena 6)</span></h3>
+    <div class="src wrap">Uma rua sem fim com o seu personagem andando (ou um robozinho, se não houver personagem), pessoas, carros e motos. Escolha na hora: "Vídeo de fundo" (5) ou "Cidade 3D" (6).</div>
+    <div class="src wrap" id="cityMsg"></div>
+    <label class="l">Velocidade de andar</label>
+    <select id="citySpeed"><option value="slow">Devagar</option><option value="normal">Normal</option><option value="fast">Rápido</option></select>
+    <label class="l">Pessoas na rua</label>
+    <select id="cityPeople"><option value="10">Poucas (PC fraco)</option><option value="24">Normal</option><option value="40">Muitas</option></select>
+    <label class="chk"><input type="checkbox" id="cityCars"> Carros e motos</label>
+    <label class="l">Hora do dia</label>
+    <select id="cityTime"><option value="auto">Automático (o dia passa: 16 min)</option><option value="day">Dia</option><option value="dusk">Fim de tarde</option><option value="night">Noite</option></select>
+    <label class="chk"><input type="checkbox" id="cityRain"> Chuva</label>
+    <label class="chk"><input type="checkbox" id="cityCmds"> Comandos do chat: !corre !para !anda !atravessa !chuva !fogos (e !oi faz alguém acenar)</label>
+    <label class="l">Nomes das lojas (separe com vírgula)</label>
+    <input type="text" id="cityShops" maxlength="600">
+    <label class="l">Nomes das ruas (placas nas esquinas)</label>
+    <input type="text" id="cityStreets" maxlength="400">
+    <div class="row" id="cityTest" style="margin-top:8px"><button class="btn sm" data-a="corre">Correr</button><button class="btn sm" data-a="para">Parar</button><button class="btn sm" data-a="anda">Andar</button><button class="btn sm" data-a="atravessa">Atravessar</button><button class="btn sm" data-a="acena">Alguém acena</button><button class="btn sm" data-a="chuva">Chuva</button><button class="btn sm" data-a="fogos">Fogos</button><button class="btn sm" data-a="festa">Festa</button></div>
+    <div class="src wrap">Presente: fogos; presente grande: a rua toda pula. Quem seguir ganha um aceno de um pedestre. Na cidade a "Câmera do personagem" (abaixo) fica atrás, no estilo GTA, e vai para a frente (cara a cara) quando ele responde. Peças 3D: Kenney (CC0).</div>
 
     <h3>Personagem 3D</h3>
     <div class="row"><button class="btn" id="chPick" style="flex:1">🧍 Escolher personagem (.vrm)…</button><button class="btn sm" id="chClear" title="Tirar o personagem">✕</button></div>
@@ -369,7 +389,7 @@ body.present #viewWrap:hover #exitPresent{display:block}
       <div class="row" style="margin-top:6px"><button class="btn sm" id="liveLog" title="O que o FFmpeg disse da última vez que o ao vivo caiu (sem as chaves)">Ver o registro do ao vivo</button></div>
       <button class="btn red wide" id="liveBtn" style="margin-top:10px">● Entrar ao vivo</button>
     </div>
-    <div class="keys">De qualquer programa: <b>Ctrl+Shift+R</b> grava/para • <b>Ctrl+Shift+P</b> pausa • <b>Ctrl+Shift+L</b> ao vivo • <b>Ctrl+Shift+1/2/3/4/5</b> trocam a cena • <b>Ctrl+Shift+Z</b> zoom • <b>Ctrl+Shift+D</b> desenhar na tela • <b>Ctrl+Shift+X</b> apaga o desenho • <b>Ctrl+Shift+M</b> marcador.</div>
+    <div class="keys">De qualquer programa: <b>Ctrl+Shift+R</b> grava/para • <b>Ctrl+Shift+P</b> pausa • <b>Ctrl+Shift+L</b> ao vivo • <b>Ctrl+Shift+1/2/3/4/5/6</b> trocam a cena • <b>Ctrl+Shift+Z</b> zoom • <b>Ctrl+Shift+D</b> desenhar na tela • <b>Ctrl+Shift+X</b> apaga o desenho • <b>Ctrl+Shift+M</b> marcador.</div>
   </div>
 </div>
 <div id="cropBox"><div class="cropIn">
@@ -406,7 +426,7 @@ function applyCfgUi() {
   $("phoneQ").value = cfg.phoneQ === "1080" ? "1080" : "720";
   $("camBg").value = cfg.camBg || "none"; $("logoSize").value = cfg.logoSize; $("logoAlpha").value = cfg.logoAlpha; $("splitAudio").checked = !!cfg.splitAudio;
   document.querySelectorAll("#logoCorner button").forEach(b => b.classList.toggle("on", b.dataset.c === cfg.logoCorner));
-  ui61(); ui62(); ui63();
+  ui61(); ui62(); ui63(); ui64();
 }
 
 // ── quadros: tela e câmera ─────────────────────────────────
@@ -504,6 +524,7 @@ function draw() {
   const scr = img("screen"), cam = camImage();
   if (cfg.scene === "parts") drawParts(W, H);
   else if (cfg.scene === "video") drawBg(W, H);   // v6.61
+  else if (cfg.scene === "city") drawCity(W, H);   // v6.64
   else if (cfg.scene !== "cam") {
     if (scr) drawScreen(scr, W, H);
     else { ctx.fillStyle = "#16171b"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#6d6f78"; ctx.font = `600 ${H * 0.035}px Segoe UI`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("Escolha uma tela ou janela", W / 2, H / 2); }
@@ -540,7 +561,7 @@ function draw() {
 /** O que dá para arrastar na prévia (o de cima primeiro): a câmera e, na cena "Pedaços", cada pedaço. */
 function items(W, H) {
   const list = [];
-  if (charShown()) list.push({ kind: "char", r: charRect(W, H) });   // v6.62: o personagem fica por cima da câmera
+  if (charShown() && cfg.scene !== "city") list.push({ kind: "char", r: charRect(W, H) });   // v6.62: o personagem fica por cima da câmera
   if (img("cam") && camPip()) list.push({ kind: "cam", r: camRect(W, H) });
   if (cfg.scene === "parts") for (let i = cfg.layers.length - 1; i >= 0; i--) list.push({ kind: "layer", L: cfg.layers[i], r: layerRect(cfg.layers[i], W, H) });
   return list;
@@ -561,7 +582,7 @@ function drawUi() {
   const show = st.drag ? st.drag.it : st.hoverIt;
   const marks = [];
   if (cfg.scene === "parts" && st.sel && cfg.layers.includes(st.sel)) marks.push({ kind: "layer", L: st.sel, dim: true });
-  if (show && (show.kind === "char" ? charShown() : show.kind === "cam" ? (img("cam") && camPip()) : cfg.scene === "parts")) marks.push(show);
+  if (show && (show.kind === "char" ? charShown() && cfg.scene !== "city" : show.kind === "cam" ? (img("cam") && camPip()) : cfg.scene === "parts")) marks.push(show);
   for (const it of marks) {
     const r = it.kind === "char" ? charRect(W, H) : it.kind === "cam" ? camRect(W, H) : layerRect(it.L, W, H);
     uctx.save(); uctx.setLineDash([12, 8]); uctx.lineWidth = 3; uctx.strokeStyle = it.dim ? "rgba(255,255,255,.45)" : "rgba(255,255,255,.9)"; uctx.strokeRect(r.x - 4, r.y - 4, r.w + 8, r.h + 8); uctx.restore();
@@ -875,7 +896,7 @@ $("exitPresent").onclick = () => present(false);
 window.addEventListener("keydown", e => {
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
   if (e.key === "Escape") present(false);
-  else if (e.key === "1") setScene("both"); else if (e.key === "2") setScene("screen"); else if (e.key === "3") setScene("cam"); else if (e.key === "4") setScene("parts"); else if (e.key === "5") setScene("video");
+  else if (e.key === "1") setScene("both"); else if (e.key === "2") setScene("screen"); else if (e.key === "3") setScene("cam"); else if (e.key === "4") setScene("parts"); else if (e.key === "5") setScene("video"); else if (e.key === "6") setScene("city");
 });
 
 
@@ -1535,7 +1556,7 @@ function fix61() {
 fix61();
 function canvasSize() { const q = Q[cfg.quality] || Q["1080p30"]; return cfg.vertical ? { w: q.h, h: q.w } : { w: q.w, h: q.h }; }
 function camPip() { return cfg.scene === "both" || cfg.scene === "parts" || cfg.scene === "video"; }
-function hasSource() { return !!(img("screen") || img("cam") || (cfg.scene === "video" && bgReady())); }
+function hasSource() { return !!(img("screen") || img("cam") || (cfg.scene === "video" && bgReady()) || cfg.scene === "city"); }
 function busy61() { return !!(st.rec || live || liveWantStart); }
 function ui61() {
   document.querySelectorAll("#formatSeg button").forEach(b => b.classList.toggle("on", (b.dataset.f === "v") === !!cfg.vertical));
@@ -1795,12 +1816,15 @@ function onTT(ev) {
     let gift = speechText(ev.gift).slice(0, 30); if (!gift || isBlocked(gift)) gift = "um presente";
     const n = Math.max(1, Math.min(100000, ev.count | 0));
     if (cfg.tt.showGifts) { if (ov.gifts.length >= 12) ov.gifts.shift(); ov.gifts.push({ kind: "gift", name, gift, n }); }
-    if (cfg.char.gifts) chAct((Math.max(0, ev.diamonds | 0) || 1) * n >= cfg.char.big ? "dance" : "celebrate", true);   // v6.62
+    const big = (Math.max(0, ev.diamonds | 0) || 1) * n >= cfg.char.big;
+    if (cfg.char.gifts) chAct(big ? "dance" : "celebrate", true);   // v6.62
+    if (cfg.char.gifts && cfg.scene === "city") cityParty(big);   // v6.64: fogos (e a rua toda pula, se for grande)
     if (cfg.voice.on && cfg.voice.gifts) say(name + " mandou " + gift + (n > 1 ? ", " + n + " vezes" : "") + ". Valeu!", true);
   } else if (ev.kind === "follow") {
     tt.n.follow++;
     if (cfg.tt.showGifts) { if (ov.gifts.length >= 12) ov.gifts.shift(); ov.gifts.push({ kind: "follow", name }); }
     if (cfg.char.gifts) chAct("wave", true);   // v6.62
+    if (cfg.char.gifts && cfg.scene === "city") cityCmd("acena");
     if (cfg.voice.on && cfg.voice.follows) say("Valeu por seguir, " + name + "!", true);
   }
   ttUi();
@@ -2031,9 +2055,11 @@ function chAct(name, prio) {
 /** "!pula" no chat → ação. Devolve true quando é um comando (aí a voz não lê). */
 function chCommand(text) {
   const m = fold(text).trim().match(/^[!/]\s*([a-z]+)/);
+  if (m && cfg.scene === "city" && CITY_CMDS[m[1]]) { if (cfg.city.cmds) cityCmd(m[1]); return true; }   // v6.64
   const a = m && CH_CMDS[m[1]];
   if (!a) return false;
   if (cfg.char.cmds) chAct(a, false);
+  if (a === "wave" && cfg.scene === "city" && cfg.city.cmds) cityCmd("acena");   // um pedestre acena de volta
   return true;
 }
 function chFrame(now) {
@@ -2045,6 +2071,16 @@ function chFrame(now) {
   chAdd("chest", Math.sin(t * 1.7 + 0.6) * 0.02, 0, 0);
   chAdd("head", Math.sin(t * 0.7) * 0.03, Math.sin(t * 0.45) * 0.09, 0);
   chAdd("leftUpperArm", 0, 0, Math.sin(t * 1.7) * 0.02); chAdd("rightUpperArm", 0, 0, -Math.sin(t * 1.7) * 0.02);
+  // v6.64: andando na cidade — pernas, braços e um balanço do corpo
+  if (CH.walk > 0.05 && cfg.scene === "city") {
+    CH.wphase = (CH.wphase || 0) + dt * (3.2 + CH.walk * 2.4);
+    const s = Math.sin(CH.wphase), k = Math.min(1, CH.walk / 1.2) * (CH.walk > 2.5 ? 0.85 : 0.55);
+    chRot("leftUpperLeg", -s * k, 0, 0); chRot("rightUpperLeg", s * k, 0, 0);
+    chRot("leftLowerLeg", Math.max(0, -s) * k * 1.4, 0, 0); chRot("rightLowerLeg", Math.max(0, s) * k * 1.4, 0, 0);
+    chAdd("leftUpperArm", s * k * 0.8, 0, 0); chAdd("rightUpperArm", -s * k * 0.8, 0, 0);
+    chAdd("spine", CH.walk > 2.5 ? 0.12 : 0.03, Math.sin(CH.wphase) * 0.06, 0);
+    CH.root.position.y = Math.abs(Math.cos(CH.wphase)) * 0.025 * Math.min(1, CH.walk);
+  }
   // ação da vez
   if (!CH.cur && CH.q.length) { CH.cur = Object.assign(CH.q.shift(), { at: t }); }
   let expr = null, ew = 0;
@@ -2067,10 +2103,14 @@ function chFrame(now) {
     set("aa", CH.mouth * 0.8);
   }
   if (CH.talk) chAdd("head", Math.sin(t * 2.3) * 0.04, Math.sin(t * 1.3) * 0.07, Math.sin(t * 1.7) * 0.05);   // v6.63: mexe a cabeça falando
-  v.update(dt);
+  // física do cabelo e da roupa em passos curtos (um quadro demorado não "explode" o cabelo)
+  let left = dt;
+  for (let i = 0; i < 4 && left > 0; i++) { const st = Math.min(left, 1 / 30); v.update(st); left -= st; }
   chCamera(dt);
 }
 function drawChar(W, H) {
+  if (cfg.scene === "city") return;   // v6.64: na cidade ele anda dentro do mundo
+  if (CH.root && CITY.holder && CH.root.parent === CITY.holder) cityLeave();
   if (!charShown()) return;
   const r = charRect(W, H);
   // resolução que se ajusta: se o personagem pesar (placa fraca), desenha menor e estica
@@ -2251,6 +2291,441 @@ function on63(m) {
   return false;
 }
 
+// ── v6.64: cidade 3D (cena 6) — rua sem fim com o seu personagem andando, pedestres, carros e motos, hora do dia, chuva,
+// fogos, placas e comandos do chat. Peças da Kenney (CC0, pasta city/); pessoas, postes, placas e efeitos feitos aqui.
+// O mundo é em metros: o personagem anda para +Z na calçada da direita (x > 0); a rua fica em x = 0.
+const CT = 6, SIDE_X = CT / 2 + 1.5, BLD_X = CT / 2 + 3 + CT / 2, CROSS_EVERY = 7;
+const CITY = { ready: false, loading: null, err: "", r: null, cv: null, scene: null, cam: null, sun: null, hemi: null, ground: null, M: {}, rows: new Map(),
+  people: [], cars: [], fx: [], lamps: [], holder: null, robot: null, robotMix: null, robotActs: {}, rain: null, rainUntil: 0, partyUntil: 0,
+  me: { x: SIDE_X, z: 0, side: 1, tx: SIDE_X, speed: 0, runUntil: 0, stopUntil: 0, phase: 0 }, camK: 0, t: 0, last: 0, scale: 0.7, ms: 0, frames: 0,
+  matCache: new Map(), texCache: new Map(), camPos: null, camLook: null };
+const CITY_CMDS = { corre: 1, correr: 1, para: 1, parar: 1, anda: 1, andar: 1, atravessa: 1, atravessar: 1, chuva: 1, fogos: 1 };
+function fix64() {
+  const c = cfg.city && typeof cfg.city === "object" ? cfg.city : {};
+  cfg.city = { speed: ["slow", "normal", "fast"].includes(c.speed) ? c.speed : "normal", people: [10, 24, 40].includes(+c.people) ? +c.people : 24, cars: c.cars !== false,
+    time: ["auto", "day", "dusk", "night"].includes(c.time) ? c.time : "auto", rain: !!c.rain, cmds: c.cmds !== false,
+    shops: String(c.shops == null ? "Padaria, Açaí, Mercadinho, Farmácia, Lanchonete, Sorveteria, Oficina, Barbearia, Pastelaria, Loja de Roupas" : c.shops).slice(0, 600),
+    streets: String(c.streets == null ? "Av. Canaã, Av. Tancredo Neves, Rua Jamari, BR-364, Av. Capitão Silvio" : c.streets).slice(0, 400) };
+}
+fix64();
+function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function listOf(s) { return String(s || "").split(",").map(x => x.trim()).filter(Boolean).slice(0, 30); }
+
+async function cityInit() {
+  if (CITY.ready) return true;
+  if (CITY.loading) return CITY.loading;
+  CITY.loading = (async () => {
+    try {
+      $("cityMsg").textContent = "Montando a cidade…";
+      const L = await chLib();
+      const ld = new L.GLTFLoader();
+      const names = ["road-straight", "road-intersection", "pavement", "pavement-fountain", "grass", "grass-trees", "grass-trees-tall", "building-small-a", "building-small-b", "building-small-c", "building-small-d", "building-garage"];
+      const cars = ["vehicle-truck-red", "vehicle-truck-yellow", "vehicle-truck-green", "vehicle-truck-purple", "vehicle-motorcycle"];
+      const got = await Promise.all([...names.map(n => ld.loadAsync("city/" + n + ".glb")), ...cars.map(n => ld.loadAsync("city/cars/" + n + ".glb")), ld.loadAsync("city/character.glb")]);
+      names.forEach((n, i) => CITY.M[n] = got[i].scene);
+      cars.forEach((n, i) => CITY.M[n] = got[names.length + i].scene);
+      const robot = got[got.length - 1];
+      CITY.cv = document.createElement("canvas"); CITY.cv.width = 640; CITY.cv.height = 360;
+      CITY.r = new L.WebGLRenderer({ canvas: CITY.cv, antialias: true });
+      CITY.r.setPixelRatio(1); CITY.r.outputColorSpace = L.SRGBColorSpace;
+      const sc = CITY.scene = new L.Scene();
+      sc.background = new L.Color(0x9fd0f5); sc.fog = new L.Fog(0x9fd0f5, 45, 95);
+      CITY.hemi = new L.HemisphereLight(0xffffff, 0x6a7a5a, 1.6); sc.add(CITY.hemi);
+      CITY.sun = new L.DirectionalLight(0xffffff, 2.2); CITY.sun.position.set(-20, 40, 10); sc.add(CITY.sun); sc.add(CITY.sun.target);
+      CITY.cam = new L.PerspectiveCamera(55, 9 / 16, 0.1, 140);
+      CITY.ground = new L.Mesh(new L.PlaneGeometry(400, 400), new L.MeshStandardMaterial({ color: 0x7fb069 }));
+      CITY.ground.rotation.x = -Math.PI / 2; CITY.ground.position.y = -0.02; sc.add(CITY.ground);
+      CITY.holder = new L.Group(); sc.add(CITY.holder);
+      // sem VRM: o robozinho da Kenney (tem animação de parado, andar e pular)
+      CITY.robot = robot.scene; CITY.robot.scale.setScalar(1.6);
+      CITY.robotMix = new L.AnimationMixer(CITY.robot);
+      for (const a of robot.animations) CITY.robotActs[a.name] = CITY.robotMix.clipAction(a);
+      if (CITY.robotActs.walk) CITY.robotActs.walk.play();
+      cityRain(L);
+      CITY.ready = true; $("cityMsg").textContent = "";
+      return true;
+    } catch (e) {
+      CITY.err = String(e && e.message || e); $("cityMsg").textContent = "A cidade não abriu (" + CITY.err + ").";
+      CITY.loading = null; return false;
+    }
+  })();
+  return CITY.loading;
+}
+
+// ── peças ──
+function tinted(obj, color) {   // mesma peça com outra cor de fachada (material copiado uma vez por cor)
+  const L = CITY.lib || CH.lib;
+  obj.traverse(o => {
+    if (!o.isMesh) return;
+    const k = o.material.uuid + ":" + color;
+    let m = CITY.matCache.get(k);
+    if (!m) { m = o.material.clone(); m.color = new L.Color(color); CITY.matCache.set(k, m); }
+    o.material = m;
+  });
+  return obj;
+}
+function place(name, x, z, ry, sx, sz, color) {
+  const o = CITY.M[name].clone();
+  o.position.set(x, 0, z); o.rotation.y = ry || 0; o.scale.set(CT * (sx || 1), CT, CT * (sz || 1));
+  if (color != null) tinted(o, color);
+  return o;
+}
+const FACADES = [0xffffff, 0xffe3a8, 0xc6f1d0, 0xffcccc, 0xc7e6ff, 0xf3d4ff, 0xfff2b3, 0xffd6b0];
+function textTex(text, bg, fg, w, h) {
+  const k = text + bg + fg + w + h;
+  if (CITY.texCache.has(k)) return CITY.texCache.get(k);
+  const L = CH.lib, c = document.createElement("canvas"); c.width = w; c.height = h;
+  const g = c.getContext("2d"); g.fillStyle = bg; g.fillRect(0, 0, w, h);
+  g.strokeStyle = "rgba(0,0,0,.25)"; g.lineWidth = h * 0.08; g.strokeRect(0, 0, w, h);
+  let fs = h * 0.6; g.font = `800 ${fs}px "Segoe UI", sans-serif`;
+  while (g.measureText(text).width > w * 0.9 && fs > 8) { fs -= 2; g.font = `800 ${fs}px "Segoe UI", sans-serif`; }
+  g.fillStyle = fg; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, w / 2, h / 2 + fs * 0.05);
+  const t = new L.CanvasTexture(c); t.colorSpace = L.SRGBColorSpace; t.anisotropy = 4;
+  CITY.texCache.set(k, t); return t;
+}
+function signMesh(text, w, h, bg, fg, oneSide) {
+  const L = CH.lib;
+  const opt = { map: textTex(text, bg, fg, 512, Math.round(512 * h / w)), fog: true };
+  if (!oneSide) opt.side = L.DoubleSide;
+  const m = new L.Mesh(new L.PlaneGeometry(w, h), new L.MeshBasicMaterial(opt));
+  return m;
+}
+const LAMP = {};
+function lampPost(x, z, side) {
+  const L = CH.lib, g = new L.Group();
+  LAMP.pole = LAMP.pole || new L.MeshStandardMaterial({ color: 0x5a6070 });
+  LAMP.light = LAMP.light || new L.MeshBasicMaterial({ color: 0xfff1c2 });
+  const pole = new L.Mesh(new L.BoxGeometry(0.14, 4.4, 0.14), LAMP.pole); pole.position.y = 2.2; g.add(pole);
+  const arm = new L.Mesh(new L.BoxGeometry(1.3, 0.1, 0.1), LAMP.pole); arm.position.set(-side * 0.6, 4.35, 0); g.add(arm);
+  const head = new L.Mesh(new L.BoxGeometry(0.5, 0.14, 0.3), LAMP.light); head.position.set(-side * 1.15, 4.25, 0); g.add(head);
+  const glow = new L.Sprite(new L.SpriteMaterial({ map: glowTex(), color: 0xffd98a, transparent: true, depthWrite: false, blending: L.AdditiveBlending, opacity: 0 }));
+  glow.scale.set(3.2, 3.2, 1); glow.position.set(-side * 1.15, 4.1, 0); g.add(glow); g.userData.glow = glow;
+  g.position.set(x, 0, z);
+  return g;
+}
+let _glow = null;
+function glowTex() {
+  if (_glow) return _glow;
+  const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d");
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(0.35, "rgba(255,255,255,.45)"); r.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64); _glow = new CH.lib.CanvasTexture(c); return _glow;
+}
+/** Uma fileira de 6 m da cidade (sempre igual para o mesmo número: a rua não muda quando você volta). */
+function buildRow(i) {
+  const L = CH.lib, g = new L.Group(), z = i * CT + CT / 2, R = rng(i * 7919 + 13), cross = i % CROSS_EVERY === 0;
+  const shops = listOf(cfg.city.shops), streets = listOf(cfg.city.streets);
+  g.add(place(cross ? "road-intersection" : "road-straight", 0, z));
+  for (const s of [-1, 1]) {
+    if (cross) {
+      g.add(place("road-straight", s * SIDE_X, z, Math.PI / 2, 1, 0.5));
+      g.add(place("road-straight", s * BLD_X, z, Math.PI / 2));
+      g.add(place("road-straight", s * (BLD_X + CT), z, Math.PI / 2));
+      if (s === 1 && streets.length) {   // placa com o nome da rua na esquina
+        const name = streets[Math.floor(i / CROSS_EVERY) % streets.length];
+        const post = new L.Mesh(new L.BoxGeometry(0.1, 3, 0.1), LAMP.pole || new L.MeshStandardMaterial({ color: 0x5a6070 })); post.position.set(SIDE_X + 1.2, 1.5, z - CT / 2 - 0.3); g.add(post);
+        for (const ry of [0, Math.PI]) { const sg = signMesh(name, 2.4, 0.5, "#1f6f3f", "#ffffff", true); sg.position.set(SIDE_X + 1.2, 3.1, z - CT / 2 - 0.3 + (ry ? -0.01 : 0.01)); sg.rotation.y = ry; g.add(sg); }   // dois lados, os dois lendo certo
+      }
+      continue;
+    }
+    g.add(place("pavement", s * SIDE_X, z, 0, 0.5, 1));
+    const roll = R(), ry = s > 0 ? -Math.PI / 2 : Math.PI / 2;   // a frente da casa olha para a rua
+    let kind = roll < 0.12 ? "grass-trees" : roll < 0.18 ? "grass-trees-tall" : roll < 0.2 ? "pavement-fountain" : roll < 0.3 ? "building-garage" : ["building-small-a", "building-small-b", "building-small-c", "building-small-d"][Math.floor(R() * 4)];
+    const color = kind.startsWith("building") ? FACADES[Math.floor(R() * FACADES.length)] : null;
+    g.add(place(kind, s * BLD_X, z, ry, 1, 1, color));
+    if (kind.startsWith("building-small") && shops.length && R() < 0.55) {   // letreiro de loja na fachada
+      const sg = signMesh(shops[Math.floor(R() * shops.length)], 3.4, 0.7, ["#c0392b", "#1e6fb8", "#e67e22", "#16a085", "#8e44ad"][Math.floor(R() * 5)], "#ffffff");
+      sg.position.set(s * (BLD_X - CT / 2 - 0.05), 2.75, z); sg.rotation.y = s > 0 ? -Math.PI / 2 : Math.PI / 2; g.add(sg);
+    }
+    g.add(place(R() < 0.5 ? "grass-trees-tall" : (R() < 0.6 ? "building-small-c" : "grass"), s * (BLD_X + CT), z, ry, 1, 1, R() < 0.5 ? FACADES[Math.floor(R() * 8)] : null));
+    if (i % 2 === 0) { const lp = lampPost(s * (SIDE_X + 1.3), z, s); g.add(lp); CITY.lamps.push(lp); }
+  }
+  return g;
+}
+function cityRows() {
+  const me = CITY.me, cur = Math.floor(me.z / CT);
+  for (let i = cur - 3; i <= cur + 16; i++) if (!CITY.rows.has(i)) { const g = buildRow(i); CITY.scene.add(g); CITY.rows.set(i, g); }
+  for (const [i, g] of CITY.rows) if (i < cur - 4 || i > cur + 18) {
+    CITY.scene.remove(g); CITY.rows.delete(i);
+    g.traverse(o => { if (o.userData && o.userData.glow) CITY.lamps = CITY.lamps.filter(l => l !== o); });
+  }
+  CITY.ground.position.z = me.z + 40; CITY.ground.position.x = me.x;
+}
+
+// ── pessoas (blocos, como o estilo das peças) ──
+const SKIN = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac, 0x6b4226], CLOTH = [0xe74c3c, 0x3498db, 0x2ecc71, 0xf1c40f, 0x9b59b6, 0x1abc9c, 0xffffff, 0x34495e, 0xe67e22, 0xff6fa8], HAIR = [0x2c1b10, 0x5a3a1a, 0x111111, 0xd8b26e, 0x7a4b2a];
+const PMAT = new Map();
+function pmat(c) { let m = PMAT.get(c); if (!m) { m = new CH.lib.MeshStandardMaterial({ color: c }); PMAT.set(c, m); } return m; }
+let PBOX = null;
+function makePerson(R) {
+  const L = CH.lib; PBOX = PBOX || new L.BoxGeometry(1, 1, 1);
+  const box = (w, h, d, c, x, y, z, parent) => { const m = new L.Mesh(PBOX, pmat(c)); m.scale.set(w, h, d); m.position.set(x, y, z); parent.add(m); return m; };
+  const pivot = (x, y, z, parent) => { const p = new L.Group(); p.position.set(x, y, z); parent.add(p); return p; };
+  const skin = SKIN[Math.floor(R() * SKIN.length)], shirt = CLOTH[Math.floor(R() * CLOTH.length)], pants = [0x2c3e50, 0x1f3a93, 0x555555, 0x6d4c41, 0x111111][Math.floor(R() * 5)];
+  const h = 0.9 + R() * 0.15, root = new L.Group(), body = pivot(0, 0, 0, root);
+  const legL = pivot(-0.13, 0.8 * h, 0, body), legR = pivot(0.13, 0.8 * h, 0, body);
+  box(0.22, 0.8 * h, 0.24, pants, 0, -0.4 * h, 0, legL); box(0.22, 0.8 * h, 0.24, pants, 0, -0.4 * h, 0, legR);
+  box(0.52, 0.62 * h, 0.3, shirt, 0, 1.11 * h, 0, body);
+  const armL = pivot(-0.34, 1.38 * h, 0, body), armR = pivot(0.34, 1.38 * h, 0, body);
+  box(0.16, 0.6 * h, 0.18, shirt, 0, -0.27 * h, 0, armL); box(0.16, 0.6 * h, 0.18, shirt, 0, -0.27 * h, 0, armR);
+  box(0.14, 0.12, 0.16, skin, 0, -0.62 * h, 0, armL); box(0.14, 0.12, 0.16, skin, 0, -0.62 * h, 0, armR);
+  const head = pivot(0, 1.42 * h, 0, body);
+  box(0.34, 0.34, 0.32, skin, 0, 0.17, 0, head);
+  box(0.36, 0.12, 0.34, HAIR[Math.floor(R() * HAIR.length)], 0, 0.36, -0.01, head);
+  box(0.05, 0.05, 0.02, 0x222222, -0.08, 0.2, 0.165, head); box(0.05, 0.05, 0.02, 0x222222, 0.08, 0.2, 0.165, head);
+  return { root, body, legL, legR, armL, armR, head };
+}
+function spawnPerson(p, ahead) {
+  const me = CITY.me, R = Math.random;
+  p.side = R() < 0.6 ? me.side : -me.side; p.dir = R() < 0.5 ? 1 : -1;
+  p.lane = p.side * (SIDE_X + (R() - 0.5) * 2.3); p.x = p.lane;
+  p.z = ahead ? me.z + 25 + R() * 60 : me.z - 15 + R() * 90;
+  p.speed = 0.9 + R() * 0.6; p.phase = R() * 6; p.wave = 0; p.root.visible = true;
+}
+function cityPeople() {
+  const want = cfg.city.people;
+  while (CITY.people.length < want) { const p = makePerson(rng(CITY.people.length * 97 + 5)); CITY.scene.add(p.root); spawnPerson(p, false); CITY.people.push(p); }
+  while (CITY.people.length > want) { const p = CITY.people.pop(); CITY.scene.remove(p.root); }
+}
+function animPerson(p, t, moving, party) {
+  const s = Math.sin(p.phase), k = moving ? 0.6 : 0;
+  p.legL.rotation.x = s * k; p.legR.rotation.x = -s * k;
+  p.armL.rotation.x = -s * k * 0.8; p.armR.rotation.x = s * k * 0.8; p.armL.rotation.z = 0; p.armR.rotation.z = 0;
+  p.body.position.y = moving ? Math.abs(Math.cos(p.phase)) * 0.05 : 0;
+  if (p.wave > t) { p.armR.rotation.z = 2.6 + Math.sin(t * 12) * 0.35; p.armR.rotation.x = 0; }   // acenando
+  if (party) { p.body.position.y = Math.abs(Math.sin(t * 7 + p.phase)) * 0.35; p.armL.rotation.z = -2.6; p.armR.rotation.z = 2.6; }
+}
+
+// ── carros e motos ──
+function cityCars() {
+  const want = cfg.city.cars ? 7 : 0;
+  while (CITY.cars.length < want) {
+    const n = ["vehicle-truck-red", "vehicle-truck-yellow", "vehicle-truck-green", "vehicle-truck-purple", "vehicle-motorcycle", "vehicle-motorcycle"][CITY.cars.length % 6];
+    const o = CITY.M[n].clone(); o.scale.setScalar(n.includes("moto") ? 1.25 : 1.6); CITY.scene.add(o);
+    const c = { o, moto: n.includes("moto") }; spawnCar(c, false); CITY.cars.push(c);
+  }
+  while (CITY.cars.length > want) { const c = CITY.cars.pop(); CITY.scene.remove(c.o); }
+}
+function spawnCar(c, ahead) {
+  const me = CITY.me, R = Math.random;
+  c.dir = R() < 0.5 ? 1 : -1; c.x = -c.dir * 1.5; /* mão direita (no Brasil) */ c.vmax = c.moto ? 9 + R() * 4 : 7 + R() * 4; c.v = c.vmax;
+  c.z = c.dir > 0 ? me.z - 30 - R() * 30 : me.z + 60 + R() * 40;
+  if (!ahead) c.z = me.z - 30 + R() * 100;
+  c.o.rotation.y = c.dir > 0 ? 0 : Math.PI;
+}
+
+// ── chuva e fogos ──
+function cityRain(L) {
+  const n = 1400, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * 30; pos[i * 3 + 1] = Math.random() * 18; pos[i * 3 + 2] = (Math.random() - 0.3) * 40; }
+  const g = new L.BufferGeometry(); g.setAttribute("position", new L.BufferAttribute(pos, 3));
+  CITY.rain = new L.Points(g, new L.PointsMaterial({ color: 0xcfe2ff, size: 0.16, transparent: true, opacity: 0.8, depthWrite: false }));
+  CITY.rain.visible = false; CITY.scene.add(CITY.rain);
+}
+function fireworks(n) {
+  const L = CH.lib; if (!CITY.ready) return;
+  for (let k = 0; k < n; k++) {
+    const cnt = 160, pos = new Float32Array(cnt * 3), vel = new Float32Array(cnt * 3), col = new L.Color().setHSL(Math.random(), 1, 0.6);
+    const ox = CITY.me.x - 3 + Math.random() * 6 - 4, oy = 14 + Math.random() * 6, oz = CITY.me.z + 14 + Math.random() * 10;
+    for (let i = 0; i < cnt; i++) {
+      const th = Math.random() * Math.PI * 2, ph = Math.acos(2 * Math.random() - 1), sp = 5 + Math.random() * 3;
+      pos[i * 3] = ox; pos[i * 3 + 1] = oy; pos[i * 3 + 2] = oz;
+      vel[i * 3] = Math.sin(ph) * Math.cos(th) * sp; vel[i * 3 + 1] = Math.cos(ph) * sp; vel[i * 3 + 2] = Math.sin(ph) * Math.sin(th) * sp;
+    }
+    const g = new L.BufferGeometry(); g.setAttribute("position", new L.BufferAttribute(pos, 3));
+    const pts = new L.Points(g, new L.PointsMaterial({ color: col, size: 0.35, transparent: true, depthWrite: false, blending: L.AdditiveBlending, fog: false }));
+    CITY.scene.add(pts); CITY.fx.push({ pts, vel, age: -k * 0.45, life: 2.4 });
+  }
+}
+function cityFx(dt) {
+  for (const f of CITY.fx) {
+    f.age += dt; if (f.age < 0) { f.pts.visible = false; continue; } f.pts.visible = true;
+    const p = f.pts.geometry.attributes.position, a = p.array;
+    for (let i = 0; i < a.length; i += 3) { f.vel[i + 1] -= 4 * dt; a[i] += f.vel[i] * dt; a[i + 1] += f.vel[i + 1] * dt; a[i + 2] += f.vel[i + 2] * dt; }
+    p.needsUpdate = true; f.pts.material.opacity = Math.max(0, 1 - f.age / f.life);
+  }
+  for (const f of CITY.fx.filter(f => f.age > f.life)) { CITY.scene.remove(f.pts); f.pts.geometry.dispose(); f.pts.material.dispose(); }
+  CITY.fx = CITY.fx.filter(f => f.age <= f.life);
+  const raining = cfg.city.rain || performance.now() < CITY.rainUntil;
+  CITY.rain.visible = raining;
+  if (raining) {
+    const a = CITY.rain.geometry.attributes.position.array;
+    for (let i = 0; i < a.length; i += 3) { a[i + 1] -= 16 * dt; if (a[i + 1] < 0) a[i + 1] += 18; }
+    CITY.rain.geometry.attributes.position.needsUpdate = true;
+    CITY.rain.position.set(CITY.me.x, 0, CITY.me.z);
+  }
+}
+
+// ── hora do dia ──
+function lerpC(a, b, k) { const A = new CH.lib.Color(a), B = new CH.lib.Color(b); return A.lerp(B, k); }
+function cityTime() {
+  let ph;   // 0 = dia, 1 = fim de tarde, 2 = noite
+  if (cfg.city.time === "day") ph = 0; else if (cfg.city.time === "dusk") ph = 1; else if (cfg.city.time === "night") ph = 2;
+  else {   // automático: ciclo de 16 min (8 dia, 2 tarde, 4 noite, 2 amanhecer)
+    const m = (Date.now() / 60000) % 16;
+    ph = m < 8 ? 0 : m < 10 ? (m - 8) / 2 : m < 11 ? 1 + (m - 10) : m < 14 ? 2 : 2 - (m - 14);
+  }
+  const raining = cfg.city.rain || performance.now() < CITY.rainUntil;
+  const sky = ph <= 1 ? lerpC(0x9fd0f5, 0xf2a46b, ph) : lerpC(0xf2a46b, 0x10162e, ph - 1);
+  if (raining) sky.lerp(new CH.lib.Color(0x7a828c), 0.55);
+  CITY.scene.background.copy(sky); CITY.scene.fog.color.copy(sky);
+  const night = Math.max(0, ph - 1);
+  CITY.hemi.intensity = 1.6 - night * 1.15 - (raining ? 0.4 : 0);
+  CITY.sun.intensity = (2.2 - night * 1.9) * (raining ? 0.5 : 1);
+  CITY.sun.color.copy(ph <= 1 ? lerpC(0xffffff, 0xffb070, ph) : lerpC(0xffb070, 0x8899ff, night));
+  for (const lp of CITY.lamps) lp.userData.glow.material.opacity = night * 0.9;
+  if (LAMP.light) LAMP.light.color.set(night > 0.3 ? 0xffe9a8 : 0xd0d4dc);
+}
+
+// ── o seu personagem ──
+function cityPlayer() {
+  const want = CH.vrm && cfg.char.on ? CH.root : CITY.robot;
+  for (const o of [CH.root, CITY.robot]) if (o && o !== want && o.parent === CITY.holder) CITY.holder.remove(o);
+  if (want && want.parent !== CITY.holder) CITY.holder.add(want);
+  if (CH.vrm && CH.vrm.lookAt) { try { CH.vrm.lookAt.target = CITY.cam; } catch (e) {} }   // olha para a câmera da cidade
+}
+function cityLeave() {
+  if (CH.root && CH.root.parent === CITY.holder) { CITY.holder.remove(CH.root); CH.scene.add(CH.root); }
+  if (CH.vrm && CH.vrm.lookAt) { try { CH.vrm.lookAt.target = CH.cam; } catch (e) {} }
+  CH.walk = 0;
+}
+function cityCmd(c) {
+  const me = CITY.me, now = performance.now();
+  if (c === "corre" || c === "correr") { me.runUntil = now + 7000; me.stopUntil = 0; }
+  else if (c === "para" || c === "parar") { me.stopUntil = now + 9000; me.runUntil = 0; }
+  else if (c === "anda" || c === "andar") { me.stopUntil = 0; me.runUntil = 0; }
+  else if (c === "atravessa" || c === "atravessar") { me.side = -me.side; me.tx = me.side * SIDE_X; chAct("wave", true); }
+  else if (c === "chuva") { if (CITY.lastRain == null || now - CITY.lastRain > 60000) { CITY.lastRain = now; CITY.rainUntil = now + 25000; } }   // uma vez por minuto
+  else if (c === "fogos") { if (CITY.lastFw == null || now - CITY.lastFw > 20000) { CITY.lastFw = now; fireworks(3); } }
+  else if (c === "acena") { const p = nearestPerson(); if (p) p.wave = CITY.t + 2.5; }
+}
+function nearestPerson() {
+  let best = null, bd = 1e9;
+  for (const p of CITY.people) { const dz = (p.z - CITY.me.z), d = Math.hypot(p.x - CITY.me.x, dz); if (dz > 0 && d < bd && d < 25) { bd = d; best = p; } }
+  return best;
+}
+function cityParty(big) {
+  if (!CITY.ready) return;
+  fireworks(big ? 4 : 1);
+  if (big) CITY.partyUntil = CITY.t + 6;
+}
+
+// ── um quadro da cidade ──
+function cityStep(dt) {
+  const me = CITY.me, now = performance.now(), t = CITY.t += dt;
+  const talking = CH.talk || now < (CH.talkEnd || 0);
+  let v = { slow: 0.9, normal: 1.25, fast: 1.7 }[cfg.city.speed];
+  if (now < me.runUntil) v = 3.6; if (now < me.stopUntil) v = 0; if (talking) v = Math.min(v, 0.35);
+  // desvio: alguém na frente, perto e no mesmo caminho → vai para o lado (ou espera se não dá)
+  let block = null;
+  for (const p of CITY.people) { const dz = p.z - me.z; if (dz > 0.2 && dz < 3.2 && Math.abs(p.x - me.x) < 0.75) { if (!block || dz < block.z - me.z) block = p; } }
+  const lo = me.side * SIDE_X - 1.25, hi = me.side * SIDE_X + 1.25, minX = Math.min(lo, hi), maxX = Math.max(lo, hi);
+  if (block) {
+    const left = block.x - 0.9, right = block.x + 0.9;
+    const canL = left >= minX, canR = right <= maxX;
+    if (canL || canR) me.tx = canL && (!canR || Math.abs(left - me.x) < Math.abs(right - me.x)) ? left : right;
+    else v = Math.min(v, block.dir > 0 ? block.speed : 0);
+  } else if (Math.abs(me.tx - me.side * SIDE_X) > 0.05 && Math.abs(me.x) > 3.3) me.tx += (me.side * SIDE_X - me.tx) * Math.min(1, dt * 0.6);
+  me.speed += (v - me.speed) * Math.min(1, dt * 3);
+  me.z += me.speed * dt;
+  me.x += (me.tx - me.x) * Math.min(1, dt * (Math.abs(me.x) < 3.3 ? 0.8 : 2.2));
+  CITY.holder.position.set(me.x, 0, me.z);
+  CITY.holder.rotation.y = Math.atan2((me.tx - me.x) * 0.6, Math.max(0.3, me.speed));
+  CH.walk = me.speed;
+  if (CITY.robot && CITY.robot.parent === CITY.holder) {
+    const A = CITY.robotActs, want = me.speed > 0.2 ? A.walk : A.idle;
+    for (const k in A) if (A[k] !== want && A[k].isRunning()) A[k].stop();
+    if (want && !want.isRunning()) want.play();
+    if (want) want.timeScale = me.speed > 0.2 ? me.speed / 1.25 : 1;
+    CITY.robotMix.update(dt);
+  }
+  // pedestres
+  const party = t < CITY.partyUntil;
+  for (const p of CITY.people) {
+    let sp = party || p.wave > t ? 0 : p.speed;
+    const dz = (me.z - p.z) * p.dir;   // o personagem na frente dele?
+    let tx = p.lane;
+    if (dz > 0 && dz < 3 && Math.abs(me.x - p.x) < 0.9) tx = me.x + (p.x >= me.x ? 1.0 : -1.0);   // desvia do personagem
+    p.x += (tx - p.x) * Math.min(1, dt * 2.5);
+    p.z += sp * p.dir * dt; p.phase += sp * dt * 6;
+    p.root.position.set(p.x, 0, p.z);
+    p.root.rotation.y = p.dir > 0 ? 0 : Math.PI;
+    if (p.wave > t) p.root.rotation.y = Math.atan2(me.x - p.x, me.z - p.z);   // vira para o personagem e acena
+    animPerson(p, t, sp > 0, party);
+    // câmera na frente (cara a cara): quem estiver entre a câmera e o personagem some
+    const between = p.z - me.z;
+    p.root.visible = !(CITY.camK > 0.3 && between > -0.3 && between < 2.6 && Math.abs(p.x - me.x) < 1.1);
+    if (p.z < me.z - 22 || p.z > me.z + 95) spawnPerson(p, true);
+  }
+  // carros: param se o personagem está atravessando na frente, e não batem no da frente
+  const crossing = Math.abs(me.x) < 3.4;
+  for (const c of CITY.cars) {
+    let target = c.vmax;
+    const ahead = (me.z - c.z) * c.dir;
+    if (crossing && ahead > 0 && ahead < 14 && Math.abs(me.x - c.x) < 2.6) target = 0;
+    for (const o of CITY.cars) if (o !== c && o.dir === c.dir) { const gap = (o.z - c.z) * c.dir; if (gap > 0 && gap < 7) target = Math.min(target, Math.max(0, o.v - 1)); }
+    c.v += (target - c.v) * Math.min(1, dt * (target < c.v ? 4 : 1.2));
+    c.z += c.v * c.dir * dt;
+    c.o.position.set(c.x, 0.32 * (c.moto ? 1.25 : 1.6), c.z);
+    if (c.z < me.z - 45 || c.z > me.z + 110) spawnCar(c, true);
+  }
+  cityFx(dt);
+  // câmera: atrás (estilo GTA) ou na frente, cara a cara
+  const wantFace = cfg.char.cam === "face" || (cfg.char.cam === "auto" && talking);
+  CITY.camK += ((wantFace ? 1 : 0) - CITY.camK) * (1 - Math.exp(-dt * 2.5));
+  const k = CITY.camK * CITY.camK * (3 - 2 * CITY.camK);
+  const hh = CH.vrm && cfg.char.on ? CH.h : 1.6;
+  // a câmera dá a volta pelo lado (em arco) — em linha reta ela passaria por dentro do personagem
+  const P = (a, b) => a + (b - a) * k;
+  const bx = -me.side * 1.4, bz = -5.6, rB = Math.hypot(bx, bz), aB = Math.atan2(bx, bz), rF = 1.7, aF = 0;
+  const ang = P(aB, aF), rad = P(rB, rF);
+  CITY.cam.position.set(me.x + Math.sin(ang) * rad, P(2.7, hh * 0.93), me.z + Math.cos(ang) * rad);
+  CITY.cam.lookAt(P(me.x - me.side * 0.2, me.x), P(1.3, hh * 0.9), P(me.z + 5, me.z));
+  CITY.sun.position.set(me.x - 20, 40, me.z + 10); CITY.sun.target.position.set(me.x, 0, me.z);
+}
+function drawCity(W, H) {
+  if (!CITY.ready) {
+    ctx.fillStyle = "#16171b"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#6d6f78"; ctx.font = `600 ${Math.min(W, H) * 0.045}px Segoe UI`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(CITY.err ? "A cidade não abriu" : "Montando a cidade…", W / 2, H / 2);
+    if (!CITY.loading && !CITY.err) cityInit();
+    return;
+  }
+  const rw = Math.max(160, Math.round(W * CITY.scale)), rh = Math.max(90, Math.round(H * CITY.scale));
+  if (CITY.cv.width !== rw || CITY.cv.height !== rh) { CITY.r.setSize(rw, rh, false); CITY.cam.aspect = rw / rh; CITY.cam.updateProjectionMatrix(); }
+  const t0 = performance.now(), now = t0 / 1000, dt = Math.min(0.25, Math.max(0, now - (CITY.last || now))); CITY.last = now;
+  try {
+    cityPlayer(); cityPeople(); cityCars(); cityRows(); cityTime();
+    if (CH.vrm && cfg.char.on) chFrame(now);   // o personagem respira, pisca, fala e faz as ações (anda pelas pernas no chFrame)
+    cityStep(dt);
+    CITY.r.render(CITY.scene, CITY.cam);
+    ctx.imageSmoothingQuality = "high"; ctx.drawImage(CITY.cv, 0, 0, W, H);
+  } catch (e) { if (!CITY.err) { CITY.err = String(e && e.message || e); toast("A cidade parou: " + CITY.err, 8000); } }
+  CITY.ms += (performance.now() - t0 - CITY.ms) * 0.1;
+  if (++CITY.frames % 20 === 0) {   // resolução que se ajusta ao PC
+    if (CITY.ms > 22 && CITY.scale > 0.4) CITY.scale = Math.max(0.4, CITY.scale * 0.85);
+    else if (CITY.ms < 9 && CITY.scale < 0.85) CITY.scale = Math.min(0.85, CITY.scale * 1.1);
+  }
+}
+function ui64() {
+  $("citySpeed").value = cfg.city.speed; $("cityPeople").value = String(cfg.city.people); $("cityCars").checked = cfg.city.cars;
+  $("cityTime").value = cfg.city.time; $("cityRain").checked = cfg.city.rain; $("cityCmds").checked = cfg.city.cmds;
+  if (document.activeElement !== $("cityShops")) $("cityShops").value = cfg.city.shops;
+  if (document.activeElement !== $("cityStreets")) $("cityStreets").value = cfg.city.streets;
+}
+function cityRebuild() { if (!CITY.ready) return; for (const [i, g] of CITY.rows) CITY.scene.remove(g); CITY.rows.clear(); CITY.lamps = []; }
+$("citySpeed").onchange = e => { cfg.city.speed = e.target.value; save(); };
+$("cityPeople").onchange = e => { cfg.city.people = +e.target.value; save(); };
+$("cityCars").onchange = e => { cfg.city.cars = e.target.checked; save(); };
+$("cityTime").onchange = e => { cfg.city.time = e.target.value; save(); };
+$("cityRain").onchange = e => { cfg.city.rain = e.target.checked; save(); };
+$("cityCmds").onchange = e => { cfg.city.cmds = e.target.checked; save(); };
+$("cityShops").onchange = e => { cfg.city.shops = e.target.value.slice(0, 600); save(); cityRebuild(); };
+$("cityStreets").onchange = e => { cfg.city.streets = e.target.value.slice(0, 400); save(); cityRebuild(); };
+$("cityTest").addEventListener("click", e => {
+  const a = e.target.dataset && e.target.dataset.a; if (!a) return;
+  if (cfg.scene !== "city") setScene("city");
+  if (a === "fogos") fireworks(3); else if (a === "festa") cityParty(true); else if (a === "chuva") CITY.rainUntil = performance.now() + 25000; else cityCmd(a);
+});
+
 // ── mensagens do VYRON ─────────────────────────────────────
 chrome.webview.addEventListener("message", async e => {
   const m = e.data || {};
@@ -2274,8 +2749,8 @@ chrome.webview.addEventListener("message", async e => {
       cfg.layers = cfg.layers.filter(L => L && L.crop && L.rect && ["screen", "cap1", "cap2"].includes(L.src)).slice(0, 6);
       if (!cfg.clock || typeof cfg.clock !== "object") cfg.clock = { mode: "off", min: 5, label: "Começa em", corner: "tr" };
       if (cfg.shareMode !== "window") cfg.shareMode = "video";
-      if (!["both", "screen", "cam", "parts", "video"].includes(cfg.scene)) cfg.scene = "both";
-      fix61(); fix62(); fix63();
+      if (!["both", "screen", "cam", "parts", "video", "city"].includes(cfg.scene)) cfg.scene = "both";
+      fix61(); fix62(); fix63(); fix64();
       ai.hasKey = !!m.aiKey; ai.today = +m.aiToday || 0;
       applyCfgUi(); setupOutput(); renderParts(); renderCaps(); inkCfg();
       try { const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); s.getTracks().forEach(t => t.stop()); } catch (err) {}
@@ -2302,7 +2777,7 @@ chrome.webview.addEventListener("message", async e => {
       else if (m.k === "pause") togglePause();
       else if (m.k === "live") st.cd && st.cd.kind === "live" ? cancelCountdown() : (live || liveWantStart) ? stopLive() : startLive();
       else if (m.k === "zoom") setZoom(cfg.zoom > 1 ? 0 : (cfg.zoomLast || 2));
-      else if (m.k === "s4") setScene("parts"); else if (m.k === "s5") setScene("video");
+      else if (m.k === "s4") setScene("parts"); else if (m.k === "s5") setScene("video"); else if (m.k === "s6") setScene("city");
       else if (m.k === "s1") setScene("both"); else if (m.k === "s2") setScene("screen"); else if (m.k === "s3") setScene("cam");
       break;
     case "quick": quickShow(true); break;

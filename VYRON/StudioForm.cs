@@ -90,6 +90,26 @@ internal sealed class StudioForm : Form
             }
         }
         catch (IOException) { }
+        // v6.64: as peças da cidade 3D (Kenney, CC0) — recursos "city/…" do executável viram a pasta city/ ao lado da página
+        try
+        {
+            var asm = Assembly.GetExecutingAssembly();
+            foreach (var res in asm.GetManifestResourceNames())
+            {
+                if (!res.StartsWith("city/", StringComparison.Ordinal)) continue;
+                var rel = res.Replace('\\', '/');
+                if (rel.Contains("..") || rel.Length > 200) continue;
+                var target = Path.GetFullPath(Path.Combine(dir, rel.Replace('/', Path.DirectorySeparatorChar)));
+                if (!target.StartsWith(Path.GetFullPath(Path.Combine(dir, "city")), StringComparison.OrdinalIgnoreCase)) continue;
+                using var rs = asm.GetManifestResourceStream(res);
+                if (rs == null) continue;
+                using var ms = new MemoryStream(); rs.CopyTo(ms); var bytes = ms.ToArray();
+                if (File.Exists(target) && new FileInfo(target).Length == bytes.Length && File.ReadAllBytes(target).AsSpan().SequenceEqual(bytes)) continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.WriteAllBytes(target, bytes);
+            }
+        }
+        catch (IOException) { }
         return dir;
     }
 
@@ -619,7 +639,7 @@ internal sealed class StudioForm : Form
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
     const int WM_HOTKEY = 0x0312;
     const uint MOD_CONTROL = 0x2, MOD_SHIFT = 0x4, MOD_NOREPEAT = 0x4000;
-    static readonly (int Id, uint Vk, string Key)[] HotKeys = { (1, 0x52, "rec"), (2, 0x50, "pause"), (3, 0x31, "s1"), (4, 0x32, "s2"), (5, 0x33, "s3"), (6, 0x4C, "live"), (7, 0x5A, "zoom"), (8, 0x34, "s4"), (9, 0x44, "draw"), (10, 0x58, "inkClear"), (11, 0x4D, "mark"), (12, 0x35, "s5") };
+    static readonly (int Id, uint Vk, string Key)[] HotKeys = { (1, 0x52, "rec"), (2, 0x50, "pause"), (3, 0x31, "s1"), (4, 0x32, "s2"), (5, 0x33, "s3"), (6, 0x4C, "live"), (7, 0x5A, "zoom"), (8, 0x34, "s4"), (9, 0x44, "draw"), (10, 0x58, "inkClear"), (11, 0x4D, "mark"), (12, 0x35, "s5"), (13, 0x36, "s6") };
 
     void RegisterHotkeys()
     {
