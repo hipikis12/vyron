@@ -27,6 +27,8 @@ internal sealed class StudioPiper : IDisposable
     public static bool Installed => File.Exists(ExePath);
 
     Process? _p;
+    /// <summary>Por que a última frase não saiu (para o registro e o teste).</summary>
+    public string LastError { get; private set; } = "";
     string _model = "";
     double _len = 1;
     readonly string _outDir = Path.Combine(Path.GetTempPath(), "vyron-piper-" + Environment.ProcessId);
@@ -93,20 +95,43 @@ internal sealed class StudioPiper : IDisposable
         double len = Math.Round(1.0 - Math.Clamp(rate, -10, 10) * 0.035, 2);   // 1,35 (devagar) … 0,65 (rápido)
         if (_p == null || _p.HasExited || _model != model || Math.Abs(_len - len) > 0.001) Start(model, len, exe ?? ExePath);
         var p = _p!;
+        LastError = "";
         p.StandardInput.WriteLine(text);
         p.StandardInput.Flush();
-        var line = p.StandardOutput.ReadLineAsync();
-        if (!line.Wait(TimeSpan.FromSeconds(20)) || string.IsNullOrWhiteSpace(line.Result)) { Stop(); return null; }
-        var path = line.Result.Trim();
+        // o Piper responde o caminho do .wav numa linha; outra linha qualquer (aviso) é pulada
+        var until = DateTime.UtcNow.AddSeconds(20);
+        string? path = null;
+        while (path == null)
+        {
+            var left = until - DateTime.UtcNow;
+            if (left <= TimeSpan.Zero) { LastError = "o Piper não respondeu em 20 s"; Stop(); return null; }
+            var line = p.StandardOutput.ReadLineAsync();
+            if (!line.Wait(left)) { LastError = "o Piper não respondeu em 20 s"; Stop(); return null; }
+            if (line.Result == null) { LastError = "o Piper fechou" + (p.HasExited ? $" (código {p.ExitCode})" : ""); Stop(); return null; }
+            var l = line.Result.Trim();
+            if (l.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) path = l;
+        }
         try
         {
             var full = Path.GetFullPath(path);
-            if (!full.StartsWith(Path.GetFullPath(_outDir), StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) return null;
-            var wav = File.ReadAllBytes(full);
+            if (!full.StartsWith(Path.GetFullPath(_outDir), StringComparison.OrdinalIgnoreCase)) { LastError = "caminho fora da pasta: " + path; return null; }
+            // espera o arquivo terminar de ser gravado (tamanho parado e maior que o cabeçalho)
+            byte[]? wav = null; long lastLen = -1;
+            for (int i = 0; i < 40; i++)
+            {
+                if (File.Exists(full))
+                {
+                    long len = new FileInfo(full).Length;
+                    if (len > 44 && len == lastLen) { try { wav = File.ReadAllBytes(full); break; } catch (IOException) { } }
+                    lastLen = len;
+                }
+                Thread.Sleep(50);
+            }
             try { File.Delete(full); } catch { }
-            return wav.Length > 44 ? wav : null;
+            if (wav == null) LastError = File.Exists(full) ? "o arquivo ficou vazio" : "o arquivo não apareceu: " + full;
+            return wav;
         }
-        catch { return null; }
+        catch (Exception ex) { LastError = ex.Message; return null; }
     }
 
     void Start(string model, double len, string exe)
