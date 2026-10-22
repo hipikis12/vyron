@@ -2811,8 +2811,8 @@ function cityStep(dt) {
   CITY.camF = (CITY.camF || 0) + ((wantClose ? 1 : 0) - (CITY.camF || 0)) * ease;
   const sm = x => x * x * (3 - 2 * x), k = sm(CITY.camK), f = sm(CITY.camF);
   const hh = CH.vrm && cfg.char.on ? CH.h : 1.6;
-  // de frente: 4,2 m (corpo inteiro, com a rua atrás) até 1,7 m (rosto e ombros)
-  const rF = 4.2 + (1.7 - 4.2) * f, yF = 1.25 + (hh * 0.93 - 1.25) * f, lyF = hh * 0.55 + (hh * 0.9 - hh * 0.55) * f;
+  // de frente: 3 m (corpo inteiro, com a rua atrás — v6.68: era 4,2 m) até 1,7 m (rosto e ombros)
+  const rF = 3.0 + (1.7 - 3.0) * f, yF = 1.15 + (hh * 0.93 - 1.15) * f, lyF = hh * 0.55 + (hh * 0.9 - hh * 0.55) * f;
   // a câmera dá a volta pelo lado (em arco) — em linha reta ela passaria por dentro do personagem
   const P = (a, b) => a + (b - a) * k;
   const bx = -me.side * 1.4, bz = -5.6, rB = Math.hypot(bx, bz), aB = Math.atan2(bx, bz), aF = 0;
