@@ -30,7 +30,9 @@ fails = 0
 def check(cond, msg):
     global fails
     print(("OK   " if cond else "FAIL ") + msg)
-    if not cond: fails += 1
+    if not cond:
+        fails += 1
+        if os.environ.get("GITHUB_ACTIONS"): print("::error title=Teste de página::" + msg.replace("\n", " ")[:900], flush=True)   # v6.63: aparece nas anotações
 
 def posts(page, t=None): return [p for p in page.evaluate("window.__posts") if t is None or p.get("type") == t]
 
