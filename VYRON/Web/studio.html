@@ -203,6 +203,16 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <label class="chk"><input type="checkbox" id="chGifts"> Comemorar presentes e acenar para quem seguir</label>
     <label class="l">Presente que faz dançar (valor total em moedas)</label>
     <select id="chBig"><option value="1">Qualquer presente</option><option value="10">10 moedas ou mais</option><option value="100">100 moedas ou mais</option><option value="1000">1000 moedas ou mais</option></select>
+    <label class="l">Presentes que fazem ações</label>
+    <div id="gfList"></div>
+    <datalist id="gfSeen"></datalist>
+    <button class="btn sm" id="gfAdd" style="margin-top:6px">＋ Adicionar presente</button>
+    <div class="src wrap" id="gfHint">Escreva o nome do presente igual aparece no TikTok (ex.: Rosa) e escolha o que acontece. Os presentes que chegarem na live entram na lista para escolher. Presente que não está aqui faz o de sempre (comemorar ou dançar).</div>
+    <label class="chk"><input type="checkbox" id="gfPanel"> Mostrar a tabela "presente = ação" no vídeo de vez em quando</label>
+    <div class="row"><select id="gfEvery" title="De quanto em quanto tempo"><option value="1">A cada 1 min</option><option value="2">A cada 2 min</option><option value="3">A cada 3 min</option><option value="5">A cada 5 min</option><option value="10">A cada 10 min</option></select>
+      <select id="gfDur" title="Quanto tempo fica na tela"><option value="8">por 8 s</option><option value="12">por 12 s</option><option value="20">por 20 s</option></select>
+      <select id="gfSide"><option value="right">Direita</option><option value="left">Esquerda</option></select></div>
+    <div class="row" style="margin-top:6px"><button class="btn sm" id="gfShow">Mostrar agora</button></div>
     <div class="row" id="chTest" style="margin-top:8px"></div>
     <label class="l">Estilo de desenho animado</label>
     <label class="chk"><input type="checkbox" id="chOutline"> Contorno preto</label>
@@ -480,7 +490,7 @@ function applyCfgUi() {
   $("phoneQ").value = cfg.phoneQ === "1080" ? "1080" : "720";
   $("camBg").value = cfg.camBg || "none"; $("logoSize").value = cfg.logoSize; $("logoAlpha").value = cfg.logoAlpha; $("splitAudio").checked = !!cfg.splitAudio;
   document.querySelectorAll("#logoCorner button").forEach(b => b.classList.toggle("on", b.dataset.c === cfg.logoCorner));
-  ui61(); ui62(); ui63(); ui64();
+  ui61(); ui62(); ui63(); ui64(); gfUi();
 }
 
 // ── quadros: tela e câmera ─────────────────────────────────
@@ -605,6 +615,7 @@ function draw() {
   }
   drawClock(W, H);   // v6.32
   drawOverlays61(W, H);   // v6.61: aviso de presente e comentários
+  drawGiftPanel(W, H);    // v6.71: tabela "presente = ação"
   drawQA(W, H);           // v6.63: pergunta e resposta da IA
   // saída para a gravação
   if (genWriter && genWriter.desiredSize > 0) {
@@ -1932,7 +1943,164 @@ $("ttShowChat").onchange = e => { cfg.tt.showChat = e.target.checked; save(); ap
 $("ttShowGifts").onchange = e => { cfg.tt.showGifts = e.target.checked; save(); };
 $("ttChatPos").onchange = e => { cfg.tt.chatPos = e.target.value === "top" ? "top" : "left"; save(); };
 $("ttSimChat").onclick = () => { nodes61(); onTT({ kind: "chat", name: "visitante_teste", text: "Oi NPC! Dá um tchau 👋" }); };
-$("ttSimGift").onclick = () => { nodes61(); onTT({ kind: "gift", name: "Fã de Teste", gift: "Rosa", count: 5 }); };
+$("ttSimGift").onclick = () => { nodes61(); const r = cfg.gifts.rules.find(x => x.g); onTT({ kind: "gift", name: "Fã de Teste", gift: r ? r.g : "Rosa", count: 5 }); };
+// ── v6.71: presentes que fazem ações + a tabela "presente = ação" que aparece de vez em quando no vídeo ──
+// A figurinha de cada presente vem do TikTok, mas quem baixa é o app (só dos servidores de imagem do TikTok); a página
+// recebe a imagem pronta — nada de buscar imagem de fora (o vídeo ficaria bloqueado para gravar).
+const GF_ICON_RE = /^https:\/\/[a-z0-9.-]+\.(tiktokcdn\.com|tiktokcdn-us\.com|tiktokcdn-eu\.com|ibyteimg\.com|byteimg\.com)\//i;
+const GF_CITY = { "city:fogos": "Fogos", "city:festa": "Festa (a rua toda pula)", "city:chuva": "Chuva", "city:corre": "Correr", "city:atravessa": "Atravessar a rua" };
+const GF_EMOJI = { wave: "👋", jump: "⬆️", dance: "💃", spin: "🌀", happy: "😄", surprised: "😮", nod: "👍", shake: "🙅", sad: "😢", celebrate: "🎉", "city:fogos": "🎆", "city:festa": "🥳", "city:chuva": "🌧️", "city:corre": "🏃", "city:atravessa": "🚶" };
+const GP = { icons: {}, asked: {}, next: 0, showAt: 0, until: 0, hit: null, hitAt: 0, popAt: -1e9, rows: 0 };
+function fix71() {
+  const g = cfg.gifts && typeof cfg.gifts === "object" ? cfg.gifts : {};
+  const rules = (Array.isArray(g.rules) ? g.rules : []).filter(r => r && typeof r.g === "string" && typeof r.a === "string")
+    .map(r => ({ g: r.g.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 40), a: r.a.slice(0, 80) })).slice(0, 12);
+  const seen = (Array.isArray(g.seen) ? g.seen : []).filter(x => x && typeof x.n === "string")
+    .map(x => ({ n: x.n.slice(0, 40), d: Math.max(0, Math.min(1000000, x.d | 0)), i: typeof x.i === "string" && GF_ICON_RE.test(x.i) ? x.i.slice(0, 600) : "" })).slice(0, 40);
+  cfg.gifts = { rules, seen, panel: g.panel !== false, every: [1, 2, 3, 5, 10].includes(+g.every) ? +g.every : 3, dur: [8, 12, 20].includes(+g.dur) ? +g.dur : 12, side: g.side === "left" ? "left" : "right" };
+}
+fix71();
+function gfActs() {   // o que dá para escolher: ações do personagem, movimentos .vrma/.glb e coisas da cidade
+  const L = [];
+  for (const a of ["celebrate", "dance", "jump", "wave", "spin", "happy", "surprised", "nod", "shake", "sad"]) L.push([a, CH_NAMES[a]]);
+  for (const a of CH.anims || []) if (a.action) L.push(["vrma:" + a.name, "Movimento: " + a.name.replace(/\.vrma$/i, "")]);
+  for (const k of Object.keys(CH_ACTS)) if (k.startsWith("glb:")) L.push([k, "Movimento do mascote: " + k.slice(4)]);
+  for (const [k, v] of Object.entries(GF_CITY)) L.push([k, "Cidade 3D: " + v]);
+  return L;
+}
+function gfLabel(a) {
+  if (CH_NAMES[a]) return CH_NAMES[a];
+  if (GF_CITY[a]) return GF_CITY[a];
+  if (a.startsWith("vrma:")) return a.slice(5).replace(/\.vrma$/i, "");
+  if (a.startsWith("glb:")) return a.slice(4);
+  return a;
+}
+function gfSeenOf(name) { const k = fold(name).trim(); return cfg.gifts.seen.find(x => fold(x.n).trim() === k) || null; }
+function gfRule(name) { const k = fold(name).trim(); return k ? cfg.gifts.rules.find(r => fold(r.g).trim() === k) || null : null; }
+function gfUi() {
+  const acts = gfActs();
+  $("gfList").innerHTML = cfg.gifts.rules.map((r, i) => {
+    const opts = acts.some(x => x[0] === r.a) ? acts : acts.concat([[r.a, gfLabel(r.a) + " (não disponível agora)"]]);
+    return '<div class="part" data-i="' + i + '"><input type="text" class="gname" list="gfSeen" maxlength="40" placeholder="Nome do presente" value="' + escP(r.g) + '" style="width:120px">' +
+      '<span style="color:var(--muted)">→</span><select class="gact" style="flex:1;min-width:0">' + opts.map(x => '<option value="' + escP(x[0]) + '"' + (x[0] === r.a ? " selected" : "") + ">" + escP(x[1]) + "</option>").join("") + "</select>" +
+      '<button data-a="play" title="Testar">▶</button><button data-a="del" title="Tirar">✕</button></div>';
+  }).join("");
+  $("gfSeen").innerHTML = cfg.gifts.seen.map(x => '<option value="' + escP(x.n) + '">' + (x.d ? x.d + " moedas" : "") + "</option>").join("");
+  $("gfAdd").disabled = cfg.gifts.rules.length >= 12;
+  $("gfPanel").checked = cfg.gifts.panel; $("gfEvery").value = String(cfg.gifts.every); $("gfDur").value = String(cfg.gifts.dur); $("gfSide").value = cfg.gifts.side;
+}
+/** Faz a ação do presente. Devolve false quando não deu (ex.: coisa da cidade fora da Cidade 3D). */
+function gfRun(a) {
+  if (a.startsWith("city:")) {
+    if (cfg.scene !== "city" || !CITY.ready) return false;
+    const c = a.slice(5);
+    if (c === "festa") cityParty(true);
+    else if (c === "fogos") { CITY.lastFw = null; cityCmd("fogos"); }   // presente não espera a vez do comando do chat
+    else if (c === "chuva") { CITY.lastRain = null; cityCmd("chuva"); }
+    else cityCmd(c);
+    return true;
+  }
+  return chAct(a, true);
+}
+function gfOnGift(ev, name, gift, n, big) {
+  // guarda o presente na lista de "já chegaram" (para escolher o nome certinho) com a figurinha
+  const raw = String(ev.gift || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 40);
+  if (raw && !isBlocked(raw)) {
+    const icon = typeof ev.icon === "string" && GF_ICON_RE.test(ev.icon) ? ev.icon.slice(0, 600) : "";
+    let s = gfSeenOf(raw);
+    if (!s) { s = { n: raw, d: 0, i: "" }; cfg.gifts.seen.unshift(s); if (cfg.gifts.seen.length > 40) cfg.gifts.seen.pop(); }
+    s.d = Math.max(0, Math.min(1000000, ev.diamonds | 0)) || s.d; if (icon) s.i = icon;
+    save(); if (document.activeElement && !document.activeElement.classList.contains("gname")) gfUi();
+    if (s.i) gfIcon(s.i);
+  }
+  const r = gfRule(raw);
+  if (r) {
+    const done = gfRun(r.a);
+    if (!done && cfg.char.gifts) chAct(big ? "dance" : "celebrate", true);
+    GP.hit = r; GP.hitAt = performance.now();
+    if (cfg.gifts.panel && performance.now() > GP.until && performance.now() - GP.popAt > 30000) { GP.popAt = performance.now(); gfShow(6); }   // mostra a tabela com a linha acesa
+    return true;
+  }
+  return false;
+}
+function gfIcon(url) {
+  if (!url || !GF_ICON_RE.test(url) || GP.icons[url] || GP.asked[url]) return;
+  GP.asked[url] = true;
+  post({ type: "giftIcon", url });
+}
+async function gfIconData(m) {
+  if (!GP.asked[m.url] || typeof m.data !== "string" || m.data.length > 400000) return;
+  try {
+    const bin = atob(m.data), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    GP.icons[m.url] = await createImageBitmap(new Blob([u8]));
+  } catch (e) {}
+}
+function gfShow(sec) { const now = performance.now(); GP.showAt = now; GP.until = now + (sec || cfg.gifts.dur) * 1000; GP.next = now + cfg.gifts.every * 60000; }
+function drawGiftPanel(W, H) {
+  const rules = cfg.gifts.rules.filter(r => r.g);
+  GP.rows = 0;
+  if (!rules.length) return;
+  const now = performance.now();
+  if (cfg.gifts.panel) { if (!GP.next) GP.next = now + 20000; else if (now >= GP.next && now > GP.until) gfShow(); }   // a primeira vez 20 s depois de abrir
+  if (now > GP.until) return;
+  const k = Math.max(0, Math.min(1, (now - GP.showAt) / 400, (GP.until - now) / 400)), e = k * k * (3 - 2 * k);
+  const base = Math.min(W, H), f = Math.round(base * 0.03), rh = f * 1.9, pad = f * 0.6, list = rules.slice(0, 8);
+  const pw = W * (cfg.vertical ? 0.46 : 0.27), ph = pad * 2 + f * 1.5 + list.length * rh, m = W * 0.025;
+  const right = cfg.gifts.side !== "left";
+  const x = right ? W - pw - m + (1 - e) * (pw + m) : m - (1 - e) * (pw + m), y = cfg.vertical ? H * 0.3 : H * 0.16;
+  ctx.save(); ctx.globalAlpha = Math.min(1, e * 1.2);
+  ctx.fillStyle = "rgba(10,10,14,.74)"; ctx.beginPath(); ctx.roundRect(x, y, pw, ph, f * 0.7); ctx.fill();
+  ctx.lineWidth = Math.max(2, f * 0.08); ctx.strokeStyle = accent; ctx.stroke();
+  ctx.textBaseline = "middle"; ctx.textAlign = "left";
+  ctx.font = `800 ${Math.round(f * 1.05)}px "Segoe UI", "Segoe UI Emoji", sans-serif`; ctx.fillStyle = accent;
+  ctx.fillText(fitText(ctx, "🎁 Mande e veja:", pw - pad * 2), x + pad, y + pad + f * 0.6);
+  let ry = y + pad + f * 1.5;
+  for (const r of list) {
+    const lit = GP.hit === r && now - GP.hitAt < 5000;
+    if (lit) { ctx.fillStyle = accent; ctx.globalAlpha = Math.min(1, e * 1.2) * (0.35 + 0.25 * Math.sin(now / 120)); ctx.beginPath(); ctx.roundRect(x + pad * 0.4, ry + rh * 0.06, pw - pad * 0.8, rh * 0.88, f * 0.4); ctx.fill(); ctx.globalAlpha = Math.min(1, e * 1.2); }
+    const s = gfSeenOf(r.g), img = s && s.i ? GP.icons[s.i] : null, is = f * 1.45, cy = ry + rh / 2;
+    if (s && s.i) gfIcon(s.i);
+    if (img) ctx.drawImage(img, x + pad, cy - is / 2, is, is);
+    else { ctx.font = `${Math.round(f * 1.2)}px "Segoe UI Emoji", sans-serif`; ctx.fillStyle = "#fff"; ctx.fillText("🎁", x + pad, cy); }
+    const tx = x + pad + is + f * 0.45, tw = pw - (tx - x) - pad;
+    ctx.font = `700 ${f}px "Segoe UI", sans-serif`; ctx.fillStyle = "#fff";
+    const nm = fitText(ctx, r.g, tw * 0.5); ctx.fillText(nm, tx, cy);
+    const nw = ctx.measureText(nm).width;
+    ctx.font = `600 ${f}px "Segoe UI", "Segoe UI Emoji", sans-serif`; ctx.fillStyle = lit ? "#fff" : "rgba(255,255,255,.8)";
+    ctx.fillText(fitText(ctx, "→ " + (GF_EMOJI[r.a] ? GF_EMOJI[r.a] + " " : "") + gfLabel(r.a), tw - nw - f * 0.4), tx + nw + f * 0.4, cy);
+    ry += rh; GP.rows++;
+  }
+  ctx.restore();
+}
+$("gfAdd").onclick = () => {
+  if (cfg.gifts.rules.length >= 12) return;
+  const used = new Set(cfg.gifts.rules.map(r => fold(r.g).trim()));
+  const s = cfg.gifts.seen.find(x => !used.has(fold(x.n).trim()));
+  cfg.gifts.rules.push({ g: s ? s.n : "", a: "dance" }); save(); gfUi();
+  const ins = $("gfList").querySelectorAll(".gname"); if (ins.length && !s) ins[ins.length - 1].focus();
+};
+$("gfList").addEventListener("change", e => {
+  const row = e.target.closest(".part"); if (!row) return; const r = cfg.gifts.rules[+row.dataset.i]; if (!r) return;
+  if (e.target.classList.contains("gname")) r.g = e.target.value.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 40);
+  if (e.target.classList.contains("gact")) r.a = e.target.value.slice(0, 80);
+  save();
+});
+$("gfList").addEventListener("click", e => {
+  const row = e.target.closest(".part"); if (!row) return; const i = +row.dataset.i, r = cfg.gifts.rules[i]; if (!r) return;
+  const act = e.target.dataset && e.target.dataset.a;
+  if (act === "del") { cfg.gifts.rules.splice(i, 1); save(); gfUi(); }
+  else if (act === "play") {
+    nodes61();
+    if (r.a.startsWith("city:") && cfg.scene !== "city") { toast("Esse é da Cidade 3D: troque para a cena \"Cidade 3D\" para testar."); return; }
+    if (!r.a.startsWith("city:") && !charShown()) { toast("Escolha um personagem e deixe \"Mostrar o personagem\" ligado."); return; }
+    onTT({ kind: "gift", name: "Teste", gift: r.g || "presente", count: 1, diamonds: 1 });
+  }
+});
+$("gfPanel").onchange = e => { cfg.gifts.panel = e.target.checked; GP.next = 0; save(); };
+$("gfEvery").onchange = e => { cfg.gifts.every = +e.target.value; GP.next = performance.now() + cfg.gifts.every * 60000; save(); };
+$("gfDur").onchange = e => { cfg.gifts.dur = +e.target.value; save(); };
+$("gfSide").onchange = e => { cfg.gifts.side = e.target.value === "left" ? "left" : "right"; save(); };
+$("gfShow").onclick = () => { if (!cfg.gifts.rules.some(r => r.g)) { toast("Adicione um presente primeiro."); return; } gfShow(); };
 function onTT(ev) {
   if (!ev || typeof ev !== "object") return;
   const name = cleanName(ev.name || ev.handle);
@@ -1953,8 +2121,10 @@ function onTT(ev) {
     const n = Math.max(1, Math.min(100000, ev.count | 0));
     if (cfg.tt.showGifts) { if (ov.gifts.length >= 12) ov.gifts.shift(); ov.gifts.push({ kind: "gift", name, gift, n }); }
     const big = (Math.max(0, ev.diamonds | 0) || 1) * n >= cfg.char.big;
-    if (cfg.char.gifts) chAct(big ? "dance" : "celebrate", true);   // v6.62
-    if (cfg.char.gifts && cfg.scene === "city") cityParty(big);   // v6.64: fogos (e a rua toda pula, se for grande)
+    if (!gfOnGift(ev, name, gift, n, big)) {   // v6.71: presente com ação escolhida faz a ação dele
+      if (cfg.char.gifts) chAct(big ? "dance" : "celebrate", true);   // v6.62
+      if (cfg.char.gifts && cfg.scene === "city") cityParty(big);   // v6.64: fogos (e a rua toda pula, se for grande)
+    }
     if (cfg.voice.on && cfg.voice.gifts) say(name + " mandou " + gift + (n > 1 ? ", " + n + " vezes" : "") + ". Valeu!", true);
   } else if (ev.kind === "follow") {
     tt.n.follow++;
@@ -2154,6 +2324,7 @@ async function chLoad(file, name, picked) {
     $("chLabel").textContent = "Personagem: " + CH.name + (vrm.mascot ? chMascotInfo(vrm.mascot) : "");
     chBuildAnims();   // v6.65: os movimentos .vrma para este esqueleto
     chStyle();   // v6.70: contorno e cores chapadas
+    gfUi();   // v6.71: os movimentos deste personagem na lista dos presentes
     if (picked) { cfg.char.on = true; save(); applyCfgUi(); chAct("wave", true); }
   } catch (e) {
     $("chLabel").textContent = "Não abriu o personagem (" + (e && e.message ? e.message : e) + "). Use um arquivo .vrm (VRoid Studio › Exportar VRM) ou .glb (Blender › Exportar glTF binário).";
@@ -3279,6 +3450,7 @@ function animsUi(missing) {
     '<button data-a="play" title="Testar">▶</button><button data-a="del" title="Tirar">✕</button></div>').join("") +
     (missing && missing.length ? '<div class="src wrap">Não estão mais no PC: ' + escP(missing.join(", ")) + "</div>" : "");
   $("animHint").style.display = CH.anims.length ? "none" : "";
+  if (typeof gfUi === "function") gfUi();   // v6.71
 }
 $("animAdd").onclick = () => post({ type: "animAdd" });
 $("animList").addEventListener("click", e => {
@@ -3517,6 +3689,7 @@ chrome.webview.addEventListener("message", async e => {
   if (on63(m)) return;
   if (await on65(m, e)) return;
   if (await on67(m, e)) return;
+  if (m.type === "giftIcon") { await gfIconData(m); return; }   // v6.71
   if (onLiveMessage(m)) return;
   if (onPhoneMessage(m)) return;
   if (onInkMessage(m)) return;
@@ -3535,7 +3708,7 @@ chrome.webview.addEventListener("message", async e => {
       if (!cfg.clock || typeof cfg.clock !== "object") cfg.clock = { mode: "off", min: 5, label: "Começa em", corner: "tr" };
       if (cfg.shareMode !== "window") cfg.shareMode = "video";
       if (!["both", "screen", "cam", "parts", "video", "city"].includes(cfg.scene)) cfg.scene = "both";
-      fix61(); fix62(); fix63(); fix64();
+      fix61(); fix62(); fix63(); fix64(); fix71();
       ai.hasKey = !!m.aiKey; ai.today = +m.aiToday || 0;
       applyCfgUi(); setupOutput(); renderParts(); renderCaps(); inkCfg();
       try { const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); s.getTracks().forEach(t => t.stop()); } catch (err) {}

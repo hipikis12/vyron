@@ -259,6 +259,14 @@ internal sealed class StudioForm : Form
                         break;
                     }
                 case "charClear": StudioSettings.CharModel = ""; break;
+                case "giftIcon":   // v6.71: figurinha do presente (só dos servidores de imagem do TikTok; baixada aqui)
+                    {
+                        var url = (string?)d!["url"] ?? "";
+                        if (!StudioGiftIcons.Allowed(url)) break;
+                        var img = await StudioGiftIcons.Get(url);
+                        if (img != null) Post(new { type = "giftIcon", url, data = Convert.ToBase64String(img) });
+                        break;
+                    }
                 case "animAdd": AddCharAnims(); break;   // v6.65: movimentos .vrma
                 case "cityFolder":   // v6.67: Minhas peças (modelos .glb para a cidade)
                     {

@@ -55,6 +55,19 @@
     } catch (e) {}
   }
 
+  function iconOf(g) {
+    try {
+      var c = [g.image, g.icon, g.giftImage, g.gift_image, g.giftPictureUrl, g.image_url];
+      for (var i = 0; i < c.length; i++) {
+        var x = c[i]; if (!x) continue;
+        if (typeof x === "string") return x;
+        var l = x.url_list || x.urlList || x.urls || x.url;
+        if (typeof l === "string") return l;
+        if (l && l.length) for (var j = 0; j < l.length; j++) if (typeof l[j] === "string" && /^https:\/\//.test(l[j])) return l[j];
+      }
+    } catch (e) {}
+    return "";
+  }
   // presente: os que dá para mandar em sequência ("combo") chegam várias vezes com a conta subindo; só avisa no fim
   var streaks = new Map();
   function onGift(p, env) {
@@ -67,7 +80,8 @@
       var diamonds = Math.max(0, Math.min(1000000, Number(g.diamond_count || g.diamondCount || 0) || 0));
       var streakable = g.type === 1 || g.combo === true;
       var ended = p.repeat_end === 1 || p.repeat_end === true || p.repeatEnd === 1 || p.repeatEnd === true;
-      var fire = function (n) { stats.gift++; send({ t: "gift", name: u.name, handle: u.handle, gift: gift, count: n, diamonds: diamonds }); };
+      var icon = clip(iconOf(g), 600);   // v6.71: a figurinha do presente (o app confere o endereço e baixa)
+      var fire = function (n) { stats.gift++; send({ t: "gift", name: u.name, handle: u.handle, gift: gift, count: n, diamonds: diamonds, icon: icon }); };
       if (!streakable) { fire(count); return; }
       var key = String(p.group_id || p.groupId || "") + "|" + (u.id || u.name) + "|" + String(p.gift_id || p.giftId || gift);
       var s = streaks.get(key);

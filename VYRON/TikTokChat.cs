@@ -147,6 +147,7 @@ internal sealed class TikTokChatWindow : Form
                     {
                         ["kind"] = "gift", ["name"] = Str(d, "name", 40), ["handle"] = Str(d, "handle", 40), ["gift"] = Str(d, "gift", 40),
                         ["count"] = Math.Clamp(Int(d, "count"), 1, 100000), ["diamonds"] = Math.Clamp(Int(d, "diamonds"), 0, 1000000),
+                        ["icon"] = StudioGiftIcons.Allowed(Str(d, "icon", 600)) ? Str(d, "icon", 600) : "",   // v6.71: só endereço de imagem do TikTok
                     });
                     break;
                 case "follow":
