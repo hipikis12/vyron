@@ -1574,7 +1574,7 @@ function ui61() {
   if (document.activeElement !== $("vBlock")) $("vBlock").value = v.block;
   $("vMonitor").checked = v.monitor;
   ["vVoice", "vRate", "vGain", "vChat", "vName", "vGifts", "vFollows", "vMax"].forEach(id => $(id).disabled = !v.on);
-  gains61();
+  gains61(); bgSync();   // troca de cena: o vídeo de fundo pausa/volta na hora
 }
 document.querySelectorAll("#formatSeg button").forEach(b => b.onclick = () => {
   const v = b.dataset.f === "v";
