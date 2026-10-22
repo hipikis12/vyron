@@ -215,7 +215,7 @@ internal sealed class StudioForm : Form
             switch ((string?)d?["type"])
             {
                 case "ready":
-                    Post(new { type = "init", cfg = StudioSettings.Load(), logo = StudioSettings.Logo, folder = StudioSettings.Folder, pcAudio = ScreenAudioCapture.IsSupported, dests = StudioDestinations.ForPage(), ffmpeg = StudioLive.FfmpegPath() != null, quick = _quick });
+                    Post(new { type = "init", cfg = StudioSettings.Load(), logo = StudioSettings.Logo, folder = StudioSettings.Folder, pcAudio = ScreenAudioCapture.IsSupported, dests = StudioDestinations.ForPage(), ffmpeg = StudioLive.FfmpegPath() != null, quick = _quick, aiKey = StudioAI.HasKey, aiToday = StudioAI.Today() });
                     _quick = false;
                     SendBgVideo();   // v6.61
                     SendFile("charModel", "charNoHandle", StudioSettings.CharModel, false);   // v6.62
@@ -223,6 +223,19 @@ internal sealed class StudioForm : Form
                 case "bgPick": PickBgVideo(); break;
                 case "bgClear": StudioSettings.BgVideo = ""; break;
                 case "charPick": PickCharModel(); break;   // v6.62
+                case "aiKey":   // v6.63: a chave só entra (criptografada); nunca volta para a página
+                    {
+                        var err = StudioAI.SaveKey((string?)d!["key"] ?? "");
+                        Post(new { type = "aiKey", has = StudioAI.HasKey, error = err ?? "" });
+                        break;
+                    }
+                case "ask":
+                    {
+                        int id = (int?)d!["id"] ?? 0;
+                        var (text, error) = await StudioAI.Ask((string?)d["model"] ?? "", (string?)d["persona"] ?? "", (string?)d["name"] ?? "", (string?)d["q"] ?? "", (int?)d["daily"] ?? 300);
+                        Post(new { type = "aiAnswer", id, text = text ?? "", error = error ?? "", today = StudioAI.Today() });
+                        break;
+                    }
                 case "charClear": StudioSettings.CharModel = ""; break;
                 case "voices": Post(new { type = "voices", items = StudioVoice.Voices() }); break;
                 case "tts":

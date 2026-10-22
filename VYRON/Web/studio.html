@@ -168,12 +168,37 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <div class="src wrap" id="chLabel">Nenhum personagem. Crie o seu de graça no VRoid Studio e exporte como VRM.</div>
     <label class="chk"><input type="checkbox" id="chOn"> Mostrar o personagem</label>
     <label class="l">Tamanho</label><input type="range" id="chSize" min="15" max="95" value="55">
+    <label class="l">Câmera do personagem</label>
+    <select id="chCam"><option value="auto">Automático: chega perto (cara a cara) quando responde</option><option value="full">Sempre o corpo inteiro</option><option value="face">Sempre cara a cara (rosto e ombros)</option></select>
     <label class="chk"><input type="checkbox" id="chCmds"> Comandos do chat: !oi !pula !dança !gira !feliz !susto !sim !não !triste</label>
     <label class="chk"><input type="checkbox" id="chGifts"> Comemorar presentes e acenar para quem seguir</label>
     <label class="l">Presente que faz dançar (valor total em moedas)</label>
     <select id="chBig"><option value="1">Qualquer presente</option><option value="10">10 moedas ou mais</option><option value="100">100 moedas ou mais</option><option value="1000">1000 moedas ou mais</option></select>
     <div class="row" id="chTest" style="margin-top:8px"></div>
     <div class="src wrap">Arraste o personagem na prévia para mudar de lugar e puxe o canto para mudar o tamanho. Cada comando do chat tem 5 s de espera (ninguém faz o personagem repetir sem parar). Quando a voz lê o chat, a boca mexe junto.</div>
+
+    <h3>IA que responde perguntas</h3>
+    <label class="chk"><input type="checkbox" id="aiOn"> O personagem responde perguntas do chat</label>
+    <label class="l">Chave do OpenRouter</label>
+    <div class="row"><input type="password" id="aiKey" placeholder="sk-or-…" autocomplete="off" style="flex:1;width:auto;background:var(--rail);color:var(--text);border:1px solid transparent;border-radius:6px;padding:7px 9px;font:inherit"><button class="btn sm" id="aiKeySave">Salvar</button><button class="btn sm" id="aiKeyDel">Apagar</button></div>
+    <div class="src" id="aiKeySt"></div>
+    <label class="l">Modelo (do OpenRouter)</label>
+    <input type="text" id="aiModel" list="aiModels" maxlength="100" spellcheck="false">
+    <datalist id="aiModels"><option value="google/gemini-2.5-flash-lite"></option></datalist>
+    <label class="l">Quem é o personagem (instrução para a IA)</label>
+    <textarea id="aiPersona" rows="5" maxlength="1500" style="width:100%;background:var(--rail);color:var(--text);border:1px solid transparent;border-radius:6px;padding:7px 9px;font:inherit;resize:vertical"></textarea>
+    <button class="btn sm" id="aiPersonaReset">Voltar ao texto padrão</button>
+    <label class="l">Responder</label>
+    <select id="aiMode"><option value="q">Comentários com "?" e quem escrever !pergunta</option><option value="cmd">Só quem escrever !pergunta</option></select>
+    <label class="l">Respostas por minuto, no máximo</label>
+    <select id="aiPerMin"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="5">5</option></select>
+    <label class="l">Respostas por dia, no máximo</label>
+    <select id="aiDaily"><option value="100">100</option><option value="300">300</option><option value="1000">1000</option><option value="3000">3000</option></select>
+    <div class="src" id="aiToday"></div>
+    <label class="chk"><input type="checkbox" id="aiShow"> Mostrar a pergunta e a resposta no vídeo</label>
+    <div class="row" style="margin-top:6px"><input type="text" id="aiTestQ" maxlength="200" placeholder="Qual o melhor lugar para comer em Ariquemes?" style="flex:1;width:auto"><button class="btn sm" id="aiTest">Perguntar</button></div>
+    <div class="src wrap" id="aiMsg"></div>
+    <div class="src wrap">A voz lê "Fulano perguntou: … " e a resposta, com a boca mexendo. A mesma pessoa só pergunta de novo depois de 45 s. A pergunta passa pelo filtro de palavrões antes de ir para a IA, e a resposta também. Lembre de marcar a live como conteúdo feito com IA no TikTok.</div>
 
     <h3>Chat do TikTok</h3>
     <label class="l">Seu @ no TikTok</label>
@@ -381,7 +406,7 @@ function applyCfgUi() {
   $("phoneQ").value = cfg.phoneQ === "1080" ? "1080" : "720";
   $("camBg").value = cfg.camBg || "none"; $("logoSize").value = cfg.logoSize; $("logoAlpha").value = cfg.logoAlpha; $("splitAudio").checked = !!cfg.splitAudio;
   document.querySelectorAll("#logoCorner button").forEach(b => b.classList.toggle("on", b.dataset.c === cfg.logoCorner));
-  ui61(); ui62();
+  ui61(); ui62(); ui63();
 }
 
 // ── quadros: tela e câmera ─────────────────────────────────
@@ -505,6 +530,7 @@ function draw() {
   }
   drawClock(W, H);   // v6.32
   drawOverlays61(W, H);   // v6.61: aviso de presente e comentários
+  drawQA(W, H);           // v6.63: pergunta e resposta da IA
   // saída para a gravação
   if (genWriter && genWriter.desiredSize > 0) {
     try { genWriter.write(new VideoFrame(out, { timestamp: Math.round(performance.now() * 1000) })).catch(() => {}); } catch (e) {}
@@ -1649,16 +1675,17 @@ function cleanName(n) {
   return t;
 }
 /** O que a voz fala: sem emoji, sem "kkkkkkkk" comprido, até 140 letras. */
-function speechText(t) {
+function speechText(t, max) {
+  max = max || 140;
   let s = String(t || "").replace(EMOJI_RE, " ").replace(/[\u0000-\u001f]/g, " ").replace(/(.)\1{3,}/gu, "$1$1$1").replace(/\s+/g, " ").trim();
   if (!/[\p{L}\p{N}]/u.test(s)) return "";
-  if (s.length > 140) { s = s.slice(0, 140); const i = s.lastIndexOf(" "); if (i > 80) s = s.slice(0, i); }
+  if (s.length > max) { s = s.slice(0, max); const i = s.lastIndexOf(" "); if (i > max * 0.6) s = s.slice(0, i); }
   return s;
 }
 
 // ── voz: a página escolhe o que falar; o VYRON gera o áudio com a voz do Windows; toca aqui, dentro da mistura ──
 const voice = { q: [], busy: false, times: [], seq: 0, wait: null, src: null, list: [] };
-function say(text, prio) {
+function say(text, prio, hooks) {
   text = String(text || "").trim(); if (!text) return false;
   const now = performance.now();
   voice.times = voice.times.filter(t => now - t < 60000);
@@ -1668,7 +1695,7 @@ function say(text, prio) {
     const i = voice.q.findIndex(x => !x.prio); if (i < 0) return false; voice.q.splice(i, 1);
   }
   if (!prio) voice.times.push(now);
-  const item = { text, prio: !!prio };
+  const item = { text, prio: !!prio, hooks: hooks || null };
   if (prio) { const i = voice.q.findIndex(x => !x.prio); if (i < 0) voice.q.push(item); else voice.q.splice(i, 0, item); }
   else voice.q.push(item);
   sayNext();
@@ -1678,14 +1705,15 @@ function sayNext() {
   if (voice.busy || !voice.q.length) return;
   const it = voice.q.shift(), id = ++voice.seq;
   voice.busy = true;
-  voice.wait = { id, t: setTimeout(() => { if (voice.wait && voice.wait.id === id) { voice.wait = null; voice.busy = false; sayNext(); } }, 10000) };
+  voice.wait = { id, it, t: setTimeout(() => { if (voice.wait && voice.wait.id === id) { voice.wait = null; voice.busy = false; hook(it, "end"); sayNext(); } }, 12000) };
   post({ type: "tts", id, text: it.text, voice: cfg.voice.name, rate: cfg.voice.rate });
 }
 async function onTtsAudio(m) {
   if (!voice.wait || voice.wait.id !== m.id) return;
+  const it = voice.wait.it;
   clearTimeout(voice.wait.t); voice.wait = null;
   let finished = false;
-  const done = () => { if (finished) return; finished = true; voice.busy = false; voice.src = null; sayNext(); };
+  const done = () => { if (finished) return; finished = true; voice.busy = false; voice.src = null; hook(it, "end"); sayNext(); };
   if (!m.wav) { done(); return; }
   try {
     await nodes61();
@@ -1693,10 +1721,11 @@ async function onTtsAudio(m) {
     for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
     const ab = await ac.decodeAudioData(buf.buffer);
     const s = ac.createBufferSource(); s.buffer = ab; s.connect(ttsGainN);
-    s.onended = done; voice.src = s; s.start();
+    s.onended = done; voice.src = s; s.start(); hook(it, "start");
     setTimeout(done, ab.duration * 1000 + 1500);   // garantia: se o "acabou" não vier
   } catch (e) { done(); }
 }
+function hook(it, k) { try { if (it && it.hooks && it.hooks[k]) it.hooks[k](); } catch (e) {} }
 function voicesUi(items) {
   voice.list = Array.isArray(items) ? items.filter(v => v && v.name) : [];
   const sel = $("vVoice");
@@ -1756,6 +1785,9 @@ function onTT(ev) {
     tt.n.chat++;
     if (chCommand(text)) { ttUi(); return; }   // v6.62: "!pula", "!dança"… o personagem faz (e a voz não lê)
     const blocked = isBlocked(text);
+    // v6.63: pergunta para a IA (a resposta já fala a pergunta; se não couber agora, segue como comentário normal)
+    const aq = cfg.ai.on && ai.hasKey && !blocked ? aiQuestion(text) : null;
+    if (aq && aiAsk(name, aq)) { if (cfg.tt.showChat) { ov.chat.push({ name, text: text.replace(/[\u0000-\u001f]/g, " ").slice(0, 150), t: performance.now() }); if (ov.chat.length > 8) ov.chat.shift(); } ttUi(); return; }
     if (!blocked && cfg.tt.showChat) { ov.chat.push({ name, text: text.replace(/[\u0000-\u001f]/g, " ").slice(0, 150), t: performance.now() }); if (ov.chat.length > 8) ov.chat.shift(); }
     if (!blocked && cfg.voice.on && cfg.voice.chat) { const t = speechText(text); if (t) say((cfg.voice.sayName ? name + " disse: " : "") + t, false); }
   } else if (ev.kind === "gift") {
@@ -1871,7 +1903,8 @@ ttUi();
 // transparente, e colado no quadro. Respira, pisca, olha para a câmera, mexe a boca com a voz que lê o chat e faz ações
 // pedidas no chat (!pula, !dança…) e quando chega presente ou alguém segue.
 const CH = { lib: null, libLoading: null, r: null, scene: null, cam: null, root: null, vrm: null, cv: null, url: "", name: "", h: 1.6,
-  last: 0, t: 0, q: [], cur: null, cool: {}, blinkAt: 2, blinkT: -9, an: null, buf: null, mouth: 0, touched: new Set(), loading: false, scale: 1, ms: 0, frames: 0 };
+  last: 0, t: 0, q: [], cur: null, cool: {}, blinkAt: 2, blinkT: -9, an: null, buf: null, mouth: 0, touched: new Set(), loading: false, scale: 1, ms: 0, frames: 0,
+  full: { cy: 0.9, viewH: 2 }, face: { cy: 1.4, viewH: 0.5 }, camK: 0, talk: false, talkEnd: 0 };
 const CH_ASPECT = 0.75;   // largura/altura da área do personagem (cabe o braço levantado e a dança)
 const CH_CMDS = { oi: "wave", ola: "wave", tchau: "wave", acena: "wave", pula: "jump", danca: "dance", gira: "spin", feliz: "happy", susto: "surprised", sim: "nod", nao: "shake", triste: "sad" };
 const CH_NAMES = { wave: "Acenar", jump: "Pular", dance: "Dançar", spin: "Girar", happy: "Feliz", surprised: "Susto", nod: "Sim", shake: "Não", sad: "Triste", celebrate: "Comemorar" };
@@ -1928,9 +1961,12 @@ async function chLoad(file, name, picked) {
     chResetPose(); vrm.update(0);
     const box = new L.Box3().setFromObject(vrm.scene), size = new L.Vector3(); box.getSize(size);
     CH.h = size.y > 0.3 && size.y < 10 ? size.y : 1.6;
-    const viewH = CH.h * 1.22, cy = box.min.y + CH.h * 0.56;
-    const d = viewH / 2 / Math.tan(L.MathUtils.degToRad(CH.cam.fov / 2));
-    CH.cam.position.set(0, cy, d); CH.cam.lookAt(0, cy, 0);
+    CH.full = { cy: box.min.y + CH.h * 0.56, viewH: CH.h * 1.22 };
+    // v6.63: cara a cara — cabeça e ombros
+    const hp = new L.Vector3(); const head = chBone("head"); if (head) head.getWorldPosition(hp); else hp.set(0, box.min.y + CH.h * 0.9, 0);
+    CH.face = { cy: hp.y + CH.h * 0.035, viewH: CH.h * 0.34 };
+    CH.camK = cfg.char.cam === "face" ? 1 : 0;
+    chCamera(0);
     if (vrm.lookAt) { try { vrm.lookAt.target = CH.cam; vrm.lookAt.autoUpdate = true; } catch (e) {} }
     CH.name = String(name || file.name || "personagem").slice(0, 120);
     $("chLabel").textContent = "Personagem: " + CH.name;
@@ -1938,6 +1974,14 @@ async function chLoad(file, name, picked) {
   } catch (e) {
     $("chLabel").textContent = "Não abriu o personagem (" + (e && e.message ? e.message : e) + "). Use um arquivo .vrm (VRoid Studio › Exportar VRM).";
   } finally { URL.revokeObjectURL(url); CH.loading = false; }
+}
+function chCamera(dt) {
+  const want = cfg.char.cam === "face" || (cfg.char.cam === "auto" && (CH.talk || performance.now() < (CH.talkEnd || 0))) ? 1 : 0;
+  CH.camK += (want - CH.camK) * (dt > 0 ? 1 - Math.exp(-dt * 2.8) : 1);
+  const k = CH.camK * CH.camK * (3 - 2 * CH.camK), F = CH.full, C = CH.face;
+  const cy = F.cy + (C.cy + CH.root.position.y - F.cy) * k, viewH = F.viewH + (C.viewH - F.viewH) * k;
+  const d = viewH / 2 / Math.tan(CH.cam.fov * Math.PI / 360);
+  CH.cam.position.set(0, cy, d); CH.cam.lookAt(0, cy, 0);
 }
 function chBone(n) { try { return CH.vrm.humanoid.getNormalizedBoneNode(n); } catch (e) { return null; } }
 function chRot(n, x, y, z, w) {   // vai até (x, y, z) com o peso w (1 = inteiro)
@@ -2022,7 +2066,9 @@ function chFrame(now) {
     set("blink", expr === "happy" && ew > 0.4 ? 0 : blink);
     set("aa", CH.mouth * 0.8);
   }
+  if (CH.talk) chAdd("head", Math.sin(t * 2.3) * 0.04, Math.sin(t * 1.3) * 0.07, Math.sin(t * 1.7) * 0.05);   // v6.63: mexe a cabeça falando
   v.update(dt);
+  chCamera(dt);
 }
 function drawChar(W, H) {
   if (!charShown()) return;
@@ -2068,11 +2114,149 @@ async function on62(m, e) {
   return false;
 }
 
+// ── v6.63: IA que responde perguntas do chat (OpenRouter, pelo app; a chave nunca vem para a página) ──
+const AI_PERSONA = "Você é o NPC da cidade: um personagem simpático e brincalhão que passeia por Ariquemes, Rondônia, numa live do TikTok. Converse com quem pergunta como um amigo, com humor leve e respostas rápidas.";
+const ai = { q: [], busy: false, seq: 0, wait: null, times: [], users: {}, hasKey: false, today: 0, qa: null };
+function fix63() {
+  const a = cfg.ai && typeof cfg.ai === "object" ? cfg.ai : {};
+  cfg.ai = { on: !!a.on, model: String(a.model || "google/gemini-2.5-flash-lite").slice(0, 100), persona: String(a.persona == null ? AI_PERSONA : a.persona).slice(0, 1500),
+    mode: a.mode === "cmd" ? "cmd" : "q", perMin: [1, 2, 3, 5].includes(+a.perMin) ? +a.perMin : 3, daily: [100, 300, 1000, 3000].includes(+a.daily) ? +a.daily : 300, show: a.show !== false };
+  cfg.char.cam = ["full", "face", "auto"].includes(cfg.char.cam) ? cfg.char.cam : "auto";
+}
+fix63();
+function ui63() {
+  $("aiOn").checked = cfg.ai.on; if (document.activeElement !== $("aiModel")) $("aiModel").value = cfg.ai.model;
+  if (document.activeElement !== $("aiPersona")) $("aiPersona").value = cfg.ai.persona;
+  $("aiMode").value = cfg.ai.mode; $("aiPerMin").value = String(cfg.ai.perMin); $("aiDaily").value = String(cfg.ai.daily); $("aiShow").checked = cfg.ai.show;
+  $("chCam").value = cfg.char.cam;
+  aiKeyUi();
+}
+function aiKeyUi() {
+  $("aiKeySt").textContent = ai.hasKey ? "Chave salva (fica criptografada neste PC)." : "Sem chave. Crie uma em openrouter.ai (Keys) e coloque crédito.";
+  $("aiKeySt").className = "src" + (ai.hasKey ? "" : " wrap");
+  $("aiKeyDel").style.display = ai.hasKey ? "" : "none";
+  $("aiToday").textContent = ai.today ? `Respostas hoje: ${ai.today} de ${cfg.ai.daily}` : "";
+}
+/** O que vai para a IA (null = não é pergunta). "!pergunta …" sempre; "?" quando escolhido. */
+function aiQuestion(text) {
+  const t = String(text || "").trim();
+  const m = t.match(/^[!/]\s*(pergunta|perguntar|p)\b[\s:,-]*(.*)$/i);
+  if (m) return m[2].trim().length >= 3 ? m[2].trim() : null;
+  if (cfg.ai.mode === "q" && t.includes("?") && /[\p{L}]{2,}/u.test(t) && t.length >= 6) return t;
+  return null;
+}
+/** Tenta mandar para a IA (false = não coube: limite, fila, mesma pessoa há pouco). */
+function aiAsk(name, question, test) {
+  const now = performance.now();
+  ai.times = ai.times.filter(t => now - t < 60000);
+  if (!test) {
+    if (ai.times.length >= cfg.ai.perMin) return false;
+    const k = name.toLowerCase(); if (ai.users[k] && now - ai.users[k] < 45000) return false;   // a mesma pessoa: uma a cada 45 s
+    if (ai.q.length >= 2) return false;
+    ai.users[k] = now;
+  }
+  ai.times.push(now);
+  ai.q.push({ name, q: String(question).slice(0, 300) });
+  aiNext();
+  return true;
+}
+function aiNext() {
+  if (ai.busy || !ai.q.length) return;
+  const it = ai.q.shift(), id = ++ai.seq;
+  ai.busy = true; ai.wait = { id, it, t: setTimeout(() => aiDone(id), 25000) };
+  post({ type: "ask", id, model: cfg.ai.model, persona: cfg.ai.persona, name: it.name, q: it.q, daily: cfg.ai.daily });
+}
+function aiDone(id) { if (ai.wait && ai.wait.id === id) { clearTimeout(ai.wait.t); ai.wait = null; ai.busy = false; aiNext(); } }
+function onAiAnswer(m) {
+  if (!ai.wait || ai.wait.id !== m.id) return;
+  const it = ai.wait.it;
+  aiDone(m.id);
+  if (typeof m.today === "number") ai.today = m.today;
+  aiKeyUi();
+  if (m.error) { $("aiMsg").textContent = m.error; toast(m.error, 7000); return; }
+  $("aiMsg").textContent = "";
+  let a = String(m.text || "").trim();
+  if (!a) return;
+  if (isBlocked(a) || LINK_RE.test(a)) a = "Essa eu vou deixar passar!";
+  const q = speechText(it.q, 100), ans = speechText(a, 240) || "Hum, não sei responder essa.";
+  const qa = { name: it.name, q: it.q.replace(/[\u0000-\u001f]/g, " ").slice(0, 160), a: a.slice(0, 300), on: false, end: 0 };
+  say(it.name + " perguntou: " + q.replace(/[\s.,;:!?…]+$/u, "") + "? " + ans, true, {
+    start: () => { qa.on = true; ai.qa = qa; CH.talk = true; CH.talkEnd = 0; },
+    end: () => { qa.end = performance.now() + 3000; CH.talk = false; CH.talkEnd = performance.now() + 1500; },
+  });
+}
+// cartão "pergunta e resposta" no vídeo enquanto a voz fala (e 3 s depois)
+function drawQA(W, H) {
+  const qa = ai.qa;
+  if (!qa || !qa.on || !cfg.ai.show) return;
+  if (qa.end && performance.now() > qa.end) { ai.qa = null; return; }
+  const base = Math.min(W, H), f = Math.round(base * 0.034), pad = f * 0.7, maxW = W * (cfg.vertical ? 0.84 : 0.5), x = (W - maxW) / 2;
+  ctx.save();
+  ctx.font = `600 ${Math.round(f * 0.85)}px "Segoe UI", sans-serif`;
+  const ql = wrapN(ctx, qa.name + " perguntou: " + qa.q, maxW - pad * 2, 2);
+  ctx.font = `700 ${f}px "Segoe UI", sans-serif`;
+  const al = wrapN(ctx, qa.a, maxW - pad * 2, 4);
+  const lh = f * 1.28, h = pad * 2 + ql.length * lh * 0.9 + f * 0.4 + al.length * lh;
+  const y = cfg.vertical ? H * 0.21 : H * 0.12;
+  const k = qa.end ? Math.max(0, Math.min(1, (qa.end - performance.now()) / 500)) : 1;
+  ctx.globalAlpha = k;
+  ctx.fillStyle = "rgba(10,10,14,.72)"; ctx.beginPath(); ctx.roundRect(x, y, maxW, h, f * 0.7); ctx.fill();
+  ctx.fillStyle = accent; ctx.fillRect(x, y + f * 0.6, f * 0.18, h - f * 1.2);
+  ctx.textAlign = "left"; ctx.textBaseline = "top";
+  let ty = y + pad;
+  ctx.font = `600 ${Math.round(f * 0.85)}px "Segoe UI", sans-serif`; ctx.fillStyle = "rgba(255,255,255,.72)";
+  for (const l of ql) { ctx.fillText(l, x + pad, ty); ty += lh * 0.9; }
+  ty += f * 0.4;
+  ctx.font = `700 ${f}px "Segoe UI", sans-serif`; ctx.fillStyle = "#fff";
+  for (const l of al) { ctx.fillText(l, x + pad, ty); ty += lh; }
+  ctx.restore();
+}
+function wrapN(c, t, maxW, n) {
+  const words = String(t).split(/\s+/), lines = []; let cur = "";
+  for (const w of words) {
+    const next = cur ? cur + " " + w : w;
+    if (c.measureText(next).width <= maxW || !cur) { cur = next; continue; }
+    lines.push(cur); cur = w;
+    if (lines.length === n) { cur = ""; break; }
+  }
+  if (cur && lines.length < n) lines.push(cur);
+  if (lines.length === n && lines.join(" ").length < String(t).length) lines[n - 1] = fitText(c, lines[n - 1] + " …", maxW);
+  return lines.map(l => fitText(c, l, maxW));
+}
+$("aiOn").onchange = e => { cfg.ai.on = e.target.checked; save(); if (cfg.ai.on) nodes61(); if (cfg.ai.on && !ai.hasKey) toast("Coloque a chave do OpenRouter para a IA responder."); };
+$("aiModel").onchange = e => { cfg.ai.model = e.target.value.trim().slice(0, 100) || "google/gemini-2.5-flash-lite"; save(); applyCfgUi(); };
+$("aiPersona").oninput = e => { cfg.ai.persona = e.target.value.slice(0, 1500); save(); };
+$("aiPersonaReset").onclick = () => { cfg.ai.persona = AI_PERSONA; $("aiPersona").value = AI_PERSONA; save(); };
+$("aiMode").onchange = e => { cfg.ai.mode = e.target.value === "cmd" ? "cmd" : "q"; save(); };
+$("aiPerMin").onchange = e => { cfg.ai.perMin = +e.target.value; save(); };
+$("aiDaily").onchange = e => { cfg.ai.daily = +e.target.value; save(); aiKeyUi(); };
+$("aiShow").onchange = e => { cfg.ai.show = e.target.checked; save(); };
+$("aiKeySave").onclick = () => { const k = $("aiKey").value.trim(); if (!k) { toast("Cole a chave do OpenRouter."); return; } post({ type: "aiKey", key: k }); $("aiKey").value = ""; };
+$("aiKeyDel").onclick = () => post({ type: "aiKey", key: "" });
+$("aiTest").onclick = () => {
+  if (!ai.hasKey) { toast("Coloque a chave do OpenRouter primeiro."); return; }
+  nodes61();
+  const q = $("aiTestQ").value.trim() || "Qual o melhor lugar para comer em Ariquemes?";
+  if (!aiAsk("você", q, true)) toast("Espere a resposta anterior.");
+};
+$("chCam").onchange = e => { cfg.char.cam = e.target.value; save(); };
+function on63(m) {
+  switch (m.type) {
+    case "aiAnswer": onAiAnswer(m); return true;
+    case "aiKey":
+      ai.hasKey = !!m.has; aiKeyUi();
+      if (m.error) toast(m.error, 7000); else toast(ai.hasKey ? "Chave do OpenRouter salva." : "Chave apagada.");
+      return true;
+  }
+  return false;
+}
+
 // ── mensagens do VYRON ─────────────────────────────────────
 chrome.webview.addEventListener("message", async e => {
   const m = e.data || {};
   if (await on61(m, e)) return;
   if (await on62(m, e)) return;
+  if (on63(m)) return;
   if (onLiveMessage(m)) return;
   if (onPhoneMessage(m)) return;
   if (onInkMessage(m)) return;
@@ -2091,7 +2275,8 @@ chrome.webview.addEventListener("message", async e => {
       if (!cfg.clock || typeof cfg.clock !== "object") cfg.clock = { mode: "off", min: 5, label: "Começa em", corner: "tr" };
       if (cfg.shareMode !== "window") cfg.shareMode = "video";
       if (!["both", "screen", "cam", "parts", "video"].includes(cfg.scene)) cfg.scene = "both";
-      fix61(); fix62();
+      fix61(); fix62(); fix63();
+      ai.hasKey = !!m.aiKey; ai.today = +m.aiToday || 0;
       applyCfgUi(); setupOutput(); renderParts(); renderCaps(); inkCfg();
       try { const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); s.getTracks().forEach(t => t.stop()); } catch (err) {}
       await listDevices();
