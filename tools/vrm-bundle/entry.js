@@ -8,3 +8,5 @@ export {
 export { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 export { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 export { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
+// v6.65 — movimentos prontos no formato VRM Animation (.vrma, ex.: os gratuitos do VRoid)
+export { VRMAnimationLoaderPlugin, createVRMAnimationClip, VRMLookAtQuaternionProxy } from "@pixiv/three-vrm-animation";
