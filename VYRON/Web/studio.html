@@ -454,6 +454,8 @@ body.present #viewWrap:hover #exitPresent{display:block}
       <button class="btn red wide" id="liveBtn" style="margin-top:10px">● Entrar ao vivo</button>
     </div>
     <div class="keys">De qualquer programa: <b>Ctrl+Shift+R</b> grava/para • <b>Ctrl+Shift+P</b> pausa • <b>Ctrl+Shift+L</b> ao vivo • <b>Ctrl+Shift+1/2/3/4/5/6</b> trocam a cena • <b>Ctrl+Shift+Z</b> zoom • <b>Ctrl+Shift+D</b> desenhar na tela • <b>Ctrl+Shift+X</b> apaga o desenho • <b>Ctrl+Shift+M</b> marcador.</div>
+    <div class="src wrap" style="margin-top:12px">O Estúdio é um complemento do VYRON (baixado à parte). Se não for mais usar, dá para tirar deste PC; suas configurações ficam.</div>
+    <button class="btn sm" id="studioRemove" style="margin-top:6px">Tirar o Estúdio deste PC…</button>
   </div>
 </div>
 <div id="cropBox"><div class="cropIn">
@@ -2100,6 +2102,7 @@ $("gfPanel").onchange = e => { cfg.gifts.panel = e.target.checked; GP.next = 0; 
 $("gfEvery").onchange = e => { cfg.gifts.every = +e.target.value; GP.next = performance.now() + cfg.gifts.every * 60000; save(); };
 $("gfDur").onchange = e => { cfg.gifts.dur = +e.target.value; save(); };
 $("gfSide").onchange = e => { cfg.gifts.side = e.target.value === "left" ? "left" : "right"; save(); };
+$("studioRemove").onclick = () => post({ type: "studioRemove" });   // v6.72: o app pergunta antes
 $("gfShow").onclick = () => { if (!cfg.gifts.rules.some(r => r.g)) { toast("Adicione um presente primeiro."); return; } gfShow(); };
 function onTT(ev) {
   if (!ev || typeof ev !== "object") return;

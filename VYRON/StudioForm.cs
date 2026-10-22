@@ -47,8 +47,32 @@ internal sealed class StudioForm : Form
             if (quick) _open.Post(new { type = "quick" });
             return;
         }
+        if (!StudioPack.Installed) { _ = InstallThenOpen(owner, quick); return; }   // v6.72: o Estúdio é baixado à parte
         _open = new StudioForm { _quick = quick };
         _open.Show();
+    }
+
+    static bool _installing;
+
+    /// <summary>v6.72: pergunta (na primeira vez) e baixa o complemento do Estúdio; depois abre.</summary>
+    static async Task InstallThenOpen(IWin32Window? owner, bool quick)
+    {
+        if (_installing) return;
+        bool update = StudioPack.HadBefore || StudioPack.UsedBefore;
+        if (!update && !StudioPack.LocalAvailable && !ModernDialog.Confirm(owner, "Estúdio",
+                "O Estúdio (gravar a tela, ao vivo, chat do TikTok, voz, IA, personagem 3D e Cidade 3D) é um complemento do VYRON: " +
+                "fica de fora para o VYRON ficar mais leve para quem não usa.\n\nQuer baixar agora? É pequeno (uns 2 MB) e fica neste PC.", "Baixar o Estúdio"))
+            return;
+        _installing = true;
+        try
+        {
+            string? err;
+            using (var dlg = new StudioPackDialog(update)) err = await dlg.Run(owner);
+            if (err == null) Open(owner, quick);
+            else if (err.Length > 0) ModernDialog.ShowError(owner, "Estúdio", err);
+        }
+        catch (Exception ex) { ErrorReporter.Capture("erro", "estudio:baixar", ex); ModernDialog.ShowError(owner, "Estúdio", "Não deu para baixar o Estúdio: " + ex.Message); }
+        finally { _installing = false; }
     }
 
     bool _quick;
@@ -71,46 +95,41 @@ internal sealed class StudioForm : Form
     static string PageDir()
     {
         var dir = MessageView.WebDir();
-        using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("studio.html")
-            ?? throw new InvalidOperationException("Recurso studio.html não encontrado no executável.");
-        using var r = new StreamReader(s, Encoding.UTF8);
-        var html = MessageView.Themed(r.ReadToEnd());
+        // v6.72: a página e os arquivos dela vêm do complemento do Estúdio (baixado à parte; conferido pelo SHA-256)
+        var raw = StudioPack.ReadText("studio.html") ?? throw new InvalidOperationException("O Estúdio não está instalado. Feche e abra o Estúdio de novo para baixar.");
+        var html = MessageView.Themed(raw);
         var path = Path.Combine(dir, "studio.html");
         try { if (!File.Exists(path) || File.ReadAllText(path, Encoding.UTF8) != html) File.WriteAllText(path, html, Encoding.UTF8); }
         catch (IOException) { }
-        // v6.62: o pacote 3D do personagem (three.js + three-vrm), carregado pela página só quando há personagem
+        // o pacote 3D (three.js + three-vrm) e as peças da cidade 3D (Kenney, CC0), ao lado da página
+        try { var v = StudioPack.FilePath("vendor3d.js"); if (v != null) SyncFile(v, Path.Combine(dir, "vendor3d.js")); } catch (IOException) { }
         try
         {
-            using var v = Assembly.GetExecutingAssembly().GetManifestResourceStream("vendor3d.js");
-            if (v != null)
+            var src = Path.Combine(StudioPack.Dir, "city");
+            if (Directory.Exists(src))
             {
-                using var ms = new MemoryStream(); v.CopyTo(ms); var bytes = ms.ToArray();
-                var vp = Path.Combine(dir, "vendor3d.js");
-                if (!File.Exists(vp) || new FileInfo(vp).Length != bytes.Length || !File.ReadAllBytes(vp).AsSpan().SequenceEqual(bytes)) File.WriteAllBytes(vp, bytes);
-            }
-        }
-        catch (IOException) { }
-        // v6.64: as peças da cidade 3D (Kenney, CC0) — recursos "city/…" do executável viram a pasta city/ ao lado da página
-        try
-        {
-            var asm = Assembly.GetExecutingAssembly();
-            foreach (var res in asm.GetManifestResourceNames())
-            {
-                if (!res.StartsWith("city/", StringComparison.Ordinal)) continue;
-                var rel = res.Replace('\\', '/');
-                if (rel.Contains("..") || rel.Length > 200) continue;
-                var target = Path.GetFullPath(Path.Combine(dir, rel.Replace('/', Path.DirectorySeparatorChar)));
-                if (!target.StartsWith(Path.GetFullPath(Path.Combine(dir, "city")), StringComparison.OrdinalIgnoreCase)) continue;
-                using var rs = asm.GetManifestResourceStream(res);
-                if (rs == null) continue;
-                using var ms = new MemoryStream(); rs.CopyTo(ms); var bytes = ms.ToArray();
-                if (File.Exists(target) && new FileInfo(target).Length == bytes.Length && File.ReadAllBytes(target).AsSpan().SequenceEqual(bytes)) continue;
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.WriteAllBytes(target, bytes);
+                var cityDir = Path.GetFullPath(Path.Combine(dir, "city")) + Path.DirectorySeparatorChar;
+                foreach (var f in Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories))
+                {
+                    var rel = Path.GetRelativePath(src, f);
+                    if (rel.Contains("..") || rel.Length > 200) continue;
+                    var target = Path.GetFullPath(Path.Combine(cityDir, rel));
+                    if (!target.StartsWith(cityDir, StringComparison.OrdinalIgnoreCase)) continue;
+                    SyncFile(f, target);
+                }
             }
         }
         catch (IOException) { }
         return dir;
+    }
+
+    /// <summary>Copia só quando mudou (o arquivo pode estar aberto pela página).</summary>
+    static void SyncFile(string src, string dst)
+    {
+        var bytes = File.ReadAllBytes(src);
+        if (File.Exists(dst) && new FileInfo(dst).Length == bytes.Length && File.ReadAllBytes(dst).AsSpan().SequenceEqual(bytes)) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+        File.WriteAllBytes(dst, bytes);
     }
 
     async Task InitAsync()
@@ -259,6 +278,13 @@ internal sealed class StudioForm : Form
                         break;
                     }
                 case "charClear": StudioSettings.CharModel = ""; break;
+                case "studioRemove":   // v6.72: tirar o complemento do Estúdio deste PC
+                    if (ModernDialog.Confirm(this, "Tirar o Estúdio", "O Estúdio sai deste PC e fecha agora. Suas configurações, chaves e vídeos ficam; dá para baixar de novo quando quiser.", "Tirar o Estúdio", danger: true))
+                    {
+                        _removeOnClose = true;
+                        Close();
+                    }
+                    break;
                 case "giftIcon":   // v6.71: figurinha do presente (só dos servidores de imagem do TikTok; baixada aqui)
                     {
                         var url = (string?)d!["url"] ?? "";
@@ -838,7 +864,10 @@ internal sealed class StudioForm : Form
         try { _web.Dispose(); } catch { }
         if (ReferenceEquals(_open, this)) _open = null;
         base.OnFormClosed(e);
+        if (_removeOnClose) StudioPack.Remove();   // v6.72
     }
+
+    bool _removeOnClose;
 }
 
 /// <summary>v6.26 — Configurações do Estúdio (layout, câmera, áudio, qualidade) e a pasta dos vídeos.</summary>

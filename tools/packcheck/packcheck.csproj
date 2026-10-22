@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- v6.72: confere a instalação do complemento do Estúdio com o MESMO código do app (VYRON/StudioPackCore.cs) -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Vyron</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\VYRON\StudioPackCore.cs" Link="StudioPackCore.cs" />
+  </ItemGroup>
+</Project>

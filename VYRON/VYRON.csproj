@@ -15,7 +15,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
     <!-- v3.4: versão usada pelo instalador/atualizador (o script publish-release.ps1 troca na hora de publicar) -->
-    <Version>6.71.0</Version>
+    <Version>6.72.0</Version>
     <!-- v3.9: marca VYRON (nome no Gerenciador de Tarefas, propriedades do .exe e atalhos) -->
     <Product>VYRON</Product>
     <AssemblyTitle>VYRON</AssemblyTitle>
@@ -40,18 +40,47 @@
     <!-- v4.1: chamada de DM em P2P (WebRTC) -->
     <EmbeddedResource Include="Web\call.html" LogicalName="call.html" />
     <EmbeddedResource Include="Web\room.html" LogicalName="room.html" />
-    <EmbeddedResource Include="Web\studio.html" LogicalName="studio.html" />
     <EmbeddedResource Include="Web\phonecam.js" LogicalName="phonecam.js" />   <!-- v6.31: câmera do celular nas chamadas (vai dentro das páginas) -->
     <EmbeddedResource Include="Web\phonecam.html" LogicalName="phonecam.html" />
     <EmbeddedResource Include="Web\relief.js" LogicalName="relief.js" />
     <EmbeddedResource Include="Web\tips.js" LogicalName="tips.js" />   <!-- v6.42/v6.43: dicas dentro das páginas (sem a dica nativa presa no canto) -->   <!-- v6.39: escada que protege a voz (vai dentro das páginas) -->   <!-- v6.26: Estúdio -->
     <EmbeddedResource Include="Web\screenaudio.html" LogicalName="screenaudio.html" />
-    <EmbeddedResource Include="Web\city\**\*" LogicalName="city/%(RecursiveDir)%(Filename)%(Extension)" />   <!-- v6.64: peças da cidade 3D (Kenney, CC0) -->
-    <EmbeddedResource Include="Web\vendor3d.js" LogicalName="vendor3d.js" />   <!-- v6.62: three.js + three-vrm (personagem 3D do Estúdio), gerado por tools/vrm-bundle -->
-    <EmbeddedResource Include="Web\tiktokchat.js" LogicalName="tiktokchat.js" />   <!-- v6.61: leitor do chat da live do TikTok (roda na janela do chat) -->
     <!-- v3.8: o mesmo ícone para as janelas e a bandeja -->
     <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
   </ItemGroup>
+  <!--
+    v6.72 — O Estúdio como complemento: studio.html, tiktokchat.js, vendor3d.js e city/ vão num .zip separado
+    (studio-pack.zip) em vez de dentro do VYRON.exe. O SHA-256 do .zip vai gravado no app (StudioPack.Sha256): o app só
+    instala exatamente esse arquivo. Compilando no PC, o .zip vai para a pasta do VYRON.exe (usado direto, sem baixar);
+    na publicação ele NÃO entra no instalador — o publish-release.ps1 copia para Releases\studio\.
+  -->
+  <ItemGroup>
+    <VyPackFile Include="Web\studio.html;Web\tiktokchat.js;Web\vendor3d.js" />
+    <VyPackCity Include="Web\city\**\*" />
+    <UpToDateCheckInput Include="@(VyPackFile);@(VyPackCity)" />   <!-- o Visual Studio recompila quando a página muda -->
+  </ItemGroup>
+  <PropertyGroup>
+    <VyPackStage>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)studiopack\</VyPackStage>
+    <VyPackZip>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)studio-pack.zip</VyPackZip>
+    <VyPackCs>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)StudioPack.g.cs</VyPackCs>
+  </PropertyGroup>
+  <Target Name="VyStudioPackZip" BeforeTargets="BeforeBuild" Inputs="@(VyPackFile);@(VyPackCity);$(MSBuildProjectFullPath)" Outputs="$(VyPackZip)">
+    <RemoveDir Directories="$(VyPackStage)" />
+    <Copy SourceFiles="@(VyPackFile)" DestinationFolder="$(VyPackStage)" />
+    <Copy SourceFiles="@(VyPackCity)" DestinationFiles="@(VyPackCity->'$(VyPackStage)city\%(RecursiveDir)%(Filename)%(Extension)')" />
+    <ZipDirectory SourceDirectory="$(VyPackStage)" DestinationFile="$(VyPackZip)" Overwrite="true" />
+  </Target>
+  <Target Name="VyStudioPackInfo" AfterTargets="VyStudioPackZip" BeforeTargets="BeforeBuild">
+    <GetFileHash Files="$(VyPackZip)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="VyPackHash" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(VyPackCs)" Overwrite="true" WriteOnlyWhenDifferent="true"
+      Lines="// gerado na compilação (VYRON.csproj, v6.72) — não edite;namespace Vyron%3B;internal static partial class StudioPack { public const string Sha256 = &quot;$(VyPackHash.ToLowerInvariant())&quot;%3B }" />
+    <ItemGroup>
+      <Compile Include="$(VyPackCs)" />
+      <None Include="$(VyPackZip)" Link="studio-pack.zip" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageReference Include="System.Speech" Version="8.0.0" />   <!-- v6.61: voz do Windows que lê o chat no Estúdio -->

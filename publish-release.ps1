@@ -95,6 +95,18 @@ $vpkArgs = @("pack", "--packId", "VYRON", "--packVersion", $Version, "--packDir"
 & vpk @vpkArgs
 if ($LASTEXITCODE -ne 0) { throw "O vpk pack falhou (veja o erro acima)." }
 
+# -- v6.72: o complemento do Estúdio (fora do instalador) ----------
+# O .zip é o MESMO desta compilação (o app tem o SHA-256 dele gravado). Vai para Releases\studio\studio-<id>.zip,
+# que o servidor entrega em /updates/studio/. Os antigos ficam (quem ainda não atualizou o app usa o dele).
+$pack = Get-ChildItem (Join-Path $clientDir "obj\Release") -Recurse -Filter "studio-pack.zip" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
+if (-not $pack) { throw "Não achei o studio-pack.zip da compilação (obj\Release). O Estúdio não vai poder ser baixado." }
+if (Test-Path (Join-Path $publish "studio-pack.zip")) { throw "O studio-pack.zip entrou na pasta publicada (deveria ficar de fora do instalador)." }
+$packHash = (Get-FileHash $pack.FullName -Algorithm SHA256).Hash.ToLower()
+$packDir = Join-Path $releases "studio"; New-Item -ItemType Directory -Force $packDir | Out-Null
+$packOut = Join-Path $packDir ("studio-" + $packHash.Substring(0, 16) + ".zip")
+Copy-Item $pack.FullName $packOut -Force
+Write-Host "==> Complemento do Estúdio: $packOut ($([math]::Round($pack.Length / 1KB)) KB, SHA-256 $packHash)"
+
 # -- conferência da assinatura -----------------------------------
 $setup = Join-Path $releases "VYRON-win-Setup.exe"
 Write-Host ""
@@ -114,4 +126,4 @@ Write-Host ""
 $vyronSetup = Join-Path $root "VYRON-Setup.exe"
 if (Test-Path $setup) { Copy-Item $setup $vyronSetup -Force }
 Write-Host "Pronto. Envie para os usuários: $vyronSetup"
-Write-Host "Copie TODO o conteúdo de $releases para a pasta Releases do servidor."
+Write-Host "Copie TODO o conteúdo de $releases para a pasta Releases do servidor (inclusive a pasta studio\ — sem ela o Estúdio não baixa)."

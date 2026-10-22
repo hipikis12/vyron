@@ -1,0 +1,40 @@
+VYRON 6.72 — O Estúdio vira complemento (baixado só por quem quiser)
+
+O que mudou
+-----------
+• O VYRON agora vem sem o Estúdio. A página do Estúdio, o leitor do chat do TikTok, o pacote 3D (personagem) e as peças
+  da Cidade 3D saíram do VYRON.exe e foram para um arquivo à parte (o "complemento do Estúdio", ~2 MB).
+• Na primeira vez que alguém abre o Estúdio (ou "Tela + câmera" na sala), o VYRON pergunta "Quer baixar agora?" e
+  baixa do seu servidor com uma janelinha de progresso (dá para cancelar). Depois abre normalmente.
+• Quem já usava o Estúdio (até a v6.71) não recebe a pergunta: baixa sozinho na primeira vez que abrir.
+• Quando o VYRON atualizar, o Estúdio da versão nova é baixado sozinho na próxima vez que abrir (as configurações,
+  chaves, personagem, presentes e vídeos ficam).
+• No fim do painel do Estúdio: "Tirar o Estúdio deste PC…" (pergunta antes; dá para baixar de novo).
+
+Segurança
+---------
+• O app sabe o SHA-256 exato do complemento da versão dele (gravado na compilação). O servidor só entrega: se o arquivo
+  não for exatamente aquele, nada é instalado.
+• Na instalação: sem caminho estranho (.., absoluto), limite de tamanho e de arquivos, instala numa pasta temporária e
+  só troca no fim (nunca fica pela metade). As versões antigas são apagadas.
+• Fica em %LocalAppData%\VYRON\studio\.
+
+Para publicar (importante)
+--------------------------
+• O publish-release.ps1 agora também gera Releases\studio\studio-<id>.zip. Copie a pasta Releases INTEIRA para o
+  servidor, inclusive a pasta "studio" — sem ela o Estúdio não baixa ("ainda não está no servidor").
+• No Visual Studio nada muda: ao compilar, o complemento vai junto do VYRON.exe e é instalado direto, sem baixar.
+
+Sobre "mais leve"
+-----------------
+• O instalador fica ~2 MB menor e quem não usa o Estúdio não tem nada dele no PC. O grosso do VYRON (.NET, TRTC,
+  VLC) continua igual. O Estúdio já não rodava nada enquanto estava fechado; o que pesa na placa de vídeo é o Estúdio
+  aberto (vídeo, 3D, cidade).
+
+Testes automáticos
+------------------
+• Compilação: o Estúdio não está mais dentro do VYRON.dll, o studio-pack.zip vai para a pasta do app e o SHA-256 dele
+  está gravado no app.
+• Instalação (mesmo código do app, no Windows): .zip certo, SHA-256 diferente recusado (o instalado continua), caminho
+  "../" recusado sem deixar nada pela metade, sem studio.html recusado, versão nova tira a antiga, download com
+  progresso, servidor sem o arquivo, cancelar, e o complemento de verdade com página, leitor do TikTok, 3D e cidade.

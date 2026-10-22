@@ -112,13 +112,8 @@ internal sealed class TikTokChatWindow : Form
         }
     }
 
-    static string Script()
-    {
-        using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("tiktokchat.js")
-            ?? throw new InvalidOperationException("Recurso tiktokchat.js não encontrado no executável.");
-        using var r = new StreamReader(s, Encoding.UTF8);
-        return r.ReadToEnd();
-    }
+    static string Script() =>   // v6.72: vem do complemento do Estúdio
+        StudioPack.ReadText("tiktokchat.js") ?? throw new InvalidOperationException("O leitor do chat (tiktokchat.js) não está no Estúdio instalado.");
 
     void OnMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {

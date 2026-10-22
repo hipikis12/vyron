@@ -24,16 +24,23 @@ jobs:
         run: dotnet build VYRON.Server/VYRON.Server.csproj -c Release -nologo
       - name: App para Windows
         run: dotnet build VYRON/VYRON.csproj -c Release -p:Platform=x64 -nologo
-      # v6.64: as peças da cidade 3D precisam estar dentro do VYRON.exe (o Estúdio grava a pasta city/ a partir delas)
-      - name: Peças da cidade dentro do app
+      # v6.72: o Estúdio é um complemento à parte (studio-pack.zip): fora do VYRON.dll, com o SHA-256 gravado no app
+      - name: Complemento do Estúdio
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           $dll = Get-ChildItem VYRON/bin -Recurse -Filter VYRON.dll | Select-Object -First 1
-          $names = [System.Reflection.Assembly]::LoadFile($dll.FullName).GetManifestResourceNames() | Where-Object { $_ -like 'city/*' }
-          $names | ForEach-Object { echo $_ }
-          if (($names | Measure-Object).Count -lt 15) { echo "::error::faltam peças da cidade no app ($(($names | Measure-Object).Count))"; exit 1 }
-          if (-not ($names | Where-Object { $_ -replace '\\','/' -eq 'city/cars/vehicle-motorcycle.glb' })) { echo "::error::city/cars/vehicle-motorcycle.glb não está no app"; exit 1 }
-          if (-not ($names | Where-Object { $_ -replace '\\','/' -eq 'city/Textures/colormap.png' })) { echo "::error::city/Textures/colormap.png não está no app"; exit 1 }
+          $zip = Get-ChildItem VYRON/bin -Recurse -Filter studio-pack.zip | Select-Object -First 1
+          if (-not $zip) { echo "::error::studio-pack.zip não foi para a pasta do app"; exit 1 }
+          $names = [System.Reflection.Assembly]::LoadFile($dll.FullName).GetManifestResourceNames()
+          $inside = $names | Where-Object { $_ -like 'city/*' -or $_ -in @('studio.html', 'vendor3d.js', 'tiktokchat.js') }
+          if ($inside) { echo "::error::o Estúdio ainda está dentro do VYRON.dll: $($inside -join ', ')"; exit 1 }
+          $h = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash.ToLower()
+          $b = [System.IO.File]::ReadAllBytes($dll.FullName)
+          $u0 = [System.Text.Encoding]::Unicode.GetString($b); $u1 = [System.Text.Encoding]::Unicode.GetString($b, 1, $b.Length - 1)
+          if (-not ($u0.Contains($h) -or $u1.Contains($h))) { echo "::error::o SHA-256 do studio-pack.zip ($h) não está gravado no VYRON.dll"; exit 1 }
+          echo "::notice::Estúdio: $([math]::Round($zip.Length / 1KB)) KB, SHA-256 $h; VYRON.dll: $([math]::Round($dll.Length / 1MB, 1)) MB"
+          dotnet run --project tools/packcheck/packcheck.csproj -c Release -- "$env:RUNNER_TEMP\packcheck" $zip.FullName $h
       # v6.23: o tocador do canal de TV precisa do LibVLC de 64 bits ao lado do VYRON.exe (e só dele)
       - name: TV (LibVLC) junto do app
         shell: pwsh
