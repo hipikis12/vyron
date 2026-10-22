@@ -239,3 +239,109 @@ internal static class StudioAzureTts
         catch (Exception ex) { return (null, "Não deu para falar com o Azure: " + ex.Message); }
     }
 }
+
+/// <summary>
+/// v6.69 — ElevenLabs: vozes muito naturais pela internet (pagas por letra). A chave fica só aqui (DPAPI); a página nunca
+/// recebe a chave. Conta as letras mandadas no dia e respeita o limite por dia escolhido (sem surpresa na conta).
+/// </summary>
+internal static class StudioEleven
+{
+    static readonly byte[] Entropy = Encoding.UTF8.GetBytes("VYRON-studio-eleven-v1");
+    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
+    static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON");
+    static string KeyPath => Path.Combine(Dir, "studio-eleven.dat");
+    static string CountPath => Path.Combine(Dir, "studio-eleven-count.txt");
+    public const string DefaultModel = "eleven_flash_v2_5";
+    public static bool HasKey => File.Exists(KeyPath);
+    public static bool ValidVoice(string? v) => v != null && Regex.IsMatch(v, "^[A-Za-z0-9]{10,40}$");
+    static bool ValidModel(string? m) => m != null && Regex.IsMatch(m, "^[a-z0-9_]{3,40}$");
+
+    public static string? Save(string key)
+    {
+        key = (key ?? "").Trim();
+        try
+        {
+            if (key.Length == 0) { File.Delete(KeyPath); return null; }
+            if (key.Length > 200 || key.Any(char.IsWhiteSpace)) return "Essa chave não parece certa (cole só a chave).";
+            Directory.CreateDirectory(Dir);
+            File.WriteAllBytes(KeyPath, ProtectedData.Protect(Encoding.UTF8.GetBytes(key), Entropy, DataProtectionScope.CurrentUser));
+            return null;
+        }
+        catch (Exception ex) { return "Não deu para salvar a chave: " + ex.Message; }
+    }
+
+    static string? Key()
+    {
+        try { return File.Exists(KeyPath) ? Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(KeyPath), Entropy, DataProtectionScope.CurrentUser)) : null; }
+        catch { return null; }
+    }
+
+    /// <summary>Letras mandadas hoje.</summary>
+    public static int Today()
+    {
+        try { if (!File.Exists(CountPath)) return 0; var p = File.ReadAllText(CountPath).Split(' '); return p.Length == 2 && p[0] == DateTime.Now.ToString("yyyy-MM-dd") && int.TryParse(p[1], out var n) ? n : 0; }
+        catch { return 0; }
+    }
+    static void Count(int chars) { try { Directory.CreateDirectory(Dir); File.WriteAllText(CountPath, DateTime.Now.ToString("yyyy-MM-dd") + " " + (Today() + chars)); } catch { } }
+
+    /// <summary>As vozes da conta (nome e id). Devolve (lista, null) ou (null, erro).</summary>
+    public static async Task<(object[]? Voices, string? Error)> Voices()
+    {
+        var key = Key();
+        if (string.IsNullOrEmpty(key)) return (null, "Coloque a chave do ElevenLabs primeiro.");
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, "https://api.elevenlabs.io/v2/voices?page_size=100");
+            req.Headers.Add("xi-api-key", key);
+            using var res = await Http.SendAsync(req);
+            if (!res.IsSuccessStatusCode) return (null, (int)res.StatusCode is 401 or 403 ? "A chave do ElevenLabs não foi aceita." : $"O ElevenLabs não respondeu (erro {(int)res.StatusCode}).");
+            using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+            var list = new List<object>();
+            foreach (var v in doc.RootElement.GetProperty("voices").EnumerateArray())
+            {
+                var id = v.TryGetProperty("voice_id", out var i) ? i.GetString() : null;
+                if (!ValidVoice(id)) continue;
+                var name = v.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+                list.Add(new { id, name = name.Length > 60 ? name[..60] : name });
+                if (list.Count >= 100) break;
+            }
+            return (list.ToArray(), null);
+        }
+        catch (Exception ex) { return (null, "Não deu para falar com o ElevenLabs: " + ex.Message); }
+    }
+
+    /// <summary>Fala uma frase (rate −10 a 10). Devolve (MP3, null) ou (null, erro).</summary>
+    public static (byte[]? Audio, string? Error) Speak(string text, string voiceAndModel, int rate, int dailyLimit)
+    {
+        var key = Key();
+        if (string.IsNullOrEmpty(key)) return (null, "Coloque a chave do ElevenLabs em \"Voz que lê o chat\".");
+        var parts = (voiceAndModel ?? "").Split('|');
+        var voice = parts[0]; var model = parts.Length > 1 && ValidModel(parts[1]) ? parts[1] : DefaultModel;
+        if (!ValidVoice(voice)) return (null, "Escolha a voz do ElevenLabs (\"Carregar minhas vozes\").");
+        if (Today() + text.Length > Math.Clamp(dailyLimit, 1000, 10_000_000)) return (null, "Chegou no limite de letras de hoje do ElevenLabs (mude em \"Letras por dia\").");
+        var speed = Math.Round(Math.Clamp(1.0 + Math.Clamp(rate, -10, 10) * 0.025, 0.75, 1.2), 2);
+        var body = JsonSerializer.Serialize(new { text, model_id = model, voice_settings = new { stability = 0.5, similarity_boost = 0.75, speed } });
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_128")
+            { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            req.Headers.Add("xi-api-key", key);
+            using var res = Http.Send(req);
+            if (!res.IsSuccessStatusCode)
+                return (null, (int)res.StatusCode switch
+                {
+                    401 or 403 => "A chave do ElevenLabs não foi aceita (ou acabaram os créditos).",
+                    404 => "Essa voz não existe na sua conta do ElevenLabs.",
+                    422 => $"O ElevenLabs não aceitou o pedido (modelo \"{model}\"?).",
+                    429 => "O ElevenLabs pediu para ir mais devagar (muitas frases ao mesmo tempo).",
+                    _ => $"O ElevenLabs não respondeu (erro {(int)res.StatusCode}).",
+                });
+            using var ms = new MemoryStream(); res.Content.ReadAsStream().CopyTo(ms);
+            var audio = ms.ToArray();
+            if (audio.Length < 200 || audio.Length > 8 * 1024 * 1024) return (null, "O ElevenLabs mandou um áudio vazio.");
+            Count(text.Length);
+            return (audio, null);
+        }
+        catch (Exception ex) { return (null, "Não deu para falar com o ElevenLabs: " + ex.Message); }
+    }
+}

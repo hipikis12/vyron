@@ -43,7 +43,8 @@ internal sealed class StudioVoice : IDisposable
         catch { return Array.Empty<object>(); }
     }
 
-    /// <param name="engine">"windows" (padrão), "piper" (extra = caminho da voz .onnx) ou "azure" (extra = nome da voz).</param>
+    /// <param name="engine">"windows" (padrão), "piper" (extra = caminho da voz .onnx), "azure" (extra = nome da voz) ou
+    /// "eleven" (extra = "id da voz|modelo|letras por dia").</param>
     public bool Speak(int id, string text, string voice, int rate, string engine = "windows", string extra = "")
     {
         if (_disposed) return false;
@@ -79,6 +80,12 @@ internal sealed class StudioVoice : IDisposable
                 else if (job.Engine == "azure")
                 {
                     var (w, err) = StudioAzureTts.Speak(job.Text, job.Extra, job.Rate);
+                    wav = w; if (err != null) warn = err + " Usando a voz do Windows.";
+                }
+                else if (job.Engine == "eleven")   // v6.69: extra = "voz|modelo|limite por dia"
+                {
+                    var p = job.Extra.Split('|');
+                    var (w, err) = StudioEleven.Speak(job.Text, p[0] + "|" + (p.Length > 1 ? p[1] : ""), job.Rate, p.Length > 2 && int.TryParse(p[2], out var lim) ? lim : 20000);
                     wav = w; if (err != null) warn = err + " Usando a voz do Windows.";
                 }
                 if (wav != null) { if (!_disposed) _done(job.Id, wav, warn); continue; }

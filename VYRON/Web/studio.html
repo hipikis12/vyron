@@ -175,6 +175,10 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <select id="cityTime"><option value="auto">Automático (o dia passa: 16 min)</option><option value="day">Dia</option><option value="dusk">Fim de tarde</option><option value="night">Noite</option></select>
     <label class="chk"><input type="checkbox" id="cityRain"> Chuva</label>
     <label class="chk"><input type="checkbox" id="cityShadows"> Sombras (mais bonito; pesa na placa de vídeo)</label>
+    <label class="l">Distância da câmera de frente (corpo inteiro): <b id="cityFrontV"></b></label>
+    <input type="range" id="cityFront" min="1.5" max="6" step="0.1" value="3">
+    <label class="l">Distância da câmera atrás (estilo GTA): <b id="cityBackV"></b></label>
+    <input type="range" id="cityBack" min="3" max="10" step="0.1" value="5.6">
     <label class="chk"><input type="checkbox" id="cityCmds"> Comandos do chat: !corre !para !anda !atravessa !chuva !fogos (e !oi faz alguém acenar)</label>
     <label class="l">Nomes das lojas (separe com vírgula)</label>
     <input type="text" id="cityShops" maxlength="600">
@@ -244,7 +248,7 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <h3>Voz que lê o chat</h3>
     <label class="chk"><input type="checkbox" id="vOn"> Ler em voz alta (entra na gravação e no ao vivo)</label>
     <label class="l">Motor da voz</label>
-    <select id="vEngine"><option value="windows">Voz do Windows (grátis, no PC)</option><option value="piper">Piper — voz natural (grátis, no PC, sem internet)</option><option value="azure">Azure — voz natural pela internet (paga)</option></select>
+    <select id="vEngine"><option value="windows">Voz do Windows (grátis, no PC)</option><option value="piper">Piper — voz natural (grátis, no PC, sem internet)</option><option value="azure">Azure — voz natural pela internet (paga)</option><option value="eleven">ElevenLabs — vozes muito naturais pela internet (paga)</option></select>
     <div id="vPiper" class="dest" style="display:none">
       <div class="src wrap" id="vPiperSt"></div>
       <div class="row" style="margin-top:6px"><button class="btn sm" id="vPiperDl">Baixar o Piper (22 MB)</button><button class="btn sm" id="vPiperVoice">Escolher a voz (.onnx)…</button></div>
@@ -261,6 +265,19 @@ body.present #viewWrap:hover #exitPresent{display:block}
       <input type="text" id="vAzureVoice" list="vAzureVoices" maxlength="60" spellcheck="false">
       <datalist id="vAzureVoices"><option value="pt-BR-FranciscaNeural"></option><option value="pt-BR-AntonioNeural"></option></datalist>
       <div class="hint">Azure › Speech: a chave fica criptografada neste PC. Cobra por letra falada (tem cota grátis por mês — confira no site da Microsoft).</div>
+    </div>
+    <div id="vEleven" class="dest" style="display:none">
+      <div class="src wrap" id="vElevenSt"></div>
+      <label class="l">Chave do ElevenLabs (API key)</label>
+      <div class="row"><input type="password" id="vElevenKey" placeholder="cole a chave" autocomplete="off" style="flex:1;width:auto;background:var(--rail);color:var(--text);border:1px solid transparent;border-radius:6px;padding:7px 9px;font:inherit"><button class="btn sm" id="vElevenSave">Salvar</button><button class="btn sm" id="vElevenDel">Apagar</button></div>
+      <label class="l">Voz</label>
+      <div class="row"><select id="vElevenVoice" style="flex:1;width:auto"></select><button class="btn sm" id="vElevenLoad">Carregar minhas vozes</button></div>
+      <label class="l">Modelo</label>
+      <select id="vElevenModel"><option value="eleven_flash_v2_5">Flash v2.5 — rápido e mais barato (padrão)</option><option value="eleven_multilingual_v2">Multilingual v2 — mais expressivo (custa mais)</option><option value="eleven_v3">v3 — o mais expressivo (custa mais)</option></select>
+      <label class="l">Letras por dia, no máximo</label>
+      <select id="vElevenDaily"><option value="5000">5.000</option><option value="20000">20.000</option><option value="50000">50.000</option><option value="200000">200.000</option></select>
+      <div class="src wrap" id="vElevenToday"></div>
+      <div class="hint">A chave fica criptografada neste PC. O ElevenLabs cobra por letra falada; o contador acima usa US$ 0,08 por mil letras. Voz clonada só com a sua voz ou com autorização de quem é o dono dela.</div>
     </div>
     <label class="l">Voz do Windows</label>
     <select id="vVoice"></select>
@@ -1570,7 +1587,8 @@ function onLiveMessage(m) {
 const DEF61 = {
   tt: { user: "", showChat: false, chatPos: "left", showGifts: true },
   voice: { on: false, name: "", rate: 1, gain: 100, chat: true, gifts: true, follows: false, sayName: true, max: 8, filter: true, block: "", monitor: false,
-    engine: "windows", azureVoice: "pt-BR-FranciscaNeural", fx: "none", pitch: 0 },
+    engine: "windows", azureVoice: "pt-BR-FranciscaNeural", fx: "none", pitch: 0,
+    elevenVoice: "", elevenName: "", elevenModel: "eleven_flash_v2_5", elevenDaily: 20000 },
 };
 function clampN(v, a, b, d) { v = +v; return Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : d; }
 function fix61() {
@@ -1584,7 +1602,11 @@ function fix61() {
   cfg.voice.max = [4, 8, 15, 30].includes(+cfg.voice.max) ? +cfg.voice.max : 8;
   cfg.voice.rate = clampN(cfg.voice.rate, -10, 10, 1); cfg.voice.gain = clampN(cfg.voice.gain, 0, 200, 100);
   cfg.voice.block = String(cfg.voice.block || "").slice(0, 1500); cfg.voice.name = String(cfg.voice.name || "").slice(0, 200);
-  cfg.voice.engine = ["windows", "piper", "azure"].includes(cfg.voice.engine) ? cfg.voice.engine : "windows";   // v6.66
+  cfg.voice.engine = ["windows", "piper", "azure", "eleven"].includes(cfg.voice.engine) ? cfg.voice.engine : "windows";   // v6.66 / v6.69
+  cfg.voice.elevenVoice = /^[A-Za-z0-9]{10,40}$/.test(cfg.voice.elevenVoice || "") ? cfg.voice.elevenVoice : "";
+  cfg.voice.elevenName = String(cfg.voice.elevenName || "").slice(0, 60);
+  cfg.voice.elevenModel = ["eleven_flash_v2_5", "eleven_multilingual_v2", "eleven_v3"].includes(cfg.voice.elevenModel) ? cfg.voice.elevenModel : "eleven_flash_v2_5";
+  cfg.voice.elevenDaily = [5000, 20000, 50000, 200000].includes(+cfg.voice.elevenDaily) ? +cfg.voice.elevenDaily : 20000;
   cfg.voice.azureVoice = /^[A-Za-z]{2,3}-[A-Za-z]{2,4}-[A-Za-z0-9]{2,40}Neural$/.test(cfg.voice.azureVoice || "") ? cfg.voice.azureVoice : "pt-BR-FranciscaNeural";
   cfg.voice.fx = ["none", "deep", "high", "robot", "radio"].includes(cfg.voice.fx) ? cfg.voice.fx : "none";
   cfg.voice.pitch = clampN(cfg.voice.pitch, -6, 6, 0);
@@ -1764,7 +1786,8 @@ function sayNext() {
   const it = voice.q.shift(), id = ++voice.seq;
   voice.busy = true;
   voice.wait = { id, it, t: setTimeout(() => { if (voice.wait && voice.wait.id === id) { voice.wait = null; voice.busy = false; hook(it, "end"); sayNext(); } }, 12000) };
-  post({ type: "tts", id, text: it.text, voice: cfg.voice.name, rate: cfg.voice.rate, engine: cfg.voice.engine, azureVoice: cfg.voice.azureVoice });
+  post({ type: "tts", id, text: it.text, voice: cfg.voice.name, rate: cfg.voice.rate, engine: cfg.voice.engine, azureVoice: cfg.voice.azureVoice,
+    elevenVoice: cfg.voice.elevenVoice, elevenModel: cfg.voice.elevenModel, elevenDaily: cfg.voice.elevenDaily });
 }
 async function onTtsAudio(m) {
   if (!voice.wait || voice.wait.id !== m.id) return;
@@ -1780,6 +1803,7 @@ async function onTtsAudio(m) {
     const ab = await ac.decodeAudioData(buf.buffer);
     const s = ac.createBufferSource(); s.buffer = ab; voiceFx(s);   // v6.66: tom e efeito antes da mistura
     if (m.warn) ttsWarn(m.warn);
+    if (typeof m.elevenToday === "number") { tts66.elevenToday = m.elevenToday; elevenTodayUi(); }
     s.onended = done; voice.src = s; s.start(); hook(it, "start");
     setTimeout(done, ab.duration * 1000 + 1500);   // garantia: se o "acabou" não vier
   } catch (e) { done(); }
@@ -1797,7 +1821,21 @@ function ttsUi() {
   if (document.activeElement !== $("vAzureVoice")) $("vAzureVoice").value = v.azureVoice;
   if (az.region && document.activeElement !== $("vAzureRegion") && !$("vAzureRegion").value) $("vAzureRegion").value = az.region;
   $("vAzureDel").style.display = az.hasKey ? "" : "none";
+  // v6.69: ElevenLabs
+  const el = i.eleven || {};
+  $("vEleven").style.display = v.engine === "eleven" ? "" : "none";
+  $("vElevenSt").textContent = el.hasKey ? "Chave salva." : "Sem chave do ElevenLabs (elevenlabs.io › Developers › API Keys).";
+  $("vElevenDel").style.display = el.hasKey ? "" : "none";
+  if (!$("vElevenVoice").options.length || ![...$("vElevenVoice").options].some(o => o.value === v.elevenVoice))
+    $("vElevenVoice").innerHTML = v.elevenVoice ? '<option value="' + escP(v.elevenVoice) + '">' + escP(v.elevenName || v.elevenVoice) + "</option>" : '<option value="">Carregue as suas vozes →</option>';
+  $("vElevenVoice").value = v.elevenVoice; $("vElevenModel").value = v.elevenModel; $("vElevenDaily").value = String(v.elevenDaily);
+  if (typeof el.today === "number") tts66.elevenToday = el.today;
+  elevenTodayUi();
   $("vFx").value = v.fx; $("vPitch").value = v.pitch; $("vPitchV").textContent = v.pitch ? (v.pitch > 0 ? "+" : "") + v.pitch : "";
+}
+function elevenTodayUi() {
+  const n = tts66.elevenToday | 0;
+  $("vElevenToday").textContent = `Letras hoje: ${n.toLocaleString("pt-BR")} de ${cfg.voice.elevenDaily.toLocaleString("pt-BR")} (≈ US$ ${(n * 0.08 / 1000).toFixed(2).replace(".", ",")})`;
 }
 function ttsWarn(t) {   // o motor escolhido falhou (a frase saiu na voz do Windows): avisa, sem repetir a cada frase
   const now = performance.now();
@@ -1826,6 +1864,12 @@ function voiceFx(src) {
 $("vEngine").onchange = e => { cfg.voice.engine = e.target.value; save(); ttsUi(); };
 $("vPiperDl").onclick = () => { $("vPiperDl").disabled = true; $("vPiperSt").textContent = "Baixando o Piper…"; $("vPiperBar").style.display = ""; post({ type: "piperDownload" }); };
 $("vPiperVoice").onclick = () => post({ type: "piperVoice" });
+$("vElevenSave").onclick = () => { const k = $("vElevenKey").value.trim(); if (!k) { toast("Cole a chave do ElevenLabs."); return; } post({ type: "elevenKey", key: k }); $("vElevenKey").value = ""; };
+$("vElevenDel").onclick = () => post({ type: "elevenKey", key: "" });
+$("vElevenLoad").onclick = () => { $("vElevenLoad").disabled = true; post({ type: "elevenVoices" }); };
+$("vElevenVoice").onchange = e => { const o = e.target.selectedOptions[0]; cfg.voice.elevenVoice = e.target.value; cfg.voice.elevenName = o ? o.textContent.slice(0, 60) : ""; save(); };
+$("vElevenModel").onchange = e => { cfg.voice.elevenModel = e.target.value; save(); };
+$("vElevenDaily").onchange = e => { cfg.voice.elevenDaily = +e.target.value; save(); elevenTodayUi(); };
 $("vAzureSave").onclick = () => { const k = $("vAzureKey").value.trim(), r = $("vAzureRegion").value.trim(); if (!k || !r) { toast("Coloque a chave e a região do Azure."); return; } post({ type: "azureKey", key: k, region: r }); $("vAzureKey").value = ""; };
 $("vAzureDel").onclick = () => post({ type: "azureKey", key: "", region: "" });
 $("vAzureVoice").onchange = e => { const v = e.target.value.trim(); if (/^[A-Za-z]{2,3}-[A-Za-z]{2,4}-[A-Za-z0-9]{2,40}Neural$/.test(v)) { cfg.voice.azureVoice = v; save(); } else { toast("Nome de voz do Azure inválido (ex.: pt-BR-FranciscaNeural)."); ttsUi(); } };
@@ -1997,6 +2041,16 @@ async function on61(m, e) {
     case "bgNoHandle": bgUseInput = true; toast("Clique em \"Escolher vídeo do PC\" de novo para escolher o arquivo."); return true;
     case "voices": voicesUi(m.items); return true;
     case "ttsInfo": tts66.info = m; ttsUi(); return true;
+    case "elevenVoices": {   // v6.69
+      $("vElevenLoad").disabled = false;
+      if (m.error) { toast(m.error, 7000); return true; }
+      const items = (Array.isArray(m.items) ? m.items : []).filter(x => x && /^[A-Za-z0-9]{10,40}$/.test(x.id || ""));
+      $("vElevenVoice").innerHTML = items.map(x => '<option value="' + escP(x.id) + '">' + escP(String(x.name || x.id).slice(0, 60)) + "</option>").join("") || '<option value="">Nenhuma voz na conta</option>';
+      if (!items.some(x => x.id === cfg.voice.elevenVoice) && items.length) { cfg.voice.elevenVoice = items[0].id; cfg.voice.elevenName = String(items[0].name || "").slice(0, 60); save(); }
+      $("vElevenVoice").value = cfg.voice.elevenVoice;
+      toast(items.length + " voz(es) carregada(s) do ElevenLabs.");
+      return true;
+    }
     case "piperProgress": { const b = $("vPiperBar"); b.style.display = m.pct >= 100 ? "none" : ""; b.querySelector("i").style.width = (m.pct | 0) + "%"; return true; }
     case "ttsAudio": onTtsAudio(m); return true;
     case "tt": onTT(m.ev); return true;
@@ -2410,6 +2464,7 @@ function fix64() {
   const c = cfg.city && typeof cfg.city === "object" ? cfg.city : {};
   cfg.city = { speed: ["slow", "normal", "fast"].includes(c.speed) ? c.speed : "normal", people: [10, 24, 40].includes(+c.people) ? +c.people : 24, cars: c.cars !== false,
     time: ["auto", "day", "dusk", "night"].includes(c.time) ? c.time : "auto", rain: !!c.rain, cmds: c.cmds !== false, shadows: !!c.shadows,
+    frontDist: clampN(c.frontDist, 1.5, 6, 3), backDist: clampN(c.backDist, 3, 10, 5.6),
     shops: String(c.shops == null ? "Padaria, Açaí, Mercadinho, Farmácia, Lanchonete, Sorveteria, Oficina, Barbearia, Pastelaria, Loja de Roupas" : c.shops).slice(0, 600),
     streets: String(c.streets == null ? "Av. Canaã, Av. Tancredo Neves, Rua Jamari, BR-364, Av. Capitão Silvio" : c.streets).slice(0, 400) };
 }
@@ -2470,9 +2525,13 @@ function tinted(obj, color) {   // mesma peça com outra cor de fachada (materia
   });
   return obj;
 }
+const FLAT = new Set(["road-straight", "road-intersection", "pavement", "grass"]);   // v6.69: chão achatado
+const SIDE_H = 0.12;   // altura da calçada (meio-fio de 12 cm; as peças vinham com 36 cm e os pés afundavam)
+/** Altura do chão num ponto: calçada (3 a 6 m do meio da rua) ou rua/esquina. */
+function groundY(x, z) { const ax = Math.abs(x); return ax >= 3 && ax <= 6.2 && Math.floor(z / CT) % CROSS_EVERY !== 0 ? SIDE_H : 0; }
 function place(name, x, z, ry, sx, sz, color) {
   const o = CITY.M[name].clone();
-  o.position.set(x, 0, z); o.rotation.y = ry || 0; o.scale.set(CT * (sx || 1), CT, CT * (sz || 1));
+  o.position.set(x, 0, z); o.rotation.y = ry || 0; o.scale.set(CT * (sx || 1), FLAT.has(name) ? 2 : CT, CT * (sz || 1));
   if (color != null) tinted(o, color);
   return o;
 }
@@ -2506,7 +2565,7 @@ function lampPost(x, z, side) {
   const head = new L.Mesh(new L.BoxGeometry(0.5, 0.14, 0.3), LAMP.light); head.position.set(-side * 1.15, 4.25, 0); g.add(head);
   const glow = new L.Sprite(new L.SpriteMaterial({ map: glowTex(), color: 0xffd98a, transparent: true, depthWrite: false, blending: L.AdditiveBlending, opacity: 0 }));
   glow.scale.set(3.2, 3.2, 1); glow.position.set(-side * 1.15, 4.1, 0); g.add(glow); g.userData.glow = glow;
-  g.position.set(x, 0, z);
+  g.position.set(x, SIDE_H, z);
   return g;
 }
 let _glow = null;
@@ -2751,7 +2810,8 @@ function cityStep(dt) {
   me.speed += (v - me.speed) * Math.min(1, dt * 3);
   me.z += me.speed * dt;
   me.x += (me.tx - me.x) * Math.min(1, dt * (Math.abs(me.x) < 3.3 ? 0.8 : 2.2));
-  CITY.holder.position.set(me.x, 0, me.z);
+  CITY.meY = (CITY.meY || 0) + (groundY(me.x, me.z) - (CITY.meY || 0)) * Math.min(1, dt * 12);   // sobe/desce o meio-fio
+  CITY.holder.position.set(me.x, CITY.meY, me.z);
   CITY.holder.rotation.y = Math.atan2((me.tx - me.x) * 0.6, Math.max(0.3, me.speed));
   CH.walk = me.speed;
   if (CITY.robot && CITY.robot.parent === CITY.holder) {
@@ -2770,7 +2830,7 @@ function cityStep(dt) {
     if (dz > 0 && dz < 3 && Math.abs(me.x - p.x) < 0.9) tx = me.x + (p.x >= me.x ? 1.0 : -1.0);   // desvia do personagem
     p.x += (tx - p.x) * Math.min(1, dt * 2.5);
     p.z += sp * p.dir * dt; p.phase += sp * dt * 6;
-    p.root.position.set(p.x, 0, p.z);
+    p.root.position.set(p.x, groundY(p.x, p.z), p.z);
     p.root.rotation.y = p.dir > 0 ? 0 : Math.PI;
     if (p.wave > t) p.root.rotation.y = Math.atan2(me.x - p.x, me.z - p.z);   // vira para o personagem e acena
     animPerson(p, t, sp > 0, party);
@@ -2782,7 +2842,7 @@ function cityStep(dt) {
     const between = p.z - me.z;
     // quem estiver entre a câmera e o personagem some: na frente (cara a cara/corpo inteiro) e atrás (estilo GTA)
     const hideFront = CITY.camK > 0.3 && between > -0.3 && between < (CITY.camDist || 2.3) + 0.4 && Math.abs(p.x - me.x) < 1.1;
-    const hideBack = CITY.camK < 0.7 && between < -0.2 && between > -6.2 && Math.abs(p.x - (me.x - me.side * 0.7 * (-between / 5.6))) < 1.2;
+    const hideBack = CITY.camK < 0.7 && between < -0.2 && between > -(cfg.city.backDist + 0.6) && Math.abs(p.x - (me.x - me.side * 0.7 * (-between / cfg.city.backDist))) < 1.2;
     p.root.visible = !(hideFront || hideBack);
     if (p.z < me.z - 22 || p.z > me.z + 95) { spawnPerson(p, true); shadowNew(p.root); }
   }
@@ -2812,14 +2872,15 @@ function cityStep(dt) {
   const sm = x => x * x * (3 - 2 * x), k = sm(CITY.camK), f = sm(CITY.camF);
   const hh = CH.vrm && cfg.char.on ? CH.h : 1.6;
   // de frente: 3 m (corpo inteiro, com a rua atrás — v6.68: era 4,2 m) até 1,7 m (rosto e ombros)
-  const rF = 3.0 + (1.7 - 3.0) * f, yF = 1.15 + (hh * 0.93 - 1.15) * f, lyF = hh * 0.55 + (hh * 0.9 - hh * 0.55) * f;
+  const fd = cfg.city.frontDist, bd = cfg.city.backDist;   // v6.69: controles de distância
+  const rF = fd + (1.7 - fd) * f, yF = (0.75 + fd * 0.13) + (hh * 0.93 - (0.75 + fd * 0.13)) * f, lyF = hh * 0.55 + (hh * 0.9 - hh * 0.55) * f;
   // a câmera dá a volta pelo lado (em arco) — em linha reta ela passaria por dentro do personagem
   const P = (a, b) => a + (b - a) * k;
-  const bx = -me.side * 1.4, bz = -5.6, rB = Math.hypot(bx, bz), aB = Math.atan2(bx, bz), aF = 0;
+  const bx = -me.side * 1.4 * bd / 5.6, bz = -bd, rB = Math.hypot(bx, bz), aB = Math.atan2(bx, bz), aF = 0;
   const ang = P(aB, aF), rad = P(rB, rF);
   CITY.camDist = rad;
-  CITY.cam.position.set(me.x + Math.sin(ang) * rad, P(2.7, yF), me.z + Math.cos(ang) * rad);
-  CITY.cam.lookAt(P(me.x - me.side * 0.2, me.x), P(1.3, lyF), P(me.z + 5, me.z));
+  CITY.cam.position.set(me.x + Math.sin(ang) * rad, P(1.4 + bd * 0.23, yF) + (CITY.meY || 0), me.z + Math.cos(ang) * rad);
+  CITY.cam.lookAt(P(me.x - me.side * 0.2, me.x), P(1.3, lyF) + (CITY.meY || 0), P(me.z + 5, me.z));
   CITY.sun.position.set(me.x - 20, 40, me.z + 10); CITY.sun.target.position.set(me.x, 0, me.z);
 }
 function drawCity(W, H) {
@@ -2849,6 +2910,8 @@ function drawCity(W, H) {
 function ui64() {
   $("citySpeed").value = cfg.city.speed; $("cityPeople").value = String(cfg.city.people); $("cityCars").checked = cfg.city.cars;
   $("cityTime").value = cfg.city.time; $("cityRain").checked = cfg.city.rain; $("cityCmds").checked = cfg.city.cmds; $("cityShadows").checked = cfg.city.shadows;
+  $("cityFront").value = cfg.city.frontDist; $("cityBack").value = cfg.city.backDist;
+  $("cityFrontV").textContent = cfg.city.frontDist.toFixed(1).replace(".", ",") + " m"; $("cityBackV").textContent = cfg.city.backDist.toFixed(1).replace(".", ",") + " m";
   if (document.activeElement !== $("cityShops")) $("cityShops").value = cfg.city.shops;
   if (document.activeElement !== $("cityStreets")) $("cityStreets").value = cfg.city.streets;
 }
@@ -2977,9 +3040,9 @@ function bench(x, z, s) {
   const g = new CH.lib.Group();
   blk(g, 0.5, 0.08, 1.8, 0x8d5a2b, 0, 0.45, 0); blk(g, 0.08, 0.45, 1.8, 0x8d5a2b, s * 0.24, 0.72, 0);
   for (const zz of [-0.75, 0.75]) blk(g, 0.4, 0.45, 0.08, 0x444444, 0, 0.22, zz);
-  g.position.set(x, 0, z); return g;
+  g.position.set(x, SIDE_H, z); return g;
 }
-function trashBin(x, z) { const g = new CH.lib.Group(); blk(g, 0.45, 0.8, 0.45, 0x2e7d32, 0, 0.4, 0); blk(g, 0.5, 0.06, 0.5, 0x1b5e20, 0, 0.83, 0); g.position.set(x, 0, z); return g; }
+function trashBin(x, z) { const g = new CH.lib.Group(); blk(g, 0.45, 0.8, 0.45, 0x2e7d32, 0, 0.4, 0); blk(g, 0.5, 0.06, 0.5, 0x1b5e20, 0, 0.83, 0); g.position.set(x, SIDE_H, z); return g; }
 function busStop(x, z, s) {
   const g = new CH.lib.Group();
   blk(g, 1.6, 0.08, 3.2, 0x37474f, 0, 2.5, 0);                          // teto
@@ -2987,7 +3050,7 @@ function busStop(x, z, s) {
   for (const zz of [-1.55, 1.55]) blk(g, 0.1, 2.5, 0.1, 0x37474f, -s * 0.7, 1.25, zz);
   blk(g, 0.45, 0.08, 2.4, 0x8d5a2b, s * 0.45, 0.48, 0);                   // banco
   const sg = signMesh("Ônibus", 1.1, 0.35, "#1565c0", "#ffffff"); sg.position.set(-s * 0.7, 2.85, 1.55); g.add(sg);
-  g.position.set(x, 0, z); return g;
+  g.position.set(x, SIDE_H, z); return g;
 }
 function trafficLight(x, z, facing) {   // facing: +1 = olha para quem vem de +Z, -1 = de −Z
   const g = new CH.lib.Group();
@@ -3019,7 +3082,7 @@ function decorateRow(g, i, z, cross) {
     else if (r < 0.5 && CITY.M["vehicle-motorcycle"]) {   // moto estacionada na beira da rua
       const m = CITY.M["vehicle-motorcycle"].clone(); m.scale.setScalar(1.2); m.position.set(s * 2.55, 0.36, z + (R() - 0.5) * 2); m.rotation.y = (R() < 0.5 ? 0 : Math.PI) + (R() - 0.5) * 0.4; g.add(m);
     } else if (r < 0.75 && CITY.my.props.length) {         // enfeite seu (Minhas peças)
-      const p = CITY.my.props[Math.floor(R() * CITY.my.props.length)].clone(); p.position.set(s * (SIDE_X + 1.1), 0.06, z + (R() - 0.5) * 2); p.rotation.y = s > 0 ? -Math.PI / 2 : Math.PI / 2; g.add(p);
+      const p = CITY.my.props[Math.floor(R() * CITY.my.props.length)].clone(); p.position.set(s * (SIDE_X + 1.1), SIDE_H, z + (R() - 0.5) * 2); p.rotation.y = s > 0 ? -Math.PI / 2 : Math.PI / 2; g.add(p);
     }
   }
 }
@@ -3157,6 +3220,8 @@ async function on67(m, e) {
 $("myPick").onclick = () => post({ type: "cityFolder" });
 $("myClear").onclick = () => post({ type: "cityFolderClear" });
 $("cityShadows").onchange = e => { cfg.city.shadows = e.target.checked; save(); };
+$("cityFront").oninput = e => { cfg.city.frontDist = clampN(+e.target.value, 1.5, 6, 3); save(); ui64(); };   // v6.69
+$("cityBack").oninput = e => { cfg.city.backDist = clampN(+e.target.value, 3, 10, 5.6); save(); ui64(); };
 
 // ── mensagens do VYRON ─────────────────────────────────────
 chrome.webview.addEventListener("message", async e => {

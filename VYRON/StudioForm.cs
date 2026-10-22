@@ -295,6 +295,19 @@ internal sealed class StudioForm : Form
                         SendTtsInfo();
                         break;
                     }
+                case "elevenKey":   // v6.69
+                    {
+                        var err = StudioEleven.Save((string?)d!["key"] ?? "");
+                        if (err != null) Post(new { type = "toast", text = err });
+                        SendTtsInfo();
+                        break;
+                    }
+                case "elevenVoices":
+                    {
+                        var (list, err) = await StudioEleven.Voices();
+                        Post(new { type = "elevenVoices", items = list ?? Array.Empty<object>(), error = err ?? "" });
+                        break;
+                    }
                 case "azureKey":
                     {
                         var err = StudioAzureTts.Save((string?)d!["key"] ?? "", (string?)d["region"] ?? "");
@@ -305,10 +318,11 @@ internal sealed class StudioForm : Form
                 case "tts":
                     {
                         int id = (int?)d!["id"] ?? 0;
-                        _voice ??= new StudioVoice((vid, wav, warn) => PostAny(new { type = "ttsAudio", id = vid, wav = wav == null ? "" : Convert.ToBase64String(wav), warn = warn ?? "" }));
+                        _voice ??= new StudioVoice((vid, wav, warn) => PostAny(new { type = "ttsAudio", id = vid, wav = wav == null ? "" : Convert.ToBase64String(wav), warn = warn ?? "", elevenToday = StudioEleven.Today() }));
                         // v6.66: motor da voz; o caminho da voz do Piper fica só aqui (a página não manda caminho de arquivo)
                         var engine = (string?)d["engine"] ?? "windows";
-                        var extra = engine == "piper" ? StudioSettings.PiperVoice : engine == "azure" ? (string?)d["azureVoice"] ?? "" : "";
+                        var extra = engine == "piper" ? StudioSettings.PiperVoice : engine == "azure" ? (string?)d["azureVoice"] ?? "" :
+                            engine == "eleven" ? $"{(string?)d["elevenVoice"] ?? ""}|{(string?)d["elevenModel"] ?? ""}|{(int?)d["elevenDaily"] ?? 20000}" : "";   // v6.69
                         if (!_voice.Speak(id, (string?)d["text"] ?? "", (string?)d["voice"] ?? "", (int?)d["rate"] ?? 0, engine, extra)) Post(new { type = "ttsAudio", id, wav = "", warn = "" });
                         break;
                     }
@@ -452,6 +466,7 @@ internal sealed class StudioForm : Form
             type = "ttsInfo",
             piper = new { installed = StudioPiper.Installed, voice = v.Length > 0 && File.Exists(v) ? Path.GetFileNameWithoutExtension(v) : "" },
             azure = new { hasKey = StudioAzureTts.HasKey, region = StudioAzureTts.Region },
+            eleven = new { hasKey = StudioEleven.HasKey, today = StudioEleven.Today() },   // v6.69
         });
     }
 

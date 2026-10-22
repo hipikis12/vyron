@@ -1,0 +1,28 @@
+VYRON 6.69 — Voz do ElevenLabs, distância da câmera no controle e pés em cima da calçada
+
+ElevenLabs
+----------
+• Voz que lê o chat › Motor da voz › "ElevenLabs": cole a API key (fica criptografada neste PC; a página nunca recebe a
+  chave), "Carregar minhas vozes" (as vozes da sua conta, inclusive as que você criou) e escolha o modelo:
+  Flash v2.5 (padrão: rápido e mais barato), Multilingual v2 ou v3 (mais expressivos, custam mais).
+• "Letras por dia" (5 mil, 20 mil, 50 mil ou 200 mil): passou do limite, a frase sai na voz do Windows com aviso.
+  Contador "Letras hoje" com o custo estimado a US$ 0,08 por mil letras.
+• Velocidade da voz respeitada (0,75× a 1,2×). Tom, efeitos e a boca do personagem funcionam igual.
+• Se o ElevenLabs falhar (chave, créditos, voz, limite), a frase sai na voz do Windows e o Estúdio diz o motivo.
+• Voz clonada: só a sua ou com autorização de quem é o dono da voz.
+
+Distância da câmera (Cidade 3D)
+-------------------------------
+• "Distância da câmera de frente (corpo inteiro)": 1,5 m a 6 m (padrão 3 m).
+• "Distância da câmera atrás (estilo GTA)": 3 m a 10 m (padrão 5,6 m). A altura acompanha a distância.
+
+Pés na calçada
+--------------
+• As peças de chão vinham com um meio-fio de 36 cm na escala da cidade, e os pés do personagem e das pessoas ficavam
+  afundados. Agora o chão é achatado (meio-fio de 12 cm) e personagem, pedestres, bancos, lixeiras, postes, ponto de
+  ônibus e enfeites ficam em cima da calçada. Ao atravessar, o personagem desce e sobe o meio-fio.
+
+Testes automáticos
+------------------
+• ElevenLabs (chave, vozes da conta, id estranho recusado, voz/modelo/limite na fala, contador), controles de distância
+  (de frente 2 m, atrás 8 m), calçada 12 cm acima da rua com as pessoas em cima, chão achatado.
