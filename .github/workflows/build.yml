@@ -128,7 +128,7 @@ jobs:
 
   web:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25   # v6.68: o Estúdio (personagem, cidade, IA) tem muitos testes
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
