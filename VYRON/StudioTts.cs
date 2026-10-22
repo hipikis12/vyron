@@ -121,9 +121,9 @@ internal sealed class StudioPiper : IDisposable
             {
                 if (File.Exists(full))
                 {
-                    long len = new FileInfo(full).Length;
-                    if (len > 44 && len == lastLen) { try { wav = File.ReadAllBytes(full); break; } catch (IOException) { } }
-                    lastLen = len;
+                    long size = new FileInfo(full).Length;
+                    if (size > 44 && size == lastLen) { try { wav = File.ReadAllBytes(full); break; } catch (IOException) { } }
+                    lastLen = size;
                 }
                 Thread.Sleep(50);
             }
