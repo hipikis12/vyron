@@ -1,0 +1,44 @@
+VYRON 6.66 — Personagem: câmera de frente com o corpo inteiro, voz natural (Piper ou Azure), tom e efeitos
+
+Câmera de frente, corpo inteiro
+-------------------------------
+• Personagem 3D › Câmera do personagem, agora com 5 jeitos:
+  - Automático: chega no rosto (cara a cara) quando responde (como antes).
+  - Automático: de frente, corpo inteiro, quando responde (novo).
+  - Sempre o corpo inteiro (na cidade: atrás, estilo GTA).
+  - Sempre de frente, corpo inteiro (na cidade: ~4 m à frente, ele anda na sua direção com a rua atrás) (novo).
+  - Sempre cara a cara.
+• Por cima do vídeo, os jogos "corpo inteiro" já mostram ele de frente, inteiro.
+• Quem passar entre a câmera e o personagem some nessa hora (vale para a distância nova também).
+
+Voz que lê o chat: motor
+------------------------
+• "Voz do Windows" (como antes), "Piper" ou "Azure". Se o Piper ou o Azure falharem, a frase sai na voz do Windows e
+  o Estúdio avisa o motivo (sem repetir a cada frase).
+• Piper — voz neural grátis, no PC, sem internet:
+  - "Baixar o Piper (22 MB)": o app baixa do GitHub oficial (rhasspy/piper 2023.11.14-2, MIT) e confere o SHA-256;
+    fica em %LOCALAPPDATA%\VYRON\piper.
+  - "Escolher a voz (.onnx)": a voz é escolhida por você (o .onnx.json precisa estar na mesma pasta). O VYRON não
+    baixa voz nenhuma sozinho: cada voz tem a sua licença. Aviso na tela: a pt_BR "faber" foi feita a partir de dados
+    liberados só para pesquisa — não use em live com ganhos sem conferir.
+  - Um processo do Piper fica aberto com a voz carregada (frases seguintes saem rápido); a velocidade vale para ele.
+• Azure — voz natural paga (ex.: pt-BR-FranciscaNeural, pt-BR-AntonioNeural): chave e região criptografadas no PC
+  (DPAPI), a página nunca recebe a chave; o texto vai escapado no SSML.
+• O caminho da voz do Piper fica só no app (a página não manda caminho de arquivo).
+
+Tom e efeito
+------------
+• "Tom" de −6 a +6 e "Efeito na voz": Mais grave, Mais aguda, Robô (modulação em anel), Rádio (faixa estreita).
+  Funciona com qualquer motor; a boca do personagem acompanha.
+
+Correção
+--------
+• Cidade: ao atravessar, alguém na calçada antiga logo à frente podia puxar o personagem de volta (o desvio só conferia
+  um lado da calçada nova). Agora o desvio fica dentro da calçada de agora.
+
+Testes automáticos
+------------------
+• Novo job no CI (Windows): baixa o Piper com o MESMO código do app, confere o SHA-256, carrega uma voz pt_BR de teste
+  (SHA-256 fixo, só no CI), fala frases com o processo aberto, troca a velocidade, recusa voz sem .json.
+• Páginas: motor Piper/Azure, tom aplicado, aviso de falha, chave do Azure, nome de voz recusado, câmera de frente
+  (~4,2 m) fixa e automática.

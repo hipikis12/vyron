@@ -266,12 +266,39 @@ internal sealed class StudioForm : Form
                         SendCharAnims();
                         break;
                     }
-                case "voices": Post(new { type = "voices", items = StudioVoice.Voices() }); break;
+                case "voices": Post(new { type = "voices", items = StudioVoice.Voices() }); SendTtsInfo(); break;
+                case "piperDownload":   // v6.66: o Piper só é baixado quando a pessoa pede
+                    {
+                        var err = await StudioPiper.Download(pct => PostAny(new { type = "piperProgress", pct }));
+                        if (err != null) Post(new { type = "toast", text = err });
+                        SendTtsInfo();
+                        break;
+                    }
+                case "piperVoice":
+                    {
+                        using var dlg = new OpenFileDialog { Title = "Escolha a voz do Piper (.onnx — o .onnx.json precisa estar na mesma pasta)", Filter = "Voz do Piper (*.onnx)|*.onnx", CheckFileExists = true };
+                        if (dlg.ShowDialog(this) != DialogResult.OK) break;
+                        var err = StudioPiper.CheckVoice(dlg.FileName);
+                        if (err != null) { Post(new { type = "toast", text = err }); break; }
+                        StudioSettings.PiperVoice = dlg.FileName;
+                        SendTtsInfo();
+                        break;
+                    }
+                case "azureKey":
+                    {
+                        var err = StudioAzureTts.Save((string?)d!["key"] ?? "", (string?)d["region"] ?? "");
+                        if (err != null) Post(new { type = "toast", text = err });
+                        SendTtsInfo();
+                        break;
+                    }
                 case "tts":
                     {
                         int id = (int?)d!["id"] ?? 0;
-                        _voice ??= new StudioVoice((vid, wav) => PostAny(wav == null ? new { type = "ttsAudio", id = vid, wav = "" } : new { type = "ttsAudio", id = vid, wav = Convert.ToBase64String(wav) }));
-                        if (!_voice.Speak(id, (string?)d["text"] ?? "", (string?)d["voice"] ?? "", (int?)d["rate"] ?? 0)) Post(new { type = "ttsAudio", id, wav = "" });
+                        _voice ??= new StudioVoice((vid, wav, warn) => PostAny(new { type = "ttsAudio", id = vid, wav = wav == null ? "" : Convert.ToBase64String(wav), warn = warn ?? "" }));
+                        // v6.66: motor da voz; o caminho da voz do Piper fica só aqui (a página não manda caminho de arquivo)
+                        var engine = (string?)d["engine"] ?? "windows";
+                        var extra = engine == "piper" ? StudioSettings.PiperVoice : engine == "azure" ? (string?)d["azureVoice"] ?? "" : "";
+                        if (!_voice.Speak(id, (string?)d["text"] ?? "", (string?)d["voice"] ?? "", (int?)d["rate"] ?? 0, engine, extra)) Post(new { type = "ttsAudio", id, wav = "", warn = "" });
                         break;
                     }
                 case "ttConnect": TikTokConnect((string?)d!["user"]); break;
@@ -374,6 +401,18 @@ internal sealed class StudioForm : Form
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         StudioSettings.CharModel = dlg.FileName;
         SendFile("charModel", "charNoHandle", dlg.FileName, true);
+    }
+
+    // ── v6.66: o que a página mostra sobre os motores de voz (nunca a chave) ──
+    void SendTtsInfo()
+    {
+        var v = StudioSettings.PiperVoice;
+        Post(new
+        {
+            type = "ttsInfo",
+            piper = new { installed = StudioPiper.Installed, voice = v.Length > 0 && File.Exists(v) ? Path.GetFileNameWithoutExtension(v) : "" },
+            azure = new { hasKey = StudioAzureTts.HasKey, region = StudioAzureTts.Region },
+        });
     }
 
     // ── v6.65: movimentos prontos (.vrma) ──
@@ -785,6 +824,13 @@ internal static class StudioSettings
     {
         get { try { var p = Path.Combine(Dir, "studio-char.txt"); if (!File.Exists(p)) return ""; var f = File.ReadAllText(p, Encoding.UTF8).Trim(); return f.Length < 1000 ? f : ""; } catch { return ""; } }
         set { try { Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, "studio-char.txt"), value ?? "", Encoding.UTF8); } catch { } }
+    }
+
+    /// <summary>v6.66: a voz do Piper escolhida (arquivo .onnx no PC).</summary>
+    public static string PiperVoice
+    {
+        get { try { var p = Path.Combine(Dir, "studio-piper-voice.txt"); if (!File.Exists(p)) return ""; var f = File.ReadAllText(p, Encoding.UTF8).Trim(); return f.Length < 1000 ? f : ""; } catch { return ""; } }
+        set { try { Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, "studio-piper-voice.txt"), value ?? "", Encoding.UTF8); } catch { } }
     }
 
     /// <summary>v6.65: movimentos prontos do personagem (arquivos .vrma no PC), um por linha.</summary>

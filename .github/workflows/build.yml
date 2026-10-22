@@ -47,6 +47,29 @@ jobs:
           $pk = (Get-ChildItem "$env:USERPROFILE\.nuget\packages\videolan.libvlc.windows","$env:USERPROFILE\.nuget\packages\libvlcsharp.winforms" -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Parent.Name + " " + $_.Name }) -join ", "
           echo "::notice::LibVLC x64 no app: $mb MB, $n plugins ($pk)"
 
+  # v6.66: voz neural no PC (Piper) com o mesmo código do app. A voz de teste (pt_BR faber) é baixada só aqui, com SHA-256
+  # fixo; o app NÃO baixa voz nenhuma sozinho (cada voz tem a sua licença).
+  voz-piper:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - name: Voz de teste
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $base = "https://huggingface.co/rhasspy/piper-voices/resolve/c943ef2ef718de2600086f77cb0b3b5353110efd/pt/pt_BR/faber/medium"
+          Invoke-WebRequest "$base/pt_BR-faber-medium.onnx" -OutFile voz.onnx
+          Invoke-WebRequest "$base/pt_BR-faber-medium.onnx.json" -OutFile voz.onnx.json
+          $h = (Get-FileHash voz.onnx -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne "858555e3a064209c57088fe6bd70c4c3dc54d03eaa00c45d5ecaf43a33f95aa7") { echo "::error::voz com SHA-256 diferente ($h)"; exit 1 }
+      - name: Piper (baixar, conferir e falar)
+        shell: pwsh
+        run: dotnet run --project tools/pipercheck/pipercheck.csproj -c Release -- "$env:RUNNER_TEMP\piper-teste" "$PWD\voz.onnx"
+
   # v6.44: a ponte da tela nativa (VYRON/NativeShare) contra um LiveKit de verdade, no Windows: publica H.264 já codificado
   # pelo livekit_ffi.dll e um segundo participante precisa decodificar os quadros. Versões e SHA-256 fixos.
   tela-nativa:

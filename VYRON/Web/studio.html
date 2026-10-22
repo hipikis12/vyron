@@ -189,7 +189,7 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <label class="chk"><input type="checkbox" id="chOn"> Mostrar o personagem</label>
     <label class="l">Tamanho</label><input type="range" id="chSize" min="15" max="95" value="55">
     <label class="l">Câmera do personagem</label>
-    <select id="chCam"><option value="auto">Automático: chega perto (cara a cara) quando responde</option><option value="full">Sempre o corpo inteiro</option><option value="face">Sempre cara a cara (rosto e ombros)</option></select>
+    <select id="chCam"><option value="auto">Automático: chega no rosto (cara a cara) quando responde</option><option value="autoBody">Automático: de frente, corpo inteiro, quando responde</option><option value="full">Sempre o corpo inteiro (na cidade: atrás)</option><option value="front">Sempre de frente, corpo inteiro (na cidade)</option><option value="face">Sempre cara a cara (rosto e ombros)</option></select>
     <label class="chk"><input type="checkbox" id="chCmds"> Comandos do chat: !oi !pula !dança !gira !feliz !susto !sim !não !triste</label>
     <label class="chk"><input type="checkbox" id="chGifts"> Comemorar presentes e acenar para quem seguir</label>
     <label class="l">Presente que faz dançar (valor total em moedas)</label>
@@ -238,7 +238,26 @@ body.present #viewWrap:hover #exitPresent{display:block}
 
     <h3>Voz que lê o chat</h3>
     <label class="chk"><input type="checkbox" id="vOn"> Ler em voz alta (entra na gravação e no ao vivo)</label>
-    <label class="l">Voz</label>
+    <label class="l">Motor da voz</label>
+    <select id="vEngine"><option value="windows">Voz do Windows (grátis, no PC)</option><option value="piper">Piper — voz natural (grátis, no PC, sem internet)</option><option value="azure">Azure — voz natural pela internet (paga)</option></select>
+    <div id="vPiper" class="dest" style="display:none">
+      <div class="src wrap" id="vPiperSt"></div>
+      <div class="row" style="margin-top:6px"><button class="btn sm" id="vPiperDl">Baixar o Piper (22 MB)</button><button class="btn sm" id="vPiperVoice">Escolher a voz (.onnx)…</button></div>
+      <div id="vPiperBar" class="meter" style="display:none"><i></i></div>
+      <div class="hint">As vozes ficam em huggingface.co/rhasspy/piper-voices (pasta pt/pt_BR: baixe o .onnx e o .onnx.json da mesma voz). Cada voz tem a sua licença no arquivo MODEL_CARD: a "faber" (pt_BR) foi feita a partir de dados liberados só para pesquisa — não use em live com ganhos sem conferir.</div>
+    </div>
+    <div id="vAzure" class="dest" style="display:none">
+      <div class="src wrap" id="vAzureSt"></div>
+      <label class="l">Chave do Azure (Speech)</label>
+      <input type="password" id="vAzureKey" placeholder="cole a chave" autocomplete="off" style="width:100%;background:var(--rail);color:var(--text);border:1px solid transparent;border-radius:6px;padding:7px 9px;font:inherit">
+      <label class="l">Região</label>
+      <div class="row"><input type="text" id="vAzureRegion" placeholder="brazilsouth" maxlength="30" style="flex:1;width:auto"><button class="btn sm" id="vAzureSave">Salvar</button><button class="btn sm" id="vAzureDel">Apagar</button></div>
+      <label class="l">Voz do Azure</label>
+      <input type="text" id="vAzureVoice" list="vAzureVoices" maxlength="60" spellcheck="false">
+      <datalist id="vAzureVoices"><option value="pt-BR-FranciscaNeural"></option><option value="pt-BR-AntonioNeural"></option></datalist>
+      <div class="hint">Azure › Speech: a chave fica criptografada neste PC. Cobra por letra falada (tem cota grátis por mês — confira no site da Microsoft).</div>
+    </div>
+    <label class="l">Voz do Windows</label>
     <select id="vVoice"></select>
     <div class="src wrap" id="vMsg"></div>
     <label class="l">Velocidade</label><input type="range" id="vRate" min="-10" max="10" value="1">
@@ -252,6 +271,9 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <label class="chk"><input type="checkbox" id="vFilter"> Pular palavrões, ofensas e links</label>
     <label class="l">Outras palavras para pular (separe com vírgula)</label>
     <input type="text" id="vBlock" maxlength="1500" placeholder="ex.: nome de alguém, assunto chato">
+    <label class="l">Efeito na voz</label>
+    <select id="vFx"><option value="none">Nenhum</option><option value="deep">Mais grave</option><option value="high">Mais aguda</option><option value="robot">Robô</option><option value="radio">Rádio</option></select>
+    <label class="l">Tom <span id="vPitchV" style="color:var(--muted)"></span></label><input type="range" id="vPitch" min="-6" max="6" value="0">
     <label class="chk"><input type="checkbox" id="vMonitor"> Ouvir a voz e o vídeo aqui também (use fone)</label>
     <div class="row" style="margin-top:6px"><input type="text" id="vTestText" maxlength="140" placeholder="Olá! Eu sou o NPC da cidade." style="flex:1;width:auto"><button class="btn sm" id="vTest">Testar</button></div>
 
@@ -1542,7 +1564,8 @@ function onLiveMessage(m) {
 // ── v6.61: em pé (TikTok), vídeo de fundo, chat do TikTok e voz que lê o chat ──
 const DEF61 = {
   tt: { user: "", showChat: false, chatPos: "left", showGifts: true },
-  voice: { on: false, name: "", rate: 1, gain: 100, chat: true, gifts: true, follows: false, sayName: true, max: 8, filter: true, block: "", monitor: false },
+  voice: { on: false, name: "", rate: 1, gain: 100, chat: true, gifts: true, follows: false, sayName: true, max: 8, filter: true, block: "", monitor: false,
+    engine: "windows", azureVoice: "pt-BR-FranciscaNeural", fx: "none", pitch: 0 },
 };
 function clampN(v, a, b, d) { v = +v; return Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : d; }
 function fix61() {
@@ -1556,6 +1579,10 @@ function fix61() {
   cfg.voice.max = [4, 8, 15, 30].includes(+cfg.voice.max) ? +cfg.voice.max : 8;
   cfg.voice.rate = clampN(cfg.voice.rate, -10, 10, 1); cfg.voice.gain = clampN(cfg.voice.gain, 0, 200, 100);
   cfg.voice.block = String(cfg.voice.block || "").slice(0, 1500); cfg.voice.name = String(cfg.voice.name || "").slice(0, 200);
+  cfg.voice.engine = ["windows", "piper", "azure"].includes(cfg.voice.engine) ? cfg.voice.engine : "windows";   // v6.66
+  cfg.voice.azureVoice = /^[A-Za-z]{2,3}-[A-Za-z]{2,4}-[A-Za-z0-9]{2,40}Neural$/.test(cfg.voice.azureVoice || "") ? cfg.voice.azureVoice : "pt-BR-FranciscaNeural";
+  cfg.voice.fx = ["none", "deep", "high", "robot", "radio"].includes(cfg.voice.fx) ? cfg.voice.fx : "none";
+  cfg.voice.pitch = clampN(cfg.voice.pitch, -6, 6, 0);
 }
 fix61();
 function canvasSize() { const q = Q[cfg.quality] || Q["1080p30"]; return cfg.vertical ? { w: q.h, h: q.w } : { w: q.w, h: q.h }; }
@@ -1577,6 +1604,7 @@ function ui61() {
   $("vGifts").checked = v.gifts; $("vFollows").checked = v.follows; $("vMax").value = String(v.max); $("vFilter").checked = v.filter;
   if (document.activeElement !== $("vBlock")) $("vBlock").value = v.block;
   $("vMonitor").checked = v.monitor;
+  ttsUi();   // v6.66
   ["vVoice", "vRate", "vGain", "vChat", "vName", "vGifts", "vFollows", "vMax"].forEach(id => $(id).disabled = !v.on);
   gains61(); bgSync();   // troca de cena: o vídeo de fundo pausa/volta na hora
 }
@@ -1731,7 +1759,7 @@ function sayNext() {
   const it = voice.q.shift(), id = ++voice.seq;
   voice.busy = true;
   voice.wait = { id, it, t: setTimeout(() => { if (voice.wait && voice.wait.id === id) { voice.wait = null; voice.busy = false; hook(it, "end"); sayNext(); } }, 12000) };
-  post({ type: "tts", id, text: it.text, voice: cfg.voice.name, rate: cfg.voice.rate });
+  post({ type: "tts", id, text: it.text, voice: cfg.voice.name, rate: cfg.voice.rate, engine: cfg.voice.engine, azureVoice: cfg.voice.azureVoice });
 }
 async function onTtsAudio(m) {
   if (!voice.wait || voice.wait.id !== m.id) return;
@@ -1745,11 +1773,59 @@ async function onTtsAudio(m) {
     const bin = atob(m.wav), buf = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
     const ab = await ac.decodeAudioData(buf.buffer);
-    const s = ac.createBufferSource(); s.buffer = ab; s.connect(ttsGainN);
+    const s = ac.createBufferSource(); s.buffer = ab; voiceFx(s);   // v6.66: tom e efeito antes da mistura
+    if (m.warn) ttsWarn(m.warn);
     s.onended = done; voice.src = s; s.start(); hook(it, "start");
     setTimeout(done, ab.duration * 1000 + 1500);   // garantia: se o "acabou" não vier
   } catch (e) { done(); }
 }
+// ── v6.66: motores da voz (Windows, Piper, Azure), tom e efeitos ──
+const tts66 = { info: { piper: { installed: false, voice: "" }, azure: { hasKey: false, region: "" } }, warnAt: 0, lastWarn: "" };
+function ttsUi() {
+  const v = cfg.voice, i = tts66.info || {}, pi = i.piper || {}, az = i.azure || {};
+  $("vEngine").value = v.engine;
+  $("vPiper").style.display = v.engine === "piper" ? "" : "none";
+  $("vAzure").style.display = v.engine === "azure" ? "" : "none";
+  $("vPiperSt").textContent = !pi.installed ? "O Piper ainda não está neste PC." : pi.voice ? "Pronto. Voz: " + pi.voice : "Piper instalado. Agora escolha a voz (.onnx).";
+  $("vPiperDl").style.display = pi.installed ? "none" : ""; $("vPiperDl").disabled = false;
+  $("vAzureSt").textContent = az.hasKey ? "Chave salva (região " + (az.region || "?") + ")." : "Sem chave do Azure.";
+  if (document.activeElement !== $("vAzureVoice")) $("vAzureVoice").value = v.azureVoice;
+  if (az.region && document.activeElement !== $("vAzureRegion") && !$("vAzureRegion").value) $("vAzureRegion").value = az.region;
+  $("vAzureDel").style.display = az.hasKey ? "" : "none";
+  $("vFx").value = v.fx; $("vPitch").value = v.pitch; $("vPitchV").textContent = v.pitch ? (v.pitch > 0 ? "+" : "") + v.pitch : "";
+}
+function ttsWarn(t) {   // o motor escolhido falhou (a frase saiu na voz do Windows): avisa, sem repetir a cada frase
+  const now = performance.now();
+  if (t === tts66.lastWarn && now - tts66.warnAt < 60000) return;
+  tts66.lastWarn = t; tts66.warnAt = now; toast(t, 8000);
+}
+/** Liga a fala na mistura passando pelo tom e pelo efeito escolhidos. */
+function voiceFx(src) {
+  const fx = cfg.voice.fx;
+  src.detune.value = cfg.voice.pitch * 100 + (fx === "deep" ? -350 : fx === "high" ? 400 : 0);
+  if (fx === "robot") {   // modulação em anel: o som "metálico" de robô
+    const ring = ac.createGain(); ring.gain.value = 0;
+    const osc = ac.createOscillator(); osc.frequency.value = 55; osc.connect(ring.gain); osc.start();
+    const dry = ac.createGain(); dry.gain.value = 0.35;
+    src.connect(ring); src.connect(dry); ring.connect(ttsGainN); dry.connect(ttsGainN);
+    src.addEventListener("ended", () => { try { osc.stop(); } catch (e) {} });
+  } else if (fx === "radio") {   // faixa estreita e um pouco de distorção
+    const hp = ac.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 450;
+    const lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 3200;
+    const ws = ac.createWaveShaper(); const n = 1024, c = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(x * 2.2); }
+    ws.curve = c;
+    src.connect(hp); hp.connect(lp); lp.connect(ws); ws.connect(ttsGainN);
+  } else src.connect(ttsGainN);
+}
+$("vEngine").onchange = e => { cfg.voice.engine = e.target.value; save(); ttsUi(); };
+$("vPiperDl").onclick = () => { $("vPiperDl").disabled = true; $("vPiperSt").textContent = "Baixando o Piper…"; $("vPiperBar").style.display = ""; post({ type: "piperDownload" }); };
+$("vPiperVoice").onclick = () => post({ type: "piperVoice" });
+$("vAzureSave").onclick = () => { const k = $("vAzureKey").value.trim(), r = $("vAzureRegion").value.trim(); if (!k || !r) { toast("Coloque a chave e a região do Azure."); return; } post({ type: "azureKey", key: k, region: r }); $("vAzureKey").value = ""; };
+$("vAzureDel").onclick = () => post({ type: "azureKey", key: "", region: "" });
+$("vAzureVoice").onchange = e => { const v = e.target.value.trim(); if (/^[A-Za-z]{2,3}-[A-Za-z]{2,4}-[A-Za-z0-9]{2,40}Neural$/.test(v)) { cfg.voice.azureVoice = v; save(); } else { toast("Nome de voz do Azure inválido (ex.: pt-BR-FranciscaNeural)."); ttsUi(); } };
+$("vFx").onchange = e => { cfg.voice.fx = e.target.value; save(); };
+$("vPitch").oninput = e => { cfg.voice.pitch = +e.target.value; save(); ttsUi(); };
 function hook(it, k) { try { if (it && it.hooks && it.hooks[k]) it.hooks[k](); } catch (e) {} }
 function voicesUi(items) {
   voice.list = Array.isArray(items) ? items.filter(v => v && v.name) : [];
@@ -1915,6 +1991,8 @@ async function on61(m, e) {
     }
     case "bgNoHandle": bgUseInput = true; toast("Clique em \"Escolher vídeo do PC\" de novo para escolher o arquivo."); return true;
     case "voices": voicesUi(m.items); return true;
+    case "ttsInfo": tts66.info = m; ttsUi(); return true;
+    case "piperProgress": { const b = $("vPiperBar"); b.style.display = m.pct >= 100 ? "none" : ""; b.querySelector("i").style.width = (m.pct | 0) + "%"; return true; }
     case "ttsAudio": onTtsAudio(m); return true;
     case "tt": onTT(m.ev); return true;
     case "ttStatus":
@@ -2184,7 +2262,7 @@ function fix63() {
   const a = cfg.ai && typeof cfg.ai === "object" ? cfg.ai : {};
   cfg.ai = { on: !!a.on, model: String(a.model || "google/gemini-2.5-flash-lite").slice(0, 100), persona: String(a.persona == null ? AI_PERSONA : a.persona).slice(0, 1500),
     mode: a.mode === "cmd" ? "cmd" : "q", perMin: [1, 2, 3, 5].includes(+a.perMin) ? +a.perMin : 3, daily: [100, 300, 1000, 3000].includes(+a.daily) ? +a.daily : 300, show: a.show !== false };
-  cfg.char.cam = ["full", "face", "auto"].includes(cfg.char.cam) ? cfg.char.cam : "auto";
+  cfg.char.cam = ["full", "face", "auto", "autoBody", "front"].includes(cfg.char.cam) ? cfg.char.cam : "auto";
 }
 fix63();
 function ui63() {
@@ -2644,7 +2722,7 @@ function cityStep(dt) {
   const lo = me.side * SIDE_X - 1.25, hi = me.side * SIDE_X + 1.25, minX = Math.min(lo, hi), maxX = Math.max(lo, hi);
   if (block) {
     const left = block.x - 0.9, right = block.x + 0.9;
-    const canL = left >= minX, canR = right <= maxX;
+    const canL = left >= minX && left <= maxX, canR = right >= minX && right <= maxX;   // dentro da calçada de agora (os dois lados)
     if (canL || canR) me.tx = canL && (!canR || Math.abs(left - me.x) < Math.abs(right - me.x)) ? left : right;
     else v = Math.min(v, block.dir > 0 ? block.speed : 0);
   } else if (Math.abs(me.tx - me.side * SIDE_X) > 0.05 && Math.abs(me.x) > 3.3) me.tx += (me.side * SIDE_X - me.tx) * Math.min(1, dt * 0.6);
@@ -2676,7 +2754,7 @@ function cityStep(dt) {
     animPerson(p, t, sp > 0, party);
     // câmera na frente (cara a cara): quem estiver entre a câmera e o personagem some
     const between = p.z - me.z;
-    p.root.visible = !(CITY.camK > 0.3 && between > -0.3 && between < 2.6 && Math.abs(p.x - me.x) < 1.1);
+    p.root.visible = !(CITY.camK > 0.3 && between > -0.3 && between < (CITY.camDist || 2.3) + 0.4 && Math.abs(p.x - me.x) < 1.1);
     if (p.z < me.z - 22 || p.z > me.z + 95) spawnPerson(p, true);
   }
   // carros: param se o personagem está atravessando na frente, e não batem no da frente
@@ -2692,17 +2770,24 @@ function cityStep(dt) {
     if (c.z < me.z - 45 || c.z > me.z + 110) spawnCar(c, true);
   }
   cityFx(dt);
-  // câmera: atrás (estilo GTA) ou na frente, cara a cara
-  const wantFace = cfg.char.cam === "face" || (cfg.char.cam === "auto" && talking);
-  CITY.camK += ((wantFace ? 1 : 0) - CITY.camK) * (1 - Math.exp(-dt * 2.5));
-  const k = CITY.camK * CITY.camK * (3 - 2 * CITY.camK);
+  // câmera: atrás (estilo GTA) ou na frente — de corpo inteiro (v6.66) ou cara a cara
+  const cm = cfg.char.cam;
+  const wantFront = cm === "face" || cm === "front" || ((cm === "auto" || cm === "autoBody") && talking);
+  const wantClose = cm === "face" || (cm === "auto" && talking);
+  const ease = 1 - Math.exp(-dt * 2.5);
+  CITY.camK += ((wantFront ? 1 : 0) - CITY.camK) * ease;
+  CITY.camF = (CITY.camF || 0) + ((wantClose ? 1 : 0) - (CITY.camF || 0)) * ease;
+  const sm = x => x * x * (3 - 2 * x), k = sm(CITY.camK), f = sm(CITY.camF);
   const hh = CH.vrm && cfg.char.on ? CH.h : 1.6;
+  // de frente: 4,2 m (corpo inteiro, com a rua atrás) até 1,7 m (rosto e ombros)
+  const rF = 4.2 + (1.7 - 4.2) * f, yF = 1.25 + (hh * 0.93 - 1.25) * f, lyF = hh * 0.55 + (hh * 0.9 - hh * 0.55) * f;
   // a câmera dá a volta pelo lado (em arco) — em linha reta ela passaria por dentro do personagem
   const P = (a, b) => a + (b - a) * k;
-  const bx = -me.side * 1.4, bz = -5.6, rB = Math.hypot(bx, bz), aB = Math.atan2(bx, bz), rF = 1.7, aF = 0;
+  const bx = -me.side * 1.4, bz = -5.6, rB = Math.hypot(bx, bz), aB = Math.atan2(bx, bz), aF = 0;
   const ang = P(aB, aF), rad = P(rB, rF);
-  CITY.cam.position.set(me.x + Math.sin(ang) * rad, P(2.7, hh * 0.93), me.z + Math.cos(ang) * rad);
-  CITY.cam.lookAt(P(me.x - me.side * 0.2, me.x), P(1.3, hh * 0.9), P(me.z + 5, me.z));
+  CITY.camDist = rad;
+  CITY.cam.position.set(me.x + Math.sin(ang) * rad, P(2.7, yF), me.z + Math.cos(ang) * rad);
+  CITY.cam.lookAt(P(me.x - me.side * 0.2, me.x), P(1.3, lyF), P(me.z + 5, me.z));
   CITY.sun.position.set(me.x - 20, 40, me.z + 10); CITY.sun.target.position.set(me.x, 0, me.z);
 }
 function drawCity(W, H) {
