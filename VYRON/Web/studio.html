@@ -174,11 +174,16 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <label class="l">Hora do dia</label>
     <select id="cityTime"><option value="auto">Automático (o dia passa: 16 min)</option><option value="day">Dia</option><option value="dusk">Fim de tarde</option><option value="night">Noite</option></select>
     <label class="chk"><input type="checkbox" id="cityRain"> Chuva</label>
+    <label class="chk"><input type="checkbox" id="cityShadows"> Sombras (mais bonito; pesa na placa de vídeo)</label>
     <label class="chk"><input type="checkbox" id="cityCmds"> Comandos do chat: !corre !para !anda !atravessa !chuva !fogos (e !oi faz alguém acenar)</label>
     <label class="l">Nomes das lojas (separe com vírgula)</label>
     <input type="text" id="cityShops" maxlength="600">
     <label class="l">Nomes das ruas (placas nas esquinas)</label>
     <input type="text" id="cityStreets" maxlength="400">
+    <label class="l">Minhas peças (modelos .glb seus)</label>
+    <div class="row"><button class="btn sm" id="myPick">Escolher pasta…</button><button class="btn sm" id="myClear" style="display:none">Tirar</button></div>
+    <div class="src wrap" id="myMsg">Nenhuma pasta escolhida.</div>
+    <div class="src wrap">Coloque numa pasta os .glb que quiser na cidade (ex.: os kits grátis da Kenney: City Kit Commercial, City Kit Suburban, Car Kit — pasta "GLB format" com a pasta "Textures" junto). O Estúdio separa pelo nome ou pelas subpastas "predios", "veiculos" e "enfeites", e acerta o tamanho sozinho. Ruas e chão ficam de fora.</div>
     <div class="row" id="cityTest" style="margin-top:8px"><button class="btn sm" data-a="corre">Correr</button><button class="btn sm" data-a="para">Parar</button><button class="btn sm" data-a="anda">Andar</button><button class="btn sm" data-a="atravessa">Atravessar</button><button class="btn sm" data-a="acena">Alguém acena</button><button class="btn sm" data-a="chuva">Chuva</button><button class="btn sm" data-a="fogos">Fogos</button><button class="btn sm" data-a="festa">Festa</button></div>
     <div class="src wrap">Presente: fogos; presente grande: a rua toda pula. Quem seguir ganha um aceno de um pedestre. Na cidade a "Câmera do personagem" (abaixo) fica atrás, no estilo GTA, e vai para a frente (cara a cara) quando ele responde. Peças 3D: Kenney (CC0).</div>
 
@@ -2404,7 +2409,7 @@ const CITY_CMDS = { corre: 1, correr: 1, para: 1, parar: 1, anda: 1, andar: 1, a
 function fix64() {
   const c = cfg.city && typeof cfg.city === "object" ? cfg.city : {};
   cfg.city = { speed: ["slow", "normal", "fast"].includes(c.speed) ? c.speed : "normal", people: [10, 24, 40].includes(+c.people) ? +c.people : 24, cars: c.cars !== false,
-    time: ["auto", "day", "dusk", "night"].includes(c.time) ? c.time : "auto", rain: !!c.rain, cmds: c.cmds !== false,
+    time: ["auto", "day", "dusk", "night"].includes(c.time) ? c.time : "auto", rain: !!c.rain, cmds: c.cmds !== false, shadows: !!c.shadows,
     shops: String(c.shops == null ? "Padaria, Açaí, Mercadinho, Farmácia, Lanchonete, Sorveteria, Oficina, Barbearia, Pastelaria, Loja de Roupas" : c.shops).slice(0, 600),
     streets: String(c.streets == null ? "Av. Canaã, Av. Tancredo Neves, Rua Jamari, BR-364, Av. Capitão Silvio" : c.streets).slice(0, 400) };
 }
@@ -2532,7 +2537,7 @@ function buildRow(i) {
     const roll = R(), ry = s > 0 ? -Math.PI / 2 : Math.PI / 2;   // a frente da casa olha para a rua
     let kind = roll < 0.12 ? "grass-trees" : roll < 0.18 ? "grass-trees-tall" : roll < 0.2 ? "pavement-fountain" : roll < 0.3 ? "building-garage" : ["building-small-a", "building-small-b", "building-small-c", "building-small-d"][Math.floor(R() * 4)];
     const color = kind.startsWith("building") ? FACADES[Math.floor(R() * FACADES.length)] : null;
-    g.add(place(kind, s * BLD_X, z, ry, 1, 1, color));
+    g.add(cityBuilding(kind, s, z, ry, color, R));   // v6.67: às vezes um prédio seu
     if (kind.startsWith("building-small") && shops.length && R() < 0.55) {   // letreiro de loja na fachada
       const sg = signMesh(shops[Math.floor(R() * shops.length)], 3.4, 0.7, ["#c0392b", "#1e6fb8", "#e67e22", "#16a085", "#8e44ad"][Math.floor(R() * 5)], "#ffffff");
       sg.position.set(s * (BLD_X - CT / 2 - 0.05), 2.75, z); sg.rotation.y = s > 0 ? -Math.PI / 2 : Math.PI / 2; g.add(sg);
@@ -2540,6 +2545,9 @@ function buildRow(i) {
     g.add(place(R() < 0.5 ? "grass-trees-tall" : (R() < 0.6 ? "building-small-c" : "grass"), s * (BLD_X + CT), z, ry, 1, 1, R() < 0.5 ? FACADES[Math.floor(R() * 8)] : null));
     if (i % 2 === 0) { const lp = lampPost(s * (SIDE_X + 1.3), z, s); g.add(lp); CITY.lamps.push(lp); }
   }
+  decorateRow(g, i, z, cross);   // v6.67
+  CITY.benches.forEach(b => { if (b.row == null) b.row = i; });
+  shadowNew(g);
   return g;
 }
 function cityRows() {
@@ -2547,7 +2555,8 @@ function cityRows() {
   for (let i = cur - 3; i <= cur + 16; i++) if (!CITY.rows.has(i)) { const g = buildRow(i); CITY.scene.add(g); CITY.rows.set(i, g); }
   for (const [i, g] of CITY.rows) if (i < cur - 4 || i > cur + 18) {
     CITY.scene.remove(g); CITY.rows.delete(i);
-    g.traverse(o => { if (o.userData && o.userData.glow) CITY.lamps = CITY.lamps.filter(l => l !== o); });
+    g.traverse(o => { if (o.userData && o.userData.glow) CITY.lamps = CITY.lamps.filter(l => l !== o); if (o.userData && o.userData.light) CITY.lights = CITY.lights.filter(l => l !== o.userData.light); });
+    CITY.benches = CITY.benches.filter(b => b.row !== i);
   }
   CITY.ground.position.z = me.z + 40; CITY.ground.position.x = me.x;
 }
@@ -2573,19 +2582,29 @@ function makePerson(R) {
   box(0.34, 0.34, 0.32, skin, 0, 0.17, 0, head);
   box(0.36, 0.12, 0.34, HAIR[Math.floor(R() * HAIR.length)], 0, 0.36, -0.01, head);
   box(0.05, 0.05, 0.02, 0x222222, -0.08, 0.2, 0.165, head); box(0.05, 0.05, 0.02, 0x222222, 0.08, 0.2, 0.165, head);
-  return { root, body, legL, legR, armL, armR, head };
+  // v6.67: boné, mochila e crianças
+  if (R() < 0.3) { const c = CLOTH[Math.floor(R() * CLOTH.length)]; box(0.38, 0.1, 0.38, c, 0, 0.4, 0, head); box(0.34, 0.04, 0.2, c, 0, 0.36, 0.25, head); }
+  if (R() < 0.25) box(0.4, 0.46, 0.18, [0x263238, 0xb71c1c, 0x1a237e, 0x4e342e][Math.floor(R() * 4)], 0, 1.12 * h, -0.24, body);
+  const kid = R() < 0.12; if (kid) root.scale.setScalar(0.68);
+  return { root, body, legL, legR, armL, armR, head, kid };
 }
 function spawnPerson(p, ahead) {
   const me = CITY.me, R = Math.random;
   p.side = R() < 0.6 ? me.side : -me.side; p.dir = R() < 0.5 ? 1 : -1;
   p.lane = p.side * (SIDE_X + (R() - 0.5) * 2.3); p.x = p.lane;
   p.z = ahead ? me.z + 25 + R() * 60 : me.z - 15 + R() * 90;
-  p.speed = 0.9 + R() * 0.6; p.phase = R() * 6; p.wave = 0; p.root.visible = true;
+  p.speed = (0.9 + R() * 0.6) * (p.kid ? 0.85 : 1); p.phase = R() * 6; p.wave = 0; p.root.visible = true;
+  // v6.67: uns sentam no banco, outros param para conversar
+  if (p.sit) { p.sit.used = false; p.sit = null; }
+  p.mode = "walk";
+  const r = R();
+  if (r < 0.14) { const b = CITY.benches.find(b => !b.used && b.z > me.z + 8 && b.z < me.z + 75); if (b) { b.used = true; p.sit = b; p.mode = "sit"; p.x = p.lane = b.x; p.z = b.z; p.side = b.s; } }
+  else if (r < 0.24) p.mode = "stand";
 }
 function cityPeople() {
   const want = cfg.city.people;
-  while (CITY.people.length < want) { const p = makePerson(rng(CITY.people.length * 97 + 5)); CITY.scene.add(p.root); spawnPerson(p, false); CITY.people.push(p); }
-  while (CITY.people.length > want) { const p = CITY.people.pop(); CITY.scene.remove(p.root); }
+  while (CITY.people.length < want) { const p = makePerson(rng(CITY.people.length * 97 + 5)); CITY.scene.add(p.root); spawnPerson(p, false); shadowNew(p.root); CITY.people.push(p); }
+  while (CITY.people.length > want) { const p = CITY.people.pop(); if (p.sit) p.sit.used = false; CITY.scene.remove(p.root); }
 }
 function animPerson(p, t, moving, party) {
   const s = Math.sin(p.phase), k = moving ? 0.6 : 0;
@@ -2601,8 +2620,11 @@ function cityCars() {
   const want = cfg.city.cars ? 7 : 0;
   while (CITY.cars.length < want) {
     const n = ["vehicle-truck-red", "vehicle-truck-yellow", "vehicle-truck-green", "vehicle-truck-purple", "vehicle-motorcycle", "vehicle-motorcycle"][CITY.cars.length % 6];
-    const o = CITY.M[n].clone(); o.scale.setScalar(n.includes("moto") ? 1.25 : 1.6); CITY.scene.add(o);
-    const c = { o, moto: n.includes("moto") }; spawnCar(c, false); CITY.cars.push(c);
+    const mine = CITY.my.veh.length && CITY.cars.length % 3 === 2;   // v6.67: um em cada três é seu (Minhas peças)
+    const o = mine ? CITY.my.veh[CITY.cars.length % CITY.my.veh.length].clone() : CITY.M[n].clone();
+    if (!mine) o.scale.setScalar(n.includes("moto") ? 1.25 : 1.6);
+    CITY.scene.add(o); shadowNew(o);
+    const c = { o, moto: !mine && n.includes("moto"), mine: !!mine, seed: Math.random() * 6 }; spawnCar(c, false); CITY.cars.push(c);
   }
   while (CITY.cars.length > want) { const c = CITY.cars.pop(); CITY.scene.remove(c.o); }
 }
@@ -2669,7 +2691,7 @@ function cityTime() {
   const sky = ph <= 1 ? lerpC(0x9fd0f5, 0xf2a46b, ph) : lerpC(0xf2a46b, 0x10162e, ph - 1);
   if (raining) sky.lerp(new CH.lib.Color(0x7a828c), 0.55);
   CITY.scene.background.copy(sky); CITY.scene.fog.color.copy(sky);
-  const night = Math.max(0, ph - 1);
+  const night = Math.max(0, ph - 1); CITY.night = night;
   CITY.hemi.intensity = 1.6 - night * 1.15 - (raining ? 0.4 : 0);
   CITY.sun.intensity = (2.2 - night * 1.9) * (raining ? 0.5 : 1);
   CITY.sun.color.copy(ph <= 1 ? lerpC(0xffffff, 0xffb070, ph) : lerpC(0xffb070, 0x8899ff, night));
@@ -2742,7 +2764,7 @@ function cityStep(dt) {
   // pedestres
   const party = t < CITY.partyUntil;
   for (const p of CITY.people) {
-    let sp = party || p.wave > t ? 0 : p.speed;
+    let sp = party || p.wave > t || p.mode !== "walk" ? 0 : p.speed;
     const dz = (me.z - p.z) * p.dir;   // o personagem na frente dele?
     let tx = p.lane;
     if (dz > 0 && dz < 3 && Math.abs(me.x - p.x) < 0.9) tx = me.x + (p.x >= me.x ? 1.0 : -1.0);   // desvia do personagem
@@ -2752,10 +2774,17 @@ function cityStep(dt) {
     p.root.rotation.y = p.dir > 0 ? 0 : Math.PI;
     if (p.wave > t) p.root.rotation.y = Math.atan2(me.x - p.x, me.z - p.z);   // vira para o personagem e acena
     animPerson(p, t, sp > 0, party);
+    if (p.mode === "sit" && !party) {   // sentado no banco, olhando para a rua
+      p.legL.rotation.x = p.legR.rotation.x = -1.45; p.body.position.y = -0.33; p.root.rotation.y = p.side > 0 ? -Math.PI / 2 : Math.PI / 2;
+      p.armL.rotation.x = p.armR.rotation.x = -0.5;
+    } else if (p.mode === "stand" && !party && p.wave <= t) { p.armR.rotation.x = -0.5 + Math.sin(t * 2.2 + p.phase) * 0.35; p.head.rotation.y = Math.sin(t * 0.7 + p.phase) * 0.4; }
     // câmera na frente (cara a cara): quem estiver entre a câmera e o personagem some
     const between = p.z - me.z;
-    p.root.visible = !(CITY.camK > 0.3 && between > -0.3 && between < (CITY.camDist || 2.3) + 0.4 && Math.abs(p.x - me.x) < 1.1);
-    if (p.z < me.z - 22 || p.z > me.z + 95) spawnPerson(p, true);
+    // quem estiver entre a câmera e o personagem some: na frente (cara a cara/corpo inteiro) e atrás (estilo GTA)
+    const hideFront = CITY.camK > 0.3 && between > -0.3 && between < (CITY.camDist || 2.3) + 0.4 && Math.abs(p.x - me.x) < 1.1;
+    const hideBack = CITY.camK < 0.7 && between < -0.2 && between > -6.2 && Math.abs(p.x - (me.x - me.side * 0.7 * (-between / 5.6))) < 1.2;
+    p.root.visible = !(hideFront || hideBack);
+    if (p.z < me.z - 22 || p.z > me.z + 95) { spawnPerson(p, true); shadowNew(p.root); }
   }
   // carros: param se o personagem está atravessando na frente, e não batem no da frente
   const crossing = Math.abs(me.x) < 3.4;
@@ -2764,9 +2793,12 @@ function cityStep(dt) {
     const ahead = (me.z - c.z) * c.dir;
     if (crossing && ahead > 0 && ahead < 14 && Math.abs(me.x - c.x) < 2.6) target = 0;
     for (const o of CITY.cars) if (o !== c && o.dir === c.dir) { const gap = (o.z - c.z) * c.dir; if (gap > 0 && gap < 7) target = Math.min(target, Math.max(0, o.v - 1)); }
+    const ds = stopAhead(c);   // v6.67: para no semáforo (amarelo perto da faixa: passa)
+    if (CITY.signal.state !== "green" && ds > (CITY.signal.state === "yellow" ? 2.5 : 0) && ds < 16) target = Math.min(target, Math.max(0, (ds - 0.4) * 1.6));
     c.v += (target - c.v) * Math.min(1, dt * (target < c.v ? 4 : 1.2));
     c.z += c.v * c.dir * dt;
-    c.o.position.set(c.x, 0.32 * (c.moto ? 1.25 : 1.6), c.z);
+    const zig = c.moto ? Math.sin(CITY.t * 0.9 + (c.seed || 0)) * 0.55 * Math.min(1, c.v / 6) : 0;   // moto costurando um pouco
+    c.o.position.set(c.x + zig, c.mine ? 0 : 0.32 * (c.moto ? 1.25 : 1.6), c.z);
     if (c.z < me.z - 45 || c.z > me.z + 110) spawnCar(c, true);
   }
   cityFx(dt);
@@ -2801,7 +2833,8 @@ function drawCity(W, H) {
   if (CITY.cv.width !== rw || CITY.cv.height !== rh) { CITY.r.setSize(rw, rh, false); CITY.cam.aspect = rw / rh; CITY.cam.updateProjectionMatrix(); }
   const t0 = performance.now(), now = t0 / 1000, dt = Math.min(0.25, Math.max(0, now - (CITY.last || now))); CITY.last = now;
   try {
-    cityPlayer(); cityPeople(); cityCars(); cityRows(); cityTime();
+    cityPlayer(); cityRows(); cityPeople(); cityCars(); cityTime();   // a rua primeiro (os bancos existem quando as pessoas aparecem)
+    citySignals(dt); crossTraffic(dt); citySky(dt, CITY.night || 0); cityShadows();   // v6.67
     if (CH.vrm && cfg.char.on) chFrame(now);   // o personagem respira, pisca, fala e faz as ações (anda pelas pernas no chFrame)
     cityStep(dt);
     CITY.r.render(CITY.scene, CITY.cam);
@@ -2815,11 +2848,12 @@ function drawCity(W, H) {
 }
 function ui64() {
   $("citySpeed").value = cfg.city.speed; $("cityPeople").value = String(cfg.city.people); $("cityCars").checked = cfg.city.cars;
-  $("cityTime").value = cfg.city.time; $("cityRain").checked = cfg.city.rain; $("cityCmds").checked = cfg.city.cmds;
+  $("cityTime").value = cfg.city.time; $("cityRain").checked = cfg.city.rain; $("cityCmds").checked = cfg.city.cmds; $("cityShadows").checked = cfg.city.shadows;
   if (document.activeElement !== $("cityShops")) $("cityShops").value = cfg.city.shops;
   if (document.activeElement !== $("cityStreets")) $("cityStreets").value = cfg.city.streets;
 }
-function cityRebuild() { if (!CITY.ready) return; for (const [i, g] of CITY.rows) CITY.scene.remove(g); CITY.rows.clear(); CITY.lamps = []; }
+function cityRebuildCars() { for (const c of CITY.cars) CITY.scene.remove(c.o); CITY.cars = []; }
+function cityRebuild() { if (!CITY.ready) return; for (const [i, g] of CITY.rows) CITY.scene.remove(g); CITY.rows.clear(); CITY.lamps = []; CITY.lights = []; CITY.benches = []; for (const p of CITY.people) p.sit = null; }
 $("citySpeed").onchange = e => { cfg.city.speed = e.target.value; save(); };
 $("cityPeople").onchange = e => { cfg.city.people = +e.target.value; save(); };
 $("cityCars").onchange = e => { cfg.city.cars = e.target.checked; save(); };
@@ -2931,6 +2965,199 @@ async function on65(m, e) {
   return true;
 }
 
+// ── v6.67: cidade mais viva — ponto de ônibus, bancos, lixeiras, motos estacionadas, faixas de pedestre, semáforos com
+// carros cruzando, nuvens, sol e lua, sombras (opção), gente variada (boné, mochila, crianças, conversando, sentada) e
+// "Minhas peças" (uma pasta com modelos .glb seus: prédios, veículos e enfeites).
+CITY.benches = []; CITY.lights = []; CITY.xcars = []; CITY.clouds = []; CITY.my = { bld: [], veh: [], props: [], folder: "" };
+CITY.signal = { t: 0, state: "green" };   // semáforo da avenida: verde 14 s, amarelo 3 s, vermelho 10 s (a rua de lado passa)
+let BOX67 = null;
+function mat67(c, basic) { const k = (basic ? "b" : "s") + c; let m = PMAT.get(k); if (!m) { m = basic ? new CH.lib.MeshBasicMaterial({ color: c }) : new CH.lib.MeshStandardMaterial({ color: c }); PMAT.set(k, m); } return m; }
+function blk(g, w, h, d, c, x, y, z, basic) { const L = CH.lib; BOX67 = BOX67 || new L.BoxGeometry(1, 1, 1); const m = new L.Mesh(BOX67, mat67(c, basic)); m.scale.set(w, h, d); m.position.set(x, y, z); g.add(m); return m; }
+function bench(x, z, s) {
+  const g = new CH.lib.Group();
+  blk(g, 0.5, 0.08, 1.8, 0x8d5a2b, 0, 0.45, 0); blk(g, 0.08, 0.45, 1.8, 0x8d5a2b, s * 0.24, 0.72, 0);
+  for (const zz of [-0.75, 0.75]) blk(g, 0.4, 0.45, 0.08, 0x444444, 0, 0.22, zz);
+  g.position.set(x, 0, z); return g;
+}
+function trashBin(x, z) { const g = new CH.lib.Group(); blk(g, 0.45, 0.8, 0.45, 0x2e7d32, 0, 0.4, 0); blk(g, 0.5, 0.06, 0.5, 0x1b5e20, 0, 0.83, 0); g.position.set(x, 0, z); return g; }
+function busStop(x, z, s) {
+  const g = new CH.lib.Group();
+  blk(g, 1.6, 0.08, 3.2, 0x37474f, 0, 2.5, 0);                          // teto
+  blk(g, 0.06, 2.5, 3.2, 0x90a4ae, s * 0.75, 1.25, 0);                   // fundo
+  for (const zz of [-1.55, 1.55]) blk(g, 0.1, 2.5, 0.1, 0x37474f, -s * 0.7, 1.25, zz);
+  blk(g, 0.45, 0.08, 2.4, 0x8d5a2b, s * 0.45, 0.48, 0);                   // banco
+  const sg = signMesh("Ônibus", 1.1, 0.35, "#1565c0", "#ffffff"); sg.position.set(-s * 0.7, 2.85, 1.55); g.add(sg);
+  g.position.set(x, 0, z); return g;
+}
+function trafficLight(x, z, facing) {   // facing: +1 = olha para quem vem de +Z, -1 = de −Z
+  const g = new CH.lib.Group();
+  blk(g, 0.12, 3, 0.12, 0x333333, 0, 1.5, 0);
+  blk(g, 0.36, 1, 0.3, 0x222222, 0, 3.4, 0);
+  const lamps = [0xd32f2f, 0xfbc02d, 0x388e3c].map((c, i) => {
+    const m = new CH.lib.Mesh(new CH.lib.PlaneGeometry(0.22, 0.22), new CH.lib.MeshBasicMaterial({ color: c }));
+    m.position.set(0, 3.72 - i * 0.32, facing * 0.16); m.rotation.y = facing > 0 ? 0 : Math.PI; g.add(m); return m;
+  });
+  g.position.set(x, 0, z);
+  const t = { g, lamps, base: [0xd32f2f, 0xfbc02d, 0x388e3c] }; CITY.lights.push(t); g.userData.light = t;
+  return g;
+}
+function crosswalk(g, z) { for (let k = -2.5; k <= 2.5; k += 1) blk(g, 0.55, 0.02, 2.2, 0xf2f2f2, k, 0.06, z); }
+/** Enfeites da fileira (sempre iguais para o mesmo trecho). */
+function decorateRow(g, i, z, cross) {
+  const R = rng(i * 31 + 7);
+  if (cross) {
+    const z0 = i * CT, z1 = (i + 1) * CT;
+    crosswalk(g, z0 - 1.3); crosswalk(g, z1 + 1.3);
+    g.add(trafficLight(3.4, z0 - 0.4, -1)); g.add(trafficLight(-3.4, z1 + 0.4, 1));
+    return;
+  }
+  for (const s of [-1, 1]) {
+    const r = R();
+    if (i % 11 === 5 && s === 1) { g.add(busStop(s * (SIDE_X - 0.6), z, s)); continue; }
+    if (r < 0.22) { const b = bench(s * (SIDE_X + 1.1), z + (R() - 0.5) * 2, s); g.add(b); CITY.benches.push({ g: b, x: s * (SIDE_X + 0.85), z: b.position.z, s, used: false }); }
+    else if (r < 0.4) g.add(trashBin(s * (SIDE_X - 1.25), z + (R() - 0.5) * 3));
+    else if (r < 0.5 && CITY.M["vehicle-motorcycle"]) {   // moto estacionada na beira da rua
+      const m = CITY.M["vehicle-motorcycle"].clone(); m.scale.setScalar(1.2); m.position.set(s * 2.55, 0.36, z + (R() - 0.5) * 2); m.rotation.y = (R() < 0.5 ? 0 : Math.PI) + (R() - 0.5) * 0.4; g.add(m);
+    } else if (r < 0.75 && CITY.my.props.length) {         // enfeite seu (Minhas peças)
+      const p = CITY.my.props[Math.floor(R() * CITY.my.props.length)].clone(); p.position.set(s * (SIDE_X + 1.1), 0.06, z + (R() - 0.5) * 2); p.rotation.y = s > 0 ? -Math.PI / 2 : Math.PI / 2; g.add(p);
+    }
+  }
+}
+/** Prédio da fileira: às vezes um seu (Minhas peças), senão a peça da Kenney com a cor da fachada. */
+function cityBuilding(kind, s, z, ry, color, R) {
+  if (CITY.my.bld.length && R() < 0.55) { const b = CITY.my.bld[Math.floor(R() * CITY.my.bld.length)].clone(); b.position.set(s * BLD_X, 0, z); b.rotation.y = ry; return b; }
+  return place(kind, s * BLD_X, z, ry, 1, 1, color);
+}
+function citySignals(dt) {
+  const S = CITY.signal; S.t += dt;
+  const cyc = S.t % 27; S.state = cyc < 14 ? "green" : cyc < 17 ? "yellow" : "red";
+  const on = S.state === "green" ? 2 : S.state === "yellow" ? 1 : 0;
+  for (const l of CITY.lights) l.lamps.forEach((m, k) => m.material.color.set(k === on ? l.base[k] : 0x2a2a2a));
+}
+/** Distância até a faixa de parar do próximo cruzamento, no sentido do carro (ou Infinity). */
+function stopAhead(c) {
+  const block = CT * CROSS_EVERY;
+  if (c.dir > 0) { const i = Math.ceil((c.z + 1.5) / block) * CROSS_EVERY; return i * CT - 1.8 - c.z; }
+  const i = Math.floor((c.z - 1.5) / block) * CROSS_EVERY; return c.z - ((i + 1) * CT + 1.8);
+}
+/** Com a avenida no vermelho, carros passam na rua de lado (no cruzamento mais perto à frente). */
+function crossTraffic(dt) {
+  const me = CITY.me, block = CT * CROSS_EVERY;
+  if (CITY.signal.state === "red" && cfg.city.cars && CITY.xcars.length < 2 && Math.random() < dt * 0.5) {
+    const i = Math.ceil((me.z + 8) / block) * CROSS_EVERY, zc = i * CT + CT / 2, dir = Math.random() < 0.5 ? 1 : -1;
+    const kinds = ["vehicle-truck-red", "vehicle-truck-yellow", "vehicle-truck-green", "vehicle-motorcycle"].concat(CITY.my.veh.length ? ["mine"] : []);
+    const k = kinds[Math.floor(Math.random() * kinds.length)];
+    const o = k === "mine" ? CITY.my.veh[Math.floor(Math.random() * CITY.my.veh.length)].clone() : CITY.M[k].clone();
+    if (k !== "mine") o.scale.setScalar(k.includes("moto") ? 1.25 : 1.6);
+    o.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+    o.position.set(-dir * 45, k === "mine" ? 0 : 0.32 * (k.includes("moto") ? 1.25 : 1.6), zc + dir * 1.5);
+    CITY.scene.add(o); CITY.xcars.push({ o, dir, v: 9 });
+  }
+  for (const x of CITY.xcars) x.o.position.x += x.dir * x.v * dt;
+  for (const x of CITY.xcars.filter(x => Math.abs(x.o.position.x) > 50)) CITY.scene.remove(x.o);
+  CITY.xcars = CITY.xcars.filter(x => Math.abs(x.o.position.x) <= 50);
+}
+// céu: nuvens, sol e lua (sem neblina)
+let _cloudTex = null;
+function cloudTex() {
+  if (_cloudTex) return _cloudTex;
+  const c = document.createElement("canvas"); c.width = 256; c.height = 128; const g = c.getContext("2d");
+  for (let k = 0; k < 9; k++) { const x = 40 + Math.random() * 176, y = 50 + Math.random() * 40, r = 28 + Math.random() * 30;
+    const rg = g.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, "rgba(255,255,255,.95)"); rg.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = rg; g.fillRect(0, 0, 256, 128); }
+  _cloudTex = new CH.lib.CanvasTexture(c); _cloudTex.colorSpace = CH.lib.SRGBColorSpace; return _cloudTex;
+}
+function citySky(dt, night) {
+  const L = CH.lib, me = CITY.me;
+  if (!CITY.clouds.length) {
+    for (let k = 0; k < 10; k++) {
+      const s = new L.Sprite(new L.SpriteMaterial({ map: cloudTex(), transparent: true, depthWrite: false, fog: false, opacity: 0.9 }));
+      s.scale.set(26 + Math.random() * 20, 12 + Math.random() * 6, 1); s.userData.dx = (Math.random() - 0.5) * 120; s.userData.dz = 40 + Math.random() * 110; s.userData.y = 32 + Math.random() * 16;
+      CITY.scene.add(s); CITY.clouds.push(s);
+    }
+    CITY.sunS = new L.Sprite(new L.SpriteMaterial({ map: glowTex(), color: 0xfff3c0, transparent: true, depthWrite: false, fog: false, blending: L.AdditiveBlending })); CITY.sunS.scale.set(26, 26, 1); CITY.scene.add(CITY.sunS);
+    CITY.moonS = new L.Sprite(new L.SpriteMaterial({ map: glowTex(), color: 0xdfe8ff, transparent: true, depthWrite: false, fog: false })); CITY.moonS.scale.set(9, 9, 1); CITY.scene.add(CITY.moonS);
+  }
+  for (const s of CITY.clouds) {
+    s.userData.dx += dt * 1.2; if (s.userData.dx > 70) s.userData.dx = -70;
+    s.position.set(me.x + s.userData.dx, s.userData.y, me.z + s.userData.dz);
+    s.material.opacity = Math.max(0, 0.9 - night * 0.9); s.material.color.setRGB(1 - night * 0.75, 1 - night * 0.72, 1 - night * 0.6);
+  }
+  CITY.sunS.position.set(me.x - 35, 55, me.z + 120); CITY.sunS.material.opacity = Math.max(0, 1 - night * 1.6);
+  CITY.moonS.position.set(me.x + 30, 50, me.z + 120); CITY.moonS.material.opacity = Math.max(0, night * 1.4 - 0.4);
+}
+// sombras (opção: pesam na placa de vídeo)
+function cityShadows() {
+  const on = !!cfg.city.shadows;
+  if (CITY.shadowOn === on) return;
+  CITY.shadowOn = on;
+  CITY.r.shadowMap.enabled = on;
+  const sun = CITY.sun; sun.castShadow = on;
+  if (on) { sun.shadow.mapSize.set(1024, 1024); const c = sun.shadow.camera; c.left = -22; c.right = 22; c.top = 22; c.bottom = -22; c.near = 1; c.far = 120; c.updateProjectionMatrix(); }
+  CITY.scene.traverse(o => { if (o.isMesh) { o.castShadow = on && !(o.material && o.material.isMeshBasicMaterial); o.receiveShadow = on; if (o.material) o.material.needsUpdate = true; } });
+  CITY.ground.castShadow = false;
+}
+function shadowNew(obj) { if (!CITY.shadowOn) return; obj.traverse(o => { if (o.isMesh) { o.castShadow = !(o.material && o.material.isMeshBasicMaterial); o.receiveShadow = true; } }); }
+// ── Minhas peças: os seus modelos .glb (o app entrega a pasta só para leitura) ──
+const MY_VEH = /(car|carro|vehicle|veiculo|veículo|truck|caminh|van|bus|onibus|ônibus|moto|sedan|taxi|police|policia|polícia|suv|ambulance|ambulancia|firetruck|hatchback|tractor|garbage|delivery|kart)/i;
+const MY_BLD = /(building|predio|prédio|casa|house|shop|loja|skyscraper|tower|torre|store|bank|hotel|apartment|garage|igreja|church)/i;
+const MY_SKIP = /(road|tile|path|pavement|sidewalk|calcada|calçada|grass|ground|floor|terrain|water|chao|chão|^rua|street)/i;
+function myKind(rel) {
+  const parts = rel.toLowerCase().split("/"), name = parts[parts.length - 1], dirs = parts.slice(0, -1).join("/");
+  if (/(^|\/)(predios|prédios|buildings|casas)(\/|$)/.test(dirs)) return "bld";
+  if (/(^|\/)(veiculos|veículos|vehicles|carros|cars)(\/|$)/.test(dirs)) return "veh";
+  if (/(^|\/)(enfeites|props|objetos)(\/|$)/.test(dirs)) return "props";
+  if (MY_SKIP.test(name)) return null;
+  if (MY_VEH.test(name)) return "veh";
+  if (MY_BLD.test(name)) return "bld";
+  return "props";
+}
+async function cityLoadMine(files, names, folder) {
+  for (const k of ["bld", "veh", "props"]) CITY.my[k] = [];
+  CITY.my.folder = folder || "";
+  const L = await chLib(), urls = new Map();
+  names.forEach((n, i) => { if (/\.(png|jpe?g|webp)$/i.test(n)) urls.set(n.toLowerCase(), URL.createObjectURL(files[i])); });
+  const ld = new L.GLTFLoader();
+  ld.manager.setURLModifier(u => {   // texturas de fora do .glb (ex.: "Textures/colormap.png" dos kits da Kenney): da mesma pasta
+    const m = /^minhas\/(.*)$/.exec(u); if (!m) return u;
+    const parts = []; for (const p of decodeURIComponent(m[1]).split("/")) { if (p === "..") parts.pop(); else if (p && p !== ".") parts.push(p); }
+    return urls.get(parts.join("/").toLowerCase()) || u;
+  });
+  let bad = 0;
+  for (let i = 0; i < names.length; i++) {
+    const rel = names[i]; if (!/\.glb$/i.test(rel)) continue;
+    const kind = myKind(rel); if (!kind) continue;
+    try {
+      const buf = await files[i].arrayBuffer();
+      const dir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/") + 1) : "";
+      const gltf = await new Promise((res, rej) => ld.parse(buf, "minhas/" + dir, res, rej));
+      const sc = gltf.scene, box = new L.Box3().setFromObject(sc), sz = new L.Vector3(), ctr = new L.Vector3(); box.getSize(sz); box.getCenter(ctr);
+      if (!(sz.x > 0 && sz.y > 0 && sz.z > 0)) continue;
+      const tree = /(tree|arvore|árvore|palm|palmeira)/i.test(rel);
+      const s = kind === "bld" ? CT * 0.96 / Math.max(sz.x, sz.z) : kind === "veh" ? 4.4 / Math.max(sz.x, sz.z) : tree ? 5 / sz.y : 1.4 / Math.max(sz.x, sz.y, sz.z);
+      sc.position.set(-ctr.x, -box.min.y, -ctr.z);   // no chão e no meio
+      const g = new L.Group(), inner = new L.Group(); inner.add(sc); inner.scale.setScalar(s); g.add(inner);
+      g.userData.mine = rel; CITY.my[kind].push(g);
+    } catch (e) { bad++; }
+  }
+  cityRebuild(); cityRebuildCars();
+  $("myMsg").textContent = CITY.my.folder ? `Pasta "${CITY.my.folder}": ${CITY.my.bld.length} prédios, ${CITY.my.veh.length} veículos, ${CITY.my.props.length} enfeites` + (bad ? ` (${bad} não abriram)` : "") + "." : "Nenhuma pasta escolhida.";
+  $("myClear").style.display = CITY.my.folder ? "" : "none";
+}
+async function on67(m, e) {
+  if (m.type !== "cityPieces") return false;
+  const objs = (e && e.additionalObjects) || [], files = [];
+  for (const h of objs) { try { files.push(await h.getFile()); } catch (err) { files.push(new File([], "x")); } }
+  const names = Array.isArray(m.names) ? m.names.map(String) : [];
+  if (!m.folder) { for (const k of ["bld", "veh", "props"]) CITY.my[k] = []; CITY.my.folder = ""; cityRebuild(); $("myMsg").textContent = "Nenhuma pasta escolhida."; $("myClear").style.display = "none"; return true; }
+  $("myMsg").textContent = "Abrindo as suas peças…";
+  try { await cityLoadMine(files, names, String(m.folder || "")); } catch (err) { $("myMsg").textContent = "Não deu para abrir as peças (" + (err && err.message || err) + ")."; }
+  if (m.skipped) $("myMsg").textContent += ` ${m.skipped} arquivo(s) ficaram de fora (grandes demais ou muitos).`;
+  return true;
+}
+$("myPick").onclick = () => post({ type: "cityFolder" });
+$("myClear").onclick = () => post({ type: "cityFolderClear" });
+$("cityShadows").onchange = e => { cfg.city.shadows = e.target.checked; save(); };
+
 // ── mensagens do VYRON ─────────────────────────────────────
 chrome.webview.addEventListener("message", async e => {
   const m = e.data || {};
@@ -2938,6 +3165,7 @@ chrome.webview.addEventListener("message", async e => {
   if (await on62(m, e)) return;
   if (on63(m)) return;
   if (await on65(m, e)) return;
+  if (await on67(m, e)) return;
   if (onLiveMessage(m)) return;
   if (onPhoneMessage(m)) return;
   if (onInkMessage(m)) return;

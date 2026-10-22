@@ -240,6 +240,7 @@ internal sealed class StudioForm : Form
                     SendBgVideo();   // v6.61
                     SendFile("charModel", "charNoHandle", StudioSettings.CharModel, false);   // v6.62
                     SendCharAnims();   // v6.65
+                    if (StudioSettings.CityFolder.Length > 0) SendCityPieces();   // v6.67
                     break;
                 case "bgPick": PickBgVideo(); break;
                 case "bgClear": StudioSettings.BgVideo = ""; break;
@@ -259,6 +260,16 @@ internal sealed class StudioForm : Form
                     }
                 case "charClear": StudioSettings.CharModel = ""; break;
                 case "animAdd": AddCharAnims(); break;   // v6.65: movimentos .vrma
+                case "cityFolder":   // v6.67: Minhas peças (modelos .glb para a cidade)
+                    {
+                        using var dlg = new FolderBrowserDialog { Description = "Pasta com os seus modelos .glb para a cidade (prédios, veículos, enfeites)", UseDescriptionForTitle = true, ShowNewFolderButton = false };
+                        var cur = StudioSettings.CityFolder; if (cur.Length > 0 && Directory.Exists(cur)) dlg.SelectedPath = cur;
+                        if (dlg.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(dlg.SelectedPath)) break;
+                        StudioSettings.CityFolder = dlg.SelectedPath;
+                        SendCityPieces();
+                        break;
+                    }
+                case "cityFolderClear": StudioSettings.CityFolder = ""; SendCityPieces(); break;
                 case "animRemove":
                     {
                         var name = (string?)d!["name"] ?? "";
@@ -401,6 +412,35 @@ internal sealed class StudioForm : Form
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         StudioSettings.CharModel = dlg.FileName;
         SendFile("charModel", "charNoHandle", dlg.FileName, true);
+    }
+
+    // ── v6.67: Minhas peças — os .glb e as texturas da pasta (só leitura; até 80 modelos e 60 imagens, 25 MB cada) ──
+    void SendCityPieces()
+    {
+        var core = _web.CoreWebView2;
+        if (core == null || !core.Source.StartsWith($"https://{PageHost}/", StringComparison.OrdinalIgnoreCase)) return;
+        var dir = StudioSettings.CityFolder;
+        var names = new List<string>(); var handles = new List<object>(); int skipped = 0;
+        if (dir.Length > 0 && Directory.Exists(dir))
+        {
+            int glb = 0, img = 0; long total = 0;
+            var opts = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 5, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint };
+            foreach (var f in Directory.EnumerateFiles(dir, "*", opts).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+            {
+                var ext = Path.GetExtension(f).ToLowerInvariant();
+                bool isGlb = ext == ".glb", isImg = ext is ".png" or ".jpg" or ".jpeg" or ".webp";
+                if (!isGlb && !isImg) continue;
+                long len; try { len = new FileInfo(f).Length; } catch { continue; }
+                if (len > 25 * 1024 * 1024 || (isGlb && glb >= 80) || (isImg && img >= 60) || total + len > 300L * 1024 * 1024) { skipped++; continue; }
+                try { handles.Add(core.Environment.CreateWebFileSystemFileHandle(f, CoreWebView2FileSystemHandlePermission.ReadOnly)); }
+                catch { skipped++; continue; }
+                names.Add(Path.GetRelativePath(dir, f).Replace('\\', '/'));
+                total += len; if (isGlb) glb++; else img++;
+            }
+        }
+        var folder = dir.Length > 0 && Directory.Exists(dir) ? Path.GetFileName(dir.TrimEnd('\\', '/')) : "";
+        try { core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "cityPieces", folder, names, skipped }), handles); }
+        catch (Exception ex) { ErrorReporter.Crumb("estudio", "minhas peças: " + ex.Message); }
     }
 
     // ── v6.66: o que a página mostra sobre os motores de voz (nunca a chave) ──
@@ -824,6 +864,13 @@ internal static class StudioSettings
     {
         get { try { var p = Path.Combine(Dir, "studio-char.txt"); if (!File.Exists(p)) return ""; var f = File.ReadAllText(p, Encoding.UTF8).Trim(); return f.Length < 1000 ? f : ""; } catch { return ""; } }
         set { try { Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, "studio-char.txt"), value ?? "", Encoding.UTF8); } catch { } }
+    }
+
+    /// <summary>v6.67: a pasta de "Minhas peças" (modelos .glb para a cidade).</summary>
+    public static string CityFolder
+    {
+        get { try { var p = Path.Combine(Dir, "studio-city-folder.txt"); if (!File.Exists(p)) return ""; var f = File.ReadAllText(p, Encoding.UTF8).Trim(); return f.Length < 1000 ? f : ""; } catch { return ""; } }
+        set { try { Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, "studio-city-folder.txt"), value ?? "", Encoding.UTF8); } catch { } }
     }
 
     /// <summary>v6.66: a voz do Piper escolhida (arquivo .onnx no PC).</summary>
