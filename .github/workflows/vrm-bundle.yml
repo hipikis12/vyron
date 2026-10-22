@@ -1,9 +1,13 @@
 # v6.62 — Gera VYRON/Web/vendor3d.js (three.js + three-vrm, versões fixas em tools/vrm-bundle/package.json) e grava no
-# mesmo branch. Rodar à mão (Actions › "Pacote 3D do Estúdio" › Run workflow) quando mudar a versão das bibliotecas.
+# mesmo branch. Roda sozinho quando tools/vrm-bundle (versões/entrada) ou este arquivo mudam num envio.
 name: Pacote 3D do Estúdio
 
 on:
-  workflow_dispatch:
+  push:
+    paths:
+      - "tools/vrm-bundle/package.json"
+      - "tools/vrm-bundle/entry.js"
+      - ".github/workflows/vrm-bundle.yml"
 
 permissions:
   contents: write
