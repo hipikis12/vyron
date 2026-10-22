@@ -1,0 +1,26 @@
+VYRON 6.65 — Personagem: movimentos prontos (.vrma) e o arquivo certo em cada lugar
+
+.vrm e .vrma
+------------
+• .vrm é o personagem (VRoid Studio › Exportar VRM). .vrma é um MOVIMENTO no padrão VRM (ex.: os 7 gratuitos do
+  VRoid: mostrar o corpo, cumprimentar, sinal de paz, atirar, girar, pose de modelo, agachar).
+• Escolher um .vrma em "Escolher personagem" agora explica a diferença (antes parecia erro) e não tira o personagem.
+
+Movimentos prontos (.vrma)
+--------------------------
+• Personagem 3D › "Adicionar movimentos (.vrma)…": escolha vários de uma vez (até 16). O app lembra deles.
+• Cada movimento vira uma ação do personagem: botão ▶ para testar e um comando do chat — padrão "!" + o nome do arquivo
+  (ex.: Cumprimentar.vrma → !cumprimentar), dá para trocar. Mesma espera de 5 s dos outros comandos.
+• O movimento entra e sai suave por cima do que ele está fazendo; funciona também na cidade 3D.
+• Arquivo que sumiu do PC aparece na lista para você saber.
+• Biblioteca: @pixiv/three-vrm-animation 3.5.5 (MIT), no mesmo pacote 3D.
+
+Menos "erro" no depurador
+-------------------------
+• O Estúdio não gera mais FileNotFoundException ao procurar configurações que ainda não existem (logo, vídeo de fundo,
+  personagem, contador da IA) — eram avisos tratados, mas apareciam na janela de saída do Visual Studio.
+
+Testes automáticos
+------------------
+• Com o .vrma de exemplo do three-vrm (baixado no CI com SHA-256 conferido): vira ação, lista com comando, !comando no
+  chat, mexe o esqueleto, trocar comando, tirar, e .vrma no lugar do personagem explica a diferença.

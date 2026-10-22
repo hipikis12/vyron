@@ -239,6 +239,7 @@ internal sealed class StudioForm : Form
                     _quick = false;
                     SendBgVideo();   // v6.61
                     SendFile("charModel", "charNoHandle", StudioSettings.CharModel, false);   // v6.62
+                    SendCharAnims();   // v6.65
                     break;
                 case "bgPick": PickBgVideo(); break;
                 case "bgClear": StudioSettings.BgVideo = ""; break;
@@ -257,6 +258,14 @@ internal sealed class StudioForm : Form
                         break;
                     }
                 case "charClear": StudioSettings.CharModel = ""; break;
+                case "animAdd": AddCharAnims(); break;   // v6.65: movimentos .vrma
+                case "animRemove":
+                    {
+                        var name = (string?)d!["name"] ?? "";
+                        StudioSettings.CharAnims = StudioSettings.CharAnims.Where(x => !string.Equals(Path.GetFileName(x), name, StringComparison.OrdinalIgnoreCase)).ToList();
+                        SendCharAnims();
+                        break;
+                    }
                 case "voices": Post(new { type = "voices", items = StudioVoice.Voices() }); break;
                 case "tts":
                     {
@@ -360,11 +369,39 @@ internal sealed class StudioForm : Form
     // ── v6.62: personagem 3D (arquivo .vrm do VRoid Studio) ──
     void PickCharModel()
     {
-        using var dlg = new OpenFileDialog { Title = "Escolha o personagem (VRM)", Filter = "Personagem VRM (*.vrm)|*.vrm", CheckFileExists = true };
+        using var dlg = new OpenFileDialog { Title = "Escolha o personagem (.vrm — o .vrma é movimento, vai em \"Adicionar movimentos\")", Filter = "Personagem VRM (*.vrm)|*.vrm", CheckFileExists = true };
         try { var cur = StudioSettings.CharModel; if (cur.Length > 0 && Directory.Exists(Path.GetDirectoryName(cur))) dlg.InitialDirectory = Path.GetDirectoryName(cur); } catch { }
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         StudioSettings.CharModel = dlg.FileName;
         SendFile("charModel", "charNoHandle", dlg.FileName, true);
+    }
+
+    // ── v6.65: movimentos prontos (.vrma) ──
+    void AddCharAnims()
+    {
+        using var dlg = new OpenFileDialog { Title = "Escolha os movimentos (.vrma)", Filter = "Movimentos VRM (*.vrma)|*.vrma", CheckFileExists = true, Multiselect = true };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        var list = StudioSettings.CharAnims;
+        foreach (var f in dlg.FileNames)
+            if (!list.Any(x => string.Equals(Path.GetFileName(x), Path.GetFileName(f), StringComparison.OrdinalIgnoreCase))) list.Add(f);
+        if (list.Count > 16) { list = list.Take(16).ToList(); Post(new { type = "toast", text = "No máximo 16 movimentos." }); }
+        StudioSettings.CharAnims = list;
+        SendCharAnims();
+    }
+
+    void SendCharAnims()
+    {
+        var core = _web.CoreWebView2;
+        if (core == null || !core.Source.StartsWith($"https://{PageHost}/", StringComparison.OrdinalIgnoreCase)) return;
+        var names = new List<string>(); var missing = new List<string>(); var handles = new List<object>();
+        foreach (var p in StudioSettings.CharAnims)
+        {
+            if (!File.Exists(p)) { missing.Add(Path.GetFileName(p)); continue; }
+            try { handles.Add(core.Environment.CreateWebFileSystemFileHandle(p, CoreWebView2FileSystemHandlePermission.ReadOnly)); names.Add(Path.GetFileName(p)); }
+            catch (Exception ex) { ErrorReporter.Crumb("estudio", "movimento: " + ex.Message); missing.Add(Path.GetFileName(p)); }
+        }
+        try { core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "charAnims", names, missing }), handles); }
+        catch (Exception ex) { ErrorReporter.Crumb("estudio", "movimentos: " + ex.Message); }
     }
 
     /// <summary>Entrega um arquivo do PC à página só para leitura (sem copiar).</summary>
@@ -711,7 +748,7 @@ internal static class StudioSettings
 
     public static string Load()
     {
-        try { var s = File.ReadAllText(CfgPath, Encoding.UTF8); JsonNode.Parse(s); return s; } catch { return "{}"; }
+        try { if (!File.Exists(CfgPath)) return "{}"; var s = File.ReadAllText(CfgPath, Encoding.UTF8); JsonNode.Parse(s); return s; } catch { return "{}"; }
     }
 
     public static void Save(string json)
@@ -723,7 +760,7 @@ internal static class StudioSettings
     /// <summary>v6.28: logo do Estúdio (imagem em data URL, até 1,5 MB).</summary>
     public static string Logo
     {
-        get { try { var s = File.ReadAllText(Path.Combine(Dir, "studio-logo.txt"), Encoding.UTF8); return s.StartsWith("data:image/") ? s : ""; } catch { return ""; } }
+        get { try { var p = Path.Combine(Dir, "studio-logo.txt"); if (!File.Exists(p)) return ""; var s = File.ReadAllText(p, Encoding.UTF8); return s.StartsWith("data:image/") ? s : ""; } catch { return ""; } }
         set
         {
             try
@@ -739,22 +776,29 @@ internal static class StudioSettings
     /// <summary>v6.61: o vídeo de fundo escolhido (caminho no PC).</summary>
     public static string BgVideo
     {
-        get { try { var f = File.ReadAllText(Path.Combine(Dir, "studio-bgvideo.txt"), Encoding.UTF8).Trim(); return f.Length < 1000 ? f : ""; } catch { return ""; } }
+        get { try { var p = Path.Combine(Dir, "studio-bgvideo.txt"); if (!File.Exists(p)) return ""; var f = File.ReadAllText(p, Encoding.UTF8).Trim(); return f.Length < 1000 ? f : ""; } catch { return ""; } }
         set { try { Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, "studio-bgvideo.txt"), value ?? "", Encoding.UTF8); } catch { } }
     }
 
     /// <summary>v6.62: o personagem 3D escolhido (arquivo .vrm no PC).</summary>
     public static string CharModel
     {
-        get { try { var f = File.ReadAllText(Path.Combine(Dir, "studio-char.txt"), Encoding.UTF8).Trim(); return f.Length < 1000 ? f : ""; } catch { return ""; } }
+        get { try { var p = Path.Combine(Dir, "studio-char.txt"); if (!File.Exists(p)) return ""; var f = File.ReadAllText(p, Encoding.UTF8).Trim(); return f.Length < 1000 ? f : ""; } catch { return ""; } }
         set { try { Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, "studio-char.txt"), value ?? "", Encoding.UTF8); } catch { } }
+    }
+
+    /// <summary>v6.65: movimentos prontos do personagem (arquivos .vrma no PC), um por linha.</summary>
+    public static List<string> CharAnims
+    {
+        get { try { var p = Path.Combine(Dir, "studio-anims.txt"); return File.Exists(p) ? File.ReadAllLines(p, Encoding.UTF8).Select(x => x.Trim()).Where(x => x.Length is > 0 and < 1000).Take(16).ToList() : new List<string>(); } catch { return new List<string>(); } }
+        set { try { Directory.CreateDirectory(Dir); File.WriteAllLines(Path.Combine(Dir, "studio-anims.txt"), (value ?? new List<string>()).Take(16), Encoding.UTF8); } catch { } }
     }
 
     public static string Folder
     {
         get
         {
-            try { var f = File.ReadAllText(FolderPath, Encoding.UTF8).Trim(); if (f.Length > 0) return f; } catch { }
+            try { if (File.Exists(FolderPath)) { var f = File.ReadAllText(FolderPath, Encoding.UTF8).Trim(); if (f.Length > 0) return f; } } catch { }
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "VYRON");
         }
         set { try { Directory.CreateDirectory(Dir); File.WriteAllText(FolderPath, value, Encoding.UTF8); } catch { } }

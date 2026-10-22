@@ -195,6 +195,10 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <label class="l">Presente que faz dançar (valor total em moedas)</label>
     <select id="chBig"><option value="1">Qualquer presente</option><option value="10">10 moedas ou mais</option><option value="100">100 moedas ou mais</option><option value="1000">1000 moedas ou mais</option></select>
     <div class="row" id="chTest" style="margin-top:8px"></div>
+    <label class="l">Movimentos prontos (.vrma)</label>
+    <div id="animList"></div>
+    <button class="btn sm" id="animAdd" style="margin-top:6px">＋ Adicionar movimentos (.vrma)…</button>
+    <div class="src wrap" id="animHint">O personagem é o arquivo .vrm. Os arquivos .vrma são movimentos (ex.: os gratuitos do VRoid: cumprimentar, sinal de paz, girar…). Cada um ganha um botão de teste e um comando no chat.</div>
     <div class="src wrap">Arraste o personagem na prévia para mudar de lugar e puxe o canto para mudar o tamanho. Cada comando do chat tem 5 s de espera (ninguém faz o personagem repetir sem parar). Quando a voz lê o chat, a boca mexe junto.</div>
 
     <h3>IA que responde perguntas</h3>
@@ -1935,7 +1939,8 @@ const CH_NAMES = { wave: "Acenar", jump: "Pular", dance: "Dançar", spin: "Girar
 function fix62() {
   const c = cfg.char && typeof cfg.char === "object" ? cfg.char : {};
   cfg.char = { on: c.on !== false, x: clampN(c.x, -0.5, 1, NaN), y: clampN(c.y, -0.5, 1, NaN), h: clampN(c.h, 0.15, 0.95, 0.55),
-    cmds: c.cmds !== false, gifts: c.gifts !== false, big: [1, 10, 100, 1000].includes(+c.big) ? +c.big : 100 };
+    cmds: c.cmds !== false, gifts: c.gifts !== false, big: [1, 10, 100, 1000].includes(+c.big) ? +c.big : 100,
+    animCmds: c.animCmds && typeof c.animCmds === "object" ? c.animCmds : {} };
 }
 fix62();
 function charShown() { return !!(CH.vrm && cfg.char.on); }
@@ -1956,6 +1961,10 @@ function chDispose() {
 }
 async function chLoad(file, name, picked) {
   if (CH.loading) return;
+  if (/\.vrma$/i.test(String(name || file.name || ""))) {   // v6.65
+    $("chLabel").textContent = "Esse arquivo (.vrma) é um movimento, não um personagem. Use \"Adicionar movimentos\" abaixo; o personagem é um arquivo .vrm (VRoid Studio › Exportar VRM).";
+    return;
+  }
   CH.loading = true; $("chLabel").textContent = "Abrindo o personagem…";
   const url = URL.createObjectURL(file);
   try {
@@ -1994,6 +2003,7 @@ async function chLoad(file, name, picked) {
     if (vrm.lookAt) { try { vrm.lookAt.target = CH.cam; vrm.lookAt.autoUpdate = true; } catch (e) {} }
     CH.name = String(name || file.name || "personagem").slice(0, 120);
     $("chLabel").textContent = "Personagem: " + CH.name;
+    chBuildAnims();   // v6.65: os movimentos .vrma para este esqueleto
     if (picked) { cfg.char.on = true; save(); applyCfgUi(); chAct("wave", true); }
   } catch (e) {
     $("chLabel").textContent = "Não abriu o personagem (" + (e && e.message ? e.message : e) + "). Use um arquivo .vrm (VRoid Studio › Exportar VRM).";
@@ -2018,6 +2028,7 @@ function chRot(n, x, y, z, w) {   // vai até (x, y, z) com o peso w (1 = inteir
 function chAdd(n, x, y, z) { const b = chBone(n); if (!b) return; CH.touched.add(n); b.rotation.x += x || 0; b.rotation.y += y || 0; b.rotation.z += z || 0; }
 function chResetPose() {
   for (const n of CH.touched) { const b = chBone(n); if (b) b.rotation.set(0, 0, 0); }
+  if (CH.mixer) { for (const nd of chHumanNodes()) nd.rotation.set(0, 0, 0); const hp = chBone("hips"); if (hp && CH.hipsRest) hp.position.copy(CH.hipsRest); }   // v6.65
   CH.root.position.set(0, 0, 0); CH.root.rotation.set(0, 0, 0);
   // descanso: braços para baixo (o modelo vem de braços abertos), cotovelo um pouco dobrado
   chRot("leftUpperArm", 0, 0, -1.22); chRot("rightUpperArm", 0, 0, 1.22);
@@ -2055,6 +2066,7 @@ function chAct(name, prio) {
 /** "!pula" no chat → ação. Devolve true quando é um comando (aí a voz não lê). */
 function chCommand(text) {
   const m = fold(text).trim().match(/^[!/]\s*([a-z]+)/);
+  if (m && chAnimCommand(m[1])) return true;   // v6.65: movimentos .vrma (o comando escolhido vale primeiro)
   if (m && cfg.scene === "city" && CITY_CMDS[m[1]]) { if (cfg.city.cmds) cityCmd(m[1]); return true; }   // v6.64
   const a = m && CH_CMDS[m[1]];
   if (!a) return false;
@@ -2083,11 +2095,11 @@ function chFrame(now) {
   }
   // ação da vez
   if (!CH.cur && CH.q.length) { CH.cur = Object.assign(CH.q.shift(), { at: t }); }
-  let expr = null, ew = 0;
+  let expr = null, ew = 0, vrmaW = -1;
   if (CH.cur) {
     const A = CH_ACTS[CH.cur.name], a = t - CH.cur.at;
-    if (a >= A.d) CH.cur = null;
-    else { const w = Math.max(0, Math.min(1, a / 0.25, (A.d - a) / 0.35)); A.f(a / A.d, t, w); expr = A.e; ew = w; }
+    if (a >= A.d) { if (A.item && A.item.action) { A.item.action.stop(); A.item.started = false; } CH.cur = null; }
+    else { const w = Math.max(0, Math.min(1, a / 0.25, (A.d - a) / 0.35)); A.f(a / A.d, t, w); expr = A.e; ew = w; if (A.item) vrmaW = w; }
   }
   // expressões: piscar, boca com a voz, a da ação
   const em = v.expressionManager;
@@ -2103,6 +2115,17 @@ function chFrame(now) {
     set("aa", CH.mouth * 0.8);
   }
   if (CH.talk) chAdd("head", Math.sin(t * 2.3) * 0.04, Math.sin(t * 1.3) * 0.07, Math.sin(t * 1.7) * 0.05);   // v6.63: mexe a cabeça falando
+  // v6.65: movimento .vrma por cima, entrando e saindo suave (mistura com a pose de agora)
+  if (vrmaW >= 0 && CH.cur && CH_ACTS[CH.cur.name] && CH_ACTS[CH.cur.name].item) {
+    const it = CH_ACTS[CH.cur.name].item;
+    if (it.action) {
+      if (!it.started) { it.action.reset(); it.action.play(); it.started = true; }
+      const nodes = chHumanNodes(), before = nodes.map(nd => nd.quaternion.clone()), hp = chBone("hips"), hpB = hp ? hp.position.clone() : null;
+      CH.mixer.update(dt);
+      nodes.forEach((nd, i) => nd.quaternion.copy(before[i].slerp(nd.quaternion, vrmaW)));
+      if (hp && hpB) hp.position.lerpVectors(hpB, hp.position.clone(), vrmaW);
+    }
+  }
   // física do cabelo e da roupa em passos curtos (um quadro demorado não "explode" o cabelo)
   let left = dt;
   for (let i = 0; i < 4 && left > 0; i++) { const st = Math.min(left, 1 / 30); v.update(st); left -= st; }
@@ -2726,12 +2749,110 @@ $("cityTest").addEventListener("click", e => {
   if (a === "fogos") fireworks(3); else if (a === "festa") cityParty(true); else if (a === "chuva") CITY.rainUntil = performance.now() + 25000; else cityCmd(a);
 });
 
+// ── v6.65: movimentos prontos (.vrma — VRM Animation, ex.: os gratuitos do VRoid) para o personagem ──
+// Cada arquivo vira uma ação: botão para testar e um comando do chat (padrão: "!" + o nome do arquivo).
+// O movimento entra e sai suave por cima do que o personagem já está fazendo.
+CH.anims = [];   // { name, va (VRMAnimation), clip, action }
+function animSlug(name) { return fold(String(name).replace(/\.vrma$/i, "")).replace(/[^a-z0-9]+/g, "").slice(0, 20) || "mov"; }
+function animCmd(name) { const c = cfg.char.animCmds && cfg.char.animCmds[name]; return c != null ? String(c) : animSlug(name); }
+function chHumanNodes() {
+  if (!CH.vrm) return [];
+  if (CH.nodesFor !== CH.vrm) {
+    CH.nodesFor = CH.vrm;
+    const hb = CH.vrm.humanoid.normalizedHumanBones || {};
+    CH.nodes = Object.values(hb).map(b => b && b.node).filter(Boolean);
+    const hips = chBone("hips"); CH.hipsRest = hips ? hips.position.clone() : null;
+  }
+  return CH.nodes;
+}
+/** Monta os movimentos para o personagem atual (cada modelo tem o seu esqueleto). */
+function chBuildAnims() {
+  if (!CH.vrm || !CH.lib) return;
+  const L = CH.lib;
+  if (CH.mixerFor !== CH.vrm) {
+    CH.mixer = new L.AnimationMixer(CH.vrm.scene); CH.mixerFor = CH.vrm;
+    if (CH.vrm.lookAt && !CH.vrm.scene.children.some(o => o.name === "VRMLookAtQuaternionProxy")) {
+      try { const px = new L.VRMLookAtQuaternionProxy(CH.vrm.lookAt); px.name = "VRMLookAtQuaternionProxy"; CH.vrm.scene.add(px); } catch (e) {}
+    }
+    for (const a of CH.anims) a.clip = a.action = null;
+  }
+  for (const a of CH.anims) {
+    if (a.action || !a.va) continue;
+    try {
+      a.clip = L.createVRMAnimationClip(a.va, CH.vrm);
+      a.action = CH.mixer.clipAction(a.clip); a.action.setLoop(L.LoopOnce, 1); a.action.clampWhenFinished = true;
+      CH_ACTS["vrma:" + a.name] = { d: Math.max(0.5, Math.min(20, a.clip.duration || 2)), e: null, f: () => {}, item: a };
+    } catch (e) { a.err = String(e && e.message || e); }
+  }
+}
+async function chLoadAnims(files, names, missing) {
+  CH.anims = []; for (const k of Object.keys(CH_ACTS)) if (k.startsWith("vrma:")) delete CH_ACTS[k];
+  if (!files.length) { animsUi(missing); return; }
+  try {
+    const L = await chLib(), ld = new L.GLTFLoader();
+    ld.register(p => new L.VRMAnimationLoaderPlugin(p));
+    for (let i = 0; i < files.length; i++) {
+      const name = String(names[i] || files[i].name || "movimento").slice(0, 60), url = URL.createObjectURL(files[i]);
+      try {
+        const g = await ld.loadAsync(url), va = g.userData && g.userData.vrmAnimations && g.userData.vrmAnimations[0];
+        CH.anims.push({ name, va: va || null, err: va ? "" : "não é um movimento VRM" });
+      } catch (e) { CH.anims.push({ name, va: null, err: "não abriu" }); }
+      finally { URL.revokeObjectURL(url); }
+    }
+    chBuildAnims();
+  } catch (e) { toast("Não deu para abrir os movimentos: " + (e && e.message || e)); }
+  animsUi(missing);
+}
+function animsUi(missing) {
+  const box = $("animList");
+  box.innerHTML = CH.anims.map((a, i) => '<div class="part" data-i="' + i + '"><span class="nm">' + escP(a.name.replace(/\.vrma$/i, "")) +
+    (a.err ? '<br><small style="color:#f0b232">' + escP(a.err) + "</small>" : "") + '</span><span style="color:var(--muted)">!</span>' +
+    '<input type="text" class="acmd" maxlength="20" value="' + escP(animCmd(a.name)) + '" style="width:90px" title="Comando do chat (sem o !)">' +
+    '<button data-a="play" title="Testar">▶</button><button data-a="del" title="Tirar">✕</button></div>').join("") +
+    (missing && missing.length ? '<div class="src wrap">Não estão mais no PC: ' + escP(missing.join(", ")) + "</div>" : "");
+  $("animHint").style.display = CH.anims.length ? "none" : "";
+}
+$("animAdd").onclick = () => post({ type: "animAdd" });
+$("animList").addEventListener("click", e => {
+  const row = e.target.closest(".part"); if (!row) return;
+  const a = CH.anims[+row.dataset.i]; if (!a) return;
+  const act = e.target.dataset && e.target.dataset.a;
+  if (act === "del") post({ type: "animRemove", name: a.name });
+  else if (act === "play") {
+    if (!charShown()) { toast("Escolha o personagem (.vrm) primeiro — o .vrma é só o movimento."); return; }
+    if (!a.action) { toast("Esse movimento não abriu" + (a.err ? " (" + a.err + ")" : "") + "."); return; }
+    chAct("vrma:" + a.name, true);
+  }
+});
+$("animList").addEventListener("change", e => {
+  if (!e.target.classList.contains("acmd")) return;
+  const a = CH.anims[+e.target.closest(".part").dataset.i]; if (!a) return;
+  const v = fold(e.target.value).replace(/[^a-z0-9]+/g, "").slice(0, 20);
+  cfg.char.animCmds = Object.assign({}, cfg.char.animCmds, { [a.name]: v }); e.target.value = v; save();
+});
+/** "!cumprimenta" → o movimento com esse comando (true = era comando de movimento). */
+function chAnimCommand(word) {
+  const a = CH.anims.find(x => x.action && animCmd(x.name) && animCmd(x.name) === word);
+  if (!a) return false;
+  if (cfg.char.cmds) chAct("vrma:" + a.name, false);
+  return true;
+}
+async function on65(m, e) {
+  if (m.type !== "charAnims") return false;
+  const objs = (e && e.additionalObjects) || [];
+  const files = [];
+  for (const h of objs) { try { if (h && typeof h.getFile === "function") files.push(await h.getFile()); } catch (err) {} }
+  await chLoadAnims(files, Array.isArray(m.names) ? m.names : [], Array.isArray(m.missing) ? m.missing : []);
+  return true;
+}
+
 // ── mensagens do VYRON ─────────────────────────────────────
 chrome.webview.addEventListener("message", async e => {
   const m = e.data || {};
   if (await on61(m, e)) return;
   if (await on62(m, e)) return;
   if (on63(m)) return;
+  if (await on65(m, e)) return;
   if (onLiveMessage(m)) return;
   if (onPhoneMessage(m)) return;
   if (onInkMessage(m)) return;

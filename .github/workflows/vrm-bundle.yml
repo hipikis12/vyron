@@ -31,6 +31,7 @@ jobs:
           cd ../..
           { echo "three $(node -p "require('./tools/vrm-bundle/node_modules/three/package.json').version")";
             echo "@pixiv/three-vrm $(node -p "require('./tools/vrm-bundle/node_modules/@pixiv/three-vrm/package.json').version")";
+            echo "@pixiv/three-vrm-animation $(node -p "require('./tools/vrm-bundle/node_modules/@pixiv/three-vrm-animation/package.json').version")";
             echo "esbuild $(node -p "require('./tools/vrm-bundle/node_modules/esbuild/package.json').version")";
             echo "sha256 $(sha256sum VYRON/Web/vendor3d.js | cut -d' ' -f1)"; } > tools/vrm-bundle/VERSOES.txt
           cat tools/vrm-bundle/VERSOES.txt

@@ -48,7 +48,7 @@ internal static class StudioAI
     /// <summary>Respostas pedidas hoje (o limite por dia é da pessoa).</summary>
     public static int Today()
     {
-        try { var p = File.ReadAllText(CountPath).Split(' '); return p.Length == 2 && p[0] == DateTime.Now.ToString("yyyy-MM-dd") && int.TryParse(p[1], out var n) ? n : 0; }
+        try { if (!File.Exists(CountPath)) return 0; var p = File.ReadAllText(CountPath).Split(' '); return p.Length == 2 && p[0] == DateTime.Now.ToString("yyyy-MM-dd") && int.TryParse(p[1], out var n) ? n : 0; }
         catch { return 0; }
     }
     static void Count() { try { Directory.CreateDirectory(Dir); File.WriteAllText(CountPath, DateTime.Now.ToString("yyyy-MM-dd") + " " + (Today() + 1)); } catch { } }
