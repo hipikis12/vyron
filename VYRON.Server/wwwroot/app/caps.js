@@ -224,6 +224,31 @@
   };
 
   /**
+   * v6.79 (web, qualidade automática): o teto = a melhor que o plano libera, na ordem do tipo, sem passar do que a tela
+   * mostra (quadros acima dos Hz e resolução acima da tela não aparecem para ninguém). Sem medida, só o plano.
+   */
+  const pxr = q => q.w * q.h * q.fps;
+  C.ceiling = (qualities, mode, rep, locked) => {
+    const list = C.preference(mode, qualities).filter(q => !locked(q)), scr = rep && rep.screen;
+    const fit = scr ? list.filter(q => q.fps <= (scr.hz || 60) + 2 && q.h <= (scr.h || 1080) * 1.1) : list;
+    return fit[0] || list[list.length - 1] || qualities[0];
+  };
+  /** v6.79: onde a transmissão começa: a melhor aprovada pelo teste (sem passar do teto); sem teste, 720p30 (ou o teto, se menor). */
+  C.start = (qualities, mode, rep, locked, extra) => {
+    const ceil = C.ceiling(qualities, mode, rep, locked);
+    const notAbove = q => locked(q) || pxr(q) > pxr(ceil) || q.kbps > ceil.kbps;
+    if (rep) { const r = C.recommend(qualities, rep, mode, notAbove, extra); return r && !notAbove(r) ? r : ceil; }
+    const safe = qualities.find(q => q.id === "720p30");
+    if (!safe || pxr(ceil) <= pxr(safe)) return ceil;
+    return C.preference(mode, qualities).filter(q => !notAbove(q) && pxr(q) <= pxr(safe))[0] || ceil;
+  };
+  /** v6.79: o próximo degrau acima (mais pesado, sem passar do teto) que o tipo prefere — jogo não troca 60 por 30 quadros. */
+  C.stepUp = (qualities, cur, ceil, mode, locked) => {
+    const L = C.preference(mode, qualities).filter(q => !locked(q)), ci = L.findIndex(q => q.id === cur.id);
+    return L.filter((q, i) => (ci < 0 || i < ci) && pxr(q) > pxr(cur) * 1.1 && pxr(q) <= pxr(ceil) && q.kbps <= ceil.kbps).sort((a, b) => pxr(a) - pxr(b))[0] || null;
+  };
+
+  /**
    * Durante a transmissão (a cada 3 s): st = estado guardado entre as chamadas, s = medida de agora
    * { reason: "cpu" | "bandwidth" | "none" | "other", fps, targetFps, availKbps, sentKbps }.
    * Devolve "down", "up" ou "" (e atualiza st). Desce com 3 medidas ruins seguidas (~9 s); sobe depois de 20 medidas

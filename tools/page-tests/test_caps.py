@@ -112,7 +112,33 @@ with sync_playwright() as p:
     check(jj[0]["level"] == "no" and "teste" in jj[0]["why"] and jj[1]["level"] == "ok", f"caps: vale o que o PC codificou no teste (20 quadros/s em 1080p → 1080p 60 não, 720p 30 sim) ({jj})")
     jj = pg.evaluate("([q]) => VyCaps.judge(q, { cores: 2, hw: { h264: false, vp9: false }, upKbps: 50000, screen: { w: 1920, h: 1080, hz: 60 }, probe: { vp8: { fps: 60 } } }, 'game', 0)", [Q[5]])
     check(jj["level"] == "ok", "caps: o teste manda mais que o número de núcleos (2 núcleos, mas codificou 60 → 1080p 60 ok)")
+    # v6.79: qualidade automática na web — teto do plano/tela, começo pelo teste, degrau de cima pela preferência do tipo
+    FREE = "q => q.id === '1080p60'"   # plano grátis: até 720p 60
+    CE = "([qs, m, r, lk]) => VyCaps.ceiling(qs, m, r, eval(lk)).id"
+    ST = "([qs, m, r, lk]) => VyCaps.start(qs, m, r, eval(lk), q => 120 + (q.h > 720 || q.fps > 30 ? 1500 : 0)).id"
+    UP = "([qs, c, t, m]) => { const g = id => qs.find(q => q.id === id); const r = VyCaps.stepUp(qs, g(c), g(t), m, q => false); return r && r.id; }"
+    check(pg.evaluate(CE, [Q, "text", None, FREE]) == "1080p30" and pg.evaluate(CE, [Q, "game", None, FREE]) == "720p60", "auto: teto do plano grátis (texto 1080p 30, jogo 720p 60)")
+    check(pg.evaluate(CE, [Q, "game", rep(hz=144), "q => false"]) == "1080p60", "auto: Premium, tela 144 Hz → teto 1080p 60")
+    check(pg.evaluate(CE, [Q, "game", rep(hz=30), "q => false"]) == "1080p30", "auto: tela de 30 Hz → teto sem 60 quadros")
+    check(pg.evaluate(CE, [Q, "text", rep(sw=1366, sh=768), "q => false"]) == "720p30", "auto: tela 1366×768 → teto 720p (1080p não fica mais nítido)")
+    check(pg.evaluate(CE, [Q, "game", None, "q => q.id !== '540p30'"]) == "540p30", "auto: plano só com 540p → teto 540p")
+    check(pg.evaluate(ST, [Q, "game", rep(cores=8, h264=True, up=40000, hz=144), "q => false"]) == "1080p60", "auto: PC e internet bons → já começa na melhor (1080p 60)")
+    check(pg.evaluate(ST, [Q, "game", rep(cores=4, up=30000), "q => false"]) == "720p30", "auto: 4 núcleos sem placa → começa em 720p 30")
+    check(pg.evaluate(ST, [Q, "game", rep(cores=12, h264=True, up=3000), "q => false"]) == "540p30", "auto: internet fraca → começa em 540p")
+    check(pg.evaluate(ST, [Q, "game", rep(cores=8, h264=True, up=40000, hz=144), FREE]) == "720p60", "auto: grátis com PC bom → começa no teto do plano (720p 60)")
+    check(pg.evaluate(ST, [Q, "text", None, "q => false"]) == "720p30", "auto: sem teste → começa em 720p 30 e sobe sozinho")
+    check(pg.evaluate(UP, [Q, "720p30", "1080p60", "game"]) == "720p60" and pg.evaluate(UP, [Q, "720p60", "1080p60", "game"]) == "1080p60", "auto: jogo sobe 720p30 → 720p60 → 1080p60")
+    check(pg.evaluate(UP, [Q, "1080p60", "1080p60", "game"]) is None, "auto: no teto não sobe mais")
+    check(pg.evaluate(UP, [Q, "720p60", "1080p60", "game"]) != "1080p30", "auto: jogo não troca 60 por 30 quadros ao subir")
+    check(pg.evaluate(UP, [Q, "720p30", "1080p30", "text"]) == "1080p15" and pg.evaluate(UP, [Q, "1080p15", "1080p30", "text"]) == "1080p30", "auto: texto sobe 720p30 → 1080p15 → 1080p30")
     b.close()
+# v6.79: na web não aparece qualidade nem quadros de quem envia e de quem recebe
+vfp = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../VYRON.Server/wwwroot/app/voice.js"))
+if os.path.exists(vfp):
+    vs = open(vfp, encoding="utf-8").read()
+    check('class="outq"' not in vs and "inqHtml(id) +" not in vs and "(w ? inqHtml" not in vs, "auto: os blocos de tela da web não mostram 'Saindo'/'Chegando'")
+    check('select data-q' not in vs and 'name="sq"' not in vs, "auto: a web não tem mais escolha de qualidade")
+    check('A().toast("Sobrou folga' not in vs and "a transmissão foi para" not in vs, "auto: a escada da web ajusta sem avisos de qualidade")
 # v6.77: a tela nunca mais é transmitida com a dica "detail" (com ela o navegador segurava os quadros: VP9 a 5–16 por segundo)
 here = os.path.dirname(os.path.abspath(__file__))
 for rel in ("../../VYRON.Server/wwwroot/app/voice.js", "../../VYRON/Web/room.html"):
