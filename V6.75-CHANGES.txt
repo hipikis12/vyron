@@ -1,0 +1,47 @@
+VYRON 6.75 — Carros no chão, música de fundo, painel em abas e Modo TikTok
+
+Cidade 3D
+---------
+• Carros e motos estavam flutuando desde que o chão foi achatado (v6.69). Agora as rodas ficam em cima da rua (os da
+  avenida, os da rua de lado e os de "Minhas peças"). O personagem e as pessoas que atravessam também pisam em cima
+  da rua (antes afundavam 10 cm nela).
+
+Música (aba Som)
+----------------
+• "Adicionar músicas do PC…" (MP3, M4A, AAC, OGG, OPUS, WAV, FLAC; até 200). A lista fica salva e as que sumiram do
+  PC aparecem avisadas. ⏮ ⏯ ⏭, tocar uma da lista (▶), tirar (✕), ordem aleatória e volume.
+• "Baixar a música quando o personagem/voz fala": quando a voz lê o chat ou o personagem responde, a música desce
+  rápido (para 10%, 20%, 35% ou 50%) e volta devagar quando a fala acaba.
+• A música entra na gravação e no ao vivo; "Ouvir a música aqui no PC" liga/desliga nos seus fones.
+• Use músicas livres de direitos: música com direitos autorais pode silenciar ou derrubar a live.
+
+Painel em abas
+--------------
+• O painel da direita agora tem abas: 🎬 Cena • 📱 TikTok • 🧍 Personagem • 🎵 Som • 🔴 Gravar e ao vivo.
+• "🔎 Procurar um ajuste": digite (ex.: música, chave, voz, ffmpeg) e aparece a parte certa, em qualquer aba.
+• Lembra a última aba aberta.
+
+Modo TikTok (aba TikTok)
+------------------------
+• "🎮 Live da tela" (jogo/PC): em pé 1080×1920, 30 quadros, 4,5 Mbps, tela inteira com o fundo desfocado, câmera em
+  cima no meio; desliga personagem, IA e a tabela de presentes (fica só a tela).
+• "🧍 Live interativa": em pé 1080×1920, 30 quadros, 4,5 Mbps, Cidade 3D (ou o vídeo de fundo, se tiver), personagem,
+  voz que lê o chat e a tabela de presentes.
+• Os dois mostram um checklist do que falta (tela escolhida, câmera, personagem, chat do TikTok, IA, chave do TikTok
+  LIVE). Clicar no item leva para a aba onde resolve.
+• "Mostrar na prévia onde o app do TikTok cobre o vídeo": faixas vermelhas na prévia (topo com o nome, comentários e
+  presentes embaixo, botões à direita). É aproximado e só aparece na prévia, nunca no vídeo.
+• Quadro-chave a cada 2 s e som AAC 160 kbps 48 kHz (o que o TikTok pede) já eram assim.
+
+Encaixe da tela (aba Cena › Imagem)
+-----------------------------------
+• "Inteira (com faixas)", "Inteira, com fundo desfocado" (bom em pé: o jogo deitado fica no meio sem faixas pretas)
+  ou "Preencher (corta as laterais)".
+
+Testes automáticos
+------------------
+• Rodas dos carros e motos na altura da rua; rua 10 cm e calçada 12 cm.
+• Música: pede ao app, lista (e as que sumiram), toca, entra na mistura, passa para a próxima, abaixa com a voz (0,35 →
+  0,07), volta, sem abaixar quando desligado, pausa, tirar.
+• Encaixe em pé (faixa preta, desfocado, preencher); Modo TikTok (os dois), checklist, destino ✓, guias na prévia.
+• Abas: cada parte no lugar, começa em Cena, troca de aba, busca, lembra a aba.

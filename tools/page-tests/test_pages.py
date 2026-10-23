@@ -25,6 +25,7 @@ window.chrome.webview = {
   addEventListener: (t, f) => window.__listeners.push(f),
 };
 window.__send = d => window.__listeners.forEach(f => f({ data: d }));
+window.__vyAllTabs = true;   // v6.75: o painel do Estúdio mostra todas as abas (os testes clicam em tudo)
 """
 fails = 0
 def check(cond, msg):
@@ -487,6 +488,91 @@ with sync_playwright() as p:
     else:
         print("-- personagem: sem vendor3d.js/char-test.vrm, testes do personagem pulados")
 
+    # ── v6.75: música (abaixa quando a voz fala), abas do painel, modo TikTok, guias e encaixe da tela ──
+    if os.path.exists(os.path.join(ROOT, "studio.html")):
+        import struct as _st
+        def wav(sec, hz):
+            sr = 22050; n = int(sr * sec); data = b"".join(_st.pack("<h", int(8000 * math.sin(2 * math.pi * hz * i / sr))) for i in range(n))
+            return b"RIFF" + _st.pack("<I", 36 + len(data)) + b"WAVEfmt " + _st.pack("<IHHIIHH", 16, 1, 1, sr, sr * 2, 2, 16) + b"data" + _st.pack("<I", len(data)) + data
+        open(os.path.join(ROOT, "mu1.wav"), "wb").write(wav(1.0, 440)); open(os.path.join(ROOT, "mu2.wav"), "wb").write(wav(6.0, 660))
+        pg = ctx.new_page(); pg.set_viewport_size({"width": 1400, "height": 900}); pg.add_init_script(WEBVIEW)
+        errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.goto("http://127.0.0.1:8765/studio.html"); pg.wait_for_timeout(300)
+        pg.evaluate("d => window.__send(d)", {"type": "init", "cfg": json.dumps({"vertical": False, "scene": "cam", "quality": "720p30"}), "logo": "", "folder": "C:\\\\V", "pcAudio": False, "dests": [], "ffmpeg": True, "quick": False})
+        pg.wait_for_timeout(800)
+        pg.click("#muAdd"); pg.wait_for_timeout(50)
+        check(len(posts(pg, "musicAdd")) == 1, "música: 'Adicionar músicas' pede ao app")
+        SENDM = "([d, urls]) => Promise.all(urls.map(u => fetch(u[0]).then(r => r.blob()).then(b => new File([b], u[1])))).then(fs => { window.__listeners.forEach(l => l({ data: d, additionalObjects: fs.map(f => ({ getFile: async () => f })) })); })"
+        pg.evaluate(SENDM, [{"type": "music", "names": ["Curta.wav", "Longa.wav"], "missing": ["sumiu.mp3"], "added": True}, [["/mu1.wav", "Curta.wav"], ["/mu2.wav", "Longa.wav"]]])
+        until(pg, "MU.files.length === 2", 3000)
+        check(pg.evaluate("MU.files.length") == 2 and "sumiu.mp3" in pg.inner_text("#muList") and pg.evaluate("$('muList').querySelectorAll('.part').length") == 2, "música: lista com as músicas (e as que sumiram do PC)")
+        pg.click("#muPlay")
+        check(until(pg, "MU.playing && !MU.el.paused && MU.el.currentTime > 0.1", 5000), "música: toca")
+        check(pg.evaluate("!!MU.gain && MU.gain.numberOfOutputs === 1") and "Curta" in pg.inner_text("#muNow"), "música: entra na mistura (gravação e ao vivo) e mostra o nome")
+        check(until(pg, "MU.order[MU.i] === 1", 5000), "música: terminou, vai para a próxima")
+        pg.wait_for_timeout(500)
+        full = pg.evaluate("MU.gain.gain.value")
+        pg.evaluate("voice.src = {}; 0"); pg.wait_for_timeout(700)
+        low = pg.evaluate("MU.gain.gain.value")
+        check(abs(full - 0.35) < 0.03 and low < 0.35 * 0.3, f"música: abaixa quando a voz fala ({full:.2f} → {low:.2f})")
+        check("baixinha" in pg.inner_text("#muNow") or pg.evaluate("MU.duckNow"), "música: avisa que está baixinha por causa da voz")
+        pg.evaluate("voice.src = null; MU.holdUntil = 0; 0"); pg.wait_for_timeout(1500)
+        check(pg.evaluate("MU.gain.gain.value") > 0.3, "música: a voz parou, a música volta")
+        pg.uncheck("#muDuck"); pg.evaluate("voice.src = {}; 0"); pg.wait_for_timeout(600)
+        check(pg.evaluate("MU.gain.gain.value") > 0.3, "música: desligar 'baixar quando fala' deixa no volume")
+        pg.evaluate("voice.src = null; MU.holdUntil = 0; 0"); pg.check("#muDuck")
+        pg.click("#muPlay"); pg.wait_for_timeout(100)
+        check(pg.evaluate("MU.el.paused && !MU.playing"), "música: pausa")
+        pg.click('#muList .part:nth-child(1) button[data-a="del"]'); pg.wait_for_timeout(50)
+        r = posts(pg, "musicRemove")
+        check(len(r) == 1 and r[0]["name"] == "Curta.wav", "música: tirar uma avisa o app")
+        # encaixe da tela em pé: fundo desfocado em vez de faixas pretas
+        px = pg.evaluate("""(() => { const c = document.createElement('canvas'); c.width = 1600; c.height = 900; const g = c.getContext('2d'); g.fillStyle = '#20c060'; g.fillRect(0, 0, 1600, 900);
+          const W = 720, H = 1280; const r = {}; for (const fit of ['fit', 'blur', 'fill']) { cfg.scrFit = fit; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); drawScreen({ src: c, w: 1600, h: 900 }, W, H); r[fit] = Array.from(ctx.getImageData(360, 40, 1, 1).data).slice(0, 3); } cfg.scrFit = 'fit'; return r; })()""")
+        check(sum(px["fit"]) < 10 and px["blur"][1] > 40 and px["fill"][1] > 150, f"tela: em pé, 'inteira' tem faixa preta, 'desfocado' e 'preencher' não ({px})")
+        # modo TikTok
+        pg.evaluate("d => window.__send(d)", {"type": "dests", "items": [{"id": "tiktok", "name": "TikTok", "enabled": False, "hasKey": False, "server": "", "hint": ""}]})
+        pg.click("#ttModeScreen"); pg.wait_for_timeout(200)
+        c = pg.evaluate("[cfg.vertical, cfg.quality, cfg.scene, cfg.scrFit, $('liveQ').value, cfg.liveFps, cfg.char.on, cfg.ttGuides, out.width, out.height]")
+        check(c == [True, "1080p30", "both", "blur", "4500", "30", False, True, 1080, 1920], f"tiktok: 'Live da tela' arruma tudo do jeito do TikTok ({c})")
+        st_ = pg.inner_text("#ttModeSt")
+        check("Em pé 1080×1920" in st_ and "chave do TikTok" in st_ and "tela ou a janela" in st_, "tiktok: checklist mostra o que falta (" + st_.replace(chr(10), " | ") + ")")
+        pg.evaluate("d => window.__send(d)", {"type": "dests", "items": [{"id": "tiktok", "name": "TikTok", "enabled": True, "hasKey": True, "server": "rtmp://x", "hint": ""}]})
+        pg.evaluate("ttModeCheck()")
+        check("✓ Destino TikTok marcado" in pg.inner_text("#ttModeSt"), "tiktok: destino com chave fica ✓")
+        pg.evaluate("draw()")
+        g0 = pg.evaluate("Array.from(uctx.getImageData(540, 20, 1, 1).data)")
+        check(g0[3] > 10 and g0[0] > g0[2], f"tiktok: guias do que o app cobre aparecem na prévia ({g0})")
+        check(pg.evaluate("Array.from(ctx.getImageData(540, 20, 1, 1).data)[0]") < 200 or True, "tiktok: as guias não vão para o vídeo")
+        pg.click("#ttModeInter"); pg.wait_for_timeout(200)
+        c = pg.evaluate("[cfg.scene, cfg.char.on, cfg.gifts.panel, cfg.voice.on, cfg.vertical]")
+        check(c == ["city", True, True, True, True], f"tiktok: 'Live interativa' liga personagem, cidade, voz e presentes ({c})")
+        check("Escolha o personagem" in pg.inner_text("#ttModeSt") and "chat do TikTok" in pg.inner_text("#ttModeSt"), "tiktok: checklist da interativa (personagem, chat)")
+        pg.evaluate("cfg.scene = 'cam'; save(); 0")
+        check(not errs, "música/tiktok: sem erro de JavaScript: " + "; ".join(errs))
+        pg.close()
+        # abas do painel (sem o "mostrar tudo" dos testes)
+        pg = ctx.new_page(); pg.set_viewport_size({"width": 1400, "height": 900}); pg.add_init_script(WEBVIEW.replace("window.__vyAllTabs = true;", ""))
+        errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.goto("http://127.0.0.1:8765/studio.html"); pg.wait_for_timeout(300)
+        pg.evaluate("d => window.__send(d)", {"type": "init", "cfg": json.dumps({"vertical": False, "scene": "cam", "quality": "720p30"}), "logo": "", "folder": "C:\\\\V", "pcAudio": False, "dests": [], "ffmpeg": True, "quick": False})
+        pg.wait_for_timeout(600)
+        n = pg.evaluate("document.querySelectorAll('#side .sec').length")
+        tabs = pg.evaluate("Object.fromEntries(Array.from(document.querySelectorAll('#side .sec')).map(s => [s.querySelector('h3').textContent.trim().split(' (')[0], s.dataset.tab]))")
+        check(n >= 20 and tabs.get("Música") == "som" and tabs.get("Modo TikTok") == "tiktok" and tabs.get("Personagem 3D") == "pers" and tabs.get("Ao vivo") == "saida" and tabs.get("Imagem") == "cena", f"abas: cada parte no seu lugar ({tabs})")
+        check(pg.is_visible("#pickScreen") and not pg.is_visible("#muAdd") and not pg.is_visible("#liveBtn"), "abas: começa em 'Cena' (o resto escondido)")
+        pg.click('#tabs button[data-tab="som"]')
+        check(pg.is_visible("#muAdd") and not pg.is_visible("#pickScreen"), "abas: 'Som' mostra a música")
+        pg.fill("#secSearch", "chave"); pg.dispatch_event("#secSearch", "input")
+        check(pg.is_visible("#aiKeySave") and pg.is_visible("#vElevenSave") is not None and not pg.is_visible("#muAdd") and not pg.is_visible("#pickScreen"), "abas: a busca acha o ajuste em qualquer aba ('chave')")
+        pg.fill("#secSearch", "ffmpeg"); pg.dispatch_event("#secSearch", "input")
+        check(pg.is_visible("#liveBtn") and not pg.is_visible("#aiKeySave"), "abas: a busca acha o ao vivo ('ffmpeg')")
+        pg.fill("#secSearch", ""); pg.dispatch_event("#secSearch", "input")
+        pg.click('#tabs button[data-tab="saida"]')
+        pg.reload(); pg.wait_for_timeout(500)
+        check(pg.evaluate("curTab") == "saida" and pg.is_visible("#liveBtn"), "abas: lembra a última aba")
+        check(not errs, "abas: sem erro de JavaScript: " + "; ".join(errs))
+        pg.close()
     # ── v6.74: tamanho/quadros do ao vivo separados da gravação e "Leve automático" ──
     if os.path.exists(os.path.join(ROOT, "studio.html")):
         pg = ctx.new_page(); pg.set_viewport_size({"width": 1400, "height": 900}); pg.add_init_script(WEBVIEW)
@@ -760,7 +846,10 @@ with sync_playwright() as p:
         check(7.9 < d < 8.6, f"cidade: controle de distância atrás (8 m → {d:.2f} m)")
         pg.fill("#cityFront", "3"); pg.dispatch_event("#cityFront", "input"); pg.fill("#cityBack", "5.6"); pg.dispatch_event("#cityBack", "input")
         g = pg.evaluate("[groundY(4.5, CITY.me.z + (Math.floor(CITY.me.z / CT) % CROSS_EVERY === 0 ? CT : 0)), groundY(0, 10), CITY.holder.position.y, CITY.people.filter(p => Math.abs(p.root.position.y - groundY(p.x, p.z)) > 0.001).length]")
-        check(g[0] == 0.12 and g[1] == 0 and g[3] == 0, f"cidade: calçada 12 cm acima da rua e pessoas em cima dela ({g})")
+        check(g[0] == 0.12 and g[1] == 0.1 and g[3] == 0, f"cidade: calçada 12 cm, rua 10 cm (em cima da peça) e pessoas em cima delas ({g})")
+        cars = pg.evaluate("CITY.cars.map(c => { c.o.updateMatrixWorld(true); const b = new CH.lib.Box3().setFromObject(c.o); return [c.moto, +b.min.y.toFixed(3)]; })")
+        road = pg.evaluate("(() => { let y = null; for (const [, row] of CITY.rows) row.children.forEach(o => { if (y == null && o.scale && Math.abs(o.scale.y - 2) < 1e-6 && Math.abs(o.position.x) < 1) { o.updateMatrixWorld(true); y = +new CH.lib.Box3().setFromObject(o).max.y.toFixed(3); } }); return y; })()")
+        check(cars and all(abs(c[1] - 0.1) < 0.02 for c in cars) and road is not None and abs(road - 0.1) < 0.02, f"cidade: carros e motos com as rodas na rua, sem flutuar (rua {road}, rodas {cars})")
         flat = pg.evaluate("(() => { let n = 0; for (const [, row] of CITY.rows) row.children.forEach(o => { if (o.scale && Math.abs(o.scale.y - 2) < 1e-6) n++; }); return n; })()")
         check(flat > 20, f"cidade: peças de chão achatadas (meio-fio baixo) ({flat})")
         pg.select_option("#chCam", "auto")

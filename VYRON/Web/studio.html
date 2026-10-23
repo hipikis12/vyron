@@ -34,6 +34,16 @@ html,body{margin:0;height:100%;background:var(--rail);color:var(--text);overflow
 .seg button:hover{background:var(--hover);color:var(--text)}
 .seg button.on{background:var(--accent);color:#fff}
 #side{width:340px;flex:none;background:var(--panel);overflow:auto;padding:14px 16px 20px}
+#tabs{position:sticky;top:-14px;z-index:5;background:var(--panel);margin:-14px -16px 12px;padding:10px 12px 8px;border-bottom:1px solid var(--rail)}
+#tabs .tb{display:flex;flex-wrap:wrap;gap:4px}
+#tabs .tb button{flex:1 1 30%;border:0;background:var(--rail);color:var(--muted);border-radius:6px;padding:6px 4px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+#tabs .tb button:hover{color:var(--text)} #tabs .tb button.on{background:var(--accent);color:#fff}
+#tabs input{margin-top:6px;font-size:12px;padding:6px 9px}
+.sec[hidden]{display:none!important}
+.sec > h3:first-child{margin-top:4px}
+.tt-mode .sub{display:block;font-weight:400;font-size:11px;opacity:.75;margin-top:2px}
+.tt-check{font-size:12px;line-height:1.55;margin-top:8px}
+.tt-check .ok{color:var(--green)} .tt-check .no{color:#f0b232}
 h3{margin:16px 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
 h3:first-child{margin-top:0}
 label.l{display:block;font-size:12px;color:var(--muted);margin:8px 0 4px}
@@ -146,6 +156,8 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <h3>Imagem</h3>
     <button class="btn wide" id="pickScreen">🖥️ Escolher tela ou janela</button>
     <div class="src" id="screenLabel">Nenhuma tela escolhida</div>
+    <label class="l">Encaixe da tela</label>
+    <select id="scrFit"><option value="fit">Inteira (com faixas)</option><option value="blur">Inteira, com fundo desfocado</option><option value="fill">Preencher (corta as laterais)</option></select>
     <label class="l">Zoom que segue o mouse <span style="color:var(--muted)">(Ctrl+Shift+Z)</span></label>
     <select id="zoomSel"><option value="0">Desligado</option><option value="1.5">1,5×</option><option value="2">2×</option><option value="3">3×</option></select>
 
@@ -248,6 +260,13 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <div class="row" style="margin-top:6px"><input type="text" id="aiTestQ" maxlength="200" placeholder="Qual o melhor lugar para comer em Ariquemes?" style="flex:1;width:auto"><button class="btn sm" id="aiTest">Perguntar</button></div>
     <div class="src wrap" id="aiMsg"></div>
     <div class="src wrap">A voz lê "Fulano perguntou: … " e a resposta, com a boca mexendo. A mesma pessoa só pergunta de novo depois de 45 s. A pergunta passa pelo filtro de palavrões antes de ir para a IA, e a resposta também. Lembre de marcar a live como conteúdo feito com IA no TikTok.</div>
+
+    <h3>Modo TikTok</h3>
+    <div class="src wrap">Deixa a tela do jeito que o TikTok LIVE pede: em pé 1080×1920, 30 quadros, 4,5 Mbps, quadro-chave a cada 2 s e som AAC. Escolha o tipo de live:</div>
+    <button class="btn wide tt-mode" id="ttModeScreen" style="margin-top:8px;text-align:left">🎮 <b>Live da tela</b> <span class="sub">jogo ou PC, com a câmera em cima e o fundo desfocado</span></button>
+    <button class="btn wide tt-mode" id="ttModeInter" style="margin-top:6px;text-align:left">🧍 <b>Live interativa</b> <span class="sub">personagem, cidade, chat, voz, IA e presentes</span></button>
+    <div id="ttModeSt" class="tt-check"></div>
+    <label class="chk"><input type="checkbox" id="ttGuides"> Mostrar na prévia onde o app do TikTok cobre o vídeo</label>
 
     <h3>Chat do TikTok</h3>
     <label class="l">Seu @ no TikTok</label>
@@ -371,6 +390,18 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <select id="pcProg" style="margin-top:6px;display:none"></select>
     <input type="range" id="pcGain" min="0" max="200" value="100" title="Volume do som do PC">
     <div class="meter"><i id="pcMeter"></i></div>
+
+    <h3>Música</h3>
+    <div class="row"><button class="btn" id="muAdd" style="flex:1">🎵 Adicionar músicas do PC…</button><button class="btn sm" id="muClear" title="Tirar todas">✕</button></div>
+    <div id="muNow" class="src wrap">Nenhuma música.</div>
+    <div class="row" style="margin-top:6px"><button class="btn sm" id="muPrev" title="Anterior">⏮</button><button class="btn sm pri" id="muPlay" style="flex:1">▶ Tocar</button><button class="btn sm" id="muNext" title="Próxima">⏭</button></div>
+    <label class="l">Volume da música</label><input type="range" id="muVol" min="0" max="100" value="35">
+    <label class="chk"><input type="checkbox" id="muDuck"> Baixar a música quando o personagem/voz fala</label>
+    <select id="muDuckTo"><option value="10">Fica bem baixinha (10%)</option><option value="20">Fica baixa (20%)</option><option value="35">Baixa um pouco (35%)</option><option value="50">Baixa pouco (50%)</option></select>
+    <label class="chk"><input type="checkbox" id="muShuffle"> Ordem aleatória</label>
+    <label class="chk"><input type="checkbox" id="muMon"> Ouvir a música aqui no PC</label>
+    <div id="muList" style="max-height:180px;overflow:auto"></div>
+    <div class="src wrap">A música entra na gravação e no ao vivo. Use músicas livres de direitos (ex.: Biblioteca de áudio do YouTube, Pixabay Music): música com direitos autorais pode silenciar ou derrubar a live.</div>
 
     <h3>Texto na tela</h3>
     <input type="text" id="textIn" maxlength="80" placeholder="Ex.: Aula 3 — Funções em C#">
@@ -499,7 +530,7 @@ function applyCfgUi() {
   $("phoneQ").value = cfg.phoneQ === "1080" ? "1080" : "720";
   $("camBg").value = cfg.camBg || "none"; $("logoSize").value = cfg.logoSize; $("logoAlpha").value = cfg.logoAlpha; $("splitAudio").checked = !!cfg.splitAudio;
   document.querySelectorAll("#logoCorner button").forEach(b => b.classList.toggle("on", b.dataset.c === cfg.logoCorner));
-  ui61(); ui62(); ui63(); ui64(); gfUi(); if (typeof ui74 === "function" && $("liveRes")) ui74();
+  ui61(); ui62(); ui63(); ui64(); gfUi(); if (typeof ui74 === "function" && $("liveRes")) ui74(); if (typeof ui75 === "function" && $("muVol")) ui75();
 }
 
 // ── quadros: tela e câmera ─────────────────────────────────
@@ -571,8 +602,31 @@ function drawScreen(scr, W, H) {
     sx = Math.max(0, Math.min(scr.w - sw, st.zc.x * scr.w - sw / 2));
     sy = Math.max(0, Math.min(scr.h - sh, st.zc.y * scr.h - sh / 2));
   }
+  // v6.75: encaixe — inteira, inteira com o fundo desfocado (bom em pé, para o TikTok) ou preenchendo (corta)
+  const fit = cfg.scrFit || "fit";
+  if (fit === "fill") {
+    const k = Math.max(W / sw, H / sh), cw = W / k, ch = H / k;
+    const cx = Math.max(sx, Math.min(sx + sw - cw, sx + sw / 2 - cw / 2)), cy = Math.max(sy, Math.min(sy + sh - ch, sy + sh / 2 - ch / 2));
+    ctx.drawImage(scr.src, cx, cy, cw, ch, 0, 0, W, H);
+    return;
+  }
   const k = Math.min(W / sw, H / sh), w = sw * k, h = sh * k;
+  if (fit === "blur" && (W - w > 4 || H - h > 4)) drawBlurBack(scr.src, sx, sy, sw, sh, W, H);
   ctx.drawImage(scr.src, sx, sy, sw, sh, (W - w) / 2, (H - h) / 2, w, h);
+}
+/** Fundo desfocado barato: a imagem bem pequena, esticada (o navegador suaviza) e escurecida. */
+let _blurCv = null;
+function drawBlurBack(src, sx, sy, sw, sh, W, H) {
+  _blurCv = _blurCv || document.createElement("canvas");
+  const bw = Math.max(8, Math.round(W / 24)), bh = Math.max(8, Math.round(H / 24));
+  if (_blurCv.width !== bw || _blurCv.height !== bh) { _blurCv.width = bw; _blurCv.height = bh; }
+  const b = _blurCv.getContext("2d"), k = Math.max(bw / sw, bh / sh), cw = bw / k, ch = bh / k;
+  b.imageSmoothingQuality = "high";
+  b.drawImage(src, sx + (sw - cw) / 2, sy + (sh - ch) / 2, cw, ch, 0, 0, bw, bh);
+  ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(_blurCv, 0, 0, W, H);
+  ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillRect(0, 0, W, H);
+  ctx.restore();
 }
 function drawParts(W, H) {
   const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, "#0c0d11"); g.addColorStop(1, "#1b1c24");
@@ -654,6 +708,7 @@ function drawUi() {
   const W = ui.width, H = ui.height;
   uctx.clearRect(0, 0, W, H);
   if (document.body.classList.contains("present")) return;
+  drawTtGuides(W, H);   // v6.75: o que o app do TikTok cobre (só na prévia)
   const show = st.drag ? st.drag.it : st.hoverIt;
   const marks = [];
   if (cfg.scene === "parts" && st.sel && cfg.layers.includes(st.sel)) marks.push({ kind: "layer", L: st.sel, dim: true });
@@ -1695,6 +1750,201 @@ function liveRestartNow() {
 $("liveRes").onchange = e => { cfg.liveRes = e.target.value; save(); liveNowUi(); };
 $("liveFps").onchange = e => { cfg.liveFps = e.target.value; save(); liveNowUi(); };
 $("liveAuto").onchange = e => { cfg.liveAuto = e.target.checked; save(); };
+// ── v6.75: música de fundo (abaixa quando a voz fala), modo TikTok, guias do app do TikTok e abas do painel ──
+const MU = { files: [], names: [], missing: [], i: -1, order: [], el: new Audio(), src: null, gain: null, mon: null, url: "", holdUntil: 0, errs: 0, playing: false };
+MU.el.preload = "auto";
+function fix75() {
+  const m = cfg.music && typeof cfg.music === "object" ? cfg.music : {};
+  cfg.music = { vol: clampN(m.vol, 0, 100, 35), duck: m.duck !== false, duckTo: [10, 20, 35, 50].includes(+m.duckTo) ? +m.duckTo : 20, shuffle: !!m.shuffle, monitor: m.monitor !== false };
+  cfg.scrFit = ["fit", "blur", "fill"].includes(cfg.scrFit) ? cfg.scrFit : "fit";
+  cfg.ttGuides = !!cfg.ttGuides;
+}
+fix75();
+function ui75() {
+  $("muVol").value = cfg.music.vol; $("muDuck").checked = cfg.music.duck; $("muDuckTo").value = String(cfg.music.duckTo);
+  $("muShuffle").checked = cfg.music.shuffle; $("muMon").checked = cfg.music.monitor; $("muDuckTo").disabled = !cfg.music.duck;
+  $("scrFit").value = cfg.scrFit; $("ttGuides").checked = cfg.ttGuides;
+  muUi(); ttModeCheck();
+}
+async function muNodes() {
+  await nodes61();
+  if (MU.src) return;
+  MU.src = ac.createMediaElementSource(MU.el); MU.gain = ac.createGain(); MU.gain.gain.value = 0;
+  MU.src.connect(MU.gain); MU.gain.connect(dest); MU.gain.connect(pcDest);   // entra na gravação e no ao vivo
+  MU.mon = ac.createGain(); MU.gain.connect(MU.mon); MU.mon.connect(ac.destination);   // e (se quiser) nos seus fones
+  muGains(true);
+}
+function muSpeaking() { if (voice.src) MU.holdUntil = performance.now() + 700; return !!voice.src || performance.now() < MU.holdUntil; }
+function muGains(now) {
+  if (!MU.gain) return;
+  const t = ac.currentTime, talk = cfg.music.duck && muSpeaking();
+  const target = cfg.music.vol / 100 * (talk ? cfg.music.duckTo / 100 : 1);
+  if (now) MU.gain.gain.setValueAtTime(target, t);
+  else MU.gain.gain.setTargetAtTime(target, t, talk ? 0.08 : 0.4);   // desce rápido, volta devagar
+  MU.mon.gain.setTargetAtTime(cfg.music.monitor ? 1 : 0, t, 0.05);
+  MU.duckNow = talk;
+}
+setInterval(() => muGains(false), 60);
+function muOrder() {
+  const n = MU.files.length; MU.order = Array.from({ length: n }, (_, i) => i);
+  if (cfg.music.shuffle) for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [MU.order[i], MU.order[j]] = [MU.order[j], MU.order[i]]; }
+}
+async function muPlayAt(pos) {
+  if (!MU.files.length) { muUi(); return; }
+  if (MU.order.length !== MU.files.length) muOrder();
+  pos = ((pos % MU.order.length) + MU.order.length) % MU.order.length;
+  MU.i = pos;
+  const f = MU.files[MU.order[pos]];
+  await muNodes();
+  if (MU.url) { try { URL.revokeObjectURL(MU.url); } catch (e) {} }
+  MU.url = URL.createObjectURL(f); MU.el.src = MU.url;
+  try { await MU.el.play(); MU.playing = true; MU.errs = 0; } catch (e) { MU.playing = false; muSkip(); }
+  muUi();
+}
+function muSkip() {   // não tocou (arquivo estragado/formato): vai para a próxima, sem ficar em volta
+  if (++MU.errs >= Math.min(5, MU.files.length)) { MU.playing = false; MU.errs = 0; toast("As músicas não tocaram (formato?). Tente MP3 ou M4A."); muUi(); return; }
+  setTimeout(() => muPlayAt(MU.i + 1), 200);
+}
+MU.el.onended = () => { if (MU.playing) muPlayAt(MU.i + 1); };
+MU.el.onerror = () => { if (MU.playing) muSkip(); };
+function muToggle() {
+  if (!MU.files.length) { toast("Adicione músicas primeiro."); return; }
+  if (MU.playing) { MU.el.pause(); MU.playing = false; muUi(); return; }
+  if (MU.i < 0 || !MU.el.src) { muOrder(); muPlayAt(0); return; }
+  muNodes().then(() => MU.el.play()).then(() => { MU.playing = true; muUi(); }).catch(() => muSkip());
+}
+function muName(i) { return String(MU.names[i] || "").replace(/\.[a-z0-9]{2,5}$/i, ""); }
+function muUi() {
+  const cur = MU.i >= 0 && MU.order.length ? MU.order[MU.i] : -1;
+  $("muNow").textContent = !MU.files.length ? "Nenhuma música. Adicione MP3, M4A, OGG, WAV ou FLAC." : (MU.playing ? "♪ Tocando: " : "Pausada: ") + (cur >= 0 ? muName(cur) : muName(0)) + (MU.duckNow ? " (baixinha: a voz está falando)" : "");
+  $("muPlay").textContent = MU.playing ? "⏸ Pausar" : "▶ Tocar";
+  $("muList").innerHTML = MU.files.map((f, i) => '<div class="part' + (i === cur ? " on" : "") + '" data-i="' + i + '"><span class="nm">' + escP(muName(i)) + '</span><button data-a="play" title="Tocar esta">▶</button><button data-a="del" title="Tirar">✕</button></div>').join("") +
+    (MU.missing.length ? '<div class="src wrap">Não estão mais no PC: ' + escP(MU.missing.slice(0, 10).join(", ")) + (MU.missing.length > 10 ? "…" : "") + "</div>" : "");
+}
+async function onMusic(m, e) {
+  const objs = (e && e.additionalObjects) || [], files = [];
+  for (const h of objs) { try { if (h && typeof h.getFile === "function") files.push(await h.getFile()); } catch (err) {} }
+  const curName = MU.i >= 0 && MU.order.length ? MU.names[MU.order[MU.i]] : null;
+  MU.files = files; MU.names = (Array.isArray(m.names) ? m.names : []).slice(0, files.length).map(x => String(x).slice(0, 120)); MU.missing = Array.isArray(m.missing) ? m.missing.map(String) : [];
+  muOrder();
+  const keep = curName ? MU.order.findIndex(i => MU.names[i] === curName) : -1;
+  if (keep >= 0) MU.i = keep;
+  else { MU.i = -1; if (MU.playing) { MU.el.pause(); MU.playing = false; } }
+  if (m.added && files.length) toast(files.length + " música(s) na lista.");
+  muUi();
+}
+$("muAdd").onclick = () => post({ type: "musicAdd" });
+$("muClear").onclick = () => { if (!MU.files.length) return; MU.el.pause(); MU.playing = false; post({ type: "musicRemove", name: "*" }); };
+$("muPlay").onclick = muToggle;
+$("muNext").onclick = () => MU.files.length && muPlayAt(MU.i + 1);
+$("muPrev").onclick = () => MU.files.length && muPlayAt(MU.i - 1);
+$("muVol").oninput = e => { cfg.music.vol = clampN(+e.target.value, 0, 100, 35); save(); };
+$("muDuck").onchange = e => { cfg.music.duck = e.target.checked; $("muDuckTo").disabled = !cfg.music.duck; save(); };
+$("muDuckTo").onchange = e => { cfg.music.duckTo = +e.target.value; save(); };
+$("muShuffle").onchange = e => { cfg.music.shuffle = e.target.checked; save(); const cur = MU.i >= 0 ? MU.order[MU.i] : -1; muOrder(); if (cur >= 0) { const k = MU.order.indexOf(cur); MU.order.splice(k, 1); MU.order.unshift(cur); MU.i = 0; } };
+$("muMon").onchange = e => { cfg.music.monitor = e.target.checked; save(); };
+$("muList").addEventListener("click", e => {
+  const row = e.target.closest(".part"); if (!row) return; const i = +row.dataset.i, a = e.target.dataset && e.target.dataset.a;
+  if (a === "del") { if (MU.i >= 0 && MU.order[MU.i] === i) { MU.el.pause(); MU.playing = false; } post({ type: "musicRemove", name: MU.names[i] }); }
+  else if (a === "play" || !a) { if (MU.order.length !== MU.files.length) muOrder(); muPlayAt(MU.order.indexOf(i)); }
+});
+$("scrFit").onchange = e => { cfg.scrFit = e.target.value; save(); };
+$("ttGuides").onchange = e => { cfg.ttGuides = e.target.checked; save(); };
+
+// Modo TikTok: dois jeitos prontos de live, cada um com o que o TikTok pede (e o que falta, com o atalho para resolver)
+function ttModeApply(kind) {
+  if (busy61()) { toast("Pare a gravação e o ao vivo para trocar o modo."); return; }
+  cfg.vertical = true; cfg.quality = "1080p30"; cfg.ttGuides = true;
+  cfg.liveKbps = 4500; $("liveQ").value = "4500"; cfg.liveRes = "same"; cfg.liveFps = "30"; cfg.liveAuto = true;
+  if (kind === "screen") {
+    cfg.scene = "both"; cfg.scrFit = "blur"; cfg.shape = cfg.shape || "circle";
+    cfg.cam = { x: 0.32, y: 0.035, w: 0.36 };   // câmera em cima, no meio (fora do que o TikTok cobre)
+    cfg.char.on = false; cfg.ai.on = false; cfg.gifts.panel = false; cfg.tt.showChat = false;
+  } else {
+    cfg.scene = bgReady() ? "video" : "city";
+    cfg.char.on = true; cfg.gifts.panel = true; cfg.tt.showChat = false; cfg.tt.showGifts = true;
+    if (!cfg.voice.on) { cfg.voice.on = true; nodes61(); }
+  }
+  cfg.ttMode = kind;
+  save(); setupOutput(); applyCfgUi(); updateLiveUp();
+  toast(kind === "screen" ? "Pronto: live da tela no formato do TikTok. Veja abaixo o que falta." : "Pronto: live interativa no formato do TikTok. Veja abaixo o que falta.", 6000);
+}
+function ttModeCheck() {
+  const box = $("ttModeSt"); if (!box) return;
+  const kind = cfg.ttMode; if (!kind) { box.innerHTML = ""; return; }
+  const tk = dests.find(d => d.id === "tiktok"), items = [];
+  const it = (ok, txt, tab) => items.push('<div class="' + (ok ? "ok" : "no") + '"' + (tab && !ok ? ' data-tab="' + tab + '" style="cursor:pointer;text-decoration:underline dotted"' : "") + ">" + (ok ? "✓ " : "• ") + txt + "</div>");
+  it(cfg.vertical && (Q[cfg.quality] || {}).fps === 30, "Em pé 1080×1920, 30 quadros");
+  if (kind === "screen") {
+    it(!!img("screen"), img("screen") ? "Tela do jogo/PC escolhida" : "Escolha a tela ou a janela do jogo (Cena › Imagem)", "cena");
+    it(!!img("cam"), img("cam") ? "Câmera ligada" : "Câmera desligada (opcional: Cena › Câmera)", "cena");
+  } else {
+    it(!!CH.vrm, CH.vrm ? "Personagem escolhido" : "Escolha o personagem (Personagem › Personagem 3D)", "pers");
+    it(!!tt.on, tt.on ? "Lendo o chat do TikTok" : "Conecte o chat do TikTok (TikTok › Chat do TikTok)", "tiktok");
+    it(!!(cfg.ai.on && ai.hasKey), cfg.ai.on && ai.hasKey ? "IA respondendo perguntas" : "IA desligada (opcional: Personagem › IA)", "pers");
+  }
+  it(!!(tk && tk.hasKey && tk.enabled), tk && tk.hasKey ? (tk.enabled ? "Destino TikTok marcado" : "Marque o destino TikTok (Gravar e ao vivo › Ao vivo)") : "Coloque a URL e a chave do TikTok LIVE (Gravar e ao vivo › Ao vivo)", "saida");
+  box.innerHTML = '<div style="color:var(--muted);margin-bottom:2px">' + (kind === "screen" ? "Live da tela" : "Live interativa") + " — checklist:</div>" + items.join("");
+}
+$("ttModeScreen").onclick = () => ttModeApply("screen");
+$("ttModeInter").onclick = () => ttModeApply("inter");
+$("ttModeSt").addEventListener("click", e => { const t = e.target.closest("[data-tab]"); if (t) showTab(t.dataset.tab); });
+setInterval(ttModeCheck, 2000);
+/** As partes da tela que o app do TikTok cobre (aproximado): só na prévia, nunca no vídeo. */
+function drawTtGuides(W, H) {
+  if (!cfg.ttGuides || !cfg.vertical) return;
+  const f = Math.round(W * 0.026), zones = [
+    { x: 0, y: 0, w: W, h: H * 0.09, t: "nome, seguidores e espectadores" },
+    { x: 0, y: H * 0.7, w: W * 0.8, h: H * 0.3, t: "comentários e presentes" },
+    { x: W * 0.84, y: H * 0.5, w: W * 0.16, h: H * 0.42, t: "botões" },
+  ];
+  uctx.save(); uctx.setLineDash([10, 8]); uctx.lineWidth = 2;
+  for (const z of zones) {
+    uctx.fillStyle = "rgba(255,70,80,.16)"; uctx.fillRect(z.x, z.y, z.w, z.h);
+    uctx.strokeStyle = "rgba(255,110,120,.85)"; uctx.strokeRect(z.x + 1, z.y + 1, z.w - 2, z.h - 2);
+    uctx.font = `600 ${f}px "Segoe UI", sans-serif`; uctx.fillStyle = "rgba(255,255,255,.9)"; uctx.textBaseline = "top"; uctx.textAlign = "left";
+    uctx.shadowColor = "rgba(0,0,0,.8)"; uctx.shadowBlur = 4;
+    if (z.w > W * 0.3) uctx.fillText("TikTok: " + z.t, z.x + f * 0.6, z.y + f * 0.5);
+    else { uctx.save(); uctx.translate(z.x + f * 0.4, z.y + z.h - f * 0.5); uctx.rotate(-Math.PI / 2); uctx.fillText("TikTok: " + z.t, 0, 0); uctx.restore(); }
+    uctx.shadowBlur = 0;
+  }
+  uctx.restore();
+}
+
+// Abas do painel: cada função no seu lugar (e uma busca que acha qualquer ajuste)
+const TABS = [["cena", "🎬 Cena"], ["tiktok", "📱 TikTok"], ["pers", "🧍 Personagem"], ["som", "🎵 Som"], ["saida", "🔴 Gravar e ao vivo"]];
+const TAB_OF = [[/^(Imagem|Formato|Vídeo de fundo|Cidade 3D|Pedaços da tela|Câmera|Logo|Texto na tela|Caneta na tela|Cronômetro na tela)/, "cena"],
+  [/^(Modo TikTok|Chat do TikTok|Voz que lê o chat)/, "tiktok"], [/^(Personagem 3D|IA que responde)/, "pers"], [/^(Áudio|Música)/, "som"],
+  [/^(Contagem e marcadores|Gravação|Transmitir na sala|Ao vivo)/, "saida"]];
+let curTab = "cena";
+(function buildTabs() {
+  const side = $("side"); let cur = null;
+  for (const el of Array.from(side.children)) {
+    if (el.id === "quick") continue;
+    if (el.tagName === "H3") {
+      cur = document.createElement("section"); cur.className = "sec";
+      const t = el.textContent.trim(); cur.dataset.tab = (TAB_OF.find(x => x[0].test(t)) || [0, "cena"])[1];
+      side.insertBefore(cur, el);
+    }
+    if (cur) cur.appendChild(el);
+  }
+  const bar = document.createElement("div"); bar.id = "tabs";
+  bar.innerHTML = '<div class="tb">' + TABS.map(([k, n]) => '<button type="button" data-tab="' + k + '">' + n + "</button>").join("") + "</div>" +
+    '<input type="text" id="secSearch" placeholder="🔎 Procurar um ajuste (ex.: música, chave, voz)" autocomplete="off">';
+  const q = $("quick"); side.insertBefore(bar, q ? q.nextSibling : side.firstChild);
+  bar.querySelector(".tb").addEventListener("click", e => { const b = e.target.closest("button[data-tab]"); if (b) { $("secSearch").value = ""; showTab(b.dataset.tab); } });
+  $("secSearch").addEventListener("input", () => showTab(curTab));
+  let saved = "cena"; try { saved = localStorage.getItem("vyron.studioTab") || "cena"; } catch (e) {}
+  showTab(TABS.some(x => x[0] === saved) ? saved : "cena");
+})();
+function showTab(k) {
+  curTab = k;
+  try { localStorage.setItem("vyron.studioTab", k); } catch (e) {}
+  const q = fold($("secSearch").value || "").trim(), all = !!window.__vyAllTabs;
+  for (const s of document.querySelectorAll("#side .sec")) s.hidden = !all && (q ? !fold(s.textContent).includes(q) : s.dataset.tab !== k);
+  for (const b of document.querySelectorAll("#tabs .tb button")) b.classList.toggle("on", !q && b.dataset.tab === k);
+  if (!q) $("side").scrollTop = 0;
+}
 function onLiveMessage(m) {
   switch (m.type) {
     case "dests": dests = m.items || []; renderDests(); return true;
@@ -3107,8 +3357,9 @@ function tinted(obj, color) {   // mesma peça com outra cor de fachada (materia
 }
 const FLAT = new Set(["road-straight", "road-intersection", "pavement", "grass"]);   // v6.69: chão achatado
 const SIDE_H = 0.12;   // altura da calçada (meio-fio de 12 cm; as peças vinham com 36 cm e os pés afundavam)
+const ROAD_Y = 0.1;    // v6.75: a rua achatada fica 10 cm acima do zero (peça de 5 cm × 2): rodas e pés em cima dela
 /** Altura do chão num ponto: calçada (3 a 6 m do meio da rua) ou rua/esquina. */
-function groundY(x, z) { const ax = Math.abs(x); return ax >= 3 && ax <= 6.2 && Math.floor(z / CT) % CROSS_EVERY !== 0 ? SIDE_H : 0; }
+function groundY(x, z) { const ax = Math.abs(x); return ax >= 3 && ax <= 6.2 && Math.floor(z / CT) % CROSS_EVERY !== 0 ? SIDE_H : ROAD_Y; }
 function place(name, x, z, ry, sx, sz, color) {
   const o = CITY.M[name].clone();
   o.position.set(x, 0, z); o.rotation.y = ry || 0; o.scale.set(CT * (sx || 1), FLAT.has(name) ? 2 : CT, CT * (sz || 1));
@@ -3438,7 +3689,7 @@ function cityStep(dt) {
     c.v += (target - c.v) * Math.min(1, dt * (target < c.v ? 4 : 1.2));
     c.z += c.v * c.dir * dt;
     const zig = c.moto ? Math.sin(CITY.t * 0.9 + (c.seed || 0)) * 0.55 * Math.min(1, c.v / 6) : 0;   // moto costurando um pouco
-    c.o.position.set(c.x + zig, c.mine ? 0 : 0.32 * (c.moto ? 1.25 : 1.6), c.z);
+    c.o.position.set(c.x + zig, ROAD_Y, c.z);   // v6.75: as rodas das peças ficam no zero do modelo (antes flutuavam)
     if (c.z < me.z - 45 || c.z > me.z + 110) spawnCar(c, true);
   }
   cityFx(dt);
@@ -3699,7 +3950,7 @@ function crossTraffic(dt) {
     const o = k === "mine" ? CITY.my.veh[Math.floor(Math.random() * CITY.my.veh.length)].clone() : CITY.M[k].clone();
     if (k !== "mine") o.scale.setScalar(k.includes("moto") ? 1.25 : 1.6);
     o.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
-    o.position.set(-dir * 45, k === "mine" ? 0 : 0.32 * (k.includes("moto") ? 1.25 : 1.6), zc + dir * 1.5);
+    o.position.set(-dir * 45, ROAD_Y, zc + dir * 1.5);
     CITY.scene.add(o); CITY.xcars.push({ o, dir, v: 9 });
   }
   for (const x of CITY.xcars) x.o.position.x += x.dir * x.v * dt;
@@ -3818,6 +4069,7 @@ chrome.webview.addEventListener("message", async e => {
   if (await on65(m, e)) return;
   if (await on67(m, e)) return;
   if (m.type === "giftIcon") { await gfIconData(m); return; }   // v6.71
+  if (m.type === "music") { await onMusic(m, e); return; }   // v6.75
   if (onLiveMessage(m)) return;
   if (onPhoneMessage(m)) return;
   if (onInkMessage(m)) return;
@@ -3836,7 +4088,7 @@ chrome.webview.addEventListener("message", async e => {
       if (!cfg.clock || typeof cfg.clock !== "object") cfg.clock = { mode: "off", min: 5, label: "Começa em", corner: "tr" };
       if (cfg.shareMode !== "window") cfg.shareMode = "video";
       if (!["both", "screen", "cam", "parts", "video", "city"].includes(cfg.scene)) cfg.scene = "both";
-      fix61(); fix62(); fix63(); fix64(); fix71(); fix74();
+      fix61(); fix62(); fix63(); fix64(); fix71(); fix74(); fix75();
       ai.hasKey = !!m.aiKey; ai.today = +m.aiToday || 0;
       applyCfgUi(); setupOutput(); renderParts(); renderCaps(); inkCfg();
       try { const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); s.getTracks().forEach(t => t.stop()); } catch (err) {}

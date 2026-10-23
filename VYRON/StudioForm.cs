@@ -259,6 +259,7 @@ internal sealed class StudioForm : Form
                     SendBgVideo();   // v6.61
                     SendFile("charModel", "charNoHandle", StudioSettings.CharModel, false);   // v6.62
                     SendCharAnims();   // v6.65
+                    SendMusic();   // v6.75
                     if (StudioSettings.CityFolder.Length > 0) SendCityPieces();   // v6.67
                     break;
                 case "bgPick": PickBgVideo(); break;
@@ -294,6 +295,14 @@ internal sealed class StudioForm : Form
                         break;
                     }
                 case "animAdd": AddCharAnims(); break;   // v6.65: movimentos .vrma
+                case "musicAdd": AddMusic(); break;   // v6.75: músicas do PC
+                case "musicRemove":
+                    {
+                        var name = (string?)d!["name"] ?? "";
+                        StudioSettings.Music = name == "*" ? new List<string>() : StudioSettings.Music.Where(x => !string.Equals(Path.GetFileName(x), name, StringComparison.OrdinalIgnoreCase)).ToList();
+                        SendMusic();
+                        break;
+                    }
                 case "cityFolder":   // v6.67: Minhas peças (modelos .glb para a cidade)
                     {
                         using var dlg = new FolderBrowserDialog { Description = "Pasta com os seus modelos .glb para a cidade (prédios, veículos, enfeites)", UseDescriptionForTitle = true, ShowNewFolderButton = false };
@@ -530,6 +539,36 @@ internal sealed class StudioForm : Form
         }
         try { core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "charAnims", names, missing }), handles); }
         catch (Exception ex) { ErrorReporter.Crumb("estudio", "movimentos: " + ex.Message); }
+    }
+
+    // ── v6.75: música de fundo (arquivos do PC, entregues só para leitura; a lista fica salva) ──
+    const int MaxMusic = 200;
+    void AddMusic()
+    {
+        using var dlg = new OpenFileDialog { Title = "Escolha as músicas", Filter = "Músicas (*.mp3;*.m4a;*.aac;*.ogg;*.opus;*.wav;*.flac;*.webm)|*.mp3;*.m4a;*.aac;*.ogg;*.opus;*.wav;*.flac;*.webm", CheckFileExists = true, Multiselect = true };
+        try { var cur = StudioSettings.Music.LastOrDefault(); if (cur != null && Directory.Exists(Path.GetDirectoryName(cur))) dlg.InitialDirectory = Path.GetDirectoryName(cur); } catch { }
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        var list = StudioSettings.Music;
+        foreach (var f in dlg.FileNames)
+            if (!list.Any(x => string.Equals(Path.GetFileName(x), Path.GetFileName(f), StringComparison.OrdinalIgnoreCase))) list.Add(f);
+        if (list.Count > MaxMusic) { list = list.Take(MaxMusic).ToList(); Post(new { type = "toast", text = $"No máximo {MaxMusic} músicas." }); }
+        StudioSettings.Music = list;
+        SendMusic(true);
+    }
+
+    void SendMusic(bool added = false)
+    {
+        var core = _web.CoreWebView2;
+        if (core == null || !core.Source.StartsWith($"https://{PageHost}/", StringComparison.OrdinalIgnoreCase)) return;
+        var names = new List<string>(); var missing = new List<string>(); var handles = new List<object>();
+        foreach (var p in StudioSettings.Music)
+        {
+            if (!File.Exists(p)) { missing.Add(Path.GetFileName(p)); continue; }
+            try { handles.Add(core.Environment.CreateWebFileSystemFileHandle(p, CoreWebView2FileSystemHandlePermission.ReadOnly)); names.Add(Path.GetFileName(p)); }
+            catch (Exception ex) { ErrorReporter.Crumb("estudio", "música: " + ex.Message); missing.Add(Path.GetFileName(p)); }
+        }
+        try { core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "music", names, missing, added }), handles); }
+        catch (Exception ex) { ErrorReporter.Crumb("estudio", "músicas: " + ex.Message); }
     }
 
     /// <summary>Entrega um arquivo do PC à página só para leitura (sem copiar).</summary>
@@ -937,6 +976,13 @@ internal static class StudioSettings
     {
         get { try { var p = Path.Combine(Dir, "studio-anims.txt"); return File.Exists(p) ? File.ReadAllLines(p, Encoding.UTF8).Select(x => x.Trim()).Where(x => x.Length is > 0 and < 1000).Take(16).ToList() : new List<string>(); } catch { return new List<string>(); } }
         set { try { Directory.CreateDirectory(Dir); File.WriteAllLines(Path.Combine(Dir, "studio-anims.txt"), (value ?? new List<string>()).Take(16), Encoding.UTF8); } catch { } }
+    }
+
+    /// <summary>v6.75: as músicas de fundo (arquivos no PC), uma por linha.</summary>
+    public static List<string> Music
+    {
+        get { try { var p = Path.Combine(Dir, "studio-music.txt"); return File.Exists(p) ? File.ReadAllLines(p, Encoding.UTF8).Select(x => x.Trim()).Where(x => x.Length is > 0 and < 1000).Take(200).ToList() : new List<string>(); } catch { return new List<string>(); } }
+        set { try { Directory.CreateDirectory(Dir); File.WriteAllLines(Path.Combine(Dir, "studio-music.txt"), (value ?? new List<string>()).Take(200), Encoding.UTF8); } catch { } }
     }
 
     public static string Folder
