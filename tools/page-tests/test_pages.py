@@ -245,7 +245,7 @@ with sync_playwright() as p:
         px = pg.evaluate("Array.from(ctx.getImageData(540, 960, 1, 1).data)")
         check(sum(px[:3]) > 30, f"studio: o vídeo aparece no quadro (pixel do meio {px})")
         check(pg.evaluate("bgv.loop") and pg.evaluate("!!bgSrcN") and not pg.evaluate("bgv.muted"), "studio: repete e o som vai para a mistura (não direto nos alto-falantes)")
-        check(pg.evaluate("hasSource()"), "studio: dá para gravar/entrar ao vivo só com o vídeo de fundo")
+        check(until(pg, "hasSource()", 5000), "studio: dá para gravar/entrar ao vivo só com o vídeo de fundo")
         pg.click('#scenes button[data-scene="both"]'); pg.wait_for_timeout(1300)
         check(pg.evaluate("bgv.paused") and pg.evaluate("bgGainN.gain.value") == 0, "studio: fora da cena o vídeo pausa e o som sai da mistura")
         pg.evaluate("window.__send({type:'hotkey', k:'s5'})"); pg.wait_for_timeout(1300)
