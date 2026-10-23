@@ -806,9 +806,12 @@ with sync_playwright() as p:
         def steps(n): pg.evaluate("n => { for (let i = 0; i < n; i++) cityStep(0.05); }", n)   # a cidade em passos fixos (o Chromium do teste desenha poucos quadros)
         n0 = len(posts(pg, "tts"))
         pg.evaluate("CITY.people.forEach(p => { p.z = CITY.me.z - 60; }); 0")   # ninguém na frente (senão ele anda atrás da pessoa)
-        send({"kind": "chat", "name": "ana", "text": "!corre"}); steps(40)
+        send({"kind": "chat", "name": "ana", "text": "!corre"})
+        ran = pg.evaluate("CITY.me.runUntil - performance.now()")
+        pg.evaluate("CITY.me.runUntil = performance.now() + 60000; 0")   # o CI é lento: os 7 s podem acabar antes dos passos
+        steps(40)
         dg = pg.evaluate("[CITY.me.speed, CITY.me.runUntil - performance.now(), CITY.people.filter(p => { const dz = p.z - CITY.me.z; return dz > 0.2 && dz < 3.2 && Math.abs(p.x - CITY.me.x) < 1.2; }).length]")
-        check(dg[1] > 0 and (dg[0] > 2 or dg[2] > 0), f"cidade: '!corre' faz correr (velocidade, tempo correndo, pessoas na frente: {dg})")   # com alguém na frente sem dar para desviar, ele espera
+        check(ran > 0 and (dg[0] > 2 or dg[2] > 0), f"cidade: '!corre' faz correr (velocidade, tempo correndo, pessoas na frente: {dg})")   # com alguém na frente sem dar para desviar, ele espera
         send({"kind": "chat", "name": "bia", "text": "!para"}); steps(60)
         check(pg.evaluate("CITY.me.speed") < 0.3, "cidade: '!para' faz parar")
         check(len(posts(pg, "tts")) == n0, "cidade: os comandos não são lidos pela voz")
