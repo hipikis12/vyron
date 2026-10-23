@@ -807,7 +807,8 @@ with sync_playwright() as p:
         n0 = len(posts(pg, "tts"))
         pg.evaluate("CITY.people.forEach(p => { p.z = CITY.me.z - 60; }); 0")   # ninguém na frente (senão ele anda atrás da pessoa)
         send({"kind": "chat", "name": "ana", "text": "!corre"}); steps(40)
-        check(pg.evaluate("CITY.me.speed") > 2, "cidade: '!corre' faz correr (" + str(pg.evaluate("[CITY.me.speed, CITY.me.runUntil - performance.now(), CITY.me.stopUntil - performance.now(), CH.talk, (CH.talkEnd || 0) - performance.now(), cfg.city.cmds, cfg.scene, CITY.people.filter(p => { const dz = p.z - CITY.me.z; return dz > 0.2 && dz < 3.2 && Math.abs(p.x - CITY.me.x) < 0.75; }).length]")) + ")")
+        dg = pg.evaluate("[CITY.me.speed, CITY.me.runUntil - performance.now(), CITY.people.filter(p => { const dz = p.z - CITY.me.z; return dz > 0.2 && dz < 3.2 && Math.abs(p.x - CITY.me.x) < 1.2; }).length]")
+        check(dg[1] > 0 and (dg[0] > 2 or dg[2] > 0), f"cidade: '!corre' faz correr (velocidade, tempo correndo, pessoas na frente: {dg})")   # com alguém na frente sem dar para desviar, ele espera
         send({"kind": "chat", "name": "bia", "text": "!para"}); steps(60)
         check(pg.evaluate("CITY.me.speed") < 0.3, "cidade: '!para' faz parar")
         check(len(posts(pg, "tts")) == n0, "cidade: os comandos não são lidos pela voz")
