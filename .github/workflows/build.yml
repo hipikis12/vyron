@@ -207,7 +207,7 @@ jobs:
         run: |
           set -e
           dotnet build VYRON.Server/VYRON.Server.csproj -c Release -nologo -v:minimal -o "$RUNNER_TEMP/srv"
-          W=$(mktemp -d); mkdir -p "$W/Data"; cd "$W"
+          W=$(mktemp -d); mkdir -p "$W/Data"; cp "$RUNNER_TEMP/srv/appsettings.json" "$W/"; cd "$W"
           export ASPNETCORE_URLS=http://127.0.0.1:5199 ASPNETCORE_ENVIRONMENT=Production
           export ConnectionStrings__Default="Data Source=$W/Data/teste.db"
           export Jwt__Key="$(head -c 48 /dev/urandom | base64 -w0)"
