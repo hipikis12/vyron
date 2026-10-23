@@ -441,6 +441,10 @@ body.present #viewWrap:hover #exitPresent{display:block}
       <option value="6000">Alta • 6 Mbps (1080p)</option>
       <option value="9000">Máxima • 9 Mbps (1080p 60)</option>
     </select>
+    <div class="row" style="margin-top:6px"><select id="liveRes" title="Tamanho do vídeo que vai para o ao vivo (a gravação continua no tamanho dela)" style="flex:1"><option value="same">Tamanho: igual à gravação</option><option value="720">Tamanho: 720p (mais leve)</option><option value="540">Tamanho: 540p (bem leve)</option></select>
+      <select id="liveFps" title="Quadros por segundo do ao vivo"><option value="same">Quadros: iguais</option><option value="30">30 quadros</option></select></div>
+    <label class="chk"><input type="checkbox" id="liveAuto"> Leve automático: se o PC ou a internet não derem conta, o ao vivo fica mais leve sozinho (reconecta em poucos segundos)</label>
+    <div class="src" id="liveNow"></div>
     <div class="src" id="liveUp"></div>
     <div id="ffmpegBox">
       Para entrar ao vivo, o VYRON usa o <b>FFmpeg</b> (gratuito, ≈ 130 MB). Ele é baixado uma vez só, para este computador.
@@ -469,6 +473,9 @@ body.present #viewWrap:hover #exitPresent{display:block}
 "use strict";
 const $ = id => document.getElementById(id);
 const post = m => { try { chrome.webview.postMessage(m); } catch (e) {} };
+// v6.74: estado do ao vivo menor / "leve automático" (aqui no começo: o desenho usa desde o primeiro quadro)
+const LV = { level: 0, steps: null, gen: null, restarting: false, lastChange: 0, badNet: 0, badPc: 0, drawN: 0, fps: 0,
+  active: false, cv: null, ctx: null, track: null, writer: null, lastFrame: 0, sessionStart: 0, restartT: 0 };
 const toast = (t, ms) => { const el = $("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = "none", ms || 4000); };
 const Q = { "720p30": { w: 1280, h: 720, fps: 30, kbps: 5000 }, "1080p30": { w: 1920, h: 1080, fps: 30, kbps: 8000 }, "1080p60": { w: 1920, h: 1080, fps: 60, kbps: 12000 } };
 let cfg = { shareMode: "video", inkColor: 0, inkSize: 1, inkKeep: false, countdown: 0, clock: { mode: "off", min: 5, label: "Começa em", corner: "tr" }, layers: [], layout: "side", zoom: 0, zoomLast: 2, camBg: "none", logoCorner: "tr", logoSize: 12, logoAlpha: 85, splitAudio: false, quality: "1080p30", scene: "both", cam: { x: 0.77, y: 0.68, w: 0.2 }, shape: "circle", mirror: true, border: true, camId: "", micId: "", micGain: 100, pcGain: 100, pcMode: "captured", noise: true, text: "", textOn: false, vertical: false, bgFit: "cover", bgSound: true, bgGain: 60 };
@@ -492,7 +499,7 @@ function applyCfgUi() {
   $("phoneQ").value = cfg.phoneQ === "1080" ? "1080" : "720";
   $("camBg").value = cfg.camBg || "none"; $("logoSize").value = cfg.logoSize; $("logoAlpha").value = cfg.logoAlpha; $("splitAudio").checked = !!cfg.splitAudio;
   document.querySelectorAll("#logoCorner button").forEach(b => b.classList.toggle("on", b.dataset.c === cfg.logoCorner));
-  ui61(); ui62(); ui63(); ui64(); gfUi();
+  ui61(); ui62(); ui63(); ui64(); gfUi(); if (typeof ui74 === "function" && $("liveRes")) ui74();
 }
 
 // ── quadros: tela e câmera ─────────────────────────────────
@@ -623,6 +630,7 @@ function draw() {
   if (genWriter && genWriter.desiredSize > 0) {
     try { genWriter.write(new VideoFrame(out, { timestamp: Math.round(performance.now() * 1000) })).catch(() => {}); } catch (e) {}
   }
+  LV.drawN++; if (LV.active) liveFrame();   // v6.74: o ao vivo menor (ou com menos quadros)
   drawUi();
 }
 /** O que dá para arrastar na prévia (o de cima primeiro): a câmera e, na cena "Pedaços", cada pedaço. */
@@ -674,7 +682,7 @@ function setupOutput() {
   const sz = canvasSize();   // v6.61: em pé troca largura e altura
   if (out.width !== sz.w || out.height !== sz.h) { out.width = ui.width = sz.w; out.height = ui.height = sz.h; }
   document.body.classList.toggle("vert", !!cfg.vertical);
-  tick.postMessage(Math.round(1000 / q.fps));
+  tick.postMessage(Math.round(1000 / tickFps()));   // v6.74: no "leve automático" (sem gravar) desenha menos quadros
   if (!genTrack) {
     if ("MediaStreamTrackGenerator" in window) { genTrack = new MediaStreamTrackGenerator({ kind: "video" }); genWriter = genTrack.writable.getWriter(); }
     else genTrack = out.captureStream(q.fps).getVideoTracks()[0];
@@ -1507,7 +1515,7 @@ $("dests").addEventListener("submit", e => {
   post({ type: "destSave", id: d.dataset.id, server: d.querySelector(".dsrv").value.trim(), key, enabled: key.length > 0 || cur.enabled || cur.hasKey });
   d.classList.remove("open");
 });
-$("liveQ").onchange = e => { cfg.liveKbps = +e.target.value; save(); updateLiveUp(); };
+$("liveQ").onchange = e => { cfg.liveKbps = +e.target.value; save(); updateLiveUp(); liveNowUi(); };
 // v6.35: se o FFmpeg não aceitar o H.264 do navegador, as próximas tentativas vão em VP8/VP9 (o FFmpeg converte)
 let liveNoH264 = false, liveRetried = false;
 try { localStorage.removeItem("vyron.liveNoH264"); liveNoH264 = localStorage.getItem("vyron.liveNoH264b") === "1"; } catch (e) {}   // v6.36: a v6.35 marcava por engano
@@ -1524,7 +1532,8 @@ function startLive() {   // v6.32: com a contagem antes
   }
   withCountdown("live", startLiveNow);
 }
-async function startLiveNow() {
+async function startLiveNow(auto) {
+  auto = auto === true;
   if (live || liveWantStart) return;
   if (!dests.some(d => d.enabled)) { toast("Marque pelo menos um destino (e coloque a chave de transmissão)."); return; }
   if (!hasSource()) { toast("Escolha uma tela, uma janela, uma câmera ou um vídeo de fundo antes de entrar ao vivo."); return; }
@@ -1532,16 +1541,20 @@ async function startLiveNow() {
   await ensureAudio(); setupOutput();
   liveWantStart = true;
   $("liveBtn").disabled = true; $("liveStatus").className = ""; $("liveStatus").textContent = "Conectando…";
-  post({ type: "liveStart", h264: /avc1|h264/.test(mime), kbps: +$("liveQ").value, fps: (Q[cfg.quality] || Q["1080p30"]).fps });
+  if (!auto) { LV.steps = liveSteps(); LV.level = 0; LV.sessionStart = 0; LV.lastChange = performance.now(); LV.badNet = LV.badPc = 0; }
+  const cur = liveCur();
+  post({ type: "liveStart", h264: /avc1|h264/.test(mime), kbps: cur.kbps, fps: cur.fps });
 }
 function beginLiveRecorder() {
   liveWantStart = false;
-  const mime = pickLiveMime(), kbps = +$("liveQ").value;
-  const stream = new MediaStream([genTrack, dest.stream.getAudioTracks()[0]]);
+  const mime = pickLiveMime(), cur = liveCur(), kbps = cur.kbps;
+  const stream = new MediaStream([liveTrack(cur), dest.stream.getAudioTracks()[0]]);   // v6.74: no tamanho/quadros do ao vivo
   const opts = { mimeType: mime, videoBitsPerSecond: kbps * 1000, audioBitsPerSecond: 160000, videoKeyFrameIntervalDuration: 2000 };
   let rec;
-  try { rec = new MediaRecorder(stream, opts); } catch (e) { post({ type: "liveStop" }); liveUi(false); toast("Não deu para começar o ao vivo: " + e.message); return; }
-  live = rec; liveStart = performance.now(); liveQ = Promise.resolve();
+  try { rec = new MediaRecorder(stream, opts); } catch (e) { liveTrackStop(); post({ type: "liveStop" }); liveUi(false); toast("Não deu para começar o ao vivo: " + e.message); return; }
+  if (!LV.sessionStart) LV.sessionStart = performance.now();
+  live = rec; liveStart = LV.sessionStart; liveQ = Promise.resolve();
+  liveNowUi(); setupOutput();
   rec.ondataavailable = e => { if (!e.data || !e.data.size) return; const blob = e.data; liveQ = liveQ.then(() => b64(blob)).then(d => post({ type: "liveChunk", d })).catch(() => {}); };
   rec.onstop = () => { liveQ = liveQ.then(() => post({ type: "liveStop" })); };
   rec.start(500);
@@ -1549,12 +1562,15 @@ function beginLiveRecorder() {
   liveUi(true); renderMarks();
   post({ type: "living", on: true });
 }
-function stopLive(silent) {
+function stopLive(silent, auto) {
   liveWantStart = false;
-  if (live) flushMarks("live");   // v6.32
+  if (live && !auto) flushMarks("live");   // v6.32
   const rec = live; live = null; renderMarks();
   if (rec) { try { rec.stop(); } catch (e) { post({ type: "liveStop" }); } }
   else post({ type: "liveStop" });
+  setTimeout(liveTrackStop, 1500);   // depois dos últimos quadros
+  if (auto) return;   // v6.74: reconectando mais leve (o resto continua como está)
+  LV.restarting = false; LV.level = 0; LV.steps = null; LV.sessionStart = 0; liveNowUi(); setupOutput();
   liveUi(false);
   post({ type: "living", on: false });
   if (!silent) $("liveStatus").textContent = "Ao vivo encerrado.";
@@ -1564,7 +1580,7 @@ function liveUi(on) {
   $("liveBtn").textContent = on ? "■ Encerrar o ao vivo" : "● Entrar ao vivo";
   $("liveBtn").className = "btn wide " + (on ? "" : "red");
   $("liveBadge").style.display = on ? "block" : "none";
-  $("liveQ").disabled = on;
+  $("liveQ").disabled = on; $("liveRes").disabled = on; $("liveFps").disabled = on;
   if (!on) $("liveTimer").textContent = "Fora do ar";
 }
 setInterval(() => { if (!live) return; const t = fmt(performance.now() - liveStart); $("liveTimer").textContent = "AO VIVO • " + t; $("liveBadgeT").textContent = t; }, 500);
@@ -1572,6 +1588,113 @@ $("liveBtn").onclick = () => st.cd && st.cd.kind === "live" ? cancelCountdown() 
 $("ffDl").onclick = () => { $("ffDl").disabled = true; $("ffBar").style.display = "block"; $("ffMsg").textContent = "Baixando…"; post({ type: "ffmpegDownload" }); };
 $("ffPick").onclick = () => post({ type: "ffmpegPick" });
 $("liveLog").onclick = () => post({ type: "liveLog" });
+// ── v6.74: tamanho e quadros do ao vivo separados da gravação + "Leve automático" ──
+// O ao vivo pode sair menor (720p/540p) e com 30 quadros enquanto a gravação continua no tamanho dela: o quadro pronto
+// é copiado reduzido numa tela à parte. No "Leve automático", se a internet acumular vídeo ou o PC não conseguir
+// desenhar os quadros, o ao vivo desce um degrau (720p 30 • 3,5 Mbps, depois 540p 30 • 2 Mbps) e reconecta em
+// poucos segundos. No máximo um degrau por minuto; volta ao normal no próximo ao vivo.
+function fix74() {
+  cfg.liveRes = ["same", "720", "540"].includes(cfg.liveRes) ? cfg.liveRes : "same";
+  cfg.liveFps = cfg.liveFps === "30" ? "30" : "same";
+  cfg.liveAuto = cfg.liveAuto !== false;
+}
+fix74();
+function ui74() { $("liveRes").value = cfg.liveRes; $("liveFps").value = cfg.liveFps; $("liveAuto").checked = cfg.liveAuto; liveNowUi(); }
+function liveBase() {
+  const q = Q[cfg.quality] || Q["1080p30"], short = Math.min(out.width, out.height) || q.h;
+  const res = cfg.liveRes === "same" ? short : Math.min(short, +cfg.liveRes);
+  return { short: res, fps: cfg.liveFps === "30" ? Math.min(30, q.fps) : q.fps, kbps: +$("liveQ").value || 4500 };
+}
+/** Os degraus: o escolhido e, se der, 720p 30 • 3,5 Mbps e 540p 30 • 2 Mbps (só os que são mais leves). */
+function liveSteps() {
+  const s = [liveBase()];
+  for (const x of [{ short: 720, fps: 30, kbps: 3500 }, { short: 540, fps: 30, kbps: 2000 }]) {
+    const p = s[s.length - 1], n = { short: Math.min(p.short, x.short), fps: Math.min(p.fps, x.fps), kbps: Math.min(p.kbps, x.kbps) };
+    if (n.short < p.short || n.fps < p.fps || n.kbps < p.kbps) s.push(n);
+  }
+  return s;
+}
+function liveCur() { const s = LV.steps || liveSteps(); return s[Math.min(LV.level, s.length - 1)]; }
+function liveLabel(c) { return Math.round(c.short) + "p " + c.fps + " • " + (c.kbps / 1000).toFixed(1).replace(".", ",") + " Mbps"; }
+function liveNowUi() {
+  const el = $("liveNow"); if (!el) return;
+  el.textContent = live || liveWantStart ? "Saindo agora: " + liveLabel(liveCur()) + (LV.level ? " (ficou mais leve sozinho)" : "") : "Vai sair em " + liveLabel(liveBase()) + ".";
+}
+/** Quantos quadros o Estúdio desenha: no "leve automático" (sem gravar) só os que o ao vivo usa. */
+function tickFps() {
+  const q = Q[cfg.quality] || Q["1080p30"];
+  return live && LV.level > 0 && !st.rec ? Math.min(q.fps, liveCur().fps) : q.fps;
+}
+/** A trilha de vídeo do ao vivo: a mesma da gravação, ou uma cópia menor/com menos quadros. */
+function liveTrack(c) {
+  liveTrackStop();
+  const q = Q[cfg.quality] || Q["1080p30"], short = Math.min(out.width, out.height);
+  if (c.short >= short && c.fps >= q.fps) return genTrack;
+  const k = Math.min(1, c.short / short), even = v => Math.max(2, Math.round(v / 2) * 2);
+  LV.cv = LV.cv || document.createElement("canvas");
+  LV.cv.width = even(out.width * k); LV.cv.height = even(out.height * k);
+  LV.ctx = LV.cv.getContext("2d", { alpha: false }); LV.ctx.imageSmoothingQuality = "high";
+  LV.fps = c.fps; LV.lastFrame = 0;
+  if ("MediaStreamTrackGenerator" in window) { LV.track = new MediaStreamTrackGenerator({ kind: "video" }); LV.writer = LV.track.writable.getWriter(); }
+  else { LV.track = LV.cv.captureStream(c.fps).getVideoTracks()[0]; LV.writer = null; }
+  LV.active = true;
+  liveFrame(true);
+  return LV.track;
+}
+function liveFrame(force) {
+  const now = performance.now();
+  if (!force && now - LV.lastFrame < 1000 / LV.fps - 4) return;   // 30 quadros com a tela em 60: um sim, um não
+  LV.lastFrame = now;
+  try {
+    LV.ctx.drawImage(out, 0, 0, LV.cv.width, LV.cv.height);
+    if (LV.writer && LV.writer.desiredSize > 0) LV.writer.write(new VideoFrame(LV.cv, { timestamp: Math.round(now * 1000) })).catch(() => {});
+  } catch (e) {}
+}
+function liveTrackStop() {
+  if (live && LV.track && live.stream && live.stream.getVideoTracks()[0] === LV.track) return;   // ainda em uso
+  LV.active = false;
+  try { if (LV.writer) LV.writer.releaseLock(); } catch (e) {}
+  try { if (LV.track) LV.track.stop(); } catch (e) {}
+  LV.track = null; LV.writer = null;
+}
+// a internet: o FFmpeg está mais lento que o tempo real ou o app acumulou vídeo para mandar
+function liveNetCheck(m) {
+  if (!live || !cfg.liveAuto) { LV.badNet = 0; return; }
+  const c = liveCur(), backlog = +m.backlog || 0, slow = m.ok === false || backlog > c.kbps * 1000 / 8 * 4;   // mais de 4 s de vídeo esperando
+  LV.badNet = slow ? LV.badNet + 1 : 0;
+  liveAutoCheck();
+}
+// o PC: a cada segundo, quantos quadros o Estúdio conseguiu desenhar
+setInterval(() => {
+  const n = LV.drawN; LV.drawN = 0;
+  if (!live || !cfg.liveAuto || LV.restarting) { LV.badPc = 0; return; }
+  LV.badPc = n < tickFps() * 0.7 ? LV.badPc + 1 : 0;
+  liveAutoCheck();
+}, 1000);
+function liveAutoCheck() {
+  if (!live || !cfg.liveAuto || LV.restarting) return;
+  const now = performance.now(), s = LV.steps || [];
+  if (LV.level >= s.length - 1 || now - LV.lastChange < 60000 || now - (LV.sessionStart || now) < 15000) return;
+  if (LV.badNet >= 8) liveStepDown("a internet não estava dando conta");
+  else if (LV.badPc >= 10) liveStepDown("o PC não estava dando conta");
+}
+function liveStepDown(why) {
+  LV.level++; LV.lastChange = performance.now(); LV.badNet = LV.badPc = 0; LV.restarting = true;
+  const c = liveCur();
+  toast("Ao vivo mais leve (" + liveLabel(c) + "): " + why + ". Reconectando…", 8000);
+  $("liveStatus").className = ""; $("liveStatus").textContent = "Deixando o ao vivo mais leve (" + liveLabel(c) + ")… reconectando.";
+  stopLive(true, true);
+  liveWantStart = true;   // o botão "Encerrar" continua valendo enquanto reconecta
+  clearTimeout(LV.restartT); LV.restartT = setTimeout(() => { if (LV.restarting) liveRestartNow(); }, 12000);   // se o fim não chegar
+}
+function liveRestartNow() {
+  clearTimeout(LV.restartT);
+  LV.restarting = false; liveWantStart = false;
+  startLiveNow(true);
+}
+$("liveRes").onchange = e => { cfg.liveRes = e.target.value; save(); liveNowUi(); };
+$("liveFps").onchange = e => { cfg.liveFps = e.target.value; save(); liveNowUi(); };
+$("liveAuto").onchange = e => { cfg.liveAuto = e.target.checked; save(); };
 function onLiveMessage(m) {
   switch (m.type) {
     case "dests": dests = m.items || []; renderDests(); return true;
@@ -1581,11 +1704,13 @@ function onLiveMessage(m) {
     case "ffmpegReady": $("ffmpegBox").style.display = "none"; $("ffDl").disabled = false; toast("FFmpeg pronto. Já dá para entrar ao vivo."); return true;
     case "ffmpegFailed": $("ffDl").disabled = false; $("ffMsg").textContent = m.error || "Não deu para baixar."; return true;
     case "liveFailed": liveWantStart = false; liveUi(false); $("liveStatus").textContent = m.error || "Não deu para começar."; toast(m.error || "Não deu para começar o ao vivo.", 7000); return true;
-    case "liveStarted": beginLiveRecorder(); $("liveStatus").textContent = "Conectado. Mandando o vídeo…"; return true;
-    case "liveStatus": $("liveStatus").className = m.ok ? "" : "bad"; $("liveStatus").textContent = m.text || ""; return true;
+    case "liveStarted": LV.gen = m.gen == null ? null : m.gen; beginLiveRecorder(); $("liveStatus").textContent = LV.level ? "Reconectado, mais leve. Mandando o vídeo…" : "Conectado. Mandando o vídeo…"; return true;
+    case "liveStatus": $("liveStatus").className = m.ok ? "" : "bad"; $("liveStatus").textContent = m.text || ""; liveNetCheck(m); return true;
     case "liveWarn": toast(m.text || "", 7000); return true;
     case "liveEnded":
-      if (live || liveWantStart) { const rec = live; live = null; liveWantStart = false; if (rec) { try { rec.ondataavailable = null; rec.onstop = null; rec.stop(); } catch (e) {} } liveUi(false); post({ type: "living", on: false }); }
+      if (m.gen != null && LV.gen != null && m.gen !== LV.gen) return true;   // v6.74: o fim de uma conexão anterior
+      if (LV.restarting) { liveRestartNow(); return true; }   // v6.74: era a parada para reconectar mais leve
+      if (live || liveWantStart) { const rec = live; live = null; liveWantStart = false; if (rec) { try { rec.ondataavailable = null; rec.onstop = null; rec.stop(); } catch (e) {} } liveTrackStop(); LV.level = 0; LV.steps = null; LV.sessionStart = 0; liveNowUi(); setupOutput(); liveUi(false); post({ type: "living", on: false }); }
       if (m.error && m.early && m.h264 && m.codec && !liveNoH264 && !liveRetried) {
         // v6.35: caiu antes de mandar o vídeo com H.264 → tenta de novo sozinho em VP8/VP9 (convertido pelo FFmpeg)
         liveNoH264 = true; liveRetried = true;
@@ -3711,7 +3836,7 @@ chrome.webview.addEventListener("message", async e => {
       if (!cfg.clock || typeof cfg.clock !== "object") cfg.clock = { mode: "off", min: 5, label: "Começa em", corner: "tr" };
       if (cfg.shareMode !== "window") cfg.shareMode = "video";
       if (!["both", "screen", "cam", "parts", "video", "city"].includes(cfg.scene)) cfg.scene = "both";
-      fix61(); fix62(); fix63(); fix64(); fix71();
+      fix61(); fix62(); fix63(); fix64(); fix71(); fix74();
       ai.hasKey = !!m.aiKey; ai.today = +m.aiToday || 0;
       applyCfgUi(); setupOutput(); renderParts(); renderCaps(); inkCfg();
       try { const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); s.getTracks().forEach(t => t.stop()); } catch (err) {}

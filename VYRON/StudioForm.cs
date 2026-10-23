@@ -218,7 +218,7 @@ internal sealed class StudioForm : Form
                     var err = await _live.Start((bool?)d["h264"] == true, (int?)d["kbps"] ?? 4500, (int?)d["fps"] ?? 30);
                     if (err == "need-ffmpeg") Post(new { type = "liveNeedFfmpeg" });
                     else if (err != null) Post(new { type = "liveFailed", error = err });
-                    else { _living = true; Post(new { type = "liveStarted" }); }
+                    else { _living = true; Post(new { type = "liveStarted", gen = _live.Gen }); }
                     break;
                 }
             case "liveChunk":

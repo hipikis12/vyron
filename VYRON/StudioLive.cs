@@ -129,6 +129,9 @@ internal sealed class StudioLive : IDisposable
     DateTime _startedAt;
 
     public bool Running => _proc is { HasExited: false };
+    /// <summary>v6.74: número da conexão (a página ignora o fim de uma conexão anterior ao reconectar mais leve).</summary>
+    public int Gen => _gen;
+    int _gen;
 
     public StudioLive(Action<object> post) { _post = post; }
 
@@ -218,6 +221,8 @@ internal sealed class StudioLive : IDisposable
     /// <summary>Começa. codec = "h264" quando a página já manda H.264 (só copia). Devolve o erro, ou null.</summary>
     public async Task<string?> Start(bool h264, int kbps, int fps)
     {
+        // v6.74: reconectando logo depois de parar: espera o FFmpeg anterior terminar (o Stop encerra à força em 6 s)
+        if (Running && _stopping) { var old = _proc; try { await Task.Run(() => old?.WaitForExit(7000)); } catch { } }
         if (Running) return null;
         var exe = FfmpegPath();
         if (exe == null) return "need-ffmpeg";
@@ -264,6 +269,7 @@ internal sealed class StudioLive : IDisposable
             var p = Process.Start(psi);
             if (p == null) return "O FFmpeg não abriu.";
             _proc = p; _stopping = false; _lastError = ""; _sentBytes = 0; _startedAt = DateTime.UtcNow;
+            var gen = Interlocked.Increment(ref _gen);
             // sem jogar pedaços fora (o vídeo quebraria): se a internet não der conta e acumular demais, para com aviso
             var q = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
             _pending = 0;
@@ -279,7 +285,7 @@ internal sealed class StudioLive : IDisposable
             _ = Task.Run(async () =>
             {
                 try { await p.WaitForExitAsync(); } catch { }
-                var expected = _stopping;
+                var expected = _stopping || !ReferenceEquals(_proc, p);   // v6.74: já trocou por uma conexão nova
                 int code = -1; try { code = p.ExitCode; } catch { }
                 bool early = !expected && !_gotFrames && (DateTime.UtcNow - _startedAt).TotalSeconds < 30;
                 string why = _lastError;   // a linha que explica (o FFmpeg termina com uma genérica: "Error opening input files")
@@ -289,7 +295,7 @@ internal sealed class StudioLive : IDisposable
                 bool codec;   // o erro foi com o vídeo de entrada (formato), não com a plataforma/chave
                 lock (_log) codec = _log.Any(l => Regex.IsMatch(l, "Invalid data found|EBML|Could not write header|incorrect codec parameters|extradata", RegexOptions.IgnoreCase))
                                     && !_log.Any(l => Regex.IsMatch(l, "Error parsing options|Unrecognized option|Server returned|Connection refused|Connection timed out|Forbidden|Unauthorized|403|401", RegexOptions.IgnoreCase));
-                _post(new { type = "liveEnded", error = friendly, early, h264 = _h264, codec });
+                _post(new { type = "liveEnded", error = friendly, early, h264 = _h264, codec, gen });
             });
             return null;
         }
@@ -346,7 +352,7 @@ internal sealed class StudioLive : IDisposable
                     double kb = br.Success ? double.Parse(br.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
                     double speed = sp.Success ? double.Parse(sp.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 1;
                     bool ok = speed >= 0.9 || (DateTime.UtcNow - _startedAt).TotalSeconds < 8;
-                    _post(new { type = "liveStatus", ok, text = $"{string.Join(" + ", _names)} • {(kb / 1000).ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))} Mbps" + (ok ? "" : " • a internet não está dando conta (baixe a qualidade do ao vivo)") });
+                    _post(new { type = "liveStatus", ok, backlog = Interlocked.Read(ref _pending), text = $"{string.Join(" + ", _names)} • {(kb / 1000).ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))} Mbps" + (ok ? "" : " • a internet não está dando conta (baixe a qualidade do ao vivo)") });
                 }
                 else
                 {
