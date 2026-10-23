@@ -105,6 +105,21 @@ with sync_playwright() as p:
     m = pg.evaluate("() => VyCaps.measure({ upload: { url: '/slow', headers: {} } }).then(r => ({ hz: r.screen.hz, cores: r.cores, up: r.upKbps, hw: r.hw }))")
     check(m["hz"] in (30, 50, 60, 75, 90, 100, 120, 144, 165, 240) and m["cores"] >= 1 and isinstance(m["hw"]["h264"], bool), f"caps: mede tela, núcleos e placa ({m})")
     check(pg.evaluate("VyCaps.cached() !== null"), "caps: guarda a medida (não mede de novo a cada transmissão)")
+    # v6.77: teste de codificação de verdade (1080p pedindo 60 quadros) e os selos usando o resultado
+    pv = pg.evaluate("() => VyCaps.encodeProbe('vp8', 2000)"); p9 = pg.evaluate("() => VyCaps.encodeProbe('vp9', 2000)")
+    check((pv is None or (pv["fps"] > 0 and pv["w"] == 1920 and pv["src"] >= 30)) and (p9 is None or p9["fps"] > 0), f"caps: teste de codificação mede quadros por segundo ou não conclui nada (VP8 {pv}, VP9 {p9})")
+    jj = pg.evaluate("([q1, q2]) => { const r = { cores: 16, hw: { h264: false, vp9: false }, upKbps: 50000, screen: { w: 1920, h: 1080, hz: 144 }, probe: { vp8: { fps: 20 } } }; return [VyCaps.judge(q1, r, 'game', 0), VyCaps.judge(q2, r, 'game', 0)]; }", [Q[5], Q[1]])
+    check(jj[0]["level"] == "no" and "teste" in jj[0]["why"] and jj[1]["level"] == "ok", f"caps: vale o que o PC codificou no teste (20 quadros/s em 1080p → 1080p 60 não, 720p 30 sim) ({jj})")
+    jj = pg.evaluate("([q]) => VyCaps.judge(q, { cores: 2, hw: { h264: false, vp9: false }, upKbps: 50000, screen: { w: 1920, h: 1080, hz: 60 }, probe: { vp8: { fps: 60 } } }, 'game', 0)", [Q[5]])
+    check(jj["level"] == "ok", "caps: o teste manda mais que o número de núcleos (2 núcleos, mas codificou 60 → 1080p 60 ok)")
     b.close()
+# v6.77: a tela nunca mais é transmitida com a dica "detail" (com ela o navegador segurava os quadros: VP9 a 5–16 por segundo)
+here = os.path.dirname(os.path.abspath(__file__))
+for rel in ("../../VYRON.Server/wwwroot/app/voice.js", "../../VYRON/Web/room.html"):
+    fp = os.path.normpath(os.path.join(here, rel))
+    if os.path.exists(fp):
+        src = open(fp, encoding="utf-8").read()
+        check('"detail"' not in src.replace('// ', '').split("contentHint", 1)[-1] or 'hint = "motion"' in src, f"caps: {os.path.basename(fp)} transmite a tela com a dica 'motion'")
+        check('? "motion" : "detail"' not in src, f"caps: {os.path.basename(fp)} não volta para 'detail' no modo texto")
 print("\n" + ("TUDO OK" if fails == 0 else f"{fails} FALHA(S)"))
 sys.exit(1 if fails else 0)

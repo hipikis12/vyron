@@ -543,16 +543,18 @@
     catch (e) { if (e && e.name !== "NotAllowedError") A().toast("Não foi possível compartilhar a tela: " + e.message); return; }
     const vt = media.getVideoTracks()[0], at = media.getAudioTracks()[0];
     const game = V.mode === "game";   // v6.9: jogo = fluido; texto = nítido
-    const hint = game ? "motion" : "detail";
+    // v6.77: sempre "motion". Com "detail" o navegador entra no modo de tela e SEGURA os quadros (VP9 caía para 5–16 por
+    // segundo mesmo com PC e internet sobrando — medido no Chromium); a nitidez do texto vem de "manter a resolução".
+    const hint = "motion";
     try { vt.contentHint = hint; } catch (e) {}
     if (V.trtc) return startTrtcScreen(media, vt, at, q, game);   // v6.16
     const sp =LK.ScreenSharePresets && LK.ScreenSharePresets.h720fps15;   // v6.0: camada menor para quem não tem "assistir em HD"
     const base = { source: LK.Track.Source.ScreenShare, name: "screen", videoEncoding: { maxBitrate: q.kbps * 1000, maxFramerate: q.fps },
-                   degradationPreference: "maintain-resolution" };   // v6.15: Jogo também segura a resolução (com "manter quadros" o navegador ficava em 540p ou menos)
+                   degradationPreference: game ? "balanced" : "maintain-resolution" };   // v6.77: jogo equilibra (quadros e resolução); texto segura a resolução
     const simul = { simulcast: !!sp, screenShareSimulcastLayers: sp ? [sp] : undefined };
     const vp8 = Object.assign({}, base, simul, { videoCodec: "vp8" });
     const h264 = Object.assign({}, base, simul, { videoCodec: "h264" });   // v6.10: jogo em H.264 quando a placa de vídeo codifica
-    const vp9 = Object.assign({}, base, { videoCodec: "vp9", backupCodec: { codec: "vp8" } });   // v6.9: texto em VP9; sem VP9 → cópia em VP8
+    const vp9 = Object.assign({}, base, { videoCodec: "vp9", scalabilityMode: "L1T3", backupCodec: { codec: "vp8" } });   // v6.9: texto em VP9; sem VP9 → cópia em VP8 • v6.77: L1T3 (uma resolução, 3 camadas de quadros)
     const tries = game ? ((await hwH264(q)) ? [h264, vp8] : [vp8]) : [vp9, vp8];   // texto: VP9 (nítido); a placa de vídeo é usada sozinha quando codifica VP9
     V.capsSt = {};   // v6.76: escada (desce/sobe) começa do zero
     try {
@@ -561,7 +563,7 @@
       for (const o of tries) { try { V.screenPub = await V.room.localParticipant.publishTrack(vt, o); V.screenCodec = o.videoCodec; break; } catch (e) { err = e; } }
       if (!V.screenPub) throw err || new Error("codec indisponível");
       V.liveQ = q.id;
-      try { vt.contentHint = hint; } catch (e) {}   // a biblioteca troca para "motion" com VP9; texto volta a "detail"
+      try { vt.contentHint = hint; } catch (e) {}   // v6.77: continua "motion" (antes voltava para "detail" e os quadros caíam)
       // som da aba/janela/tela (o navegador pergunta "compartilhar áudio")
       if (at) V.screenAudioPub = await V.room.localParticipant.publishTrack(at, { source: LK.Track.Source.ScreenShareAudio, name: "screen-audio", dtx: false, red: false, forceStereo: true, audioPreset: { maxBitrate: 96000 } });
     } catch (e) { media.getTracks().forEach(t => t.stop()); V.screenPub = null; A().toast("Não foi possível transmitir a tela: " + e.message); await pushState(); render(); return; }
@@ -616,6 +618,15 @@
    * em 60 fps desce para 30 fps sozinho (só nesta transmissão) e avisa; em 30 fps só avisa uma vez.
    */
   /** v6.15: o que está saindo de verdade (resolução e quadros medidos), com o motivo quando algo segura. */
+  /** v6.77: detalhes do que sai (para descobrir por que os quadros caem): codificador, camadas e o motivo. */
+  function outTip(top) {
+    const r = top.qualityLimitationReason || "none", d = top.qualityLimitationDurations || {};
+    return "O que está saindo de verdade" + "\nCodec: " + (V.screenCodec || "?").toUpperCase() + (top.scalabilityMode ? " • " + top.scalabilityMode : "") +
+      "\nCodificador: " + (top.encoderImplementation || "?") + (top.powerEfficientEncoder ? " (placa de vídeo)" : top.powerEfficientEncoder === false ? " (processador)" : "") +
+      "\nLimite agora: " + (r === "cpu" ? "processador" : r === "bandwidth" ? "internet" : r === "none" ? "nenhum" : r) +
+      (d.cpu || d.bandwidth ? "\nTempo limitado: processador " + Math.round(d.cpu || 0) + " s • internet " + Math.round(d.bandwidth || 0) + " s" : "") +
+      (top.targetBitrate ? "\nAlvo: " + Math.round(top.targetBitrate / 1000) + " kbit/s" : "");
+  }
   function outText(top) {
     if (!top || !top.frameWidth) return "";
     const why = top.qualityLimitationReason === "bandwidth" ? " • limitado pela internet" : top.qualityLimitationReason === "cpu" ? " • limitado pelo PC" : "";
@@ -647,7 +658,7 @@
       }); } catch (e) { return; }
       if (!top) return;
       V.outq = outText(top) + (V.liveQ && V.liveQ !== V.quality ? " • ajuste automático (escolhida: " + qOf(V.quality).label + ")" : "");   // v6.15
-      { const o = document.querySelector('.vtile[data-screen="me"] .outq'); if (o) o.textContent = V.outq; }
+      { const o = document.querySelector('.vtile[data-screen="me"] .outq'); if (o) { o.textContent = V.outq; o.title = outTip(top); } }
       const cur = qOf(V.liveQ || V.quality), chosen = qOf(V.quality), fps = top.framesPerSecond || 0, mode = V.mode === "game" ? "game" : "text";
       if (!VC) return;   // caps.js não carregou: só mostra o que está saindo
       const up = cur.id !== chosen.id ? stepUp(cur, chosen, mode) : null;
@@ -772,7 +783,8 @@
     const why2 = adj || why;
     return { text: inqText(r.frameWidth, r.frameHeight, Math.round(r.framesPerSecond || 0), mbps, why2), bad: !!why2,
       tip: (why ? "⚠ " + why[0].toUpperCase() + why.slice(1) + "\n\n" : "") + "O que está chegando de verdade para você" + (sentW ? "\nEnviado: " + sentW + "×" + sentH : "") + (codec ? " • " + codec.toUpperCase() : "") +
-        "\nPerda: " + nf(loss) + "% • variação: " + Math.round((r.jitter || 0) * 1000) + " ms" + inqHint(why) };
+        "\nPerda: " + nf(loss) + "% • variação: " + Math.round((r.jitter || 0) * 1000) + " ms" +
+        "\nDecodificador: " + (r.decoderImplementation || "?") + (r.powerEfficientDecoder ? " (placa de vídeo)" : "") + " • quadros descartados: " + (r.framesDropped || 0) + " • congelou: " + (r.freezeCount || 0) + "×" + inqHint(why) };
   }
   function recvTrtc(id) {
     const st = V.trtc && V.trtc.recvStats ? V.trtc.recvStats(id) : null;
@@ -809,17 +821,18 @@
    * marcada. Dá para escolher outra (com o aviso do que pode acontecer).
    */
   const extraKbps = q => 120 + (q.h > 720 || q.fps > 30 ? 1500 : 0);   // som + a camada menor (720p 15) para quem não assiste em HD
-  function capsMeasure(force) {
+  function capsMeasure(force, mode) {
     const VC = window.VyCaps; if (!VC) return Promise.resolve(null);
     const tok = window.Vy && Vy.Session && Vy.Session.token;
-    return VC.measure({ force, upload: { url: "/api/net/up", headers: Object.assign({ "X-Vyron-Version": "6.76.0-web" }, tok ? { Authorization: "Bearer " + tok } : {}) } }).catch(() => null);
+    return VC.measure({ force, mode, upload: { url: "/api/net/up", headers: Object.assign({ "X-Vyron-Version": "6.77.0-web" }, tok ? { Authorization: "Bearer " + tok } : {}) } }).catch(() => null);
   }
   function capsSummary(r) {
     if (!r) return "";
     const VC = window.VyCaps, hw = r.hw.h264 || r.hw.vp9;
     return "Seu PC: " + (hw ? "placa de vídeo codifica " + [r.hw.h264 ? "H.264" : "", r.hw.vp9 ? "VP9" : ""].filter(Boolean).join(" e ") + " ✓" : "sem codificação pela placa de vídeo (usa o processador)") +
       " • " + r.cores + " núcleos • tela " + r.screen.w + "×" + r.screen.h + " " + r.screen.hz + " Hz • " +
-      (r.upKbps ? "internet envia ~" + VC.fmtM(r.upKbps) + " Mbps (medido agora)" : "não deu para medir a internet");
+      (r.upKbps ? "internet envia ~" + VC.fmtM(r.upKbps) + " Mbps (medido agora)" : "não deu para medir a internet") +
+      Object.entries(r.probe || {}).filter(([, p]) => p).map(([c, p]) => " • teste " + c.toUpperCase() + ": " + p.fps + " quadros/s em 1080p" + (p.hw ? " (placa de vídeo)" : "")).join("");
   }
   function shareDialog() {
     return new Promise(res => {
@@ -849,10 +862,19 @@
         const sum = back.querySelector("#sqCaps"); if (sum && rep) sum.textContent = capsSummary(rep);
       };
       paint();
-      back.querySelectorAll("input[name=smode]").forEach(i => i.onchange = paint);
+      // v6.77: trocou o modo → testa a codificação do codec desse modo (uma vez) e refaz os selos
+      back.querySelectorAll("input[name=smode]").forEach(i => i.onchange = async () => {
+        paint();
+        if (!rep || !VC) return;
+        const codec = VC.codecFor(modeNow(), rep);
+        if (rep.probe && rep.probe[codec] === undefined) {
+          const sum = back.querySelector("#sqCaps"); if (sum) sum.textContent = "⏳ Testando a codificação de vídeo deste PC…";
+          await VC.probeFor(codec); if (document.body.contains(back)) paint();
+        }
+      });
       const run = async force => {
-        const sum = back.querySelector("#sqCaps"); if (sum) sum.textContent = "⏳ Medindo o que o seu PC e a sua internet aguentam…";
-        rep = await capsMeasure(force); if (!document.body.contains(back)) return;
+        const sum = back.querySelector("#sqCaps"); if (sum) sum.textContent = "⏳ Medindo o que o seu PC e a sua internet aguentam (uns 5 s)…";
+        rep = await capsMeasure(force, modeNow()); if (!document.body.contains(back)) return;
         if (!rep && sum) sum.textContent = "";
         paint();
       };

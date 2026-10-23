@@ -881,7 +881,7 @@ async function toggleScreen(quick) {
   catch (e) { if (e && e.name !== "NotAllowedError") toast("Não foi possível compartilhar a tela: " + e.message); return; }
   const mt = media.getVideoTracks()[0];
   const game = shareMode === "game";   // v6.9: jogo = fluido (perde nitidez antes de perder quadros); texto = nítido
-  const hint = game ? "motion" : "detail";
+  const hint = "motion";   // v6.77: com "detail" o navegador segurava os quadros (VP9 caía para 5–16 por segundo); a nitidez vem de manter a resolução
   try { mt.contentHint = hint; } catch (e) {}
   try { const st = mt.getSettings() || {}; screenInfo = { surface: st.displaySurface || "", label: mt.label || "", width: st.width || 0, height: st.height || 0 }; } catch (e) { screenInfo = {}; }
   const sp = LK.ScreenSharePresets && LK.ScreenSharePresets.h720fps15;   // v6.0: camada menor para quem não tem "assistir em HD"
@@ -904,7 +904,7 @@ async function toggleScreen(quick) {
   }
   if (!screenPub) { mt.stop(); toast("Não foi possível transmitir a tela: " + (err && err.message)); mediaChanged(); return; }
   logHost("tela em " + screenCodec);
-  try { mt.contentHint = hint; } catch (e) {}   // a biblioteca troca para "motion" com VP9; texto volta a "detail"
+  try { mt.contentHint = hint; } catch (e) {}   // v6.77: continua "motion"
   const pub = screenPub;
   mt.onended = () => { const was = screenPub === pub; stopScreen(); if (was) showNotice("A transmissão da sua tela parou (a janela foi fechada ou a captura foi interrompida).", "Transmitir de novo", () => toggleScreen()); };
   watchLoad(pub);   // v6.10
