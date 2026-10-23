@@ -72,7 +72,10 @@ public record InvitePreviewItem(string Code,int ServerId,string ServerName,int? 
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record UserProfileItem(int Id,string Username,string DisplayName,string Bio,string AvatarUrl,string Status);
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
-public record SocialUserItem(int Id,string Username,string DisplayName,string Status,string AvatarUrl="");
+public record SocialUserItem(int Id,string Username,string DisplayName,string Status,string AvatarUrl="",
+    // v6.78: busca e sugestões (vazio/0 nas outras listas)
+    string Relationship="",long? RequestId=null,int MutualServers=0,int MutualFriends=0,bool CanRequest=true,string Reason="",string Match="");
+public record PrivacyItem(string FriendRequests);
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record FriendRequestItem(long Id,int UserId,string Username,DateTime CreatedAt,string DisplayName="",bool Incoming=true);
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]

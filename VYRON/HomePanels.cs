@@ -113,9 +113,10 @@ internal sealed class DmList : ScrollCanvas
 /// <summary>Linhas da página Amigos com botões redondos de ação por linha.</summary>
 internal sealed class FriendRows : ScrollCanvas
 {
-    public enum Kind { Friend, Incoming, Outgoing, Blocked }
-    public sealed record Row(Kind Kind, int UserId, string Name, string Username, string Status, string? AvatarUrl, long RequestId);
-    public enum RowAction { Message, More, Accept, Reject, Cancel, Unblock }
+    // v6.78: Found = achado na busca (dá para pedir), Closed = achado mas não aceita pedido; Note = o que vocês têm em comum / o motivo
+    public enum Kind { Friend, Incoming, Outgoing, Blocked, Found, Closed }
+    public sealed record Row(Kind Kind, int UserId, string Name, string Username, string Status, string? AvatarUrl, long RequestId, string? Note = null);
+    public enum RowAction { Message, More, Accept, Reject, Cancel, Unblock, Add }
 
     const int RowHeight = 62;
     List<Row> _rows = new();
@@ -133,6 +134,8 @@ internal sealed class FriendRows : ScrollCanvas
         Kind.Friend => new[] { RowAction.Message, RowAction.More },
         Kind.Incoming => new[] { RowAction.Accept, RowAction.Reject },
         Kind.Outgoing => new[] { RowAction.Cancel },
+        Kind.Found => new[] { RowAction.Add },
+        Kind.Closed => Array.Empty<RowAction>(),
         _ => new[] { RowAction.Unblock }
     };
 
@@ -178,6 +181,7 @@ internal sealed class FriendRows : ScrollCanvas
         RowAction.Accept => ("\uE73E", "Aceitar", ModernTheme.Green),
         RowAction.Reject => (ModernTheme.Glyph.Close, "Recusar", ModernTheme.Red),
         RowAction.Cancel => (ModernTheme.Glyph.Close, "Cancelar", ModernTheme.Red),
+        RowAction.Add => (ModernTheme.Glyph.AddFriend, "Enviar pedido de amizade", ModernTheme.Green),
         _ => (ModernTheme.Glyph.Close, "Desbloquear", ModernTheme.Red)
     };
 
@@ -205,14 +209,16 @@ internal sealed class FriendRows : ScrollCanvas
             Avatar.Draw(g, new Rectangle(r.X + 2, r.Y + 14, 32, 32), row.Name, row.UserId, row.AvatarUrl, row.Kind is Kind.Friend ? row.Status : null, back);
             var nameW = TextRenderer.MeasureText(row.Name, ModernTheme.Semibold(11f)).Width;
             ModernTheme.DrawText(g, row.Name, ModernTheme.Semibold(11f), new Rectangle(r.X + 46, r.Y + 11, Math.Min(nameW + 4, r.Width - 200), 22), ModernTheme.Text);
-            if (hov) ModernTheme.DrawText(g, "@" + row.Username, ModernTheme.F(10f), new Rectangle(r.X + 50 + nameW, r.Y + 12, 200, 22), ModernTheme.Muted);
+            if (hov || row.Note != null) ModernTheme.DrawText(g, "@" + row.Username, ModernTheme.F(10f), new Rectangle(r.X + 50 + nameW, r.Y + 12, 200, 22), ModernTheme.Muted);
             var sub = row.Kind switch
             {
                 Kind.Incoming => "Pedido de amizade recebido",
                 Kind.Outgoing => "Pedido de amizade enviado",
                 Kind.Blocked => "Bloqueado",
+                Kind.Found or Kind.Closed => row.Note ?? "",
                 _ => ModernTheme.StatusLabel(row.Status) == "Invisível" ? "Offline" : ModernTheme.StatusLabel(row.Status)
             };
+            if (row.Kind is Kind.Incoming or Kind.Outgoing or Kind.Friend && !string.IsNullOrEmpty(row.Note)) sub += " · " + row.Note;   // v6.78: na busca
             var game = row.Kind == Kind.Friend && sub != "Offline" ? Activities.Of(row.UserId) : null;   // v5.1: jogando agora
             if (game != null)
             {
@@ -325,6 +331,14 @@ internal sealed class FriendsPage : Panel
     readonly InputBox _addInput = new("Você pode adicionar amigos com o nome de usuário deles.") { Height = 52 };
     readonly ModernButton _addSend = new("Enviar solicitação de amizade", ButtonKind.Primary) { Height = 34, Radius = 3 };
     readonly Label _addResult = new() { AutoSize = true, BackColor = ModernTheme.Bg };
+    // v6.78: resultados enquanto digita + sugestões + "quem pode me mandar pedido"
+    readonly Label _findCaption = new() { AutoSize = false, Height = 22, Font = ModernTheme.Bold(8.25f), ForeColor = ModernTheme.Muted, TextAlign = ContentAlignment.BottomLeft, BackColor = ModernTheme.Bg };
+    readonly FriendRows _found = new() { EmptyText = "" };
+    readonly ModernButton _policyBtn = new("Quem pode me mandar pedido: …", ButtonKind.Link) { Height = 26 };
+    readonly System.Windows.Forms.Timer _findTimer = new() { Interval = 350 };
+    List<SocialUserItem> _foundItems = new();
+    int _findSeq;
+    string _policy = "all";
     List<SocialUserItem> _friends = new();
     List<FriendRequestItem> _pending = new();
     List<SocialUserItem> _blocked = new();
@@ -343,20 +357,29 @@ internal sealed class FriendsPage : Panel
         var addDesc = new Label { Text = "Você pode adicionar amigos com o nome de usuário deles.", AutoSize = true, Font = ModernTheme.F(10f), ForeColor = ModernTheme.Interactive, Location = new Point(30, 48), BackColor = ModernTheme.Bg };
         _addInput.Location = new Point(30, 82); _addInput.Box.PlaceholderText = "Digite um nome de usuário";
         _addInput.SetTrailing(_addSend);
-        _addResult.Location = new Point(32, 142); _addResult.Font = ModernTheme.F(9.5f);
-        _addHost.Controls.AddRange(new Control[] { addTitle, addDesc, _addInput, _addResult });
-        _addHost.Resize += (_, _) => _addInput.Width = Math.Min(900, _addHost.Width - 60);
+        _addResult.Location = new Point(32, 140); _addResult.Font = ModernTheme.F(9.5f);
+        addDesc.Text = "Procure pelo nome de usuário (com ou sem @) ou pelo nome de quem está nos seus servidores.";
+        _addInput.Box.PlaceholderText = "Digite um nome de usuário ou nome";
+        _findCaption.Location = new Point(32, 164);
+        _found.Location = new Point(30, 190);
+        _policyBtn.Location = new Point(28, 18);
+        _addHost.Controls.AddRange(new Control[] { addTitle, addDesc, _addInput, _addResult, _findCaption, _found, _policyBtn });
+        _addHost.Resize += (_, _) => LayoutAdd();
         _addSend.Width = TextRenderer.MeasureText(_addSend.Text, _addSend.Font).Width + 32;
 
         Controls.Add(_listHost); Controls.Add(_addHost); Controls.Add(_tabs);
 
-        _tabs.TabChanged += _ => Render();
+        _tabs.TabChanged += t => { Render(); if (t == FriendsTabBar.Tab.Add) { _ = Find(); _ = LoadPolicy(); } };
         _search.Box.TextChanged += (_, _) => Render();
         _rows.ActionClicked += async (row, act, p) => await OnAction(row, act, p);
         _addSend.ClickBusy(SendRequest, "Enviando...");
         _addInput.Box.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; await SendRequest(); } };
-        _addInput.Box.TextChanged += (_, _) => { _addResult.Text = ""; _addSend.Enabled = _addInput.Text.Trim().Length > 0; };
+        _addInput.Box.TextChanged += (_, _) => { _addResult.Text = ""; _addInput.Error = false; _addSend.Enabled = _addInput.Text.Trim().TrimStart('@').Length > 0; _findTimer.Stop(); _findTimer.Start(); };
         _addSend.Enabled = false;
+        _findTimer.Tick += async (_, _) => { _findTimer.Stop(); await Find(); };
+        _found.ActionClicked += async (row, act, p) => await OnAction(row, act, p);
+        _policyBtn.Click += (_, _) => PolicyMenu();
+        Disposed += (_, _) => _findTimer.Dispose();
     }
 
     public IReadOnlyList<SocialUserItem> Friends => _friends;
@@ -386,7 +409,7 @@ internal sealed class FriendsPage : Panel
     {
         bool add = _tabs.Current == FriendsTabBar.Tab.Add;
         _addHost.Visible = add; _listHost.Visible = !add;
-        if (add) { _addInput.Box.Focus(); return; }
+        if (add) { _addInput.Box.Focus(); LayoutAdd(); return; }
         var q = _search.Text.Trim();
         bool match(string a, string b) => q.Length == 0 || a.Contains(q, StringComparison.CurrentCultureIgnoreCase) || b.Contains(q, StringComparison.CurrentCultureIgnoreCase);
         List<FriendRows.Row> rows; string caption, empty;
@@ -428,6 +451,12 @@ internal sealed class FriendsPage : Panel
                 case FriendRows.RowAction.Reject: await _api.FriendAction(row.RequestId, "reject"); break;
                 case FriendRows.RowAction.Cancel: await _api.RemoveFriend(row.UserId); break;
                 case FriendRows.RowAction.Unblock: await _api.UnblockUser(row.UserId); break;
+                case FriendRows.RowAction.Add:   // v6.78
+                {
+                    var st = await _api.RequestFriend(row.UserId);
+                    Result(st == "Accepted" ? $"Agora você e @{row.Username} são amigos!" : $"Pronto! Seu pedido de amizade para @{row.Username} foi enviado.", true);
+                    break;
+                }
                 case FriendRows.RowAction.More:
                 {
                     var m = ModernTheme.Menu(); m.MinimumSize = new Size(200, 0);
@@ -450,28 +479,123 @@ internal sealed class FriendsPage : Panel
                 }
             }
             await RefreshAsync();
+            if (_tabs.Current == FriendsTabBar.Tab.Add) await Find();   // v6.78
         }
         catch (Exception ex) { ModernDialog.ShowError(this, "Amigos", ex.Message); }
     }
 
+    /// <summary>Enter / botão: se o nome de usuário bate certinho, manda o pedido; senão mostra os parecidos.</summary>
     async Task SendRequest()
     {
-        var name = _addInput.Text.Trim().TrimStart('@');
+        var name = _addInput.Text.Trim().TrimStart('@').Trim();
         if (name.Length == 0) return;
         try
         {
-            var found = (await _api.SearchUsers(name)).FirstOrDefault(u => u.Username.Equals(name, StringComparison.OrdinalIgnoreCase));
-            if (found == null) { Result("Hmm, não encontramos ninguém com esse nome de usuário. Confira se digitou certinho.", false); return; }
-            await _api.RequestFriend(found.Id);
-            Result($"Pronto! Seu pedido de amizade para @{found.Username} foi enviado.", true);
+            _findTimer.Stop();
+            var list = name.Length >= 2 ? await _api.SearchUsers(name) : new List<SocialUserItem>();
+            var found = list.FirstOrDefault(u => u.Username.Equals(name, StringComparison.OrdinalIgnoreCase));
+            ShowFound(list, name);
+            if (found == null)
+            {
+                Result(list.Count > 0 ? "Não tem ninguém com esse nome de usuário exato. Veja se é alguma das pessoas abaixo." : "Hmm, não encontramos ninguém com esse nome. Confira se digitou certinho.", false);
+                return;
+            }
+            switch (found.Relationship)
+            {
+                case "Friend": Result($"Você e @{found.Username} já são amigos.", true); return;
+                case "Outgoing": Result($"Você já mandou um pedido para @{found.Username}. Agora é só esperar.", true); return;
+            }
+            if (found.Relationship is "" or "None" && !found.CanRequest) { Result(found.Reason, false); return; }
+            var st = await _api.RequestFriend(found.Id);
+            Result(st == "Accepted" ? $"Agora você e @{found.Username} são amigos!" : $"Pronto! Seu pedido de amizade para @{found.Username} foi enviado.", true);
             _addInput.Text = "";
             await RefreshAsync();
         }
         catch (Exception ex) { Result(ex.Message, false); }
-        finally { _addSend.Enabled = _addInput.Text.Trim().Length > 0; }
+        finally { _addSend.Enabled = _addInput.Text.Trim().TrimStart('@').Length > 0; }
+    }
+
+    // ── v6.78: procurar enquanto digita ──
+    void LayoutAdd()
+    {
+        var w = Math.Min(900, _addHost.Width - 60);
+        _addInput.Width = w;
+        _findCaption.Width = w;
+        _found.Size = new Size(w, Math.Max(80, _addHost.Height - _found.Top - 10));
+        _policyBtn.Width = TextRenderer.MeasureText(_policyBtn.Text, _policyBtn.Font).Width + 24;
+        _policyBtn.Left = Math.Max(240, 30 + w - _policyBtn.Width);
+    }
+
+    static string PolicyLabel(string v) => v switch { "mutual" => "quem tem algo em comum", "none" => "ninguém", _ => "todo mundo" };
+
+    async Task LoadPolicy()
+    {
+        try { _policy = await _api.FriendRequestPolicy(); } catch { }
+        _policyBtn.Text = "Quem pode me mandar pedido: " + PolicyLabel(_policy) + " ▾";
+        LayoutAdd();
+    }
+
+    void PolicyMenu()
+    {
+        var m = ModernTheme.Menu(); m.MinimumSize = new Size(300, 0);
+        foreach (var (v, t) in new[] { ("all", "Todo mundo"), ("mutual", "Só quem tem amigos ou servidores em comum"), ("none", "Ninguém (só eu mando pedidos)") })
+        {
+            ModernTheme.Item(m, (v == _policy ? "✓  " : "     ") + t, async (_, _) =>
+            {
+                try { await _api.SetFriendRequestPolicy(v); _policy = v; await LoadPolicy(); }
+                catch (Exception ex) { ModernDialog.ShowError(this, "Amigos", ex.Message); }
+            });
+        }
+        m.Show(_policyBtn, new Point(0, _policyBtn.Height));
+    }
+
+    async Task Find()
+    {
+        if (_tabs.Current != FriendsTabBar.Tab.Add) return;
+        var q = _addInput.Text.Trim().TrimStart('@').Trim();
+        var seq = ++_findSeq;
+        try
+        {
+            var list = q.Length >= 2 ? await _api.SearchUsers(q) : await _api.FriendSuggestions();
+            if (seq != _findSeq || IsDisposed) return;
+            ShowFound(list, q);
+        }
+        catch (Exception ex) { if (seq == _findSeq) { _findCaption.Text = ""; _found.EmptyText = ex.Message; _found.SetRows(Array.Empty<FriendRows.Row>()); } }
+    }
+
+    static string MutualText(SocialUserItem u)
+    {
+        var p = new List<string>();
+        if (u.MutualFriends > 0) p.Add(u.MutualFriends + (u.MutualFriends == 1 ? " amigo" : " amigos") + " em comum");
+        if (u.MutualServers > 0) p.Add(u.MutualServers + (u.MutualServers == 1 ? " servidor" : " servidores") + " em comum");
+        return string.Join(" · ", p);
+    }
+
+    void ShowFound(List<SocialUserItem> list, string q)
+    {
+        _foundItems = list;
+        bool suggest = q.Length < 2;
+        _findCaption.Text = suggest ? (list.Count > 0 ? "PESSOAS QUE VOCÊ TALVEZ CONHEÇA" : "") : $"RESULTADOS — {list.Count}";
+        _found.EmptyText = suggest
+            ? (q.Length == 1 ? "Digite pelo menos 2 letras." : "Entre em servidores e faça amigos: quem estiver com você por lá aparece aqui como sugestão.")
+            : $"Ninguém encontrado com \"{q}\". Pelo nome de exibição só aparece quem tem algo em comum com você.";
+        _found.SetRows(list.Select(u =>
+        {
+            var mt = MutualText(u);
+            var name = string.IsNullOrWhiteSpace(u.DisplayName) ? u.Username : u.DisplayName;
+            return u.Relationship switch
+            {
+                "Friend" => new FriendRows.Row(FriendRows.Kind.Friend, u.Id, name, u.Username, u.Status, u.AvatarUrl, 0, "já são amigos"),
+                "Incoming" => new FriendRows.Row(FriendRows.Kind.Incoming, u.Id, name, u.Username, "Offline", u.AvatarUrl, u.RequestId ?? 0, mt),
+                "Outgoing" => new FriendRows.Row(FriendRows.Kind.Outgoing, u.Id, name, u.Username, "Offline", u.AvatarUrl, 0, mt),
+                _ => u.CanRequest
+                    ? new FriendRows.Row(FriendRows.Kind.Found, u.Id, name, u.Username, "Offline", u.AvatarUrl, 0, mt.Length > 0 ? mt : "Nada em comum ainda")
+                    : new FriendRows.Row(FriendRows.Kind.Closed, u.Id, name, u.Username, "Offline", u.AvatarUrl, 0, u.Reason)
+            };
+        }));
     }
 
     void Result(string text, bool ok) { _addResult.Text = text; _addResult.ForeColor = ok ? ModernTheme.Green : ModernTheme.Red; _addInput.Error = !ok; }
 
-    public void ShowTab(FriendsTabBar.Tab tab) { _tabs.Current = tab; Render(); }
+    public void ShowTab(FriendsTabBar.Tab tab) { _tabs.Current = tab; Render(); if (tab == FriendsTabBar.Tab.Add) { _ = Find(); _ = LoadPolicy(); } }
 }

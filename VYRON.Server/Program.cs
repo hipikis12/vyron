@@ -197,6 +197,7 @@ b.Services.AddRateLimiter(o =>
     // v5.7: URL pública dos webhooks: 30 avisos por minuto por webhook (o id vem na rota)
     o.AddPolicy("webhook", c => RateLimitPartition.GetFixedWindowLimiter("wh:" + (c.Request.RouteValues.TryGetValue("id", out var whId) ? whId?.ToString() : ClientIp(c)), _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
     o.AddPolicy("cam", c => RateLimitPartition.GetFixedWindowLimiter("cam:" + ClientIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 180, Window = TimeSpan.FromMinutes(1) }));   // v6.30: celular pareado
+    o.AddPolicy("usersearch", c => RateLimitPartition.GetFixedWindowLimiter("us:" + UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 90, Window = TimeSpan.FromMinutes(1) }));   // v6.78: busca de pessoas enquanto digita
     o.AddPolicy("invite", c => RateLimitPartition.GetFixedWindowLimiter(UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
 });
 

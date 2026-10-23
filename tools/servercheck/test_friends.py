@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""v6.78 — Encontrar pessoas e pedir amizade, testado no servidor de verdade (SQLite).
+Uso: python3 test_friends.py http://127.0.0.1:5199
+Cria contas de teste, um servidor e amizades, e confere a busca, as sugestões, a privacidade e o aceite automático."""
+import json, sys, time, urllib.request, urllib.error
+
+BASE = sys.argv[1].rstrip("/")
+PW = "Senha-Forte-Teste-123!"
+fails = []
+
+def call(method, path, body=None, token=None, expect=None):
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(BASE + path, data=data, method=method)
+    req.add_header("Content-Type", "application/json")
+    req.add_header("X-Vyron-Version", "6.78.0")
+    if token: req.add_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            code, txt = r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        code, txt = e.code, e.read().decode()
+    if expect is not None and code != expect:
+        raise SystemExit(f"::error::{method} {path} → {code} (esperado {expect}): {txt[:300]}")
+    try: return code, json.loads(txt) if txt else None
+    except ValueError: return code, txt
+
+def check(cond, msg):
+    print(("ok   " if cond else "::error::FAIL ") + msg)
+    if not cond: fails.append(msg)
+
+for _ in range(60):
+    try:
+        urllib.request.urlopen(BASE + "/api/config", timeout=3); break
+    except Exception: time.sleep(1)
+else: raise SystemExit("::error::o servidor não subiu")
+
+U = {}
+for n in ["alice", "bob", "carol", "dave", "eve", "frank"]:
+    _, r = call("POST", "/api/auth/register", {"username": "t" + n, "password": PW, "acceptTerms": True}, expect=200)
+    U[n] = {"id": r["userId"], "t": r["token"]}
+T = lambda n: U[n]["t"]
+
+def search(who, q):
+    _, r = call("GET", "/api/social/users/search?q=" + urllib.request.quote(q), token=T(who), expect=200)
+    return r
+def find(lst, n): return next((x for x in lst if x["id"] == U[n]["id"]), None)
+
+# alice cria um servidor; bob e carol entram
+_, srv = call("POST", "/api/servers", {"name": "Teste Amigos"}, token=T("alice"), expect=200)
+sid = srv["id"]
+_, inv = call("POST", f"/api/servers/{sid}/invites", {"expiresInHours": 24, "maxUses": 0}, token=T("alice"), expect=200)
+for n in ["bob", "carol"]: call("POST", "/api/invites/join", {"code": inv["code"]}, token=T(n), expect=200)
+
+# nomes de exibição
+call("PUT", "/api/social/me", {"displayName": "Roberto Silva", "bio": "", "avatarUrl": "", "status": "Online"}, token=T("bob"), expect=200)
+call("PUT", "/api/social/me", {"displayName": "Roberto Estranho", "bio": "", "avatarUrl": "", "status": "Online"}, token=T("eve"), expect=200)
+
+# dave amigo de alice e de carol (aceite automático: o segundo pedido vira amizade)
+_, r = call("POST", "/api/social/friends/request", {"userId": U["alice"]["id"]}, token=T("dave"), expect=200)
+check(r.get("status") == "Pending", "pedido novo fica pendente")
+_, r = call("POST", "/api/social/friends/request", {"userId": U["dave"]["id"]}, token=T("alice"), expect=200)
+check(r.get("status") == "Accepted", "pedir quem já tinha pedido para você vira amizade na hora")
+call("POST", "/api/social/friends/request", {"userId": U["dave"]["id"]}, token=T("carol"), expect=200)
+_, pend = call("GET", "/api/social/friends/pending", token=T("dave"), expect=200)
+rid = next(p["id"] for p in pend if p["userId"] == U["carol"]["id"])
+call("POST", f"/api/social/friends/{rid}/action", {"action": "accept"}, token=T("dave"), expect=200)
+code, _ = call("POST", "/api/social/friends/request", {"userId": U["dave"]["id"]}, token=T("alice"))
+check(code == 409, "pedir quem já é amigo dá 409")
+
+# busca: sem diferenciar maiúsculas, com @, melhor primeiro
+r = search("alice", "@TBOB")
+check(len(r) >= 1 and r[0]["id"] == U["bob"]["id"], "busca com @ e maiúsculas acha o usuário exato primeiro")
+b = find(r, "bob")
+check(b and b["relationship"] == "None" and b["canRequest"] and b["mutualServers"] == 1, "resultado mostra relação, servidor em comum e que dá para pedir")
+check(b and b["status"] == "Offline", "status de quem não é amigo não aparece")
+r = search("alice", "roberto")
+check(find(r, "bob") is not None, "acha pelo nome de exibição quem tem servidor em comum")
+check(find(r, "eve") is None, "pelo nome de exibição NÃO acha estranhos")
+r = search("alice", "TEVE")
+check(find(r, "eve") is not None, "estranho aparece pelo nome de usuário")
+r = search("alice", "tdave")
+d = find(r, "dave")
+check(d and d["relationship"] == "Friend", "amigo aparece como amigo")
+r = search("alice", "t")
+check(r == [], "menos de 2 letras não busca")
+# resposta antiga continua tendo os campos que os apps antigos usam
+check(all(k in b for k in ["id", "username", "displayName", "status", "avatarUrl"]), "campos antigos continuam na resposta")
+
+# bloqueio: quem bloqueou você some da busca
+call("POST", "/api/social/blocks", {"userId": U["alice"]["id"]}, token=T("frank"), expect=200)
+check(find(search("alice", "tfrank"), "frank") is None, "quem bloqueou você não aparece")
+check(find(search("frank", "talice"), "alice") is None, "quem você bloqueou não aparece")
+
+# sugestões: carol (servidor + amigo em comum) antes de bob (só servidor); dave (amigo) não aparece
+_, sug = call("GET", "/api/social/users/suggestions", token=T("alice"), expect=200)
+ids = [x["id"] for x in sug]
+check(U["carol"]["id"] in ids and U["bob"]["id"] in ids, "sugestões trazem gente dos servidores")
+check(ids.index(U["carol"]["id"]) < ids.index(U["bob"]["id"]), "quem tem amigo em comum vem antes")
+c = find(sug, "carol")
+check(c and c["mutualFriends"] == 1 and c["mutualServers"] == 1, "sugestão mostra amigos e servidores em comum")
+check(U["dave"]["id"] not in ids and U["eve"]["id"] not in ids, "amigos e estranhos não são sugeridos")
+
+# privacidade
+_, p = call("GET", "/api/social/me/privacy", token=T("eve"), expect=200)
+check(p["friendRequests"] == "all", "padrão: todo mundo pode pedir")
+call("PUT", "/api/social/me/privacy", {"friendRequests": "none"}, token=T("eve"), expect=200)
+e = find(search("alice", "teve"), "eve")
+check(e and e["canRequest"] is False and e["reason"], "quem não aceita pedidos aparece com o motivo")
+code, _ = call("POST", "/api/social/friends/request", {"userId": U["eve"]["id"]}, token=T("alice"))
+check(code == 403, "pedido para quem não aceita dá 403")
+code, _ = call("PUT", "/api/social/me/privacy", {"friendRequests": "qualquer"}, token=T("eve"))
+check(code == 400, "valor inválido de privacidade dá 400")
+call("PUT", "/api/social/me/privacy", {"friendRequests": "mutual"}, token=T("bob"), expect=200)
+call("PUT", "/api/social/me/privacy", {"friendRequests": "all"}, token=T("eve"), expect=200)
+code, _ = call("POST", "/api/social/friends/request", {"userId": U["bob"]["id"]}, token=T("eve"))
+check(code == 403, "'só quem tem algo em comum': estranho não consegue pedir")
+code, r = call("POST", "/api/social/friends/request", {"userId": U["bob"]["id"]}, token=T("alice"))
+check(code == 200 and r.get("status") == "Pending", "'só quem tem algo em comum': quem divide servidor consegue")
+b = find(search("alice", "tbob"), "bob")
+check(b and b["relationship"] == "Outgoing", "depois de pedir aparece 'pedido enviado'")
+a = find(search("bob", "talice"), "alice")
+check(a and a["relationship"] == "Incoming" and a["requestId"], "quem recebeu vê 'aceitar' com o número do pedido")
+code, _ = call("POST", "/api/social/friends/request", {"userId": U["bob"]["id"]}, token=T("alice"))
+check(code == 409, "pedir de novo enquanto pendente dá 409")
+code, r = call("POST", "/api/social/friends/request", {"userId": U["alice"]["id"]}, token=T("bob"))
+check(code == 200 and r.get("status") == "Accepted", "bob pede de volta → amizade feita")
+_, sug = call("GET", "/api/social/users/suggestions", token=T("alice"), expect=200)
+check(U["bob"]["id"] not in [x["id"] for x in sug], "novo amigo sai das sugestões")
+
+print()
+if fails: raise SystemExit(f"::error::{len(fails)} falha(s)")
+print("encontrar pessoas: tudo certo")

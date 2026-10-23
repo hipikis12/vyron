@@ -198,5 +198,7 @@ public static class SchemaUpgrade
    try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ }
   foreach(var alter in new[]{"ALTER TABLE Reports ADD COLUMN PointsApplied INTEGER NOT NULL DEFAULT 0","ALTER TABLE Servers ADD COLUMN ModerationJson TEXT NULL","ALTER TABLE Reports ADD COLUMN AiJson TEXT NULL"})   // v6.3 passo 3 (+ passo 5: parecer da IA)
    try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ }
+  // v6.78: quem pode mandar pedido de amizade (vazio = todos)
+  try{await db.Database.ExecuteSqlRawAsync("ALTER TABLE UserProfiles ADD COLUMN FriendRequests TEXT NOT NULL DEFAULT ''");}catch{ /* coluna já existe */ }
  }
 }

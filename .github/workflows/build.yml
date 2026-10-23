@@ -193,6 +193,30 @@ jobs:
           T2=$(mktemp -d); cp VYRON.Server/wwwroot/app/caps.js "$T2"/
           python3 tools/page-tests/test_caps.py "$T2"
 
+  # v6.78: encontrar pessoas e pedir amizade, no servidor de verdade (SQLite, contas de teste)
+  friends:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - name: Busca de pessoas, sugestões, privacidade e aceite automático
+        shell: bash
+        run: |
+          set -e
+          dotnet build VYRON.Server/VYRON.Server.csproj -c Release -nologo -v:minimal -o "$RUNNER_TEMP/srv"
+          W=$(mktemp -d); mkdir -p "$W/Data"; cd "$W"
+          export ASPNETCORE_URLS=http://127.0.0.1:5199 ASPNETCORE_ENVIRONMENT=Production
+          export ConnectionStrings__Default="Data Source=$W/Data/teste.db"
+          export Jwt__Key="$(head -c 48 /dev/urandom | base64 -w0)"
+          export Security__RequireEmail=false Security__RequireTerms=false Security__RequireBirthDate=false Security__RegistrationsPerIpPerDay=100
+          dotnet "$RUNNER_TEMP/srv/VYRON.Server.dll" > "$W/server.log" 2>&1 &
+          PID=$!
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_friends.py" http://127.0.0.1:5199 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; grep -E "fail:|Exception|error" "$W/server.log" | head -n 5 | sed 's/^/::error::servidor: /'; kill $PID; exit 1; }
+          kill $PID
+
   # v6.22: a criptografia do push (feita só com o .NET) conferida pela biblioteca de referência do Web Push
   push:
     runs-on: ubuntu-24.04

@@ -454,7 +454,11 @@ public sealed class ApiClient
     public async Task<UserCardItem> UserCard(int uid){Auth();var r=await _http.GetAsync(Url($"/api/social/users/{uid}/profile"));await EnsureOk(r);return (await r.Content.ReadFromJsonAsync<UserCardItem>())!;}   // v3.8
     public async Task<List<SocialUserItem>> Friends(){Auth();return await _http.GetFromJsonAsync<List<SocialUserItem>>(Url("/api/social/friends"))??[];}
     public async Task<List<FriendRequestItem>> PendingFriends(){Auth();return await _http.GetFromJsonAsync<List<FriendRequestItem>>(Url("/api/social/friends/pending"))??[];}
-    public async Task RequestFriend(int uid){Auth();var r=await _http.PostAsJsonAsync(Url("/api/social/friends/request"),new{UserId=uid});await EnsureOk(r);}
+    /// <summary>v6.78: devolve "Accepted" (a pessoa já tinha pedido → amizade feita) ou "Pending".</summary>
+    public async Task<string> RequestFriend(int uid){Auth();var r=await _http.PostAsJsonAsync(Url("/api/social/friends/request"),new{UserId=uid});await EnsureOk(r);try{var j=await r.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();if(j.ValueKind==System.Text.Json.JsonValueKind.Object&&(j.TryGetProperty("status",out var st)||j.TryGetProperty("Status",out st)))return st.GetString()??"Pending";}catch{}return "Pending";}
+    public async Task<List<SocialUserItem>> FriendSuggestions(){Auth();return await _http.GetFromJsonAsync<List<SocialUserItem>>(Url("/api/social/users/suggestions"))??[];}   // v6.78
+    public async Task<string> FriendRequestPolicy(){Auth();var r=await _http.GetFromJsonAsync<PrivacyItem>(Url("/api/social/me/privacy"));return r?.FriendRequests??"all";}   // v6.78
+    public async Task SetFriendRequestPolicy(string v){Auth();var r=await _http.PutAsJsonAsync(Url("/api/social/me/privacy"),new{FriendRequests=v});await EnsureOk(r);}   // v6.78
     public async Task FriendAction(long id,string action){Auth();var r=await _http.PostAsJsonAsync(Url($"/api/social/friends/{id}/action"),new{Action=action});await EnsureOk(r);}
     public async Task RemoveFriend(int uid){Auth();var r=await _http.DeleteAsync(Url($"/api/social/friends/{uid}"));await EnsureOk(r);}
     public async Task<List<SocialUserItem>> Blocks(){Auth();return await _http.GetFromJsonAsync<List<SocialUserItem>>(Url("/api/social/blocks"))??[];}

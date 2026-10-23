@@ -818,10 +818,13 @@
     const box = $("#friends");
     try {
       if (tab === "add") {
-        box.innerHTML = '<h3 style="margin:0 0 4px;color:var(--text)">Adicionar amigo</h3><p class="muted" style="margin:0 0 12px">Procure pelo nome de usuário.</p>' +
-          '<div style="display:flex;gap:8px"><input class="input" id="fq" placeholder="nome de usuário" style="flex:1" maxlength="32"><button class="btn primary" data-act="fsearch">Procurar</button></div><div id="fres" style="margin-top:12px"></div>';
-        $("#fq").addEventListener("keydown", e => { if (e.key === "Enter") searchUsers(); });
-        $("#fq").focus();
+        // v6.78: procura enquanto digita (nome de usuário ou nome), mostra o que vocês têm em comum e sugestões
+        box.innerHTML = '<h3 style="margin:0 0 4px;color:var(--text)">Adicionar amigo</h3><p class="muted" style="margin:0 0 12px">Procure pelo nome de usuário (com ou sem @) ou pelo nome de quem está nos seus servidores.</p>' +
+          '<div style="display:flex;gap:8px"><input class="input" id="fq" placeholder="Digite um nome de usuário ou nome" style="flex:1" maxlength="40" autocomplete="off" spellcheck="false"><button class="btn primary" data-act="fsearch">Procurar</button></div><div id="fres" class="find-res" style="margin-top:12px"></div>';
+        const fq = $("#fq"); fq.value = S.findQ || "";
+        fq.addEventListener("keydown", e => { if (e.key === "Enter") { clearTimeout(findTimer); searchUsers(); } });
+        fq.addEventListener("input", () => { S.findQ = fq.value; clearTimeout(findTimer); findTimer = setTimeout(searchUsers, 300); });
+        fq.focus(); searchUsers();
         return;
       }
       if (tab === "pending") {
@@ -839,15 +842,50 @@
         : '<div class="empty">' + (tab === "online" ? "Nenhum amigo online agora." : "Você ainda não adicionou amigos.") + "</div>";
     } catch (e) { box.innerHTML = '<div class="empty">' + esc(e.message) + "</div>"; }
   }
-  async function searchUsers() {
-    const q = ($("#fq").value || "").trim(); const res = $("#fres");
-    if (q.length < 2) { res.innerHTML = '<p class="muted">Digite pelo menos 2 letras.</p>'; return; }
-    try {
-      const list = await Api.get("/api/social/users/search?q=" + encodeURIComponent(q));
-      res.innerHTML = list.length ? list.map(u => '<div class="friend">' + avatar(u.id, u.displayName, u.avatarUrl || "") + '<div class="nm">' + esc(u.displayName) + "<small>" + esc(u.username) + '</small></div><button class="btn primary sm" data-act="frequest" data-uid="' + u.id + '">Enviar pedido</button></div>').join("")
-        : '<p class="muted">Ninguém encontrado.</p>';
-    } catch (e) { res.innerHTML = '<p class="error-text">' + esc(e.message) + "</p>"; }
+  // ── v6.78: encontrar pessoas ──
+  let findTimer = null, findSeq = 0;
+  function mutualText(u) {
+    const p = [];
+    if (u.mutualFriends) p.push(u.mutualFriends + (u.mutualFriends === 1 ? " amigo" : " amigos") + " em comum");
+    if (u.mutualServers) p.push(u.mutualServers + (u.mutualServers === 1 ? " servidor" : " servidores") + " em comum");
+    return p.join(" · ");
   }
+  function findActions(u) {
+    switch (u.relationship) {
+      case "Friend": return '<span class="find-tag ok">✓ Amigos</span><button class="btn sm" data-act="dmWith" data-uid="' + u.id + '">Mensagem</button>';
+      case "Outgoing": return '<span class="find-tag">Pedido enviado</span><button class="btn sm" data-act="fcancel" data-uid="' + u.id + '" title="Cancelar o pedido">Cancelar</button>';
+      case "Incoming": return '<button class="btn success sm" data-act="faccept" data-id="' + u.requestId + '">Aceitar</button><button class="btn sm" data-act="freject" data-id="' + u.requestId + '">Recusar</button>';
+      default: return u.canRequest === false ? '<span class="find-tag muted" title="' + esc(u.reason || "") + '">' + esc(u.reason || "Não aceita pedidos") + "</span>"
+        : '<button class="btn primary sm" data-act="frequest" data-uid="' + u.id + '">Enviar pedido</button>';
+    }
+  }
+  function findRow(u) {
+    const mt = mutualText(u);
+    return '<div class="friend find-row">' + avatar(u.id, u.displayName, u.avatarUrl || "", "", u.relationship === "Friend" ? (u.status || "Offline") : undefined) +
+      '<div class="nm">' + (mt || u.relationship !== "None" ? '<span data-act="user" data-uid="' + u.id + '" style="cursor:pointer">' + esc(u.displayName) + "</span>" : esc(u.displayName)) + '<small>@' + esc(u.username) + (u.relationship === "Incoming" ? " · quer ser seu amigo" : "") + "</small>" +
+      (mt ? '<small class="find-mutual">' + esc(mt) + "</small>" : "") + "</div>" + findActions(u) + "</div>";
+  }
+  async function searchUsers() {
+    const fq = $("#fq"), res = $("#fres"); if (!fq || !res) return;
+    const q = fq.value.trim().replace(/^@+/, "").trim(); S.findQ = fq.value;
+    const seq = ++findSeq;
+    try {
+      if (q.length < 2) {
+        const sug = await Api.get("/api/social/users/suggestions");
+        if (seq !== findSeq) return;
+        res.innerHTML = (q.length === 1 ? '<p class="muted">Digite pelo menos 2 letras.</p>' : "") +
+          (sug.length ? "<p class='muted small'>PESSOAS QUE VOCÊ TALVEZ CONHEÇA</p>" + sug.map(findRow).join("")
+            : q.length ? "" : '<p class="muted">Entre em servidores e faça amigos: quem estiver com você por lá aparece aqui como sugestão.</p>');
+        return;
+      }
+      res.innerHTML = res.innerHTML || '<p class="muted">Procurando...</p>';
+      const list = await Api.get("/api/social/users/search?q=" + encodeURIComponent(q));
+      if (seq !== findSeq) return;
+      res.innerHTML = list.length ? "<p class='muted small'>RESULTADOS — " + list.length + "</p>" + list.map(findRow).join("")
+        : '<p class="muted">Ninguém encontrado com "' + esc(q) + '". Confira o nome de usuário (ex.: @maria_23). Pelo nome de exibição só aparece quem tem algo em comum com você.</p>';
+    } catch (e) { if (seq === findSeq) res.innerHTML = '<p class="error-text">' + esc(e.message) + "</p>"; }
+  }
+  function refreshFriendsView() { if (S.friendsTab === "add" && $("#fres")) searchUsers(); else renderFriends(); }
 
   function emailBanner() {
     return S.me && !S.me.email ? '<div class="banner"><span>📧 Sua conta ainda não tem e-mail. Adicione para recuperar o acesso se esquecer a senha.</span><button class="btn sm" data-act="settings" data-sec="account">Adicionar e-mail</button></div>' : "";
@@ -1611,7 +1649,12 @@
           '<div class="field"><label>Nome de exibição</label><input class="input" id="pfName" maxlength="40" value="' + esc(S.me.displayName) + '"></div>' +
           '<div class="field"><label>Sobre mim</label><textarea class="input" id="pfBio" maxlength="300">' + esc(S.me.bio || "") + "</textarea></div>" +
           '<div class="field"><label>Status</label><select class="input" id="pfSt">' + [["Online", "Disponível"], ["Away", "Ausente"], ["Busy", "Não perturbe"], ["Offline", "Invisível"]].map(([v, t]) => '<option value="' + v + '"' + (S.me.status === v ? " selected" : "") + ">" + t + "</option>").join("") + "</select></div>" +
-          '<div class="error-text" id="pfErr"></div><button class="btn primary" id="pfSave">Salvar</button>';
+          '<div class="error-text" id="pfErr"></div><button class="btn primary" id="pfSave">Salvar</button>' +
+          // v6.78: quem pode mandar pedido de amizade
+          '<h3 style="margin-top:24px">Pedidos de amizade</h3><div class="card"><div class="field" style="margin:0"><label>Quem pode me enviar pedido de amizade</label><select class="input" id="pfFr" disabled>' +
+          [["all", "Todo mundo"], ["mutual", "Só quem tem amigos ou servidores em comum comigo"], ["none", "Ninguém (só eu mando pedidos)"]].map(([v, t]) => '<option value="' + v + '">' + t + "</option>").join("") + "</select></div></div>";
+        Api.get("/api/social/me/privacy").then(r => { const sl = $("#pfFr", back); if (sl) { sl.value = r.friendRequests || "all"; sl.disabled = false; } }).catch(() => {});
+        $("#pfFr", back).onchange = async e => { try { await Api.put("/api/social/me/privacy", { friendRequests: e.target.value }); toast("Preferência salva.", true); } catch (ex) { toast(ex.message); } };
         $("#avUp", back).onclick = () => $("#avFile", back).click();
         $("#avFile", back).onchange = async e => {
           const f = e.target.files[0]; if (!f) return;
@@ -1814,8 +1857,9 @@
       case "dm": { const d = S.dms.find(x => x.id === +a.dataset.id); if (d) openDm(d); break; }
       case "ftab": S.friendsTab = a.dataset.tab; renderFriends(); break;
       case "fsearch": searchUsers(); break;
-      case "frequest": try { await Api.post("/api/social/friends/request", { userId: +a.dataset.uid }); toast("Pedido enviado.", true); a.disabled = true; } catch (ex) { toast(ex.message); } break;
-      case "faccept": case "freject": try { await Api.post("/api/social/friends/" + a.dataset.id + "/action", { action: act === "faccept" ? "accept" : "reject" }); renderFriends(); } catch (ex) { toast(ex.message); } break;
+      case "frequest": try { a.disabled = true; const r = await Api.post("/api/social/friends/request", { userId: +a.dataset.uid }); toast(r && r.status === "Accepted" ? "Agora vocês são amigos!" : "Pedido enviado.", true); refreshFriendsView(); } catch (ex) { a.disabled = false; toast(ex.message); } break;
+      case "fcancel": try { await Api.del("/api/social/friends/" + a.dataset.uid); toast("Pedido cancelado.", true); refreshFriendsView(); } catch (ex) { toast(ex.message); } break;
+      case "faccept": case "freject": try { await Api.post("/api/social/friends/" + a.dataset.id + "/action", { action: act === "faccept" ? "accept" : "reject" }); refreshFriendsView(); } catch (ex) { toast(ex.message); } break;
       case "dmWith": try { await dmWith(+a.dataset.uid); } catch (ex) { toast(ex.message); } break;
       case "settings": openSettings(a.dataset.sec); break;
       case "user": showProfile(+a.dataset.uid); break;

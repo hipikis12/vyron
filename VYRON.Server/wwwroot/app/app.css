@@ -172,6 +172,12 @@
 .friend:hover{background:var(--hover)}
 .friend .nm{flex:1;min-width:0}
 .friend .nm small{display:block;color:var(--muted);font-size:13px}
+/* v6.78: encontrar pessoas */
+.find-row{height:auto;min-height:62px;padding:6px 8px;gap:10px}
+.find-row .btn{flex:none}
+.friend .nm small.find-mutual{font-size:12px;color:var(--text-muted,var(--muted));opacity:.85}
+.find-tag{flex:none;font-size:13px;color:var(--muted);padding:4px 8px;border-radius:4px;background:var(--hover);max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.find-tag.ok{color:var(--green,#3ba55d)}
 .empty{color:var(--muted);text-align:center;padding:48px 16px}
 
 /* seletor de emojis */
