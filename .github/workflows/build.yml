@@ -214,7 +214,7 @@ jobs:
           export Security__RequireEmail=false Security__RequireTerms=false Security__RequireBirthDate=false Security__RegistrationsPerIpPerDay=100
           dotnet "$RUNNER_TEMP/srv/VYRON.Server.dll" > "$W/server.log" 2>&1 &
           PID=$!
-          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_friends.py" http://127.0.0.1:5199 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; grep -E "fail:|Exception|error" "$W/server.log" | head -n 5 | sed 's/^/::error::servidor: /'; kill $PID; exit 1; }
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_friends.py" http://127.0.0.1:5199 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; kill -0 $PID 2>/dev/null || echo "::error::o processo do servidor terminou"; grep -vE "^\s*$|Database.Command|ALTER TABLE|CREATE |Failed executing|SQLite Error 1: 'duplicate" "$W/server.log" | grep -iE "exception|error|fail|unhandled|listening|now listening" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
           kill $PID
 
   # v6.22: a criptografia do push (feita só com o .NET) conferida pela biblioteca de referência do Web Push

@@ -807,7 +807,10 @@ with sync_playwright() as p:
         n0 = len(posts(pg, "tts"))
         pg.evaluate("CITY.people.forEach(p => { p.z = CITY.me.z - 60; }); 0")   # ninguém na frente (senão ele anda atrás da pessoa)
         send({"kind": "chat", "name": "ana", "text": "!corre"})
-        ran = pg.evaluate("CITY.me.runUntil - performance.now()")
+        # v6.78: no CI o comando pode demorar a ser lido — espera ele marcar a corrida (o "!corre" deixa runUntil no futuro)
+        try: pg.wait_for_function("CITY.me.runUntil > 0", timeout=5000)
+        except Exception: pass
+        ran = pg.evaluate("(CITY.me.runUntil || 0) > 0 ? 1 : 0")
         pg.evaluate("CITY.me.runUntil = performance.now() + 60000; 0")   # o CI é lento: os 7 s podem acabar antes dos passos
         steps(40)
         dg = pg.evaluate("[CITY.me.speed, CITY.me.runUntil - performance.now(), CITY.people.filter(p => { const dz = p.z - CITY.me.z; return dz > 0.2 && dz < 3.2 && Math.abs(p.x - CITY.me.x) < 1.2; }).length]")

@@ -31,6 +31,8 @@ def check(cond, msg):
 for _ in range(60):
     try:
         urllib.request.urlopen(BASE + "/api/config", timeout=3); break
+    except urllib.error.HTTPError as e:
+        print(f"::error::/api/config respondeu {e.code}: {e.read().decode()[:200]}"); break
     except Exception: time.sleep(1)
 else: raise SystemExit("::error::o servidor não subiu")
 
