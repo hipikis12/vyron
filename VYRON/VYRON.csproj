@@ -15,7 +15,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
     <!-- v3.4: versão usada pelo instalador/atualizador (o script publish-release.ps1 troca na hora de publicar) -->
-    <Version>6.72.0</Version>
+    <Version>6.73.0</Version>
     <!-- v3.9: marca VYRON (nome no Gerenciador de Tarefas, propriedades do .exe e atalhos) -->
     <Product>VYRON</Product>
     <AssemblyTitle>VYRON</AssemblyTitle>
@@ -58,24 +58,35 @@
     <VyPackFile Include="Web\studio.html;Web\tiktokchat.js;Web\vendor3d.js" />
     <VyPackCity Include="Web\city\**\*" />
     <UpToDateCheckInput Include="@(VyPackFile);@(VyPackCity)" />   <!-- o Visual Studio recompila quando a página muda -->
+    <!-- v6.73: a v6.72 gerava estes arquivos na pasta do projeto (caminho errado); se sobrou algum, fica de fora -->
+    <Compile Remove="StudioPack.g.cs" />
+    <None Remove="StudioPack.g.cs;studio-pack.zip;studiopack\**" />
+    <Content Remove="studiopack\**" />
+    <EmbeddedResource Remove="studiopack\**" />
   </ItemGroup>
-  <PropertyGroup>
-    <VyPackStage>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)studiopack\</VyPackStage>
-    <VyPackZip>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)studio-pack.zip</VyPackZip>
-    <VyPackCs>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)StudioPack.g.cs</VyPackCs>
-  </PropertyGroup>
-  <Target Name="VyStudioPackZip" BeforeTargets="BeforeBuild" Inputs="@(VyPackFile);@(VyPackCity);$(MSBuildProjectFullPath)" Outputs="$(VyPackZip)">
+  <!-- v6.73: os caminhos são montados DENTRO do alvo (o IntermediateOutputPath só existe depois que o projeto é lido) -->
+  <Target Name="VyStudioPackPaths">
+    <PropertyGroup>
+      <VyPackDir>$([System.IO.Path]::Combine($(MSBuildProjectDirectory), $(IntermediateOutputPath)))</VyPackDir>
+      <VyPackStage>$([System.IO.Path]::Combine($(VyPackDir), 'studiopack'))\</VyPackStage>
+      <VyPackZip>$([System.IO.Path]::Combine($(VyPackDir), 'studio-pack.zip'))</VyPackZip>
+      <VyPackCs>$([System.IO.Path]::Combine($(VyPackDir), 'StudioPack.g.cs'))</VyPackCs>
+    </PropertyGroup>
+  </Target>
+  <Target Name="VyStudioPackZip" DependsOnTargets="VyStudioPackPaths" Inputs="@(VyPackFile);@(VyPackCity);$(MSBuildProjectFullPath)" Outputs="$(VyPackZip)">
     <RemoveDir Directories="$(VyPackStage)" />
     <Copy SourceFiles="@(VyPackFile)" DestinationFolder="$(VyPackStage)" />
     <Copy SourceFiles="@(VyPackCity)" DestinationFiles="@(VyPackCity->'$(VyPackStage)city\%(RecursiveDir)%(Filename)%(Extension)')" />
     <ZipDirectory SourceDirectory="$(VyPackStage)" DestinationFile="$(VyPackZip)" Overwrite="true" />
   </Target>
-  <Target Name="VyStudioPackInfo" AfterTargets="VyStudioPackZip" BeforeTargets="BeforeBuild">
+  <Target Name="VyStudioPackInfo" DependsOnTargets="VyStudioPackZip" BeforeTargets="BeforeBuild">
     <GetFileHash Files="$(VyPackZip)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Hash" PropertyName="VyPackHash" />
     </GetFileHash>
     <WriteLinesToFile File="$(VyPackCs)" Overwrite="true" WriteOnlyWhenDifferent="true"
       Lines="// gerado na compilação (VYRON.csproj, v6.72) — não edite;namespace Vyron%3B;internal static partial class StudioPack { public const string Sha256 = &quot;$(VyPackHash.ToLowerInvariant())&quot;%3B }" />
+    <!-- o publish-release.ps1 pede uma cópia num lugar fixo (-p:VyStudioPackOut=...): é ESTE .zip que vai para o servidor -->
+    <Copy SourceFiles="$(VyPackZip)" DestinationFiles="$(VyStudioPackOut)" Condition="'$(VyStudioPackOut)' != ''" />
     <ItemGroup>
       <Compile Include="$(VyPackCs)" />
       <None Include="$(VyPackZip)" Link="studio-pack.zip" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />

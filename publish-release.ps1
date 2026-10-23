@@ -70,8 +70,28 @@ foreach ($d in @("bin\Release", "obj\Release")) { $p = Join-Path $clientDir $d; 
 
 Write-Host "==> Publicando o cliente $Version (win-x64, .NET embutido, ReadyToRun, ofuscado=$obfuscate)"
 if (Test-Path $publish) { Remove-Item $publish -Recurse -Force }
-dotnet publish $proj -c Release -r win-x64 --self-contained true -p:Version=$Version -p:PublishReadyToRun=true -p:Obfuscate=$obfuscate -o $publish
+$packOutFile = Join-Path $root "publish\studio-pack.zip"   # v6.73: a compilação deixa aqui o complemento do Estúdio dela
+if (Test-Path $packOutFile) { Remove-Item $packOutFile -Force }
+dotnet publish $proj -c Release -r win-x64 --self-contained true -p:Version=$Version -p:PublishReadyToRun=true -p:Obfuscate=$obfuscate "-p:VyStudioPackOut=$packOutFile" -o $publish
 if ($LASTEXITCODE -ne 0) { throw "A publicação falhou (veja o erro acima)." }
+
+# -- v6.72: o complemento do Estúdio (fora do instalador) ----------
+# O .zip é o MESMO desta compilação (o app tem o SHA-256 dele gravado). Vai para Releases\studio\studio-<id>.zip,
+# que o servidor entrega em /updates/studio/. Os antigos ficam (quem ainda não atualizou o app usa o dele).
+if (-not (Test-Path $packOutFile)) { throw "A compilação não deixou o studio-pack.zip em $packOutFile. O Estúdio não vai poder ser baixado." }
+$pack = Get-Item $packOutFile
+if (Test-Path (Join-Path $publish "studio-pack.zip")) { throw "O studio-pack.zip entrou na pasta publicada (deveria ficar de fora do instalador)." }
+$packHash = (Get-FileHash $pack.FullName -Algorithm SHA256).Hash.ToLower()
+if ($NoObfuscate) {   # sem ofuscação dá para conferir: o app publicado tem que ter o SHA-256 deste .zip
+    $b = [System.IO.File]::ReadAllBytes((Join-Path $publish "VYRON.dll"))
+    $u0 = [System.Text.Encoding]::Unicode.GetString($b); $u1 = [System.Text.Encoding]::Unicode.GetString($b, 1, $b.Length - 1)
+    if (-not ($u0.Contains($packHash) -or $u1.Contains($packHash))) { throw "O VYRON.dll publicado não tem o SHA-256 do studio-pack.zip ($packHash)." }
+}
+$packDir = Join-Path $releases "studio"; New-Item -ItemType Directory -Force $packDir | Out-Null
+$packOut = Join-Path $packDir ("studio-" + $packHash.Substring(0, 16) + ".zip")
+Copy-Item $pack.FullName $packOut -Force
+Write-Host "==> Complemento do Estúdio: $packOut ($([math]::Round($pack.Length / 1KB)) KB, SHA-256 $packHash)"
+
 
 # v3.7: o vpk precisa ser da MESMA versão do pacote Velopack usado pelo app (recomendação do Velopack)
 $assets = Join-Path $clientDir "obj\project.assets.json"
@@ -94,18 +114,6 @@ $vpkArgs = @("pack", "--packId", "VYRON", "--packVersion", $Version, "--packDir"
              "--icon", (Join-Path $clientDir "app.ico")) + $signArgs   # v3.8: icone do Setup.exe
 & vpk @vpkArgs
 if ($LASTEXITCODE -ne 0) { throw "O vpk pack falhou (veja o erro acima)." }
-
-# -- v6.72: o complemento do Estúdio (fora do instalador) ----------
-# O .zip é o MESMO desta compilação (o app tem o SHA-256 dele gravado). Vai para Releases\studio\studio-<id>.zip,
-# que o servidor entrega em /updates/studio/. Os antigos ficam (quem ainda não atualizou o app usa o dele).
-$pack = Get-ChildItem (Join-Path $clientDir "obj\Release") -Recurse -Filter "studio-pack.zip" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
-if (-not $pack) { throw "Não achei o studio-pack.zip da compilação (obj\Release). O Estúdio não vai poder ser baixado." }
-if (Test-Path (Join-Path $publish "studio-pack.zip")) { throw "O studio-pack.zip entrou na pasta publicada (deveria ficar de fora do instalador)." }
-$packHash = (Get-FileHash $pack.FullName -Algorithm SHA256).Hash.ToLower()
-$packDir = Join-Path $releases "studio"; New-Item -ItemType Directory -Force $packDir | Out-Null
-$packOut = Join-Path $packDir ("studio-" + $packHash.Substring(0, 16) + ".zip")
-Copy-Item $pack.FullName $packOut -Force
-Write-Host "==> Complemento do Estúdio: $packOut ($([math]::Round($pack.Length / 1KB)) KB, SHA-256 $packHash)"
 
 # -- conferência da assinatura -----------------------------------
 $setup = Join-Path $releases "VYRON-win-Setup.exe"

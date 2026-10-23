@@ -1,0 +1,21 @@
+VYRON 6.73 — Correção da publicação do Estúdio
+
+O problema
+----------
+• Na v6.72 o publish-release.ps1 parava no fim com "Não achei o studio-pack.zip da compilação (obj\Release)".
+  A compilação gerava o complemento do Estúdio na pasta do projeto (VYRON\studio-pack.zip) em vez da pasta obj,
+  porque o caminho era montado antes de o MSBuild saber qual é a pasta obj.
+
+O que mudou
+-----------
+• O complemento agora é gerado dentro da pasta obj da compilação.
+• O publish-release.ps1 pede à compilação uma cópia num lugar fixo (publish\studio-pack.zip) e usa exatamente ela;
+  isso acontece ANTES de gerar o instalador (se algo der errado, para antes). Sem ofuscação (-NoObfuscate), ainda
+  confere que o VYRON.dll publicado tem o SHA-256 desse .zip.
+• Arquivos que a v6.72 deixou na pasta VYRON\ (studio-pack.zip, StudioPack.g.cs, pasta studiopack) ficam de fora da
+  compilação; pode apagar.
+
+Testes automáticos
+------------------
+• Nada do complemento na pasta do projeto; publicação igual à do publish-release.ps1: o .zip sai no lugar pedido, fica
+  fora da pasta do instalador e o SHA-256 dele está no VYRON.dll publicado.

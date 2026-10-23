@@ -41,6 +41,22 @@ jobs:
           if (-not ($u0.Contains($h) -or $u1.Contains($h))) { echo "::error::o SHA-256 do studio-pack.zip ($h) não está gravado no VYRON.dll"; exit 1 }
           echo "::notice::Estúdio: $([math]::Round($zip.Length / 1KB)) KB, SHA-256 $h; VYRON.dll: $([math]::Round($dll.Length / 1MB, 1)) MB"
           dotnet run --project tools/packcheck/packcheck.csproj -c Release -- "$env:RUNNER_TEMP\packcheck" $zip.FullName $h
+          if ((Test-Path VYRON/studio-pack.zip) -or (Test-Path VYRON/StudioPack.g.cs) -or (Test-Path VYRON/studiopack)) { echo "::error::o complemento foi gerado na pasta do projeto (devia ficar em obj)"; exit 1 }
+      # v6.73: a publicação do jeito do publish-release.ps1: o .zip sai no lugar pedido, fora do instalador, e é o do app
+      - name: Publicação do Estúdio (como o publish-release.ps1)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $out = "$env:RUNNER_TEMP\pub"; $sp = "$env:RUNNER_TEMP\studio-pack.zip"
+          dotnet publish VYRON/VYRON.csproj -c Release -r win-x64 --self-contained false -p:Obfuscate=false "-p:VyStudioPackOut=$sp" -o $out -nologo -v:minimal
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Test-Path $sp)) { echo "::error::a publicação não deixou o studio-pack.zip em -p:VyStudioPackOut"; exit 1 }
+          if (Test-Path "$out\studio-pack.zip") { echo "::error::o studio-pack.zip entrou na pasta publicada (instalador)"; exit 1 }
+          $h = (Get-FileHash $sp -Algorithm SHA256).Hash.ToLower()
+          $b = [System.IO.File]::ReadAllBytes("$out\VYRON.dll")
+          $u0 = [System.Text.Encoding]::Unicode.GetString($b); $u1 = [System.Text.Encoding]::Unicode.GetString($b, 1, $b.Length - 1)
+          if (-not ($u0.Contains($h) -or $u1.Contains($h))) { echo "::error::o VYRON.dll publicado não tem o SHA-256 do studio-pack.zip publicado ($h)"; exit 1 }
+          echo "::notice::Publicação: studio-pack.zip $h fora do instalador e gravado no app"
       # v6.23: o tocador do canal de TV precisa do LibVLC de 64 bits ao lado do VYRON.exe (e só dele)
       - name: TV (LibVLC) junto do app
         shell: pwsh
