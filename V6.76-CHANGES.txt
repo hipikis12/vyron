@@ -1,0 +1,43 @@
+VYRON 6.76 — Versão web: qualidade pelo que o PC e a internet aguentam de verdade (quem transmite e quem assiste)
+
+Antes de transmitir a tela (web)
+--------------------------------
+• Ao clicar em "Compartilhar tela", o navegador mede na hora (1 a 3 s):
+  - a placa de vídeo: se codifica H.264 ou VP9 por hardware (NVIDIA, AMD, Intel);
+  - o processador (núcleos), quando a placa não codifica;
+  - a tela: tamanho real e quantos Hz (60, 144…);
+  - a internet de verdade: manda alguns MB para o servidor e mede quanto ela envia.
+• Cada qualidade ganha um selo: "✓ recomendado para este PC", "✓ aguenta", "⚠ pode travar: …" ou "✕ …" com o
+  motivo (ex.: "precisa ~9,7 Mbps e a sua internet envia ~3,0", "pesado demais para o processador", "sua tela vai só
+  até 60 Hz", "maior que a sua tela: não fica mais nítido"). A melhor que aguenta já vem marcada; dá para escolher
+  outra. "Jogo e vídeo" prefere quadros (60 fps); "Texto e código" prefere resolução.
+• Resumo em cima: "Seu PC: placa de vídeo codifica H.264 ✓ • 8 núcleos • tela 1920×1080 144 Hz • internet envia
+  ~12,4 Mbps (medido agora)". "↻ Medir de novo" refaz. A medida vale por 10 minutos.
+
+Durante a transmissão (web)
+---------------------------
+• Escada automática pelo que o navegador mede a cada 3 s:
+  - o PC não dá conta (quadros caindo, "limitado pelo processador") ou a internet não aguenta → desce um degrau
+    (ex.: 1080p 60 → 720p 60 → 1080p 30 → 720p 30…) e avisa o motivo;
+  - depois de ~1 minuto estável e com folga de internet para o degrau de cima → sobe de novo, até a qualidade que
+    você escolheu. Mostra "Saindo: … • ajuste automático (escolhida: …)".
+• Antes só descia de 60 para 30 quadros e nunca voltava.
+
+Para quem assiste (web)
+-----------------------
+• Se o seu PC não está conseguindo mostrar a tela (descartando quadros ou congelando) ou a sua internet está perdendo
+  pacotes por ~6 s, você recebe a camada mais leve e aparece "mais leve para o seu PC não travar". Depois de 1 minuto
+  e meio tenta a melhor de novo. (A tela nativa do app já fazia isso desde a v6.58.)
+
+Servidor
+--------
+• Novo: POST /api/net/up — recebe o teste de envio e joga fora (só com login, até 8 MB, 12 testes a cada 10 minutos
+  por pessoa). Nada é guardado.
+• A página da web carrega os scripts novos (versão 6760) sem ficar com a antiga presa no navegador.
+
+Testes automáticos
+------------------
+• Selos e recomendação (placa de vídeo + internet boa → 1080p 60; 4 núcleos sem placa → 720p 30; upload de 3 Mbps
+  → 540p 30; tela de 30 Hz; tela 1366×768; texto x jogo; sem medir a internet), escada (desce com PC/internet, sobe
+  com folga, não sobe sem folga), quem assiste (camada leve com quadros descartados ou perda de pacotes, volta depois),
+  e o teste de envio contra um servidor que recebe a ~3 Mbps (mediu ~2,96) e um rápido.

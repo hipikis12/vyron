@@ -562,3 +562,11 @@ table.pays{width:100%;border-collapse:collapse;font-size:13px}table.pays td{padd
 .mention-pop .mi .avatar,.mention-pop .mi .av{width:24px;height:24px;font-size:10px;flex:none}
 .mention-pop .mi b{font-weight:600;color:var(--text,#fff)}
 .mention-pop .mi span{color:var(--muted,#949ba4);font-size:13px}
+/* v6.76: selos do que o seu PC e a sua internet aguentam (antes de transmitir a tela) */
+.capsum{margin:4px 0 8px;line-height:1.45}
+.qopt .capb{font-style:normal}
+.qopt.cap-ok .capb{color:var(--green,#23a55a)}
+.qopt.cap-best{border-color:var(--green,#23a55a)}
+.qopt.cap-risk .capb{color:#f0b232}
+.qopt.cap-no .capb{color:var(--red,#f23f43)}
+.qopt.cap-no b{opacity:.75}

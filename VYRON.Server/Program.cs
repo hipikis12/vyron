@@ -179,6 +179,7 @@ b.Services.AddRateLimiter(o =>
     // v6.2: exportar os dados (pesado): 3 por hora por usuário
     // v6.3: denúncias: 10 por hora por usuário (evita "denúncia em massa" como forma de assédio)
     o.AddPolicy("forgot", c => RateLimitPartition.GetFixedWindowLimiter("fg:" + ClientIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(15) }));   // v6.4: esqueci a senha
+    o.AddPolicy("nettest", c => RateLimitPartition.GetFixedWindowLimiter("nt:" + UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(10) }));   // v6.76: teste de envio da web
     o.AddPolicy("download", c => RateLimitPartition.GetFixedWindowLimiter("dl:" + ClientIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromHours(1) }));   // v6.4: baixar o instalador
     o.AddPolicy("report", c => RateLimitPartition.GetFixedWindowLimiter("rep:" + UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromHours(1) }));
     o.AddPolicy("export", c => RateLimitPartition.GetFixedWindowLimiter("exp:" + UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 3, Window = TimeSpan.FromHours(1) }));

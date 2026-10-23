@@ -7,7 +7,7 @@
   const MY_VER = (document.currentScript && (String(document.currentScript.src).split("?v=")[1] || "")) || "";   // v6.18: mesma versão para o módulo do Tencent
   const $ = (s, r) => (r || document).querySelector(s);
   const A = () => window.VyApp;
-  const V = { inq: new Map(), inPrev: new Map(), channel: null, serverId: 0, room: null, LK: null, muted: false, deaf: false, joining: false, leaving: false, speaking: new Set(), audios: new Map(), volumes: new Map(), viewing: false,
+  const V = { inq: new Map(), inPrev: new Map(), recvAdj: new Map(), channel: null, serverId: 0, room: null, LK: null, muted: false, deaf: false, joining: false, leaving: false, speaking: new Set(), audios: new Map(), volumes: new Map(), viewing: false,
     video: false, camPub: null, screenPub: null, screenAudioPub: null, cams: new Map(), screens: new Map(), screenAudios: new Map(), watching: new Set(), focus: null,   // v5.10
     screenVol: new Map(), quality: "720p30", shareAudio: true,   // v5.11
     facing: "user", fill: false, camCount: 0,   // v6.8: câmera da frente/traseira, vídeo preenchendo a tela
@@ -553,7 +553,8 @@
     const vp8 = Object.assign({}, base, simul, { videoCodec: "vp8" });
     const h264 = Object.assign({}, base, simul, { videoCodec: "h264" });   // v6.10: jogo em H.264 quando a placa de vídeo codifica
     const vp9 = Object.assign({}, base, { videoCodec: "vp9", backupCodec: { codec: "vp8" } });   // v6.9: texto em VP9; sem VP9 → cópia em VP8
-    const tries = game ? ((await hwH264(q)) ? [h264, vp8] : [vp8]) : [vp9, vp8];
+    const tries = game ? ((await hwH264(q)) ? [h264, vp8] : [vp8]) : [vp9, vp8];   // texto: VP9 (nítido); a placa de vídeo é usada sozinha quando codifica VP9
+    V.capsSt = {};   // v6.76: escada (desce/sobe) começa do zero
     try {
       V.screenPub = null; V.screenCodec = "";
       let err = null;
@@ -601,6 +602,7 @@
   }
   /** v6.10: a placa de vídeo codifica H.264 nesse tamanho? ("powerEfficient" = hardware: NVENC, AMF, Quick Sync). Na dúvida, não. */
   async function hwH264(q) {
+    if (window.VyCaps) return VyCaps.hwEncode("h264", q.w, q.h, q.fps, q.kbps);   // v6.76
     try {
       const caps = window.RTCRtpSender && RTCRtpSender.getCapabilities && RTCRtpSender.getCapabilities("video");
       if (!caps || !caps.codecs.some(c => /h264/i.test(c.mimeType))) return false;
@@ -619,23 +621,45 @@
     const why = top.qualityLimitationReason === "bandwidth" ? " • limitado pela internet" : top.qualityLimitationReason === "cpu" ? " • limitado pelo PC" : "";
     return "Saindo: " + top.frameWidth + "×" + top.frameHeight + " • " + Math.round(top.framesPerSecond || 0) + " fps" + why;
   }
+  /**
+   * v6.76: escada de qualidade durante a transmissão (a cada 3 s, pelo que o navegador mede de verdade):
+   *  • o PC não dá conta (quadros caindo, "limitado pelo processador") ou a internet não aguenta → desce um degrau;
+   *  • depois de ~1 min sem limite e com folga de internet → sobe um degrau, até a qualidade que você escolheu.
+   */
+  function ladderOf(mode) { const VC = window.VyCaps; return VC ? VC.preference(mode, QUALITIES).filter(q => !qLocked(q)) : QUALITIES; }
+  function stepDown(cur, mode) {   // o próximo mais leve (menos pixels por segundo) na ordem do modo
+    const pr = q => q.w * q.h * q.fps;
+    return ladderOf(mode).filter(q => pr(q) < pr(cur) * 0.9 && q.kbps <= cur.kbps).sort((a, b) => pr(b) - pr(a))[0] || null;
+  }
+  function stepUp(cur, chosen, mode) {   // o próximo mais pesado, sem passar da escolhida
+    const pr = q => q.w * q.h * q.fps;
+    return ladderOf(mode).filter(q => pr(q) > pr(cur) * 1.1 && pr(q) <= pr(chosen) && q.kbps <= chosen.kbps).sort((a, b) => pr(a) - pr(b))[0] || null;
+  }
   function watchLoad(pub) {
-    let bad = 0, warned = false;
+    const VC = window.VyCaps; let warned = false;
     const iv = setInterval(async () => {
       if (V.screenPub !== pub) { clearInterval(iv); return; }
       const s = pub.track && pub.track.sender; if (!s || V.screenPaused) return;
-      let top = null;
-      try { (await s.getStats()).forEach(r => { if (r.type === "outbound-rtp" && (r.kind === "video" || r.mediaType === "video") && (!top || (r.frameWidth || 0) > (top.frameWidth || 0))) top = r; }); } catch (e) { return; }
+      let top = null, avail = 0;
+      try { (await s.getStats()).forEach(r => {
+        if (r.type === "outbound-rtp" && (r.kind === "video" || r.mediaType === "video") && (!top || (r.frameWidth || 0) > (top.frameWidth || 0))) top = r;
+        else if (r.type === "candidate-pair" && r.nominated && r.state === "succeeded" && r.availableOutgoingBitrate) avail = Math.round(r.availableOutgoingBitrate / 1000);
+      }); } catch (e) { return; }
       if (!top) return;
-      V.outq = outText(top);   // v6.15: mostrado no bloco da sua tela
+      V.outq = outText(top) + (V.liveQ && V.liveQ !== V.quality ? " • ajuste automático (escolhida: " + qOf(V.quality).label + ")" : "");   // v6.15
       { const o = document.querySelector('.vtile[data-screen="me"] .outq'); if (o) o.textContent = V.outq; }
-      const cur = qOf(V.liveQ || V.quality), fps = top.framesPerSecond || 0;
-      if (top.qualityLimitationReason === "cpu" && fps < cur.fps * 0.75) bad++; else bad = Math.max(0, bad - 1);
-      if (bad < 3) return;
-      bad = 0;
-      const down = cur.fps >= 60 && QUALITIES.find(x => x.id === cur.id.replace("60", "30"));
-      if (down) { await setQuality(down.id, true); A().toast("Seu PC não está dando conta de " + cur.label + ": a transmissão foi para " + down.label + "."); render(); return; }
-      if (!warned) { warned = true; A().toast("Seu PC está no limite para transmitir (" + Math.round(fps) + " fps). Feche programas pesados ou escolha uma qualidade menor."); }
+      const cur = qOf(V.liveQ || V.quality), chosen = qOf(V.quality), fps = top.framesPerSecond || 0, mode = V.mode === "game" ? "game" : "text";
+      if (!VC) return;   // caps.js não carregou: só mostra o que está saindo
+      const up = cur.id !== chosen.id ? stepUp(cur, chosen, mode) : null;
+      const st = V.capsSt || (V.capsSt = {});
+      const act = VC.ladderStep(st, { reason: top.qualityLimitationReason || "none", fps, targetFps: cur.fps, targetKbps: cur.kbps, availKbps: avail }, up ? up.kbps + extraKbps(up) : 0);
+      if (act === "down") {
+        const d = stepDown(cur, mode);
+        if (d) { await setQuality(d.id, true); A().toast((st.why === "net" ? "A sua internet" : "O seu PC") + " não está dando conta de " + cur.label + ": a transmissão foi para " + d.label + " (volta sozinha quando melhorar)."); render(); }
+        else if (!warned) { warned = true; A().toast("Seu PC está no limite para transmitir (" + Math.round(fps) + " fps). Feche programas pesados."); }
+      } else if (act === "up" && up) {
+        await setQuality(up.id, true); A().toast("Sobrou folga: a transmissão subiu para " + up.label + "."); render();
+      }
     }, 3000);
   }
   /** v6.9: a captura parou de mandar imagem (janela minimizada, programa travado) → quem assiste vê "tela pausada". */
@@ -684,6 +708,8 @@
       let q = VQ.HIGH;
       const svc = screen && isVp9(pub), free = !!(V.ent && V.ent.watchHQ === false);
       if (free) q = svc ? VQ.HIGH : VQ.LOW;   // v6.20: VP9 (modo Texto) — ver isVp9()
+      const ra = screen && V.recvAdj ? V.recvAdj.get(p.identity) : null;   // v6.76: o seu PC/internet pediu a camada leve
+      if (ra && ra.low) { q = VQ.LOW; if (svc && typeof pub.setVideoFPS === "function" && vfps.get(pub) !== 15) { vfps.set(pub, 15); try { pub.setVideoFPS(15); } catch (e) {} } }
       else if (!screen && mini) q = VQ.LOW;
       if (svc && typeof pub.setVideoFPS === "function" && vfps.get(pub) !== (free ? 15 : 60)) { vfps.set(pub, free ? 15 : 60); try { pub.setVideoFPS(free ? 15 : 60); } catch (e) {} }
       else if (!screen && focusKey !== "p:" + p.identity && cams > 2) q = VQ.MEDIUM;
@@ -734,7 +760,17 @@
       : free && (smaller || isVp9(pub)) ? "plano grátis (💎 Premium assiste em alta)"
       : smaller ? "reduzido para caber na internet (a sua ou a de quem transmite)" : "";
     const c = codecs.get(r.codecId), codec = c && c.mimeType ? c.mimeType.split("/")[1] : "";
-    return { text: inqText(r.frameWidth, r.frameHeight, Math.round(r.framesPerSecond || 0), mbps, why), bad: !!why,
+    // v6.76: o seu PC não está conseguindo mostrar (descarta/congela) ou a internet perde pacotes → camada leve por um tempo
+    let adj = "";
+    const dp = V.room.remoteParticipants.get(id), native = !(dp && dp.getTrackPublication && dp.getTrackPublication(V.LK.Track.Source.ScreenShare) === pub);   // a tela nativa já tem a camada leve dela (v6.58)
+    if (window.VyCaps && !native && !(V.ent && V.ent.watchHQ === false)) {
+      const ra = V.recvAdj.get(id) || {}; V.recvAdj.set(id, ra);
+      const act = VyCaps.recvStep(ra, { decoded: r.framesDecoded || 0, dropped: r.framesDropped || 0, freezes: r.freezeCount || 0, loss }, performance.now());
+      if (act) { vq.delete(pub); syncVideoQuality(V.focus === "grid" ? "" : V.focus || ""); if (act === "low") A().toast(ra.why === "pc" ? "Seu PC não estava dando conta de mostrar a tela em alta: passou para a qualidade mais leve (tenta de novo em 1 min e meio)." : "Sua internet está perdendo pacotes: a tela passou para a qualidade mais leve (tenta de novo em 1 min e meio)."); }
+      if (ra.low) adj = ra.why === "pc" ? "mais leve para o seu PC não travar" : "mais leve: a sua internet está perdendo pacotes";
+    }
+    const why2 = adj || why;
+    return { text: inqText(r.frameWidth, r.frameHeight, Math.round(r.framesPerSecond || 0), mbps, why2), bad: !!why2,
       tip: (why ? "⚠ " + why[0].toUpperCase() + why.slice(1) + "\n\n" : "") + "O que está chegando de verdade para você" + (sentW ? "\nEnviado: " + sentW + "×" + sentH : "") + (codec ? " • " + codec.toUpperCase() : "") +
         "\nPerda: " + nf(loss) + "% • variação: " + Math.round((r.jitter || 0) * 1000) + " ms" + inqHint(why) };
   }
@@ -745,8 +781,8 @@
     return { text: inqText(st.w, st.h, st.fps, st.kbps / 1000, why), bad: !!why, tip: (why ? "⚠ " + why[0].toUpperCase() + why.slice(1) + "\n\n" : "") + "O que está chegando de verdade para você (Tencent)\nPerda: " + st.downLoss + "%" + inqHint(why) };
   }
   setInterval(async () => {
-    if ((!V.room && !V.trtc) || !V.watching.size) { if (V.inq.size) { V.inq.clear(); V.inPrev.clear(); } return; }
-    for (const id of [...V.inq.keys()]) if (!V.watching.has(id)) { V.inq.delete(id); V.inPrev.delete(id); }
+    if ((!V.room && !V.trtc) || !V.watching.size) { if (V.inq.size) { V.inq.clear(); V.inPrev.clear(); V.recvAdj.clear(); } return; }
+    for (const id of [...V.inq.keys()]) if (!V.watching.has(id)) { V.inq.delete(id); V.inPrev.delete(id); V.recvAdj.delete(id); }
     for (const id of V.watching) {
       const info = V.trtc ? recvTrtc(id) : await recvLk(id);
       if (!info) continue;
@@ -767,16 +803,61 @@
     } catch (e) {}
     return true;
   }
+  /**
+   * v6.76: antes de transmitir, o navegador mede o que este PC e esta internet aguentam de verdade (placa de vídeo,
+   * processador, tela e upload enviando dados para o servidor) e cada qualidade ganha um selo; a melhor que aguenta vem
+   * marcada. Dá para escolher outra (com o aviso do que pode acontecer).
+   */
+  const extraKbps = q => 120 + (q.h > 720 || q.fps > 30 ? 1500 : 0);   // som + a camada menor (720p 15) para quem não assiste em HD
+  function capsMeasure(force) {
+    const VC = window.VyCaps; if (!VC) return Promise.resolve(null);
+    const tok = window.Vy && Vy.Session && Vy.Session.token;
+    return VC.measure({ force, upload: { url: "/api/net/up", headers: Object.assign({ "X-Vyron-Version": "6.76.0-web" }, tok ? { Authorization: "Bearer " + tok } : {}) } }).catch(() => null);
+  }
+  function capsSummary(r) {
+    if (!r) return "";
+    const VC = window.VyCaps, hw = r.hw.h264 || r.hw.vp9;
+    return "Seu PC: " + (hw ? "placa de vídeo codifica " + [r.hw.h264 ? "H.264" : "", r.hw.vp9 ? "VP9" : ""].filter(Boolean).join(" e ") + " ✓" : "sem codificação pela placa de vídeo (usa o processador)") +
+      " • " + r.cores + " núcleos • tela " + r.screen.w + "×" + r.screen.h + " " + r.screen.hz + " Hz • " +
+      (r.upKbps ? "internet envia ~" + VC.fmtM(r.upKbps) + " Mbps (medido agora)" : "não deu para medir a internet");
+  }
   function shareDialog() {
     return new Promise(res => {
-      const html = '<p class="muted">Depois o navegador pergunta qual tela, janela ou aba.</p><div class="qlist">' +
-        QUALITIES.map(q => { const lock = V.ent && QUALITIES.findIndex(x => x.id === V.ent.maxQuality) >= 0 && QUALITIES.indexOf(q) > QUALITIES.findIndex(x => x.id === V.ent.maxQuality);
-          return '<label class="qopt' + (lock ? " locked" : "") + '"><input type="radio" name="sq" value="' + q.id + '"' + (q.id === V.quality ? " checked" : "") + (lock ? " disabled" : "") + '><span><b>' + esc(q.label) + (lock ? " 💎" : "") + "</b><small>" + esc(lock ? "no Premium" : q.hint) + "</small></span></label>"; }).join("") + "</div>" +
+      const VC = window.VyCaps;
+      const html = '<p class="muted">Depois o navegador pergunta qual tela, janela ou aba.</p>' +
+        '<div class="capsum muted small" id="sqCaps">' + (VC ? "⏳ Medindo o que o seu PC e a sua internet aguentam…" : "") + '</div><div class="qlist" id="sqList"></div>' +
         '<div class="smode"><label><input type="radio" name="smode" value="text"' + (V.mode !== "game" ? " checked" : "") + '><span><b>Texto e código</b><small>imagem sempre nítida</small></span></label>' +
         '<label><input type="radio" name="smode" value="game"' + (V.mode === "game" ? " checked" : "") + '><span><b>Jogo e vídeo</b><small>movimento mais fluido</small></span></label></div>' +
-        '<label class="check" style="margin-top:10px"><input type="checkbox" id="sqAudio"' + (V.shareAudio ? " checked" : "") + '> Transmitir o som (o navegador mostra a opção "compartilhar áudio")</label>';
-      A().modal("Transmitir a tela", html, [{ text: "Cancelar", cls: "link", onClick: () => res(false) },
-        { text: "Transmitir", cls: "primary", onClick: back => { const s = back.querySelector("input[name=sq]:checked"); if (s) V.quality = s.value; V.shareAudio = back.querySelector("#sqAudio").checked; const m = back.querySelector("input[name=smode]:checked"); if (m) V.mode = m.value; savePrefs(); res(true); } }]);
+        '<label class="check" style="margin-top:10px"><input type="checkbox" id="sqAudio"' + (V.shareAudio ? " checked" : "") + '> Transmitir o som (o navegador mostra a opção "compartilhar áudio")</label>' +
+        (VC ? '<div style="margin-top:6px"><button type="button" class="btn link small" id="sqRemeasure">↻ Medir de novo</button></div>' : "");
+      let rep = null, picked = false;
+      const back = A().modal("Transmitir a tela", html, [{ text: "Cancelar", cls: "link", onClick: () => res(false) },
+        { text: "Transmitir", cls: "primary", onClick: b => { const s = b.querySelector("input[name=sq]:checked"); if (s) V.quality = s.value; V.shareAudio = b.querySelector("#sqAudio").checked; const m = b.querySelector("input[name=smode]:checked"); if (m) V.mode = m.value; savePrefs(); res(true); } }]);
+      const modeNow = () => { const m = back.querySelector("input[name=smode]:checked"); return m ? m.value : V.mode; };
+      const paint = () => {
+        const list = back.querySelector("#sqList"); if (!list) return;
+        const mode = modeNow(), sel = (back.querySelector("input[name=sq]:checked") || {}).value || V.quality;
+        const best = rep && VC ? VC.recommend(QUALITIES, rep, mode, qLocked, extraKbps) : null;
+        const want = rep && !picked && best ? best.id : sel;
+        list.innerHTML = QUALITIES.map(q => {
+          const lock = qLocked(q), j = rep && VC ? VC.judge(q, rep, mode, extraKbps(q)) : null;
+          const badge = lock ? "no Premium" : !j ? esc(q.hint) : best && q.id === best.id ? "✓ recomendado para este PC" + (j.hw ? " • placa de vídeo" : "") : j.level === "ok" ? "✓ aguenta" + (j.hw ? " • placa de vídeo" : "") : (j.level === "risk" ? "⚠ " : "✕ ") + esc(j.why);
+          const cls = lock ? " locked" : j ? " cap-" + j.level + (best && q.id === best.id ? " cap-best" : "") : "";
+          return '<label class="qopt' + cls + '"><input type="radio" name="sq" value="' + q.id + '"' + (q.id === want ? " checked" : "") + (lock ? " disabled" : "") + '><span><b>' + esc(q.label) + (lock ? " 💎" : "") +
+            "</b><small>" + (j && !lock ? esc(q.hint) + " — " : "") + "<i class=\"capb\">" + badge + "</i></small></span></label>"; }).join("");
+        list.querySelectorAll("input[name=sq]").forEach(i => i.onchange = () => { picked = true; });
+        const sum = back.querySelector("#sqCaps"); if (sum && rep) sum.textContent = capsSummary(rep);
+      };
+      paint();
+      back.querySelectorAll("input[name=smode]").forEach(i => i.onchange = paint);
+      const run = async force => {
+        const sum = back.querySelector("#sqCaps"); if (sum) sum.textContent = "⏳ Medindo o que o seu PC e a sua internet aguentam…";
+        rep = await capsMeasure(force); if (!document.body.contains(back)) return;
+        if (!rep && sum) sum.textContent = "";
+        paint();
+      };
+      const again = back.querySelector("#sqRemeasure"); if (again) again.onclick = () => { picked = false; run(true); };
+      if (VC) run(false);
     });
   }
   /** v6.10: limite de envio e de quadros na camada mais alta; as menores só não passam dos quadros escolhidos. */
