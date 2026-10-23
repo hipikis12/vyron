@@ -805,6 +805,7 @@ with sync_playwright() as p:
         def send(ev): pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": ev}); pg.wait_for_timeout(60)
         def steps(n): pg.evaluate("n => { for (let i = 0; i < n; i++) cityStep(0.05); }", n)   # a cidade em passos fixos (o Chromium do teste desenha poucos quadros)
         n0 = len(posts(pg, "tts"))
+        pg.evaluate("CITY.people.forEach(p => { p.z = CITY.me.z - 60; }); 0")   # ninguém na frente (senão ele anda atrás da pessoa)
         send({"kind": "chat", "name": "ana", "text": "!corre"}); steps(40)
         check(pg.evaluate("CITY.me.speed") > 2, "cidade: '!corre' faz correr (" + str(pg.evaluate("CITY.me.speed")) + ")")
         send({"kind": "chat", "name": "bia", "text": "!para"}); steps(60)
