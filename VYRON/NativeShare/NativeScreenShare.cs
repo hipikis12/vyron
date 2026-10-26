@@ -262,8 +262,9 @@ internal sealed class NativeScreenPicker : ModernModal
     public bool ShareAudio => _audio.Checked && _audio.Enabled;
     readonly CheckBox _audio = new() { Text = "Compartilhar o som do PC", AutoSize = true, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand };
     readonly List<Bitmap> _thumbs = new();
+    readonly ToolTip _tip = new();
 
-    public NativeScreenPicker(string limitText) : base("Compartilhar tela", "Qualidade automática: " + limitText, 640)
+    public NativeScreenPicker(string limitText) : base("Compartilhar tela", "Qualidade automática: " + limitText, 700)
     {
         int y = 0;
         // abas "Telas" / "Janelas"
@@ -271,8 +272,11 @@ internal sealed class NativeScreenPicker : ModernModal
         var tabWindows = new ModernButton("Janelas", ButtonKind.Secondary) { AutoSize = true, Height = 32, Location = new Point(92, y) };
         Body.Controls.Add(tabScreens); Body.Controls.Add(tabWindows);
         y += 42;
-        var screensFlow = new FlowLayoutPanel { Location = new Point(0, y), Size = new Size(600, 190), AutoScroll = true, BackColor = ModernTheme.Bg, WrapContents = true };
-        var windowsFlow = new FlowLayoutPanel { Location = new Point(0, y), Size = new Size(600, 190), AutoScroll = true, BackColor = ModernTheme.Bg, WrapContents = true, Visible = false };
+        // v6.80: duas miniaturas lado a lado (antes a barra de rolagem roubava o espaço e ficava uma embaixo da outra)
+        // e altura para duas fileiras (menos em telas baixas)
+        int gridH = Math.Clamp(Screen.FromPoint(Cursor.Position).WorkingArea.Height - 400, 210, 2 * (CardH + Gap));
+        var screensFlow = new FlowLayoutPanel { Location = new Point(0, y), Size = new Size(GridW, gridH), AutoScroll = true, BackColor = ModernTheme.Bg, WrapContents = true };
+        var windowsFlow = new FlowLayoutPanel { Location = new Point(0, y), Size = new Size(GridW, gridH), AutoScroll = true, BackColor = ModernTheme.Bg, WrapContents = true, Visible = false };
         void show(bool screens)
         {
             screensFlow.Visible = screens; windowsFlow.Visible = !screens;
@@ -286,17 +290,16 @@ internal sealed class NativeScreenPicker : ModernModal
         for (int i = 0; i < screens.Length; i++)
         {
             var sc = screens[i];
-            var card = new Panel { Size = new Size(280, 176), Margin = new Padding(0, 0, 12, 12), BackColor = ModernTheme.Panel, Cursor = Cursors.Hand };
-            var pic = new PictureBox { Location = new Point(10, 10), Size = new Size(260, 130), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Black, Cursor = Cursors.Hand };
+            var (card, pic) = NewCard();
             try
             {
                 var bmp = new Bitmap(sc.Bounds.Width, sc.Bounds.Height);
                 using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(sc.Bounds.Location, Point.Empty, sc.Bounds.Size);
-                var small = new Bitmap(bmp, new Size(260, Math.Max(1, 260 * sc.Bounds.Height / Math.Max(1, sc.Bounds.Width))));
+                var small = new Bitmap(bmp, new Size(ThumbW, Math.Max(1, ThumbW * sc.Bounds.Height / Math.Max(1, sc.Bounds.Width))));
                 bmp.Dispose(); _thumbs.Add(small); pic.Image = small;
             }
             catch { }
-            var lbl = new Label { Text = $"Monitor {i + 1}{(sc.Primary ? " (principal)" : "")} • {sc.Bounds.Width}×{sc.Bounds.Height}", Location = new Point(10, 146), Size = new Size(260, 22), ForeColor = ModernTheme.TextNormal, Font = ModernTheme.Semibold(9.5f), Cursor = Cursors.Hand };
+            var lbl = new Label { Text = $"Monitor {i + 1}{(sc.Primary ? " (principal)" : "")} • {sc.Bounds.Width}×{sc.Bounds.Height}", Location = new Point(10, PicH + 16), Size = new Size(pic.Width, 22), AutoEllipsis = true, ForeColor = ModernTheme.TextNormal, Font = ModernTheme.Semibold(9.5f), Cursor = Cursors.Hand };
             card.Controls.Add(pic); card.Controls.Add(lbl);
             void pick(object? _, EventArgs __) { Selected = sc; DialogResult = DialogResult.OK; Close(); }
             card.Click += pick; pic.Click += pick; lbl.Click += pick;
@@ -307,17 +310,17 @@ internal sealed class NativeScreenPicker : ModernModal
         // pastas/arquivos do Explorador e o Gerenciador de Tarefas ficam fora (para isso, transmita a tela inteira)
         foreach (var (hwnd, title) in Windows())
         {
-            var card = new Panel { Size = new Size(280, 176), Margin = new Padding(0, 0, 12, 12), BackColor = ModernTheme.Panel, Cursor = Cursors.Hand };
-            var pic = new PictureBox { Location = new Point(10, 10), Size = new Size(260, 130), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Black, Cursor = Cursors.Hand };
-            try { var th = WindowThumb(hwnd) ?? WindowIcon(hwnd); if (th != null) { _thumbs.Add(th); pic.Image = th; } } catch { }
-            var lbl = new Label { Text = title, Location = new Point(10, 146), Size = new Size(260, 22), ForeColor = ModernTheme.TextNormal, Font = ModernTheme.Semibold(9.5f), AutoEllipsis = true, Cursor = Cursors.Hand };
+            var (card, pic) = NewCard();
+            try { var th = WindowThumb(hwnd) ?? WindowIcon(hwnd); if (th != null) { _thumbs.Add(th); pic.Image = th; if (th.Width < 100) pic.SizeMode = PictureBoxSizeMode.CenterImage; } } catch { }   // v6.80: ícone (minimizada) no meio, sem esticar
+            var lbl = new Label { Text = title, Location = new Point(10, PicH + 16), Size = new Size(pic.Width, 22), ForeColor = ModernTheme.TextNormal, Font = ModernTheme.Semibold(9.5f), AutoEllipsis = true, Cursor = Cursors.Hand };
             card.Controls.Add(pic); card.Controls.Add(lbl);
+            _tip.SetToolTip(lbl, title);   // v6.80: o título inteiro ao passar o mouse
             void pick(object? _, EventArgs __) { SelectedWindow = hwnd; Selected = Screen.FromHandle(hwnd); DialogResult = DialogResult.OK; Close(); }
             card.Click += pick; pic.Click += pick; lbl.Click += pick;
             windowsFlow.Controls.Add(card);
         }
         if (windowsFlow.Controls.Count == 0) windowsFlow.Controls.Add(new Label { Text = "Nenhuma janela aberta para transmitir.", AutoSize = true, ForeColor = ModernTheme.Muted });
-        Body.Controls.Add(screensFlow); Body.Controls.Add(windowsFlow); y += 196;
+        Body.Controls.Add(screensFlow); Body.Controls.Add(windowsFlow); y += gridH + 6;
         _audio.Font = ModernTheme.F(10f); _audio.ForeColor = ModernTheme.TextNormal; _audio.BackColor = ModernTheme.Bg;
         _audio.FlatAppearance.BorderColor = ModernTheme.Separator; _audio.FlatAppearance.CheckedBackColor = ModernTheme.Accent;
         _audio.Location = new Point(0, y);
@@ -328,11 +331,28 @@ internal sealed class NativeScreenPicker : ModernModal
         Body.Controls.Add(new Label
         {
             Text = "Clique no monitor ou na janela para começar. Janela: o som é só desse programa (minimizada, ela volta a aparecer). Se o PC não aguentar, a transmissão baixa os quadros por segundo sozinha para não travar.",
-            Location = new Point(0, y), Size = new Size(600, 36), ForeColor = ModernTheme.Muted, Font = ModernTheme.F(9f)
+            Location = new Point(0, y), Size = new Size(GridW, 36), ForeColor = ModernTheme.Muted, Font = ModernTheme.F(9f)
         });
         y += 40;
         SetBodyHeight(y);
         AddFooterButton("Cancelar", ButtonKind.Secondary, DialogResult.Cancel);
+    }
+
+    // ── v6.80: grade de 2 colunas: a largura do cartão já desconta a barra de rolagem (que aparece com 3 ou mais) ──
+    const int GridW = 660, Gap = 12;
+    static readonly int CardW = (GridW - SystemInformation.VerticalScrollBarWidth - 4 - 2 * Gap) / 2;
+    static int ThumbW => CardW - 20;
+    static int PicH => ThumbW * 9 / 16;
+    static int CardH => PicH + 46;
+    static (Panel, PictureBox) NewCard()
+    {
+        var card = new Panel { Size = new Size(CardW, CardH), Margin = new Padding(0, 0, Gap, Gap), BackColor = ModernTheme.Panel, Cursor = Cursors.Hand };
+        var pic = new PictureBox { Location = new Point(10, 10), Size = new Size(ThumbW, PicH), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Black, Cursor = Cursors.Hand };
+        // contorno ao passar o mouse (fica claro qual vai ser escolhida)
+        void hover(bool on) => card.BackColor = on ? ModernTheme.Selected : ModernTheme.Panel;
+        foreach (Control c in new Control[] { card, pic }) { c.MouseEnter += (_, _) => hover(true); c.MouseLeave += (_, _) => { if (!card.ClientRectangle.Contains(card.PointToClient(Cursor.Position))) hover(false); }; }
+        card.ControlAdded += (_, e) => { if (e.Control is Label l) { l.MouseEnter += (_, _) => hover(true); l.MouseLeave += (_, _) => { if (!card.ClientRectangle.Contains(card.PointToClient(Cursor.Position))) hover(false); }; } };
+        return (card, pic);
     }
 
     // ── janelas abertas: visíveis, com título, não ferramentas, não "fantasmas" (cloaked), não do próprio VYRON ──
@@ -371,7 +391,7 @@ internal sealed class NativeScreenPicker : ModernModal
             try { ok = PrintWindow(h, dc, 2 /* PW_RENDERFULLCONTENT */); } finally { g.ReleaseHdc(dc); }
             if (!ok) return null;
         }
-        return new Bitmap(full, new Size(260, Math.Max(1, 260 * hh / w)));
+        return new Bitmap(full, new Size(ThumbW, Math.Max(1, ThumbW * hh / w)));
     }
 
     /// <summary>v6.58.1: janela minimizada não tem imagem para capturar: volta a aparecer (sem roubar o foco).</summary>
@@ -423,7 +443,7 @@ internal sealed class NativeScreenPicker : ModernModal
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) foreach (var b in _thumbs) b.Dispose();
+        if (disposing) { foreach (var b in _thumbs) b.Dispose(); _tip.Dispose(); }
         base.Dispose(disposing);
     }
 }

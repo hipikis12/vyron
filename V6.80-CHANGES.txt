@@ -1,0 +1,11 @@
+VYRON 6.80 — App: escolha de tela/janela com duas miniaturas lado a lado
+
+• "Compartilhar tela" (tela nativa do app): as telas e as janelas aparecem em 2 colunas. Antes a barra de rolagem
+  (que aparece com 3 ou mais janelas) roubava alguns pixels e cada miniatura caía para a linha de baixo.
+  A largura do cartão agora já desconta a barra de rolagem.
+• A área das miniaturas mostra 2 fileiras (4 de uma vez) e fica menor em telas baixas (notebook 768p).
+• Miniaturas um pouco maiores e nítidas (geradas no tamanho do cartão), cartão destaca ao passar o mouse e o título
+  inteiro da janela aparece numa dica.
+• Janela minimizada (só o ícone): o ícone fica no meio, sem esticar.
+
+Só o app mudou. Publicar: .\publish-release.ps1 -Version 6.80.0 -NoObfuscate e o deploy com -WithReleases.
