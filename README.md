@@ -1,6 +1,10 @@
+# VYRON v6.84 — Transmitir a tela do celular (app Android)
+Na sala de voz e na chamada, o botão 🖥️ agora funciona no app Android (Android 10+): a tela vai para todos, como no PC.
+Detalhes: `V6.84-CHANGES.txt`.
+
 # VYRON v6.83 — Sala de voz com a tela desligada e chamada que toca como ligação (Android)
 Aviso fixo "Na sala de voz" com Sair mantém o som com a tela apagada; chamada recebida com Atender/Recusar, toque e tela
-cheia por cima da tela bloqueada. Detalhes: `V6.83-CHANGES.txt`. Play Console: `ANDROID.md`.
+cheia por cima da tela bloqueada. Detalhes: `historico/V6.83-CHANGES.txt`. Play Console: `ANDROID.md`.
 
 # VYRON v6.82 — Avisos no celular (app Android)
 Mensagem direta, menção, chamada e sala de voz chegam com o app fechado (Firebase Cloud Messaging). A chave que manda os

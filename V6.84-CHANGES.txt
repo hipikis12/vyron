@@ -1,0 +1,19 @@
+VYRON 6.84 — App Android: transmitir a tela do celular na sala de voz e na chamada
+
+• Botão 🖥️ "Compartilhar tela" agora aparece no app Android (Android 10+), na sala de voz e na chamada de DM.
+• O Android pergunta toda vez ("tela inteira" ou "um app só") e mostra o ícone de gravação na barra. Aviso fixo
+  "Transmitindo a sua tela" com Parar. Parar também pelo VYRON, pela barra do Android ou bloqueando a tela.
+• Até 720p, 15–30 quadros por segundo conforme a qualidade escolhida (mesma escada do PC). Girar o celular ou o app
+  transmitido mudar de tamanho ajusta a imagem sem cortar.
+• Sem o som do celular por enquanto (só a imagem).
+
+Como funciona (sem mudar o servidor)
+• O WebView do Android não tem getDisplayMedia: o app ganhou um. O ScreenCaptureService (serviço em primeiro plano do
+  tipo mediaProjection) captura num tamanho já reduzido, comprime cada quadro em JPEG e manda para a página pela
+  FrameBridge (canal binário do WebView, objeto "VyronScreen" só nas páginas do servidor do VYRON e só no quadro
+  principal). Um quadro por vez: o próximo só sai quando a página desenha (sem fila de atraso).
+• A página desenha num canvas e entrega canvas.captureStream() para a sala — LiveKit e Tencent publicam como a tela do PC.
+
+Técnico: FrameBridge, ScreenCaptureService, plugin screenAvailable/screenStart/screenStop; patch com
+FOREGROUND_SERVICE_MEDIA_PROJECTION, o serviço no manifesto e o androidx.webkit no app; web native.js (getDisplayMedia
+do app), voice.js e call.js mostram o botão no app; scripts ?v=6840. Play Console: declarar o serviço "Projeção de mídia".

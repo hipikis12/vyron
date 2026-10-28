@@ -8,6 +8,9 @@
 //    conversa/canal/sala (onPushAction) e o aviso some quando você abre a conversa (clearNotifications).
 //  • v6.83: sala de voz/chamada viva com a tela desligada (session → aviso fixo com "Sair") e chamada recebida pelo
 //    Android (onCallAction: ring/answer/decline/ended; callDismiss para o toque; lockScreen por cima da tela bloqueada).
+//  • v6.84: transmitir a tela do celular — o WebView não tem getDisplayMedia; aqui ele ganha um: o Android captura a tela
+//    (pergunta toda vez), manda quadros JPEG pelo objeto "VyronScreen" (só nas páginas do VYRON) e a página desenha num
+//    canvas → canvas.captureStream(). A sala (LiveKit ou Tencent) recebe uma faixa de vídeo como a do PC.
 // Nenhuma chave nem segredo passa por aqui: o identificador do aparelho não é secreto; quem manda avisos é o servidor.
 "use strict";
 (function () {
@@ -141,7 +144,72 @@
   function callDismiss(conversationId) { if (Native) Native.callDismiss({ conversationId: +conversationId || 0 }).catch(() => {}); }
   function lockScreen(on) { if (Native) Native.showOnLockScreen({ on: !!on }).catch(() => {}); }
 
-  window.VyNative = Object.freeze({ isApp, platform: isApp ? "android" : "web", canSave: !!Native, saveBlob,
+  // ── v6.84: tela do celular ──
+  const Screen = isApp && Native && typeof window.VyronScreen === "object" ? window.VyronScreen : null;
+  const canShareScreen = !!Screen && !!(navigator.mediaDevices) && typeof HTMLCanvasElement !== "undefined" && !!HTMLCanvasElement.prototype.captureStream;
+  let screenLive = null;
+  const pick = (v, d) => { if (typeof v === "number") return v; if (v && typeof v === "object") return v.max || v.ideal || v.exact || d; return d; };
+  function screenError(msg, name) { let e; try { e = new DOMException(msg, name); } catch (x) { e = new Error(msg); e.name = name; } return e; }
+
+  /** getDisplayMedia do app: devolve um MediaStream com a tela do celular (sem som — o Android não junta o som aqui). */
+  async function nativeDisplayMedia(constraints) {
+    if (!canShareScreen) throw screenError("Este celular não transmite a tela.", "NotSupportedError");
+    try { if (!(await Native.screenAvailable()).available) throw 0; } catch (e) { throw screenError("Transmitir a tela precisa do Android 10 ou mais novo.", "NotSupportedError"); }
+    if (screenLive) throw screenError("A tela já está sendo transmitida.", "InvalidStateError");
+    const v = (constraints && constraints.video) || {};
+    const fps = Math.max(1, Math.min(30, Math.round(pick(v.frameRate, 15))));
+    const maxW = Math.round(pick(v.width, 1280)), maxH = Math.round(pick(v.height, 720));
+    const canvas = document.createElement("canvas"); canvas.width = 2; canvas.height = 2;
+    const ctx = canvas.getContext("2d", { alpha: false });
+    const live = screenLive = { done: false, track: null, firstFrame: null };
+    let gotFirst; live.firstFrame = new Promise(r => { gotFirst = r; });
+    let drawing = false;
+    const end = fromNative => {
+      if (live.done) return; live.done = true;
+      if (screenLive === live) screenLive = null;
+      Screen.onmessage = null;
+      if (!fromNative) Native.screenStop().catch(() => {});
+      const t = live.track;
+      if (t) { try { origStop(); } catch (e) {} if (fromNative) { try { t.dispatchEvent(new Event("ended")); } catch (e) {} try { if (typeof t.onended === "function") t.onended(new Event("ended")); } catch (e) {} } }
+      gotFirst(false);
+    };
+    Screen.onmessage = async ev => {
+      const d = ev.data;
+      if (typeof d === "string" && d.startsWith("c:")) {
+        if (d === "c:ended" || d.startsWith("c:error")) end(true);
+        return;
+      }
+      if (drawing || live.done) { try { Screen.postMessage("ack"); } catch (e) {} return; }
+      drawing = true;
+      try {
+        let blob;
+        if (typeof d === "string" && d.startsWith("f:")) { const bin = atob(d.slice(2)), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); blob = new Blob([a], { type: "image/jpeg" }); }
+        else blob = new Blob([d], { type: "image/jpeg" });
+        const bmp = await createImageBitmap(blob);
+        if (canvas.width !== bmp.width || canvas.height !== bmp.height) { canvas.width = bmp.width; canvas.height = bmp.height; }
+        ctx.drawImage(bmp, 0, 0);
+        if (bmp.close) bmp.close();
+        gotFirst(true);
+      } catch (e) {}
+      drawing = false;
+      try { Screen.postMessage("ack"); } catch (e) {}
+    };
+    try { Screen.postMessage("hello"); } catch (e) {}
+    try { await Native.screenStart({ maxWidth: Math.max(maxW, maxH), maxHeight: Math.min(maxW, maxH), fps, quality: 75 }); }
+    catch (e) { end(true); live.done = true; throw screenError((e && e.message) || "Você não liberou a transmissão.", "NotAllowedError"); }
+    const ok = await Promise.race([live.firstFrame, new Promise(r => setTimeout(() => r(false), 8000))]);
+    if (!ok) { end(false); throw screenError("A tela do celular não chegou. Tente de novo.", "AbortError"); }
+    const stream = canvas.captureStream(fps);
+    const track = live.track = stream.getVideoTracks()[0];
+    const origStop = track.stop.bind(track);
+    track.stop = () => { if (!live.done) end(false); else try { origStop(); } catch (e) {} };
+    return stream;
+  }
+  if (canShareScreen && !navigator.mediaDevices.getDisplayMedia) {
+    try { navigator.mediaDevices.getDisplayMedia = nativeDisplayMedia; } catch (e) {}
+  }
+
+  window.VyNative = Object.freeze({ isApp, platform: isApp ? "android" : "web", canSave: !!Native, saveBlob, canShareScreen,
     pushAvailable, pushRegister, pushUnregister, onPushAction, clearNotifications,
     session, onSession, onCallAction, callDismiss, lockScreen });
   if (isApp) document.documentElement.classList.add("vy-android");

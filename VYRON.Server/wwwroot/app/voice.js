@@ -920,7 +920,7 @@
       '<div class="voice-view" id="vView"><div class="voice-status" id="vStatus">' + esc(msg || "") + '</div><div class="voice-grid" id="vGrid"></div><div class="voice-bar">' +
       '<button class="vbtn" id="vMic" title="Silenciar">🎙️</button><button class="vbtn" id="vDeaf" title="Ensurdecer">🎧</button>' +
       (vid ? '<button class="vbtn" id="vCam" title="Ligar câmera"' + (V.ent && V.ent.camera === false ? ' disabled title="Câmera no Premium 💎"' : "") + '>📷</button>' +
-             (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && !VyMedia.touch() ? '<button class="vbtn" id="vScr" title="Compartilhar tela"' + (V.ent && V.ent.screen === false ? ' disabled title="Tela no Premium 💎"' : "") + '>🖥️</button>' : "")   // v6.8: celular não transmite a tela
+             (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && (!VyMedia.touch() || (window.VyNative && VyNative.canShareScreen)) ? '<button class="vbtn" id="vScr" title="Compartilhar tela"' + (V.ent && V.ent.screen === false ? ' disabled title="Tela no Premium 💎"' : "") + '>🖥️</button>' : "")   // v6.8: celular não transmite a tela
            : '<button class="vbtn" disabled title="Câmera e tela: use o app para Windows">📷</button><button class="vbtn" disabled title="Câmera e tela: use o app para Windows">🖥️</button>') +
       '<button class="vbtn" id="vFlip" title="Trocar câmera (frente/traseira)" hidden>🔄</button>' +
       '<button class="vbtn" id="vGridBtn" title="Ver todos (grade)" hidden>⊞</button>' +

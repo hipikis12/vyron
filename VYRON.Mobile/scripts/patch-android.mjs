@@ -11,6 +11,8 @@
 //    (VYRON.Mobile/google-services.json ou o caminho em VYRON_GOOGLE_SERVICES). Ele fica fora do Git.
 //  • v6.83: serviço de voz em primeiro plano (microphone/mediaPlayback), chamada recebida (VyronMessagingService no
 //    lugar do serviço do plugin de push, tela cheia) e o firebase-messaging no app para compilar esse serviço.
+//  • v6.84: transmitir a tela do celular (ScreenCaptureService do tipo mediaProjection) e o androidx.webkit no app
+//    (canal binário dos quadros até a página).
 import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -100,6 +102,7 @@ const perms = [
   '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
   '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />',
   '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />',
+  '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />',
   '<uses-permission android:name="android.permission.WAKE_LOCK" />',
   '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />',
   '<uses-feature android:name="android.hardware.microphone" android:required="false" />',
@@ -139,7 +142,8 @@ const comps = {
   ".VoiceService": '<service android:name=".VoiceService" android:exported="false" android:foregroundServiceType="microphone|mediaPlayback" />',
   ".VyronMessagingService": '<service android:name=".VyronMessagingService" android:exported="false">\n            <intent-filter>\n                <action android:name="com.google.firebase.MESSAGING_EVENT" />\n            </intent-filter>\n        </service>',
   "com.capacitorjs.plugins.pushnotifications.MessagingService": '<service android:name="com.capacitorjs.plugins.pushnotifications.MessagingService" tools:node="remove" />',
-  ".CallActionReceiver": '<receiver android:name=".CallActionReceiver" android:exported="false" />'
+  ".CallActionReceiver": '<receiver android:name=".CallActionReceiver" android:exported="false" />',
+  ".ScreenCaptureService": '<service android:name=".ScreenCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection" />'
 };
 for (const [name, xml] of Object.entries(comps)) {
   if (man.includes('android:name="' + name + '"')) continue;
@@ -165,6 +169,16 @@ if (!gradle.includes(FCM_MARK)) {
 ${FCM_MARK} (VyronMessagingService — mesma versão do plugin de push)
 dependencies {
     implementation "com.google.firebase:firebase-messaging:\${rootProject.ext.has('firebaseMessagingVersion') ? rootProject.ext.firebaseMessagingVersion : '25.0.1'}"
+}
+`;
+}
+// v6.84: a FrameBridge usa o androidx.webkit (o Capacitor tem, mas não repassa ao app)
+const WK_MARK = "// VYRON: androidx.webkit no app";
+if (!gradle.includes(WK_MARK)) {
+  gradle += `
+${WK_MARK} (FrameBridge — mesma versão do Capacitor)
+dependencies {
+    implementation "androidx.webkit:webkit:\${rootProject.ext.has('androidxWebkitVersion') ? rootProject.ext.androidxWebkitVersion : '1.12.1'}"
 }
 `;
 }

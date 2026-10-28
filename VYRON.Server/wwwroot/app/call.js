@@ -278,7 +278,7 @@
       '<button class="vbtn" id="cMic" title="Silenciar">🎙️</button>' +
       '<button class="vbtn" id="cCam" title="Câmera">📷</button>' +
       '<button class="vbtn" id="cFlip" title="Trocar câmera (frente/traseira)" hidden>🔄</button>' +
-      (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && !M().touch() ? '<button class="vbtn" id="cScr" title="Compartilhar a tela">🖥️</button>' : "") +
+      (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && (!M().touch() || (window.VyNative && VyNative.canShareScreen)) ? '<button class="vbtn" id="cScr" title="Compartilhar a tela">🖥️</button>' : "") +
       (M().canFullscreen() ? '<button class="vbtn" id="cFull" title="Tela cheia">⛶</button>' : "") +
       '<button class="vbtn hang" id="cHang" title="Desligar">📞</button></div>';
     document.body.appendChild(v);

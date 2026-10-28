@@ -1,6 +1,7 @@
 package br.com.vyronbr.app;
 
 import android.Manifest;
+import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
@@ -8,9 +9,11 @@ import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.media.projection.MediaProjectionManager;
 import android.provider.MediaStore;
 import android.util.Base64;
 
+import androidx.activity.result.ActivityResult;
 import androidx.annotation.RequiresApi;
 import androidx.core.content.ContextCompat;
 
@@ -19,6 +22,7 @@ import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
@@ -39,6 +43,7 @@ import java.util.regex.Pattern;
  * VYRON v6.81 — salvar arquivos no aparelho (Downloads/VYRON). v6.82: pushAvailable().
  * v6.83: sala/chamada em segundo plano (sessionStart/sessionStop → VoiceService), chamada recebida
  * (eventos "callAction", callDismiss, showOnLockScreen) e o "Sair" do aviso fixo (evento "sessionAction").
+ * v6.84: transmitir a tela do celular (screenAvailable, screenStart → pergunta do Android → ScreenCaptureService, screenStop).
  *
  * A página já baixou o anexo com a sessão dela (cookie HttpOnly que só o WebView conhece) e manda os bytes para cá
  * em pedaços. Assim a sessão nunca sai do WebView, o download conta uma vez só no servidor (anexos que somem depois
@@ -95,6 +100,9 @@ public class VyronNativePlugin extends Plugin {
     @Override
     public void load() {
         instance = this;
+        // v6.84: canal dos quadros da tela do celular — só para as páginas do servidor do VYRON. Aqui (e não no
+        // MainActivity) porque o Capacitor carrega os plugins antes de abrir a página: o objeto já existe no 1º carregamento.
+        try { FrameBridge.attach(getBridge().getWebView(), getBridge().getConfig().getServerUrl()); } catch (Exception ignored) { }
         synchronized (waiting) {
             for (Object[] w : waiting) notifyListeners((String) w[0], (JSObject) w[1], true);
             waiting.clear();
@@ -153,6 +161,48 @@ public class VyronNativePlugin extends Plugin {
             MainActivity m = (MainActivity) getActivity();
             m.runOnUiThread(() -> m.showOnLockScreen(on));
         }
+        call.resolve();
+    }
+
+    // ── v6.84: tela do celular ──
+    /** Android 10+ (antes disso não há serviço do tipo mediaProjection). */
+    @PluginMethod
+    public void screenAvailable(PluginCall call) {
+        JSObject r = new JSObject(); r.put("available", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q); call.resolve(r);
+    }
+
+    /** Pergunta do Android ("Começar a transmitir?"); com o sim, o serviço começa a mandar os quadros. */
+    @PluginMethod
+    public void screenStart(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) { call.reject("Transmitir a tela precisa do Android 10 ou mais novo.", "UNSUPPORTED"); return; }
+        if (ScreenCaptureService.running) { call.reject("A tela já está sendo transmitida.", "BUSY"); return; }
+        MediaProjectionManager mpm = (MediaProjectionManager) getContext().getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE);
+        if (mpm == null) { call.reject("Este celular não transmite a tela.", "UNSUPPORTED"); return; }
+        startActivityForResult(call, mpm.createScreenCaptureIntent(), "screenResult");
+    }
+
+    @ActivityCallback
+    private void screenResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null) { call.reject("Você não liberou a transmissão.", "DENIED"); return; }
+        Intent i = new Intent(getContext(), ScreenCaptureService.class).setAction(ScreenCaptureService.ACTION_START)
+            .putExtra("resultCode", result.getResultCode())
+            .putExtra("data", result.getData())
+            .putExtra("maxWidth", call.getInt("maxWidth", 1280))
+            .putExtra("maxHeight", call.getInt("maxHeight", 720))
+            .putExtra("fps", call.getInt("fps", 15))
+            .putExtra("quality", call.getInt("quality", 75));
+        try {
+            ContextCompat.startForegroundService(getContext(), i);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("O Android não deixou começar a transmissão: " + e.getMessage(), "FGS");
+        }
+    }
+
+    @PluginMethod
+    public void screenStop(PluginCall call) {
+        try { getContext().stopService(new Intent(getContext(), ScreenCaptureService.class)); } catch (Exception ignored) { }
         call.resolve();
     }
 

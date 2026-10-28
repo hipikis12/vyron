@@ -1,4 +1,4 @@
-# VYRON para Android (v6.83)
+# VYRON para Android (v6.84)
 
 O app Android é uma casca do **Capacitor 8** (pasta `VYRON.Mobile`) que abre a versão web do próprio servidor
 (`VYRON.Server/wwwroot/app`). Toda mudança na web chega no app na hora, sem publicar app novo.
@@ -57,12 +57,21 @@ O app Android é uma casca do **Capacitor 8** (pasta `VYRON.Mobile`) que abre a 
   entra na chamada; Recusar para o toque (com o app vivo em segundo plano, quem ligou fica sabendo na hora). Se quem
   ligou desistir, o celular para de tocar.
 
-**Ainda não (próximas versões):** transmitir a tela do celular, câmera continuar com o app em segundo plano.
+* **v6.84 — transmitir a tela do celular** (Android 10+) na sala de voz e na chamada: botão 🖥️ → o Android pergunta
+  ("tela inteira" ou "um app só") → todos veem. Aviso fixo "Transmitindo a sua tela" com **Parar**; o ícone de gravação do
+  Android aparece na barra. Bloquear a tela para a transmissão (regra do Android). Até 720p e 15–30 quadros por segundo,
+  conforme a qualidade escolhida. **Sem o som do celular** por enquanto.
+  Como funciona: o Android captura (MediaProjection), cada quadro vai em JPEG para a página por um canal que só existe nas
+  páginas do servidor do VYRON, e a página transmite como no PC (LiveKit ou Tencent, sem mudança no servidor).
+
+**Ainda não (próximas versões):** som do celular junto com a tela, câmera continuar com o app em segundo plano.
 
 ### Play Console (antes de publicar a v6.83)
 * **Serviço em primeiro plano** (*Conteúdo do app › Serviços em primeiro plano*): declare **Microfone** e **Reprodução
   de mídia** — "Mantém a sala de voz/chamada de voz em andamento quando a pessoa bloqueia a tela ou troca de app; aviso
   fixo com botão Sair; começa só quando a pessoa entra na sala". Grave um vídeo curto entrando numa sala e bloqueando a tela.
+* **v6.84 — Serviço em primeiro plano "Projeção de mídia"**: declare também — "Transmite a tela do celular para a sala de
+  voz/chamada quando a pessoa toca em Compartilhar tela e aceita a pergunta do Android; aviso fixo com Parar".
 * **Intenção de tela cheia** (*Conteúdo do app › Intenções de tela cheia*): o VYRON tem **chamadas de voz/vídeo**, que é
   um dos usos permitidos. Sem a aprovação, o Android 14+ mostra a chamada como aviso flutuante com Atender/Recusar (funciona,
   só não abre por cima da tela bloqueada). A pessoa pode ligar em *Configurações › Apps › VYRON › Intenções de tela cheia*.
@@ -156,4 +165,5 @@ Versão do app = `version` do `VYRON.Mobile/package.json` (6.81.0 → versionCod
 - [ ] Avisos: ligar → teste com o app fechado; DM, menção, chamada e sala chegam; tocar abre o lugar certo
 - [ ] Sair da conta no celular → mandar DM de outra conta → não chega aviso
 - [ ] Sala de voz: bloquear a tela 5 min → continua ouvindo e falando; "Sair" no aviso fixo sai da sala
+- [ ] Transmitir a tela: aceitar a pergunta do Android, abrir outro app → quem assiste vê; girar o celular; "Parar" no aviso
 - [ ] Chamada com o app fechado e a tela bloqueada → toca como ligação; Atender entra; quem liga desistir → para de tocar
