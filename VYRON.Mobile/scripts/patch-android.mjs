@@ -7,6 +7,8 @@
 //  • versão do app = "version" do package.json (6.81.0 → versionName 6.81.0, versionCode 68100)
 //  • assinatura da versão de lançamento SÓ por variáveis de ambiente (a chave nunca entra no repositório)
 //  • VYRON_SERVER_URL=https://outro.dominio (opcional): aponta este build para outro servidor (ex.: teste)
+//  • v6.82: avisos (FCM) — ícone, cor e canal padrão no manifesto; copia o google-services.json se você tiver um
+//    (VYRON.Mobile/google-services.json ou o caminho em VYRON_GOOGLE_SERVICES). Ele fica fora do Git.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -57,10 +59,31 @@ for (const f of readdirSync(join(root, "native", "java"))) {
 }
 // MainActivity.kt do modelo (se algum dia vier em Kotlin) brigaria com o nosso .java
 if (existsSync(join(javaDir, "MainActivity.kt"))) fail("Existe MainActivity.kt no projeto: apague (o VYRON usa o MainActivity.java)");
-const xmlDir = join(main, "res", "xml");
-mkdirSync(xmlDir, { recursive: true });
-for (const f of readdirSync(join(root, "native", "res", "xml"))) copyFileSync(join(root, "native", "res", "xml", f), join(xmlDir, f));
-ok("MainActivity, plugin VyronNative e XML de segurança copiados");
+for (const sub of readdirSync(join(root, "native", "res"))) {   // xml/ (segurança), drawable/ (ícone do aviso), values/ (cor)
+  const dst = join(main, "res", sub);
+  mkdirSync(dst, { recursive: true });
+  for (const f of readdirSync(join(root, "native", "res", sub))) {
+    if (!/^(vyron_|ic_stat_vyron)/.test(f)) fail("native/res/" + sub + "/" + f + ": arquivos do VYRON começam com vyron_ (para não apagar nada do Capacitor)");
+    copyFileSync(join(root, "native", "res", sub, f), join(dst, f));
+  }
+}
+ok("MainActivity, plugin VyronNative, XML de segurança e ícone do aviso copiados");
+
+// ── v6.82: Firebase (avisos do app) ──
+const gsSrc = process.env.VYRON_GOOGLE_SERVICES || join(root, "google-services.json");
+const gsDst = join(android, "app", "google-services.json");
+if (existsSync(gsSrc)) {
+  const gs = JSON.parse(readFileSync(gsSrc, "utf8"));
+  const pkgs = (gs.client || []).map(c => c.client_info && c.client_info.android_client_info && c.client_info.android_client_info.package_name);
+  if (!pkgs.includes(appId)) fail("O google-services.json não tem o app " + appId + " (tem: " + pkgs.join(", ") + "). Cadastre o app Android com esse pacote no Firebase.");
+  if (/private_key|"type"\s*:\s*"service_account"/.test(readFileSync(gsSrc, "utf8"))) fail("Esse arquivo é a CONTA DE SERVIÇO (chave privada) — ela fica só no servidor. O app usa o google-services.json.");
+  copyFileSync(gsSrc, gsDst);
+  ok("Firebase: google-services.json do projeto " + (gs.project_info && gs.project_info.project_id));
+} else if (existsSync(gsDst)) {
+  ok("Firebase: usando o google-services.json que já está em android/app");
+} else {
+  console.log("• Firebase: sem google-services.json — o app funciona, mas sem avisos com o app fechado (veja ANDROID.md)");
+}
 
 // ── manifesto ──
 const manPath = join(main, "AndroidManifest.xml");
@@ -71,6 +94,7 @@ const perms = [
   '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
   '<uses-permission android:name="android.permission.CAMERA" />',
   '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />',
+  '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
   '<uses-feature android:name="android.hardware.microphone" android:required="false" />',
   '<uses-feature android:name="android.hardware.camera" android:required="false" />',
   '<uses-feature android:name="android.hardware.camera.front" android:required="false" />'
@@ -92,11 +116,22 @@ man = man.replace(/<application\b([^>]*)>/, (m, attrs) => {
   return "<application" + add + attrs + ">";
 });
 if (!/android:allowBackup="false"/.test(man)) fail("Não achei a tag <application> no AndroidManifest.xml");
+// v6.82: ícone, cor e canal dos avisos que chegam com o app fechado
+const metas = {
+  "com.google.firebase.messaging.default_notification_icon": 'android:resource="@drawable/ic_stat_vyron"',
+  "com.google.firebase.messaging.default_notification_color": 'android:resource="@color/vyron_red"',
+  "com.google.firebase.messaging.default_notification_channel_id": 'android:value="mensagens"'
+};
+for (const [name, val] of Object.entries(metas)) {
+  if (man.includes('android:name="' + name + '"')) continue;
+  man = man.replace(/(<application\b[^>]*>)/, "$1\n        <meta-data android:name=\"" + name + "\" " + val + " />");
+}
 writeFileSync(manPath, man);
 ok("manifesto: microfone, câmera, sem backup, só HTTPS");
 
 // ── versão e assinatura (build.gradle do app) ──
 const gradlePath = join(android, "app", "build.gradle");
+if (existsSync(gradlePath) && !/google-services/.test(readFileSync(gradlePath, "utf8"))) console.log("• aviso: o android/app/build.gradle não aplica o plugin google-services (modelo do Capacitor mudou?) — os avisos não vão funcionar");
 if (!existsSync(gradlePath)) fail("android/app/build.gradle não existe (o modelo do Capacitor mudou para .kts? avise para ajustar este script)");
 let gradle = readFileSync(gradlePath, "utf8");
 const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(pkg.version);

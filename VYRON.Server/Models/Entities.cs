@@ -69,7 +69,7 @@ public class Attachment { public long Id {get;set;} public long MessageId {get;s
 /// <summary>v6.22: como cada pessoa quer o aviso de sala de voz num servidor: open (a sala abriu), all (toda entrada), friends (só amigos), off.</summary>
 public class VoiceAlertPref { public long Id {get;set;} public int UserId {get;set;} public int ServerId {get;set;} public string Mode {get;set;}="open"; }
 /// <summary>v6.22: inscrição de notificação push de um navegador/celular (Web Push). Endpoint só de serviços de push conhecidos.</summary>
-public class PushSub { public long Id {get;set;} public int UserId {get;set;} public string Endpoint {get;set;}=""; public string P256dh {get;set;}=""; public string Auth {get;set;}=""; public DateTime CreatedAt {get;set;}=DateTime.UtcNow; public DateTime? LastOkAt {get;set;} public string Agent {get;set;}=""; }
+public class PushSub { public long Id {get;set;} public int UserId {get;set;} public string Endpoint {get;set;}=""; public string P256dh {get;set;}=""; public string Auth {get;set;}=""; public DateTime CreatedAt {get;set;}=DateTime.UtcNow; public DateTime? LastOkAt {get;set;} public string Agent {get;set;}=""; public string SessionId {get;set;}=""; /* v6.82: app Android — sessão de login que ligou os avisos */ }
 /// <summary>v6.22: quem já baixou um arquivo "apagar depois de baixado".</summary>
 public class FileDownload { public long Id {get;set;} public long AttachmentId {get;set;} public int UserId {get;set;} public DateTime At {get;set;}=DateTime.UtcNow; }
 /// <summary>v6.23: canal de TV — listas públicas que os admins deixam para todos (só https e sem login: cada pessoa usa a própria assinatura no app) e se esconde categorias +18.</summary>

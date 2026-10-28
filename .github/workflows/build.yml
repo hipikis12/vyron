@@ -217,6 +217,35 @@ jobs:
           python3 "$GITHUB_WORKSPACE/tools/servercheck/test_friends.py" http://127.0.0.1:5199 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; kill -0 $PID 2>/dev/null || echo "::error::o processo do servidor terminou"; grep -vE "^\s*$|Database.Command|ALTER TABLE|CREATE |Failed executing|SQLite Error 1: 'duplicate" "$W/server.log" | grep -iE "exception|error|fail|unhandled|listening|now listening" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
           kill $PID
 
+  # v6.82: avisos do app Android no servidor de verdade (SQLite) com uma conta de serviço FALSA (gerada aqui)
+  push-app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - name: Ligar/desligar, aparelho preso à sessão, DM/menção/chamada sem quebrar
+        shell: bash
+        run: |
+          set -e
+          dotnet build VYRON.Server/VYRON.Server.csproj -c Release -nologo -v:minimal -o "$RUNNER_TEMP/srv"
+          W=$(mktemp -d); mkdir -p "$W/Data"; cp "$RUNNER_TEMP/srv/appsettings.json" "$W/"; cd "$W"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out key.pem 2>/dev/null
+          python3 -c 'import json;print(json.dumps({"type":"service_account","project_id":"vyron-ci-teste","client_email":"ci@vyron-ci-teste.iam.gserviceaccount.com","private_key":open("key.pem").read()}))' > "$W/Data/fcm-service-account.json"
+          chmod 600 "$W/Data/fcm-service-account.json"; rm key.pem
+          export ASPNETCORE_URLS=http://127.0.0.1:5198 ASPNETCORE_ENVIRONMENT=Production
+          export ConnectionStrings__Default="Data Source=$W/Data/teste.db"
+          export Jwt__Key="$(head -c 48 /dev/urandom | base64 -w0)"
+          export Security__RequireEmail=false Security__RequireTerms=false Security__RequireBirthDate=false Security__RegistrationsPerIpPerDay=100
+          dotnet "$RUNNER_TEMP/srv/VYRON.Server.dll" > "$W/server.log" 2>&1 &
+          PID=$!
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_push_app.py" http://127.0.0.1:5198 "$W/Data/teste.db" || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; kill $PID 2>/dev/null; exit 1; }
+          grep -q "FCM: notificações do app ligadas" "$W/server.log" || { echo "::error::o servidor não leu a conta de serviço"; tail -n 60 "$W/server.log"; kill $PID; exit 1; }
+          if grep -q "PRIVATE KEY" "$W/server.log"; then echo "::error::a chave privada apareceu no log"; kill $PID; exit 1; fi
+          kill $PID
+
   # v6.22: a criptografia do push (feita só com o .NET) conferida pela biblioteca de referência do Web Push
   push:
     runs-on: ubuntu-24.04
@@ -235,6 +264,14 @@ jobs:
           set -e
           cd tools/pushcheck
           npm install --no-save --silent http_ece@1.2.0
+          dotnet run -c Release --nologo > out.json
+          node verify.mjs < out.json
+      # v6.82: avisos do app Android (FCM HTTP v1) — assinatura RS256 e JSON conferidos pelo crypto do Node
+      - name: FCM (conta de serviço, JWT RS256, mensagem)
+        shell: bash
+        run: |
+          set -e
+          cd tools/fcmcheck
           dotnet run -c Release --nologo > out.json
           node verify.mjs < out.json
 
@@ -261,22 +298,29 @@ jobs:
           distribution: temurin
           java-version: "21"
       - name: Projeto Android (cap add android + patch do VYRON)
+        env:
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
         run: |
           set -e
+          # v6.82: o google-services.json (identificadores públicos do Firebase) vem dos Secrets — sem ele o APK sai sem avisos
+          if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then echo "$GOOGLE_SERVICES_JSON_B64" | base64 -d > google-services.json; fi
           npm install --no-audit --no-fund
           npm run android:setup
+          rm -f google-services.json
       - name: Conferir o que o patch garante (segurança)
         run: |
           set -e
           M=android/app/src/main/AndroidManifest.xml
           C=android/app/src/main/assets/capacitor.config.json
-          for want in 'android:allowBackup="false"' 'android:dataExtractionRules="@xml/vyron_data_extraction_rules"' 'android:networkSecurityConfig="@xml/vyron_network_security_config"' 'android:usesCleartextTraffic="false"' 'android.permission.RECORD_AUDIO' 'android.permission.CAMERA'; do
+          for want in 'android.permission.POST_NOTIFICATIONS' 'default_notification_icon' 'android:allowBackup="false"' 'android:dataExtractionRules="@xml/vyron_data_extraction_rules"' 'android:networkSecurityConfig="@xml/vyron_network_security_config"' 'android:usesCleartextTraffic="false"' 'android.permission.RECORD_AUDIO' 'android.permission.CAMERA'; do
             grep -q "$want" "$M" || { echo "::error::faltou no AndroidManifest.xml: $want"; exit 1; }
           done
           node -e 'const c=require(process.argv[1]); if(c.server.url!=="https://vyronbr.com.br"||c.server.cleartext!==false||c.android.allowMixedContent!==false||(c.plugins&&c.plugins.CapacitorHttp&&c.plugins.CapacitorHttp.enabled)) { console.log("::error::capacitor.config.json do app fora do padrão (servidor https sem caminho, sem http, sem CapacitorHttp)"); process.exit(1) }' "$PWD/$C"
           # nenhum segredo dentro do app: nada de chave do TRTC, do JWT ou arquivo de chave
           if grep -rIiE 'SecretKey|Jwt__Key|BEGIN (RSA |EC )?PRIVATE KEY' www native capacitor.config.json android/app/src/main/assets; then echo "::error::parece ter um segredo dentro do app"; exit 1; fi
           test -f android/app/src/main/java/br/com/vyronbr/app/VyronNativePlugin.java
+          # a conta de serviço (chave privada do Firebase) nunca entra no app
+          if grep -rl '"type": *"service_account"' android/app 2>/dev/null; then echo "::error::conta de serviço do Firebase dentro do app"; exit 1; fi
       - name: APK de teste (debug)
         run: cd android && ./gradlew assembleDebug --no-daemon -q
       - uses: actions/upload-artifact@v4

@@ -83,6 +83,7 @@ public static class Sessions
     {
         await db.UserSessions.Where(x => x.Id == sid && x.RevokedAt == null).ExecuteUpdateAsync(u => u.SetProperty(x => x.RevokedAt, DateTime.UtcNow).SetProperty(x => x.AdminUntil, (DateTime?)null));
         Forget(sid);
+        if (!string.IsNullOrEmpty(sid)) await db.PushSubs.Where(p => p.SessionId == sid).ExecuteDeleteAsync();   // v6.82: o app desta sessão para de receber avisos
     }
 
     public static async Task RevokeAll(AppDbContext db, int userId, string? exceptSid = null)
@@ -90,6 +91,8 @@ public static class Sessions
         await db.UserSessions.Where(x => x.UserId == userId && x.RevokedAt == null && x.Id != (exceptSid ?? ""))
             .ExecuteUpdateAsync(u => u.SetProperty(x => x.RevokedAt, DateTime.UtcNow).SetProperty(x => x.AdminUntil, (DateTime?)null));
         ForgetUser(userId);
+        var keep = exceptSid ?? "";
+        await db.PushSubs.Where(p => p.UserId == userId && p.SessionId != "" && p.SessionId != keep).ExecuteDeleteAsync();   // v6.82
     }
 
     // ── cookie da versão web ───────────────────────────────────

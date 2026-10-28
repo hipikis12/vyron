@@ -32,7 +32,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /**
- * VYRON v6.81 — salvar arquivos no aparelho (Downloads/VYRON).
+ * VYRON v6.81 — salvar arquivos no aparelho (Downloads/VYRON). v6.82: pushAvailable().
  *
  * A página já baixou o anexo com a sessão dela (cookie HttpOnly que só o WebView conhece) e manda os bytes para cá
  * em pedaços. Assim a sessão nunca sai do WebView, o download conta uma vez só no servidor (anexos que somem depois
@@ -74,6 +74,16 @@ public class VyronNativePlugin extends Plugin {
     }
 
     private static boolean needsStoragePermission() { return Build.VERSION.SDK_INT < Build.VERSION_CODES.Q; }
+
+    /**
+     * v6.82: o app foi compilado com o google-services.json do Firebase? (sem ele, ligar o push derrubaria o app).
+     * O arquivo só tem identificadores públicos do projeto; a chave que manda avisos fica só no servidor.
+     */
+    @PluginMethod
+    public void pushAvailable(PluginCall call) {
+        int id = getContext().getResources().getIdentifier("google_app_id", "string", getContext().getPackageName());
+        JSObject r = new JSObject(); r.put("available", id != 0); call.resolve(r);
+    }
 
     @PluginMethod
     public void saveStart(PluginCall call) {

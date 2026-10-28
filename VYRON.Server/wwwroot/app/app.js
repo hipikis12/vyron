@@ -189,6 +189,11 @@
     const qv = /[?&]voice=(\d+):(\d+)/.exec(location.search);   // v6.22: clicou num aviso de sala com o VYRON fechado
     if (qv) { history.replaceState(null, "", location.pathname + location.hash); joinFromAlert(+qv[1], +qv[2]); }
     if (pushOn()) pushEnable().catch(() => {});   // v6.22: renova a inscrição (o navegador pode trocar sem avisar)
+    if (window.VyNative && VyNative.isApp) {   // v6.82: app Android
+      VyNative.onPushAction(d => { openFromPush(d).catch(e => toast(e.message)); });
+      if (appPushOn()) appPushEnable(false).catch(() => {});   // o identificador do aparelho pode mudar; sessão nova precisa dele
+      else setTimeout(() => offerAppPush().catch(() => {}), 4000);
+    }
   }
 
   function logout(msg) {
@@ -528,6 +533,49 @@
       if (sub) { await Api.del2("/api/push/subscribe", { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
     } finally { try { localStorage.removeItem("vyron.push"); } catch (e) {} }
   }
+  // ── v6.82: avisos do app Android (FCM). O identificador do aparelho fica preso à sessão de login no servidor. ──
+  const appPushOn = () => { try { return localStorage.getItem("vyron.apppush") === String(S.me && S.me.id); } catch (e) { return false; } };
+  async function appPushEnable(ask) {
+    const token = await VyNative.pushRegister(ask);
+    if (!token) throw new Error("O Android não devolveu o identificador do aparelho. Tente de novo.");
+    await Api.post("/api/push/app", { token });
+    try { localStorage.setItem("vyron.apppush", String(S.me.id)); localStorage.setItem("vyron.apptoken", token); } catch (e) {}
+  }
+  async function appPushDisable() {
+    let token = ""; try { token = localStorage.getItem("vyron.apptoken") || ""; } catch (e) {}
+    try { if (token) await Api.del2("/api/push/app", { token }); } catch (e) {}
+    await VyNative.pushUnregister();
+    try { localStorage.removeItem("vyron.apppush"); localStorage.removeItem("vyron.apptoken"); } catch (e) {}
+  }
+  /** tocou num aviso do app: abre a conversa, o canal (na mensagem) ou entra na sala */
+  async function openFromPush(d) {
+    if (!Session.active() || !S.me || !d) return;
+    const k = d.kind;
+    if (k === "voice" && d.serverId && d.channelId) { await joinFromAlert(+d.serverId, +d.channelId); return; }
+    if ((k === "dm" || k === "call") && d.conversationId) {
+      let dm = S.dms.find(x => x.id === +d.conversationId);
+      if (!dm) { await loadDms(); dm = S.dms.find(x => x.id === +d.conversationId); }
+      if (dm) await openDm(dm);
+      return;
+    }
+    if (k === "mention" && d.serverId && d.channelId) {
+      if (!S.servers.some(x => x.id === +d.serverId)) await loadServers();
+      if (!S.servers.some(x => x.id === +d.serverId)) { toast("Você não está mais nesse servidor."); return; }
+      await openServer(+d.serverId, +d.channelId);
+      if (d.messageId && S.channelId === +d.channelId) await jumpTo(+d.messageId);
+    }
+  }
+  /** 1ª vez no app: pergunta uma vez se quer os avisos (o Android 13+ também pergunta) */
+  async function offerAppPush() {
+    if (!window.VyNative || !VyNative.isApp || appPushOn()) return;
+    try { if (localStorage.getItem("vyron.apppush.asked")) return; } catch (e) { return; }
+    if (!await VyNative.pushAvailable()) return;
+    try { if (!(await Api.get("/api/push/app")).enabled) return; } catch (e) { return; }
+    try { localStorage.setItem("vyron.apppush.asked", "1"); } catch (e) {}
+    modal("Receber avisos no celular?", '<p class="muted">Mensagens diretas, menções, chamadas e salas de voz chegam mesmo com o VYRON fechado. Dá para mudar depois em Configurações › Notificações.</p>',
+      [{ text: "Agora não", cls: "link" }, { text: "Ligar avisos", cls: "primary", onClick: async () => { await appPushEnable(true); toast("Avisos ligados neste celular.", true); } }]);
+  }
+
   // clicou no aviso push com o VYRON aberto → entra na sala
   if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => { const d = e.data || {}; if (d.type === "joinVoice" && Session.active()) joinFromAlert(+d.serverId, +d.channelId); });
 
@@ -923,6 +971,7 @@
     S.channelId = id; S.view = "chat"; S.thread = null;
     S.unread.delete(id);
     location.hash = "#/s/" + S.serverId + "/" + id;
+    if (window.VyNative && VyNative.isApp) VyNative.clearNotifications("ch-" + id);   // v6.82
     renderRail(); renderSidebar();
     chatLayout(c.name, c.type === "Tv" ? "📺" : "#", true);
     if (c.type === "Tv" && window.VyTv) VyTv.mount(c);   // v6.23: faixa da TV (tocador completo no app para Windows)
@@ -936,6 +985,7 @@
     if (S.serverId !== null) { S.serverId = null; S.members = []; S.emojis = new Map(); $("#sideHead").innerHTML = "<span>Mensagens diretas</span>"; }
     S.dmId = d.id; S.dm = d; S.view = "dm"; S.thread = null;
     location.hash = "#/dm/" + d.id;
+    if (window.VyNative && VyNative.isApp) VyNative.clearNotifications("dm-" + d.id);   // v6.82
     renderRail(); renderDmList();
     chatLayout(d.displayName || d.username, "@", false);
     if (rt) rt.invoke("JoinDirect", d.id).catch(() => {});
@@ -1710,11 +1760,25 @@
         return;
       }
       if (s === "notify") {
-        if (window.VyNative && VyNative.isApp) {   // v6.81: o WebView do Android não tem notificações da web; as do app vêm numa próxima versão
-          box.innerHTML = '<h3>Notificações</h3><div class="card"><p style="margin-top:0">No app para Android, por enquanto os avisos aparecem com o VYRON aberto (sons de mensagem, menção e chamada).</p>' +
-            '<p class="muted small" style="margin:0">Avisos com o app fechado (pelo sistema do Android) estão chegando numa próxima versão.</p></div>' +
-            '<div class="card"><label class="check"><input type="checkbox" id="sndOn"' + (window.VySound && VySound.enabled ? " checked" : "") + "> Sons (notificação, entrar/sair da sala, aviso de sala)</label></div>";
+        if (window.VyNative && VyNative.isApp) {   // v6.82: app Android — avisos pelo sistema do Android (Firebase)
+          const sounds = '<div class="card"><label class="check"><input type="checkbox" id="sndOn"' + (window.VySound && VySound.enabled ? " checked" : "") + "> Sons com o app aberto (notificação, entrar/sair da sala, aviso de sala)</label></div>";
+          box.innerHTML = '<h3>Notificações</h3><div class="card"><p class="muted" style="margin:0">Conferindo...</p></div>' + sounds;
           const so = $("#sndOn", back); if (so) so.onchange = () => { if (window.VySound) { VySound.enabled = so.checked; if (so.checked) VySound.play("notify"); } };
+          (async () => {
+            const card = $(".card", box); if (!card) return;
+            const avail = await VyNative.pushAvailable();
+            let srv = false; try { srv = !!(await Api.get("/api/push/app")).enabled; } catch (e) {}
+            const on = appPushOn();
+            card.innerHTML = '<p style="margin-top:0"><b>Avisos com o app fechado</b></p><p class="muted small" style="margin:0 0 10px">Mensagens diretas, menções, chamadas e salas de voz (conforme o aviso de sala de cada servidor). Com o VYRON aberto na tela, o aviso não aparece — o próprio app avisa.</p>' +
+              (!avail ? '<p class="muted small" style="margin:0">Esta versão do app foi gerada sem os avisos. Atualize o app.</p>'
+                : !srv ? '<p class="muted small" style="margin:0">Os avisos do app ainda não foram ligados no servidor do VYRON.</p>'
+                : on ? '<p style="color:var(--green);margin:0 0 10px">✔ Ligados neste celular.</p><button class="btn sm" id="apTest">Mandar um teste</button> <button class="btn sm danger" id="apOff">Desligar</button>'
+                : '<button class="btn primary sm" id="apOn">Ligar neste celular</button>') +
+              (avail && srv ? '<p class="muted small" style="margin:10px 0 0">Para escolher quais tipos tocam (mensagens, chamadas, salas): Configurações do Android › Apps › VYRON › Notificações.</p>' : "");
+            const b1 = $("#apOn", card); if (b1) b1.onclick = async () => { b1.disabled = true; try { await appPushEnable(true); toast("Avisos ligados neste celular.", true); } catch (e) { toast(e.message); } show("notify"); };
+            const b2 = $("#apOff", card); if (b2) b2.onclick = async () => { await appPushDisable(); toast("Avisos desligados neste celular.", true); show("notify"); };
+            const b3 = $("#apTest", card); if (b3) b3.onclick = async () => { try { await Api.post("/api/push/test"); toast("Teste enviado. Feche o app para ver o aviso.", true); } catch (e) { toast(e.message); } };
+          })();
           return;
         }
         const perm = "Notification" in window ? Notification.permission : "unsupported";

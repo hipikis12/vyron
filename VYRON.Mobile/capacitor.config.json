@@ -12,7 +12,7 @@
   "android": {
     "allowMixedContent": false,
     "captureInput": false,
-    "appendUserAgent": "VYRON-Android/6.81",
+    "appendUserAgent": "VYRON-Android/6.82",
     "backgroundColor": "#0a0b0e",
     "useLegacyBridge": false
   },
@@ -26,6 +26,9 @@
     },
     "CapacitorCookies": {
       "enabled": false
+    },
+    "PushNotifications": {
+      "presentationOptions": []
     }
   }
 }

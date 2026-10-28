@@ -1,5 +1,11 @@
 package br.com.vyronbr.app;
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.webkit.WebSettings;
@@ -15,12 +21,14 @@ import com.getcapacitor.BridgeActivity;
  * VYRON v6.81 — app Android. É a casca do Capacitor abrindo a versão web do servidor (server.url no
  * capacitor.config.json). Nenhuma chave nem segredo fica aqui: tudo que é secreto continua só no servidor.
  * Copiado para android/app/src/main/java/br/com/vyronbr/app/ pelo scripts/patch-android.mjs.
+ * v6.82: canais de aviso (mensagens, chamadas, salas de voz) — a pessoa liga/desliga cada um nas configurações do Android.
  */
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(VyronNativePlugin.class);   // salvar anexos em Downloads/VYRON (antes do super.onCreate)
         super.onCreate(savedInstanceState);
+        createChannels();
 
         WebView web = getBridge().getWebView();
         WebSettings s = web.getSettings();
@@ -41,5 +49,33 @@ public class MainActivity extends BridgeActivity {
             if (v.getPaddingBottom() != bottom) v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), bottom);
             return insets;
         });
+    }
+
+    /** Os ids batem com o "channel_id" que o servidor manda (FcmProtocol.Message). Criar de novo não muda o que a pessoa ajustou. */
+    private void createChannels() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm == null) return;
+
+        NotificationChannel msgs = new NotificationChannel("mensagens", "Mensagens e menções", NotificationManager.IMPORTANCE_HIGH);
+        msgs.setDescription("Mensagens diretas e quando alguém te menciona");
+        msgs.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+        msgs.enableVibration(true);
+
+        NotificationChannel calls = new NotificationChannel("chamadas", "Chamadas", NotificationManager.IMPORTANCE_HIGH);
+        calls.setDescription("Alguém está te ligando pelo VYRON");
+        calls.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+        calls.enableVibration(true);
+        calls.setVibrationPattern(new long[] { 0, 600, 400, 600, 400, 600 });
+        calls.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+
+        NotificationChannel rooms = new NotificationChannel("salas", "Salas de voz", NotificationManager.IMPORTANCE_DEFAULT);
+        rooms.setDescription("Quando alguém entra numa sala de voz dos seus servidores");
+        rooms.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+
+        nm.createNotificationChannel(msgs);
+        nm.createNotificationChannel(calls);
+        nm.createNotificationChannel(rooms);
     }
 }

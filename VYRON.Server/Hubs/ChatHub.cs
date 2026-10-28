@@ -7,7 +7,7 @@ using Vyron.Server.Services;
 namespace Vyron.Server.Hubs;
 
 [Authorize]
-public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, AuditLog audit, LiveKitService livekit, Entitlements ents, UsageMonitor usage, IConfiguration cfg, VoiceAlerts alerts) : Hub
+public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, AuditLog audit, LiveKitService livekit, Entitlements ents, UsageMonitor usage, IConfiguration cfg, VoiceAlerts alerts, PushSender push) : Hub
 {
     int Uid => int.Parse(Context.UserIdentifier!);
     // v3.5: conexões abertas por usuário, para derrubar na hora quando a sessão é revogada
@@ -237,8 +237,22 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
         var c=await db.DirectConversations.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==conversationId&&(x.User1Id==Uid||x.User2Id==Uid));
         if(c==null)throw new HubException("Sem acesso à conversa.");
         var other=c.User1Id==Uid?c.User2Id:c.User1Id;
-        await Clients.User(other.ToString()).SendAsync("DirectRing",conversationId,Uid,await MyName(),ringing);
+        var myName=await MyName();
+        await Clients.User(other.ToString()).SendAsync("DirectRing",conversationId,Uid,myName,ringing);
+        // v6.82: app Android fechado ou no bolso — um aviso por chamada (o toque se repete a cada 3 s; o aviso, no máximo a cada 45 s)
+        if(ringing)
+        {
+            var now=DateTime.UtcNow;
+            if(!LastRingPush.TryGetValue(conversationId,out var lp)||(now-lp).TotalSeconds>45)
+            {
+                LastRingPush[conversationId]=now;
+                if(LastRingPush.Count>5000)foreach(var k in LastRingPush.Where(x=>(now-x.Value).TotalMinutes>5).Select(x=>x.Key).ToList())LastRingPush.TryRemove(k,out _);
+                push.SendApp([other],new AppPush("call",myName+" está te ligando","Toque para abrir o VYRON e atender.","chamadas",$"call-{conversationId}",30,
+                    new Dictionary<string,string>{["conversationId"]=conversationId.ToString()}));
+            }
+        }
     }
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<long,DateTime> LastRingPush=new();
 
     // ── v4.1: chamadas de DM em P2P (WebRTC) — o servidor só repassa os sinais entre os dois ──
     static readonly HashSet<string> SignalKinds = new() { "hello", "hello-ack", "offer", "answer", "ice", "state", "bye" };

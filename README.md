@@ -1,7 +1,11 @@
+# VYRON v6.82 — Avisos no celular (app Android)
+Mensagem direta, menção, chamada e sala de voz chegam com o app fechado (Firebase Cloud Messaging). A chave que manda os
+avisos fica só no servidor e cada celular fica preso à sessão de login. Como ligar: `ANDROID.md`. Detalhes: `V6.82-CHANGES.txt`.
+
 # VYRON v6.81 — App para Android
 Casca do Capacitor 8 (pasta `VYRON.Mobile`) que abre a versão web do servidor, com microfone/câmera, anexos salvos em
 Download/VYRON e o botão Voltar do Android. Nenhum segredo no app. Como gerar e assinar: `ANDROID.md`.
-Detalhes: `V6.81-CHANGES.txt`.
+Detalhes: `historico/V6.81-CHANGES.txt`.
 
 # VYRON v6.15 — Transmissão na qualidade escolhida
 Modo Jogo segura a resolução (antes ficava em 540p) e o bloco da sua tela mostra o que está saindo de verdade.

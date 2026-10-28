@@ -99,6 +99,7 @@ public static class DbSetup
         "CREATE INDEX IF NOT EXISTS \"IX_Infractions_UserId_ServerId\" ON \"Infractions\" (\"UserId\", \"ServerId\")",
         "CREATE INDEX IF NOT EXISTS \"IX_Sanctions_UserId_Until\" ON \"Sanctions\" (\"UserId\", \"Until\")",
         "CREATE INDEX IF NOT EXISTS \"IX_Broadcasts_CreatedAt\" ON \"Broadcasts\" (\"CreatedAt\")",
+        "CREATE INDEX IF NOT EXISTS \"IX_PushSubs_SessionId\" ON \"PushSubs\" (\"SessionId\")",   // v6.82
     };
 
     static async Task<HashSet<string>> Names(AppDbContext db, string sql, params object[] args) =>

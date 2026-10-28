@@ -1,6 +1,6 @@
 using System.Security.Claims; using Microsoft.AspNetCore.Authorization; using Microsoft.AspNetCore.Mvc; using Microsoft.AspNetCore.SignalR; using Microsoft.EntityFrameworkCore; using Vyron.Server.Data; using Vyron.Server.Dtos; using Vyron.Server.Hubs; using Vyron.Server.Models; using Vyron.Server.Services; using Microsoft.AspNetCore.RateLimiting;
 namespace Vyron.Server.Controllers;
-[Authorize,ApiController,Route("api")] public class ChatController(AppDbContext db,IHubContext<ChatHub> hub,IConfiguration cfg,ServerPermissionService perms,MessageExtras extras,ServerEvents events,AuditLog audit,OutgoingBots bots):ControllerBase {
+[Authorize,ApiController,Route("api")] public class ChatController(AppDbContext db,IHubContext<ChatHub> hub,IConfiguration cfg,ServerPermissionService perms,MessageExtras extras,ServerEvents events,AuditLog audit,OutgoingBots bots,PushSender push):ControllerBase {
  int Uid=>int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
  [HttpGet("servers")] public async Task<object> Servers()
  {
@@ -261,6 +261,11 @@ namespace Vyron.Server.Controllers;
    var preview=m.Content.Replace("\r","").Replace('\n',' ');if(preview.Length>140)preview=preview[..140]+"…";
    if(threadRoot!=null)preview="(tópico) "+preview;
    await hub.Clients.Users(notify).SendAsync("MentionNotification",new{ServerId=ch.ServerId,ServerName=serverName,ChannelId=ch.Id,ChannelName=ch.Name,MessageId=m.Id,AuthorId=m.UserId,AuthorName=author,Preview=preview,ThreadId=m.ThreadId});
+   // v6.82: app Android — só quem ainda pode ver o canal
+   var pushIds=mentioned.Where(id=>id!=m.UserId&&audience.Contains(id)).Distinct().ToList();
+   var pdata=new Dictionary<string,string>{["serverId"]=ch.ServerId.ToString(),["channelId"]=ch.Id.ToString(),["messageId"]=m.Id.ToString()};
+   if(m.ThreadId is long thrId)pdata["threadId"]=thrId.ToString();
+   push.SendApp(pushIds,new AppPush("mention",author+" em #"+ch.Name+(serverName.Length>0?" • "+serverName:""),preview,"mensagens",$"ch-{ch.Id}",3600,pdata));
   }
  }
 

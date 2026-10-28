@@ -1,4 +1,4 @@
-# VYRON para Android (v6.81)
+# VYRON para Android (v6.82)
 
 O app Android é uma casca do **Capacitor 8** (pasta `VYRON.Mobile`) que abre a versão web do próprio servidor
 (`VYRON.Server/wwwroot/app`). Toda mudança na web chega no app na hora, sem publicar app novo.
@@ -43,10 +43,47 @@ O app Android é uma casca do **Capacitor 8** (pasta `VYRON.Mobile`) que abre a 
   minimiza o app (não fecha no meio de uma sala de voz).
 * Teclado não cobre o campo de mensagem (Android 15+ de ponta a ponta).
 * Sem internet: tela "Sem conexão com o VYRON" com "Tentar de novo".
+* **v6.82 — avisos com o app fechado** (Firebase Cloud Messaging): mensagem direta, menção (e resposta/tópico), chamada
+  recebida e aviso de sala de voz. Tocar no aviso abre a conversa, o canal na mensagem ou entra na sala. Com o app aberto
+  na tela, o Android não mostra o aviso (o próprio app avisa). Abrir a conversa tira os avisos dela da barra.
+  Três canais no Android (Mensagens e menções, Chamadas, Salas de voz) — cada pessoa liga/desliga nas configurações.
 
-**Ainda não (próximas versões):** notificações com o app fechado (FCM — a chave da conta de serviço vai ficar só no
-servidor), sala de voz continuar com a tela desligada por muito tempo (serviço em primeiro plano de microfone),
-transmitir a tela do celular.
+**Ainda não (próximas versões):** sala de voz continuar com a tela desligada por muito tempo (serviço em primeiro plano
+de microfone), tela de chamada recebida em tela cheia, transmitir a tela do celular.
+
+## Ligar os avisos (Firebase) — uma vez
+
+São **dois arquivos diferentes**. Não troque um pelo outro:
+
+| Arquivo | O que é | Onde fica |
+|---|---|---|
+| `google-services.json` | identificadores **públicos** do projeto Firebase (o app precisa para receber) | `VYRON.Mobile/google-services.json` no seu PC (fora do Git) ou o Secret `GOOGLE_SERVICES_JSON_B64` no GitHub |
+| conta de serviço (`...-firebase-adminsdk-....json`) | **chave privada** que permite mandar avisos | **só no servidor**: `/opt/vyron/Data/fcm-service-account.json`, `chmod 600`, dono `vyron` |
+
+1. [console.firebase.google.com](https://console.firebase.google.com) → criar projeto (ex.: `vyron`) → **Adicionar app Android**
+   com o pacote **`br.com.vyronbr.app`** → baixe o `google-services.json`.
+2. App: copie para `VYRON.Mobile/google-services.json` e rode `npm run android:sync` (o script confere o pacote e recusa
+   se você colocar a conta de serviço por engano). No GitHub: *Settings → Secrets → Actions* → `GOOGLE_SERVICES_JSON_B64`
+   com `[Convert]::ToBase64String([IO.File]::ReadAllBytes("google-services.json"))`.
+3. Servidor: Firebase → ⚙ Configurações do projeto → **Contas de serviço** → *Gerar nova chave privada*. Envie o arquivo
+   para a VPS do app e:
+   ```
+   sudo mv ~/vyron-*.json /opt/vyron/Data/fcm-service-account.json
+   sudo chown vyron:vyron /opt/vyron/Data/fcm-service-account.json
+   sudo chmod 600 /opt/vyron/Data/fcm-service-account.json
+   sudo systemctl restart vyron
+   ```
+   No log deve aparecer `FCM: notificações do app ligadas`. (Outro caminho: `Fcm__CredentialsFile=/caminho` no `/etc/vyron.env`.)
+   Apague a cópia do seu PC depois. Se vazar: Firebase → Contas de serviço → apague a chave e gere outra.
+4. No app: Configurações › Notificações › **Ligar neste celular** → **Mandar um teste** e feche o app.
+
+Privacidade:
+* O aviso mostra quem mandou e o começo da mensagem. Para mandar sem o texto ("Nova mensagem direta"):
+  `Fcm__Previews=false` no `/etc/vyron.env`. Na tela bloqueada com senha o Android esconde o conteúdo (visibilidade privada).
+* O aparelho fica preso à **sessão de login**: sair da conta naquele celular, encerrar a sessão em "Aparelhos conectados",
+  trocar a senha ou "sair de todos" → o celular para de receber na hora. Sessão vencida também não recebe.
+* Os Termos (seção 8, Compartilhamento) agora citam o Google/Firebase. Se quiser que todos aceitem de novo, suba
+  `Legal:TermsVersion`.
 
 ## Gerar o APK
 
@@ -98,3 +135,5 @@ Versão do app = `version` do `VYRON.Mobile/package.json` (6.81.0 → versionCod
 - [ ] Voltar: fecha janela → lista de canais → minimiza
 - [ ] Modo avião: aparece "Sem conexão" e o "Tentar de novo" volta quando a internet volta
 - [ ] Link externo no chat abre no navegador do celular
+- [ ] Avisos: ligar → teste com o app fechado; DM, menção, chamada e sala chegam; tocar abre o lugar certo
+- [ ] Sair da conta no celular → mandar DM de outra conta → não chega aviso

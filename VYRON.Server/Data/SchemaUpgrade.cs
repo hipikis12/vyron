@@ -200,5 +200,8 @@ public static class SchemaUpgrade
    try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ }
   // v6.78: quem pode mandar pedido de amizade (vazio = todos)
   try{await db.Database.ExecuteSqlRawAsync("ALTER TABLE UserProfiles ADD COLUMN FriendRequests TEXT NOT NULL DEFAULT ''");}catch{ /* coluna já existe */ }
+  // v6.82: avisos do app Android presos à sessão de login
+  try{await db.Database.ExecuteSqlRawAsync("ALTER TABLE PushSubs ADD COLUMN SessionId TEXT NOT NULL DEFAULT ''");}catch{ /* coluna já existe */ }
+  try{await db.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS IX_PushSubs_SessionId ON PushSubs (SessionId)");}catch{ /* banco antigo sem a tabela */ }
  }
 }

@@ -13,7 +13,7 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace Vyron.Server.Controllers;
 
 [Authorize, ApiController, Route("api/social")]
-public sealed class SocialController(AppDbContext db, IHubContext<ChatHub> hub, Vyron.Server.Services.MessageExtras extras, IConfiguration cfg) : ControllerBase
+public sealed class SocialController(AppDbContext db, IHubContext<ChatHub> hub, Vyron.Server.Services.MessageExtras extras, IConfiguration cfg, Vyron.Server.Services.PushSender push) : ControllerBase
 {
     int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     static string CleanStatus(string? s) => new[]{"Online","Away","Busy","Offline"}.Contains(s,StringComparer.OrdinalIgnoreCase) ? char.ToUpperInvariant(s![0])+s[1..].ToLowerInvariant() : "Online";
@@ -185,6 +185,9 @@ public sealed class SocialController(AppDbContext db, IHubContext<ChatHub> hub, 
         var preview=m.Type switch{"Image"=>"enviou uma imagem","Video"=>"enviou um vídeo","File"=>"enviou um arquivo: "+m.Content,"Pin"=>"fixou uma mensagem",_=>m.Content.Replace("\r","").Replace('\n',' ')};
         if(preview.Length>140)preview=preview[..140]+"…";
         await hub.Clients.Group($"user:{other}").SendAsync("DirectNotification",new{ConversationId=conversationId,MessageId=m.Id,SenderUserId=Uid,SenderName=name,Preview=preview});
+        // v6.82: app Android (com o app aberto na frente, o próprio app não mostra o aviso do sistema)
+        push.SendApp([other],new Vyron.Server.Services.AppPush("dm",name,preview,"mensagens",$"dm-{conversationId}",3600,
+            new Dictionary<string,string>{["conversationId"]=conversationId.ToString(),["messageId"]=m.Id.ToString()}));
     }
 
     [HttpPost("dms/{id:long}/files"),EnableRateLimiting("upload")] [RequestSizeLimit(2100L*1024*1024)] [RequestFormLimits(MultipartBodyLengthLimit=2100L*1024*1024)]

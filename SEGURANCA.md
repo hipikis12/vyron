@@ -9,6 +9,7 @@ O código já vem com as proteções ligadas (veja `V3.5-CHANGES.txt`). Este gui
 | Chave do JWT | `Data/jwt.key` (gerada sozinha na 1ª execução) ou variável `Jwt__Key` | Se vazar, qualquer um cria login falso. Trocar = todo mundo precisa entrar de novo. |
 | TRTC SecretKey | variável `TRTC__SecretKey` | **Só no servidor.** A versão Release do app não tem mais o "modo de teste" com SecretKey. |
 | TRTC SdkAppId | variável `TRTC__SdkAppId` | Não é secreto, mas mantenha junto. |
+| Conta de serviço do Firebase (v6.82) | `Data/fcm-service-account.json` (600) ou `Fcm__CredentialsFile` | **Só no servidor.** Manda avisos para o app Android. O app usa só o `google-services.json` (público). Se vazar: apague a chave no Firebase e gere outra. |
 
 Exemplo (systemd, arquivo `/etc/vyron.env`, permissão 600, dono root):
 ```
