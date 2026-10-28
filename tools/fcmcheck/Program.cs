@@ -18,6 +18,9 @@ var token = "dGVzdGU:APA91b" + new string('x', 140);
 var msg = FcmProtocol.Message(token, new AppPush("dm", "Ana", "oi\nisso é um teste " + new string('a', 400), "mensagens", "dm-12", 3600,
     new Dictionary<string, string> { ["conversationId"] = "12", ["messageId"] = "99", ["from"] = "x", ["google.x"] = "y" }));
 
+var callMsg = FcmProtocol.Message(token, new AppPush("call", "Ana está te ligando", "x", "chamadas", "call-12", 35,
+    new Dictionary<string, string> { ["conversationId"] = "12", ["fromUserId"] = "7", ["fromName"] = "Ana" }, DataOnly: true));
+
 bool Throws(string json) { try { FcmProtocol.ParseAccount(json); return false; } catch { return true; } }
 var checks = new Dictionary<string, bool>
 {
@@ -39,5 +42,5 @@ var checks = new Dictionary<string, bool>
 Console.WriteLine(JsonSerializer.Serialize(new
 {
     assertion, publicKey = rsa.ExportSubjectPublicKeyInfoPem(), iat = now.ToUnixTimeSeconds(),
-    email = acc.ClientEmail, message = JsonDocument.Parse(msg).RootElement, token, checks
+    email = acc.ClientEmail, message = JsonDocument.Parse(msg).RootElement, call = JsonDocument.Parse(callMsg).RootElement, token, checks
 }));

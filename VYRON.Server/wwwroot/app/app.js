@@ -191,6 +191,12 @@
     if (pushOn()) pushEnable().catch(() => {});   // v6.22: renova a inscrição (o navegador pode trocar sem avisar)
     if (window.VyNative && VyNative.isApp) {   // v6.82: app Android
       VyNative.onPushAction(d => { openFromPush(d).catch(e => toast(e.message)); });
+      // v6.83: "Sair" no aviso fixo da sala/chamada; o Android não deixou manter o som com a tela desligada
+      VyNative.onSession({
+        leave: () => { if (window.VyCall && VyCall.active) VyCall.hangup(); else if (window.VyVoice && VyVoice.channelId) VyVoice.leave(); },
+        error: () => toast("O Android não deixou manter o som com a tela desligada. Deixe o VYRON aberto durante a sala.")
+      });
+      VyNative.onCallAction(d => { onAppCall(d).catch(e => toast(e.message)); });
       if (appPushOn()) appPushEnable(false).catch(() => {});   // o identificador do aparelho pode mudar; sessão nova precisa dele
       else setTimeout(() => offerAppPush().catch(() => {}), 4000);
     }
@@ -565,6 +571,27 @@
       if (d.messageId && S.channelId === +d.channelId) await jumpTo(+d.messageId);
     }
   }
+  /** v6.83: chamada pelo aviso do Android — tocar no aviso (ring), Atender, Recusar, ou quem ligou desistiu (ended) */
+  async function waitRealtime(ms) {
+    const until = Date.now() + ms;
+    while (S.rtState !== "connected" && Date.now() < until) await new Promise(r => setTimeout(r, 200));
+    return S.rtState === "connected";
+  }
+  async function onAppCall(d) {
+    const conv = +d.conversationId; if (!conv || !window.VyCall || !S.me) return;
+    const fromId = +d.fromUserId || 0, fromName = String(d.fromName || "Alguém").slice(0, 80);
+    if (d.action === "ended") { VyCall.onRing(conv, fromId, fromName, false); return; }
+    if (d.action === "decline") { VyCall.decline(conv); return; }
+    if (!await waitRealtime(10000)) { toast("Sem conexão com o servidor para atender. Confira a internet."); VyNative.lockScreen(false); return; }
+    if (d.action === "ring") { if (!VyCall.active) VyCall.onRing(conv, fromId, fromName, true); return; }
+    if (d.action === "answer") {
+      let dm = S.dms.find(x => x.id === conv);
+      if (!dm) { await loadDms(); dm = S.dms.find(x => x.id === conv); }
+      if (!dm) { toast("Essa conversa não existe mais."); VyNative.lockScreen(false); return; }
+      await VyCall.answer(conv, { id: dm.otherUserId || fromId, name: dm.displayName || dm.username || fromName, avatar: dm.avatarUrl || "" }, false);
+    }
+  }
+
   /** 1ª vez no app: pergunta uma vez se quer os avisos (o Android 13+ também pergunta) */
   async function offerAppPush() {
     if (!window.VyNative || !VyNative.isApp || appPushOn()) return;

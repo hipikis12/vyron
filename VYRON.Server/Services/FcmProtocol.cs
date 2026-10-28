@@ -9,7 +9,8 @@ namespace Vyron.Server.Services;
 /// <param name="Kind">dm, mention, call, voice ou test</param>
 /// <param name="Channel">canal do Android: mensagens, chamadas ou salas (criados pelo app)</param>
 /// <param name="Tag">aviso novo com a mesma etiqueta substitui o anterior (ex.: dm-12)</param>
-public sealed record AppPush(string Kind, string Title, string Body, string Channel, string Tag, int TtlSeconds, IReadOnlyDictionary<string, string> Data);
+/// <param name="DataOnly">v6.83: só dados, sem aviso pronto — o app monta (chamada recebida com tela cheia, fim da chamada)</param>
+public sealed record AppPush(string Kind, string Title, string Body, string Channel, string Tag, int TtlSeconds, IReadOnlyDictionary<string, string> Data, bool DataOnly = false);
 
 /// <summary>Conta de serviço do Firebase (só no servidor, nunca no app nem na página).</summary>
 public sealed record FcmAccount(string ProjectId, string ClientEmail, string PrivateKeyPem);
@@ -74,6 +75,12 @@ public static class FcmProtocol
         foreach (var kv in p.Data) if (kv.Key.Length is > 0 and <= 40 && !kv.Key.StartsWith("google", StringComparison.OrdinalIgnoreCase) && kv.Key != "from") data[kv.Key] = Cut(kv.Value, 200);
         var title = Cut(p.Title, 100); var body = Cut(p.Body, 240);
         var ttl = Math.Clamp(p.TtlSeconds, 0, 28 * 24 * 3600);
+        if (p.DataOnly)   // v6.83: o app recebe mesmo fechado (prioridade alta) e decide o que mostrar
+            return JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object> { ["message"] = new Dictionary<string, object>
+            {
+                ["token"] = token, ["data"] = data,
+                ["android"] = new Dictionary<string, object> { ["priority"] = "HIGH", ["ttl"] = ttl + "s", ["collapse_key"] = Cut(p.Tag, 60) }
+            } });
         var msg = new Dictionary<string, object>
         {
             ["token"] = token,

@@ -143,7 +143,7 @@
       await pushState();
       V.joining = false;
       saveResume();   // v6.14: lembra a sala (recarregou a página ou a internet caiu → oferece voltar)
-      if (window.VyMedia) VyMedia.keepAwake("voice", true);   // v6.8: a tela do celular não apaga na sala
+      if (window.VyMedia) VyMedia.keepAwake("voice", true, "🔊 Sala de voz: " + (V.channel ? V.channel.name : ""));   // v6.8: a tela do celular não apaga na sala (v6.83: nem o som com a tela desligada)
       status(""); render(); dock();
     } catch (e) {
       V.joining = false;
@@ -235,7 +235,7 @@
     await pushState();
     V.joining = false;
     saveResume();
-    if (window.VyMedia) VyMedia.keepAwake("voice", true);
+    if (window.VyMedia) VyMedia.keepAwake("voice", true, "🔊 Sala de voz: " + (V.channel ? V.channel.name : ""));
     if (V.viewing) show(); else render();   // a barra da sala é refeita: câmera e tela liberadas no modo vídeo
     status(""); dock();
   }

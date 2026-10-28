@@ -1,13 +1,10 @@
 package br.com.vyronbr.app;
 
-import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
-import android.media.AudioAttributes;
-import android.media.RingtoneManager;
+import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
+import android.view.WindowManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 
@@ -16,19 +13,25 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.JSObject;
 
 /**
  * VYRON v6.81 — app Android. É a casca do Capacitor abrindo a versão web do servidor (server.url no
  * capacitor.config.json). Nenhuma chave nem segredo fica aqui: tudo que é secreto continua só no servidor.
  * Copiado para android/app/src/main/java/br/com/vyronbr/app/ pelo scripts/patch-android.mjs.
- * v6.82: canais de aviso (mensagens, chamadas, salas de voz) — a pessoa liga/desliga cada um nas configurações do Android.
+ * v6.82: canais de aviso. v6.83: chamada recebida — abre por cima da tela bloqueada e repassa Atender para a página.
  */
 public class MainActivity extends BridgeActivity {
+    private static volatile boolean visible;
+
+    /** A tela do VYRON está na frente? (aí a própria página toca a chamada e não precisa do aviso do Android) */
+    static boolean isVisible() { return visible; }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        registerPlugin(VyronNativePlugin.class);   // salvar anexos em Downloads/VYRON (antes do super.onCreate)
+        registerPlugin(VyronNativePlugin.class);   // anexos, avisos, sala em segundo plano (antes do super.onCreate)
         super.onCreate(savedInstanceState);
-        createChannels();
+        CallNotifier.ensureChannels(this);
 
         WebView web = getBridge().getWebView();
         WebSettings s = web.getSettings();
@@ -49,33 +52,49 @@ public class MainActivity extends BridgeActivity {
             if (v.getPaddingBottom() != bottom) v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), bottom);
             return insets;
         });
+
+        handleCallIntent(getIntent());
     }
 
-    /** Os ids batem com o "channel_id" que o servidor manda (FcmProtocol.Message). Criar de novo não muda o que a pessoa ajustou. */
-    private void createChannels() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        if (nm == null) return;
+    @Override
+    public void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        handleCallIntent(intent);
+    }
 
-        NotificationChannel msgs = new NotificationChannel("mensagens", "Mensagens e menções", NotificationManager.IMPORTANCE_HIGH);
-        msgs.setDescription("Mensagens diretas e quando alguém te menciona");
-        msgs.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
-        msgs.enableVibration(true);
+    @Override
+    public void onResume() { super.onResume(); visible = true; }
 
-        NotificationChannel calls = new NotificationChannel("chamadas", "Chamadas", NotificationManager.IMPORTANCE_HIGH);
-        calls.setDescription("Alguém está te ligando pelo VYRON");
-        calls.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
-        calls.enableVibration(true);
-        calls.setVibrationPattern(new long[] { 0, 600, 400, 600, 400, 600 });
-        calls.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), new AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+    @Override
+    public void onPause() { visible = false; super.onPause(); }
 
-        NotificationChannel rooms = new NotificationChannel("salas", "Salas de voz", NotificationManager.IMPORTANCE_DEFAULT);
-        rooms.setDescription("Quando alguém entra numa sala de voz dos seus servidores");
-        rooms.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+    /** Tocou no aviso de chamada (tela cheia ou o aviso) ou em Atender. */
+    private void handleCallIntent(Intent i) {
+        if (i == null) return;
+        String a = i.getAction();
+        boolean ring = CallNotifier.ACTION_RING.equals(a), answer = CallNotifier.ACTION_ANSWER.equals(a);
+        if (!ring && !answer) return;
+        long conv = i.getLongExtra("conversationId", 0);
+        showOnLockScreen(true);
+        if (answer) CallNotifier.cancel(this, conv);   // no "ring" o toque continua até a página mostrar a chamada
+        JSObject d = new JSObject();
+        d.put("action", answer ? "answer" : "ring");
+        d.put("conversationId", conv);
+        d.put("fromUserId", i.getStringExtra("fromUserId"));
+        d.put("fromName", i.getStringExtra("fromName"));
+        VyronNativePlugin.emit("callAction", d, true);   // guarda até a página terminar de abrir
+        setIntent(new Intent(this, MainActivity.class));   // girar a tela não repete a chamada
+    }
 
-        nm.createNotificationChannel(msgs);
-        nm.createNotificationChannel(calls);
-        nm.createNotificationChannel(rooms);
+    /** Aparecer por cima da tela bloqueada só durante a chamada (a página desliga no fim). */
+    @SuppressWarnings("deprecation")
+    void showOnLockScreen(boolean on) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(on);
+            setTurnScreenOn(on);
+        } else {
+            int f = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON;
+            if (on) getWindow().addFlags(f); else getWindow().clearFlags(f);
+        }
     }
 }

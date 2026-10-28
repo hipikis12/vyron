@@ -239,17 +239,24 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
         var other=c.User1Id==Uid?c.User2Id:c.User1Id;
         var myName=await MyName();
         await Clients.User(other.ToString()).SendAsync("DirectRing",conversationId,Uid,myName,ringing);
-        // v6.82: app Android fechado ou no bolso — um aviso por chamada (o toque se repete a cada 3 s; o aviso, no máximo a cada 45 s)
+        // v6.82/v6.83: app Android fechado ou no bolso — a chamada vai só com dados e o app mostra a tela de chamada
+        // (toque repetindo, Atender/Recusar, por cima da tela bloqueada). Um aviso por chamada (no máximo a cada 45 s).
+        var now=DateTime.UtcNow;
         if(ringing)
         {
-            var now=DateTime.UtcNow;
             if(!LastRingPush.TryGetValue(conversationId,out var lp)||(now-lp).TotalSeconds>45)
             {
                 LastRingPush[conversationId]=now;
                 if(LastRingPush.Count>5000)foreach(var k in LastRingPush.Where(x=>(now-x.Value).TotalMinutes>5).Select(x=>x.Key).ToList())LastRingPush.TryRemove(k,out _);
-                push.SendApp([other],new AppPush("call",myName+" está te ligando","Toque para abrir o VYRON e atender.","chamadas",$"call-{conversationId}",30,
-                    new Dictionary<string,string>{["conversationId"]=conversationId.ToString()}));
+                push.SendApp([other],new AppPush("call",myName+" está te ligando","Toque para abrir o VYRON e atender.","chamadas",$"call-{conversationId}",35,
+                    new Dictionary<string,string>{["conversationId"]=conversationId.ToString(),["fromUserId"]=Uid.ToString(),["fromName"]=myName},DataOnly:true));
             }
+        }
+        else if(LastRingPush.TryRemove(conversationId,out var started)&&(now-started).TotalSeconds<60)
+        {
+            // parou de chamar (desistiu, atenderam ou deu "não atendeu"): o celular para de tocar
+            push.SendApp([other],new AppPush("call-end","","","chamadas",$"call-{conversationId}",60,
+                new Dictionary<string,string>{["conversationId"]=conversationId.ToString()},DataOnly:true));
         }
     }
     static readonly System.Collections.Concurrent.ConcurrentDictionary<long,DateTime> LastRingPush=new();

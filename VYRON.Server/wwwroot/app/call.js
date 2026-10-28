@@ -57,7 +57,7 @@
     } catch (e) { C.mic = null; C.muted = true; A().toast("Sem acesso ao microfone: você entra só ouvindo."); }
     if (video) await setCamera(true, true);
     newPc();
-    M().keepAwake("call", true);
+    M().keepAwake("call", true, "📞 Chamada com " + peer.name);
     signal("hello", {});
     status(ring ? "Chamando " + peer.name + "..." : "Conectando com " + peer.name + "...");
     if (ring && A().rt) {
@@ -87,6 +87,7 @@
     C.mic = C.cam = C.screen = C.screenAudio = null;
     C.remoteCam = C.remoteScreen = C.remoteAudio = C.remoteScreenAudio = null;
     M().keepAwake("call", false);
+    if (window.VyNative && VyNative.isApp) VyNative.lockScreen(false);   // v6.83: chamada acabou → não aparece mais por cima da tela bloqueada
     if (C.idle) { C.idle.stop(); C.idle = null; }
     if (M().isFullscreen()) M().toggleFullscreen($("#callView"));
     const v = $("#callView"); if (v) v.remove();
@@ -367,10 +368,11 @@
     document.body.appendChild(box);
     C.incoming = { conv, fromUser, fromName, box, avatar: dm.avatarUrl || "", timer: setTimeout(closeIncoming, 35000) };
     ringTone(true);
+    if (window.VyNative && VyNative.isApp) VyNative.callDismiss(conv);   // v6.83: a página já toca — o aviso do Android para
     if (document.hidden && "Notification" in window && Notification.permission === "granted") { try { new Notification(fromName + " está te ligando", { body: "Abra o VYRON para atender." }); } catch (e) {} }
     box.querySelectorAll("[data-ci]").forEach(b => b.onclick = async () => {
       const inc = C.incoming; const kind = b.dataset.ci;
-      closeIncoming();
+      closeIncoming(kind !== "no");
       if (!inc) return;
       if (kind === "no") {   // recusar: avisa quem ligou
         if (A().rt) A().rt.invoke("CallSignal", inc.conv, "bye", JSON.stringify({ sid: "" })).catch(() => {});
@@ -379,13 +381,26 @@
       await open(inc.conv, { id: inc.fromUser, name: inc.fromName, avatar: inc.avatar }, kind === "video", false);
     });
   }
-  function closeIncoming() {
+  function closeIncoming(answered) {
     ringTone(false);
     if (!C.incoming) return;
+    if (answered !== true && window.VyNative && VyNative.isApp) VyNative.lockScreen(false);   // v6.83
     clearTimeout(C.incoming.timer); C.incoming.box.remove(); C.incoming = null;
   }
 
   window.addEventListener("beforeunload", () => { if (active()) hangup(true); });
 
-  window.VyCall = { start, hangup, onRing, onSignal, expand, get active() { return active(); }, get conv() { return C.conv; } };
+  /** v6.83: Atender pelo aviso do Android (o app pode ter acabado de abrir). */
+  async function answer(conv, peer, video) {
+    if (active()) { if (C.conv === conv) expand(); return; }
+    closeIncoming(true);
+    await open(conv, peer, !!video, false);
+  }
+  /** v6.83: Recusar pelo aviso do Android com a página viva — avisa quem ligou. */
+  function decline(conv) {
+    if (C.incoming && C.incoming.conv === conv) closeIncoming();
+    if (A().rt) A().rt.invoke("CallSignal", conv, "bye", JSON.stringify({ sid: "" })).catch(() => {});
+  }
+
+  window.VyCall = { start, hangup, onRing, onSignal, expand, answer, decline, get active() { return active(); }, get conv() { return C.conv; } };
 })();

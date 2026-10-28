@@ -15,8 +15,10 @@
     if (lock || !holders.size || !("wakeLock" in navigator) || document.visibilityState !== "visible") return;
     try { lock = await navigator.wakeLock.request("screen"); lock.addEventListener("release", () => { lock = null; }); } catch (e) { lock = null; }
   }
-  M.keepAwake = (who, on) => {
+  M.keepAwake = (who, on, label) => {
     if (on) holders.add(who); else holders.delete(who);
+    // v6.83: no app Android, o som continua com a tela desligada (aviso fixo "Na sala de voz" com "Sair")
+    if (window.VyNative && VyNative.isApp) VyNative.session(who, on, label);
     if (holders.size) acquire();
     else if (lock) { const l = lock; lock = null; l.release().catch(() => {}); }
   };

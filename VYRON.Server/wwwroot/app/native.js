@@ -6,6 +6,8 @@
 //    minimiza o app (em vez de fechar no meio de uma sala de voz).
 //  • v6.82: avisos com o app fechado (Firebase Cloud Messaging) — pushRegister/pushUnregister, tocar no aviso abre a
 //    conversa/canal/sala (onPushAction) e o aviso some quando você abre a conversa (clearNotifications).
+//  • v6.83: sala de voz/chamada viva com a tela desligada (session → aviso fixo com "Sair") e chamada recebida pelo
+//    Android (onCallAction: ring/answer/decline/ended; callDismiss para o toque; lockScreen por cima da tela bloqueada).
 // Nenhuma chave nem segredo passa por aqui: o identificador do aparelho não é secreto; quem manda avisos é o servidor.
 "use strict";
 (function () {
@@ -111,7 +113,36 @@
     } catch (e) {}
   }
 
+  // ── v6.83: sala/chamada em segundo plano ──
+  const sessions = new Map();   // "voice" | "call" → texto do aviso fixo
+  let sessionOn = false, sessionHandlers = {};
+  function session(who, on, label) {
+    if (!Native) return;
+    if (on) sessions.set(who, label || (who === "call" ? "Em chamada" : "Na sala de voz")); else sessions.delete(who);
+    if (sessions.size) {
+      const title = sessions.get("call") || sessions.get("voice");
+      Native.sessionStart({ title, text: "O som continua com a tela desligada. Toque para voltar." }).then(() => { sessionOn = true; })
+        .catch(e => { if (sessionHandlers.error) sessionHandlers.error(e); });
+    } else if (sessionOn) { sessionOn = false; Native.sessionStop().catch(() => {}); }
+  }
+  /** h = { leave(), error(e) } — "Sair" no aviso fixo / o Android não deixou */
+  function onSession(h) { sessionHandlers = h || {}; }
+
+  // chamada recebida pelo aviso do Android (guarda até a página estar pronta)
+  let callCb = null; const pendingCalls = [];
+  if (Native && Native.addListener) {
+    try {
+      Native.addListener("callAction", d => { if (callCb) callCb(d || {}); else pendingCalls.push(d || {}); });
+      Native.addListener("sessionAction", d => { if (d && d.action === "leave" && sessionHandlers.leave) sessionHandlers.leave(); });
+      Native.addListener("sessionError", d => { if (sessionHandlers.error) sessionHandlers.error(new Error((d && d.error) || "")); });
+    } catch (e) {}
+  }
+  function onCallAction(cb) { callCb = cb; for (const d of pendingCalls.splice(0)) cb(d); }
+  function callDismiss(conversationId) { if (Native) Native.callDismiss({ conversationId: +conversationId || 0 }).catch(() => {}); }
+  function lockScreen(on) { if (Native) Native.showOnLockScreen({ on: !!on }).catch(() => {}); }
+
   window.VyNative = Object.freeze({ isApp, platform: isApp ? "android" : "web", canSave: !!Native, saveBlob,
-    pushAvailable, pushRegister, pushUnregister, onPushAction, clearNotifications });
+    pushAvailable, pushRegister, pushUnregister, onPushAction, clearNotifications,
+    session, onSession, onCallAction, callDismiss, lockScreen });
   if (isApp) document.documentElement.classList.add("vy-android");
 })();

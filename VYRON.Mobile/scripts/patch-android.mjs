@@ -9,6 +9,8 @@
 //  • VYRON_SERVER_URL=https://outro.dominio (opcional): aponta este build para outro servidor (ex.: teste)
 //  • v6.82: avisos (FCM) — ícone, cor e canal padrão no manifesto; copia o google-services.json se você tiver um
 //    (VYRON.Mobile/google-services.json ou o caminho em VYRON_GOOGLE_SERVICES). Ele fica fora do Git.
+//  • v6.83: serviço de voz em primeiro plano (microphone/mediaPlayback), chamada recebida (VyronMessagingService no
+//    lugar do serviço do plugin de push, tela cheia) e o firebase-messaging no app para compilar esse serviço.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -95,6 +97,11 @@ const perms = [
   '<uses-permission android:name="android.permission.CAMERA" />',
   '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />',
   '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+  '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+  '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />',
+  '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />',
+  '<uses-permission android:name="android.permission.WAKE_LOCK" />',
+  '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />',
   '<uses-feature android:name="android.hardware.microphone" android:required="false" />',
   '<uses-feature android:name="android.hardware.camera" android:required="false" />',
   '<uses-feature android:name="android.hardware.camera.front" android:required="false" />'
@@ -126,6 +133,18 @@ for (const [name, val] of Object.entries(metas)) {
   if (man.includes('android:name="' + name + '"')) continue;
   man = man.replace(/(<application\b[^>]*>)/, "$1\n        <meta-data android:name=\"" + name + "\" " + val + " />");
 }
+// v6.83: serviço de voz, recebedor do FCM do VYRON (tira o do plugin) e o "Recusar" da chamada
+if (!/xmlns:tools=/.test(man)) man = man.replace(/<manifest\b/, '<manifest xmlns:tools="http://schemas.android.com/tools"');
+const comps = {
+  ".VoiceService": '<service android:name=".VoiceService" android:exported="false" android:foregroundServiceType="microphone|mediaPlayback" />',
+  ".VyronMessagingService": '<service android:name=".VyronMessagingService" android:exported="false">\n            <intent-filter>\n                <action android:name="com.google.firebase.MESSAGING_EVENT" />\n            </intent-filter>\n        </service>',
+  "com.capacitorjs.plugins.pushnotifications.MessagingService": '<service android:name="com.capacitorjs.plugins.pushnotifications.MessagingService" tools:node="remove" />',
+  ".CallActionReceiver": '<receiver android:name=".CallActionReceiver" android:exported="false" />'
+};
+for (const [name, xml] of Object.entries(comps)) {
+  if (man.includes('android:name="' + name + '"')) continue;
+  man = man.replace(/(\n[ \t]*)<\/application>/, "\n        " + xml + "$1</application>");
+}
 writeFileSync(manPath, man);
 ok("manifesto: microfone, câmera, sem backup, só HTTPS");
 
@@ -139,6 +158,16 @@ if (!m) fail("version do package.json precisa ser X.Y.Z: " + pkg.version);
 const versionCode = (+m[1]) * 10000 + (+m[2]) * 100 + (+m[3]);
 if (!/versionCode\s+\d+/.test(gradle) || !/versionName\s+"[^"]*"/.test(gradle)) fail("Não achei versionCode/versionName no android/app/build.gradle");
 gradle = gradle.replace(/versionCode\s+\d+/, "versionCode " + versionCode).replace(/versionName\s+"[^"]*"/, 'versionName "' + pkg.version + '"');
+// v6.83: o VyronMessagingService usa as classes do Firebase (o plugin de push as tem, mas não repassa ao app)
+const FCM_MARK = "// VYRON: firebase-messaging no app";
+if (!gradle.includes(FCM_MARK)) {
+  gradle += `
+${FCM_MARK} (VyronMessagingService — mesma versão do plugin de push)
+dependencies {
+    implementation "com.google.firebase:firebase-messaging:\${rootProject.ext.has('firebaseMessagingVersion') ? rootProject.ext.firebaseMessagingVersion : '25.0.1'}"
+}
+`;
+}
 const MARK = "// VYRON: assinatura da versão de lançamento";
 if (!gradle.includes(MARK)) {
   gradle += `

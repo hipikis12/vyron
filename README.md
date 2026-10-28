@@ -1,6 +1,10 @@
+# VYRON v6.83 — Sala de voz com a tela desligada e chamada que toca como ligação (Android)
+Aviso fixo "Na sala de voz" com Sair mantém o som com a tela apagada; chamada recebida com Atender/Recusar, toque e tela
+cheia por cima da tela bloqueada. Detalhes: `V6.83-CHANGES.txt`. Play Console: `ANDROID.md`.
+
 # VYRON v6.82 — Avisos no celular (app Android)
 Mensagem direta, menção, chamada e sala de voz chegam com o app fechado (Firebase Cloud Messaging). A chave que manda os
-avisos fica só no servidor e cada celular fica preso à sessão de login. Como ligar: `ANDROID.md`. Detalhes: `V6.82-CHANGES.txt`.
+avisos fica só no servidor e cada celular fica preso à sessão de login. Como ligar: `ANDROID.md`. Detalhes: `historico/V6.82-CHANGES.txt`.
 
 # VYRON v6.81 — App para Android
 Casca do Capacitor 8 (pasta `VYRON.Mobile`) que abre a versão web do servidor, com microfone/câmera, anexos salvos em

@@ -3,6 +3,7 @@ package br.com.vyronbr.app;
 import android.Manifest;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Intent;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -11,6 +12,7 @@ import android.provider.MediaStore;
 import android.util.Base64;
 
 import androidx.annotation.RequiresApi;
+import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -26,6 +28,8 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -33,6 +37,8 @@ import java.util.regex.Pattern;
 
 /**
  * VYRON v6.81 — salvar arquivos no aparelho (Downloads/VYRON). v6.82: pushAvailable().
+ * v6.83: sala/chamada em segundo plano (sessionStart/sessionStop → VoiceService), chamada recebida
+ * (eventos "callAction", callDismiss, showOnLockScreen) e o "Sair" do aviso fixo (evento "sessionAction").
  *
  * A página já baixou o anexo com a sessão dela (cookie HttpOnly que só o WebView conhece) e manda os bytes para cá
  * em pedaços. Assim a sessão nunca sai do WebView, o download conta uma vez só no servidor (anexos que somem depois
@@ -65,8 +71,34 @@ public class VyronNativePlugin extends Plugin {
 
     private File tempDir() { return new File(getContext().getCacheDir(), "vydl"); }
 
+    // ── v6.83: eventos vindos do Android (serviço de voz, aviso de chamada) para a página ──
+    private static volatile VyronNativePlugin instance;
+    private static final List<Object[]> waiting = new ArrayList<>();
+
+    /** A página (com este plugin) está viva? */
+    static boolean alive() { return instance != null; }
+
+    /** Manda um evento para a página. keep = se ela ainda não abriu, guarda até abrir (ex.: Atender que abriu o app). */
+    static void emit(String event, JSObject data, boolean keep) {
+        VyronNativePlugin p = instance;
+        if (p != null) { p.notifyListeners(event, data, true); return; }
+        if (!keep) return;
+        synchronized (waiting) { if (waiting.size() < 10) waiting.add(new Object[] { event, data }); }
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (instance == this) instance = null;
+        super.handleOnDestroy();
+    }
+
     @Override
     public void load() {
+        instance = this;
+        synchronized (waiting) {
+            for (Object[] w : waiting) notifyListeners((String) w[0], (JSObject) w[1], true);
+            waiting.clear();
+        }
         // sobras de uma gravação interrompida (app fechado no meio)
         File[] old = tempDir().listFiles();
         if (old != null) for (File f : old) //noinspection ResultOfMethodCallIgnored
@@ -83,6 +115,51 @@ public class VyronNativePlugin extends Plugin {
     public void pushAvailable(PluginCall call) {
         int id = getContext().getResources().getIdentifier("google_app_id", "string", getContext().getPackageName());
         JSObject r = new JSObject(); r.put("available", id != 0); call.resolve(r);
+    }
+
+    /** v6.83: entrou numa sala de voz ou chamada — aviso fixo e app vivo com a tela desligada. */
+    @PluginMethod
+    public void sessionStart(PluginCall call) {
+        Intent i = new Intent(getContext(), VoiceService.class).setAction(VoiceService.ACTION_START)
+            .putExtra("title", cut(call.getString("title", ""), 80))
+            .putExtra("text", cut(call.getString("text", ""), 120));
+        try {
+            ContextCompat.startForegroundService(getContext(), i);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("O Android não deixou manter a sala com a tela desligada: " + e.getMessage(), "FGS");
+        }
+    }
+
+    @PluginMethod
+    public void sessionStop(PluginCall call) {
+        try { getContext().stopService(new Intent(getContext(), VoiceService.class)); } catch (Exception ignored) { }
+        call.resolve();
+    }
+
+    /** v6.83: a página já mostra a chamada (ou ela acabou): para o toque do aviso do Android. */
+    @PluginMethod
+    public void callDismiss(PluginCall call) {
+        Long conv = call.getLong("conversationId", 0L);
+        CallNotifier.cancel(getContext(), conv == null ? 0 : conv);
+        call.resolve();
+    }
+
+    /** v6.83: só durante a chamada o VYRON aparece por cima da tela bloqueada. */
+    @PluginMethod
+    public void showOnLockScreen(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        if (getActivity() instanceof MainActivity) {
+            MainActivity m = (MainActivity) getActivity();
+            m.runOnUiThread(() -> m.showOnLockScreen(on));
+        }
+        call.resolve();
+    }
+
+    private static String cut(String s, int max) {
+        if (s == null) return "";
+        s = s.replace('\n', ' ').trim();
+        return s.length() > max ? s.substring(0, max) : s;
     }
 
     @PluginMethod

@@ -23,6 +23,11 @@ check(!("from" in m.data) && !Object.keys(m.data).some(k => k.startsWith("google
 check(m.android.priority === "HIGH" && m.android.ttl === "3600s" && m.android.collapse_key === "dm-12", "android: prioridade, ttl e collapse_key");
 const n = m.android.notification;
 check(n.channel_id === "mensagens" && n.tag === "dm-12" && n.icon === "ic_stat_vyron" && n.visibility === "PRIVATE", "android: canal, etiqueta, ícone e tela bloqueada");
+// v6.83: chamada só com dados (o app monta a tela de chamada mesmo fechado)
+const cm = out.call.message;
+check(!("notification" in cm) && !("notification" in cm.android), "chamada sem aviso pronto (só dados)");
+check(cm.android.priority === "HIGH" && cm.android.ttl === "35s", "chamada com prioridade alta e 35 s");
+check(cm.data.kind === "call" && cm.data.conversationId === "12" && cm.data.fromUserId === "7" && cm.data.fromName === "Ana", "chamada com quem liga e a conversa");
 for (const [k, v] of Object.entries(out.checks)) check(v === true, k);
 if (fails.length) { console.log("::error::fcmcheck: " + fails.join("; ")); process.exit(1); }
 console.log("fcm ok");
