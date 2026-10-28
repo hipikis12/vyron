@@ -1,3 +1,8 @@
+# VYRON v6.81 — App para Android
+Casca do Capacitor 8 (pasta `VYRON.Mobile`) que abre a versão web do servidor, com microfone/câmera, anexos salvos em
+Download/VYRON e o botão Voltar do Android. Nenhum segredo no app. Como gerar e assinar: `ANDROID.md`.
+Detalhes: `V6.81-CHANGES.txt`.
+
 # VYRON v6.15 — Transmissão na qualidade escolhida
 Modo Jogo segura a resolução (antes ficava em 540p) e o bloco da sua tela mostra o que está saindo de verdade.
 Detalhes: `V6.15-CHANGES.txt`.

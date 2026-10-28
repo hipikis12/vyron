@@ -1,0 +1,18 @@
+VYRON 6.81 — App para Android (Capacitor 8) usando a versão web do servidor
+
+• Nova pasta VYRON.Mobile: casca do Capacitor 8 que abre https://vyronbr.com.br (a web de VYRON.Server/wwwroot/app).
+  Mudou a web → o app já está atualizado. Passo a passo, segurança e assinatura: ANDROID.md.
+• Segurança: a página chega direto do servidor com a CSP e os cabeçalhos dele (a ponte do Capacitor é injetada no
+  início da página, sem repassar o HTML); a sessão continua no cookie HttpOnly dentro do WebView; nenhum segredo no app;
+  sem backup do app (o cookie não vai para a nuvem); só HTTPS e certificados do sistema; links de fora abrem no navegador.
+• Microfone e câmera pedidos ao Android na hora de usar (sala de voz, chamadas de voz e vídeo).
+• Anexos e "Baixar meus dados" são salvos em Download/VYRON (a página passa os bytes ao app em pedaços; o anexo é
+  baixado do servidor uma vez só e a sessão nunca sai do WebView).
+• Botão Voltar do Android: fecha a janela aberta → tela cheia → tópico/painel → lista de canais → minimiza o app.
+• Teclado não cobre o campo de mensagem no Android 15+; tela "Sem conexão" com "Tentar de novo".
+• Web: novo app/native.js (não faz nada fora do app), textos de Notificações e Ajuda próprios do app, scripts ?v=6810.
+• GitHub Actions: job "android" gera o APK de teste (artifact vyron-android-debug) e, com os Secrets da chave, a versão
+  assinada (.aab/.apk). O job confere manifesto, endereço https e que não há segredo dentro do app.
+
+Servidor: só os arquivos da web mudaram (wwwroot/app/index.html, app.js e o novo native.js) — publicar a web normalmente.
+App para Windows: sem mudanças.

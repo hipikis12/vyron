@@ -1197,8 +1197,15 @@
   async function download(id, scope, name) {
     try {
       const u = await attUrl(id, scope);
+      if (window.VyNative && VyNative.canSave) { await saveInApp(await (await fetch(u)).blob(), name); return; }   // v6.81: app Android
       const a = document.createElement("a"); a.href = u; a.download = name || "arquivo"; document.body.appendChild(a); a.click(); a.remove();
     } catch (e) { toast(e.message); }
+  }
+  /** v6.81: no app Android o WebView não baixa blob: — o app grava em Downloads/VYRON */
+  async function saveInApp(blob, name) {
+    if (blob.size > 2 * 1024 * 1024) toast("Salvando no aparelho...");
+    const r = await VyNative.saveBlob(blob, name || "arquivo");
+    toast("Salvo em " + (r && r.folder || "Download/VYRON") + ": " + (r && r.name || name), true);
   }
 
   // ── digitando ──────────────────────────────────────────────
@@ -1625,6 +1632,7 @@
         $("#myData", back).onclick = async () => {
           try {
             const blob = await Api.blob("/api/auth/my-data");
+            if (window.VyNative && VyNative.canSave) { await saveInApp(blob, "vyron-meus-dados-" + S.me.username + ".json"); return; }   // v6.81
             const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "vyron-meus-dados-" + S.me.username + ".json";
             document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
             toast("Arquivo baixado.", true);
@@ -1686,9 +1694,11 @@
       }
       if (s === "help") {
         // v6.7: instalar a versão web como app (celular, Mac, Linux, Windows)
-        const standalone = window.matchMedia && matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+        const inApp = !!(window.VyNative && VyNative.isApp);   // v6.81: app Android
+        const standalone = inApp || window.matchMedia && matchMedia("(display-mode: standalone)").matches || navigator.standalone;
         const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-        const inst = standalone ? '<p style="color:var(--green);margin:0">✔ Você está usando o VYRON instalado.</p>'
+        const inst = inApp ? '<p style="color:var(--green);margin:0">✔ Você está usando o app do VYRON para Android.</p>'
+          : standalone ? '<p style="color:var(--green);margin:0">✔ Você está usando o VYRON instalado.</p>'
           : installPrompt ? '<button class="btn primary" id="pwaInstall">📲 Instalar o VYRON neste aparelho</button>'
           : ios ? '<p class="muted" style="margin:0">No iPhone/iPad: abra no <b>Safari</b>, toque em <b>Compartilhar</b> (□↑) e em <b>Adicionar à Tela de Início</b>.</p>'
           : '<p class="muted" style="margin:0">No Chrome ou Edge: clique no ícone de instalar na barra de endereço (ou menu ⋮ → <b>Instalar VYRON</b>).</p>';
@@ -1700,6 +1710,13 @@
         return;
       }
       if (s === "notify") {
+        if (window.VyNative && VyNative.isApp) {   // v6.81: o WebView do Android não tem notificações da web; as do app vêm numa próxima versão
+          box.innerHTML = '<h3>Notificações</h3><div class="card"><p style="margin-top:0">No app para Android, por enquanto os avisos aparecem com o VYRON aberto (sons de mensagem, menção e chamada).</p>' +
+            '<p class="muted small" style="margin:0">Avisos com o app fechado (pelo sistema do Android) estão chegando numa próxima versão.</p></div>' +
+            '<div class="card"><label class="check"><input type="checkbox" id="sndOn"' + (window.VySound && VySound.enabled ? " checked" : "") + "> Sons (notificação, entrar/sair da sala, aviso de sala)</label></div>";
+          const so = $("#sndOn", back); if (so) so.onchange = () => { if (window.VySound) { VySound.enabled = so.checked; if (so.checked) VySound.play("notify"); } };
+          return;
+        }
         const perm = "Notification" in window ? Notification.permission : "unsupported";
         box.innerHTML = '<h3>Notificações</h3><div class="card"><p style="margin-top:0">Avisos do navegador quando alguém te mencionar ou mandar mensagem direta com esta aba em segundo plano.</p>' +
           (perm === "granted" ? '<p style="color:var(--green)">✔ Ligadas neste navegador.</p>' : perm === "denied" ? '<p class="muted">Bloqueadas nas configurações do navegador para este site.</p>' : perm === "unsupported" ? '<p class="muted">Este navegador não tem notificações.</p>' : '<button class="btn primary" id="nfOn">Ligar notificações</button>') + "</div>";

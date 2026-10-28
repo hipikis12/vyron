@@ -238,3 +238,70 @@ jobs:
           dotnet run -c Release --nologo > out.json
           node verify.mjs < out.json
 
+
+  # v6.81: app Android (Capacitor 8) — gera o projeto, aplica o patch de segurança do VYRON e compila o APK de teste.
+  # Com os Secrets VYRON_KEYSTORE_B64 / VYRON_KEYSTORE_PASSWORD / VYRON_KEY_ALIAS / VYRON_KEY_PASSWORD, também sai a
+  # versão de lançamento assinada (.aab para a Play Store e .apk). A chave nunca fica no repositório.
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HAS_KEYSTORE: ${{ secrets.VYRON_KEYSTORE_B64 != '' }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: VYRON.Mobile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Projeto Android (cap add android + patch do VYRON)
+        run: |
+          set -e
+          npm install --no-audit --no-fund
+          npm run android:setup
+      - name: Conferir o que o patch garante (segurança)
+        run: |
+          set -e
+          M=android/app/src/main/AndroidManifest.xml
+          C=android/app/src/main/assets/capacitor.config.json
+          for want in 'android:allowBackup="false"' 'android:dataExtractionRules="@xml/vyron_data_extraction_rules"' 'android:networkSecurityConfig="@xml/vyron_network_security_config"' 'android:usesCleartextTraffic="false"' 'android.permission.RECORD_AUDIO' 'android.permission.CAMERA'; do
+            grep -q "$want" "$M" || { echo "::error::faltou no AndroidManifest.xml: $want"; exit 1; }
+          done
+          node -e 'const c=require(process.argv[1]); if(c.server.url!=="https://vyronbr.com.br"||c.server.cleartext!==false||c.android.allowMixedContent!==false||(c.plugins&&c.plugins.CapacitorHttp&&c.plugins.CapacitorHttp.enabled)) { console.log("::error::capacitor.config.json do app fora do padrão (servidor https sem caminho, sem http, sem CapacitorHttp)"); process.exit(1) }' "$PWD/$C"
+          # nenhum segredo dentro do app: nada de chave do TRTC, do JWT ou arquivo de chave
+          if grep -rIiE 'SecretKey|Jwt__Key|BEGIN (RSA |EC )?PRIVATE KEY' www native capacitor.config.json android/app/src/main/assets; then echo "::error::parece ter um segredo dentro do app"; exit 1; fi
+          test -f android/app/src/main/java/br/com/vyronbr/app/VyronNativePlugin.java
+      - name: APK de teste (debug)
+        run: cd android && ./gradlew assembleDebug --no-daemon -q
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vyron-android-debug
+          path: VYRON.Mobile/android/app/build/outputs/apk/debug/*.apk
+          retention-days: 14
+      - name: Versão de lançamento assinada (só com os Secrets)
+        if: env.HAS_KEYSTORE == 'true'
+        env:
+          VYRON_KEYSTORE_B64: ${{ secrets.VYRON_KEYSTORE_B64 }}
+          VYRON_KEYSTORE_PASSWORD: ${{ secrets.VYRON_KEYSTORE_PASSWORD }}
+          VYRON_KEY_ALIAS: ${{ secrets.VYRON_KEY_ALIAS }}
+          VYRON_KEY_PASSWORD: ${{ secrets.VYRON_KEY_PASSWORD }}
+        run: |
+          set -e
+          export VYRON_KEYSTORE="$RUNNER_TEMP/vyron-release.jks"
+          echo "$VYRON_KEYSTORE_B64" | base64 -d > "$VYRON_KEYSTORE"
+          cd android && ./gradlew bundleRelease assembleRelease --no-daemon -q
+          rm -f "$VYRON_KEYSTORE"
+      - uses: actions/upload-artifact@v4
+        if: env.HAS_KEYSTORE == 'true'
+        with:
+          name: vyron-android-release
+          path: |
+            VYRON.Mobile/android/app/build/outputs/bundle/release/*.aab
+            VYRON.Mobile/android/app/build/outputs/apk/release/*.apk
+          retention-days: 30

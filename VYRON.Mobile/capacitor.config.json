@@ -1,0 +1,31 @@
+{
+  "appId": "br.com.vyronbr.app",
+  "appName": "VYRON",
+  "webDir": "www",
+  "loggingBehavior": "debug",
+  "server": {
+    "url": "https://vyronbr.com.br",
+    "androidScheme": "https",
+    "cleartext": false,
+    "errorPath": "erro.html"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": false,
+    "appendUserAgent": "VYRON-Android/6.81",
+    "backgroundColor": "#0a0b0e",
+    "useLegacyBridge": false
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "native",
+      "style": "DARK"
+    },
+    "CapacitorHttp": {
+      "enabled": false
+    },
+    "CapacitorCookies": {
+      "enabled": false
+    }
+  }
+}

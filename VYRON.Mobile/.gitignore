@@ -1,0 +1,11 @@
+# VYRON.Mobile (v6.81) — o que nunca vai para o repositório
+node_modules/
+package-lock.json.bak
+# a pasta android/ é gerada pelo "npm run android:setup" (cap add android + scripts/patch-android.mjs)
+android/
+# chaves e arquivos de assinatura do app (ficam só no seu PC ou nos Secrets do GitHub)
+*.jks
+*.keystore
+keystore.properties
+# Firebase (quando o push do Android entrar): o arquivo do app não vai para o Git
+google-services.json

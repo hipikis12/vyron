@@ -1,0 +1,221 @@
+package br.com.vyronbr.app;
+
+import android.Manifest;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.media.MediaScannerConnection;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Base64;
+
+import androidx.annotation.RequiresApi;
+
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
+
+/**
+ * VYRON v6.81 — salvar arquivos no aparelho (Downloads/VYRON).
+ *
+ * A página já baixou o anexo com a sessão dela (cookie HttpOnly que só o WebView conhece) e manda os bytes para cá
+ * em pedaços. Assim a sessão nunca sai do WebView, o download conta uma vez só no servidor (anexos que somem depois
+ * de baixados continuam certos) e nenhuma URL com sessão vai para outro app.
+ *
+ *   saveStart({ name, mime, size }) → { id }
+ *   saveChunk({ id, data })         data = pedaço em base64
+ *   saveFinish({ id })              → { name, folder }
+ *   saveAbort({ id })
+ */
+@CapacitorPlugin(
+    name = "VyronNative",
+    permissions = {
+        // só Android 9 ou mais antigo: lá gravar em Downloads precisa desta permissão (no 10+ não precisa de nada)
+        @Permission(alias = "storage", strings = { Manifest.permission.WRITE_EXTERNAL_STORAGE })
+    }
+)
+public class VyronNativePlugin extends Plugin {
+    private static final long MAX_BYTES = 600L * 1024 * 1024;     // o servidor aceita até ~520 MB por envio
+    private static final int MAX_PENDING = 4;
+    private static final String FOLDER = "VYRON";
+    private static final Pattern MIME_OK = Pattern.compile("^[A-Za-z0-9.+-]+/[A-Za-z0-9.+-]+$");
+    private static final Pattern NAME_BAD = Pattern.compile("[\\\\/:*?\"<>|\\p{Cntrl}]");
+
+    private static final class Pending {
+        final String name, mime; final File file; final OutputStream out; long written;
+        Pending(String name, String mime, File file, OutputStream out) { this.name = name; this.mime = mime; this.file = file; this.out = out; }
+    }
+    private final Map<String, Pending> pending = new ConcurrentHashMap<>();
+
+    private File tempDir() { return new File(getContext().getCacheDir(), "vydl"); }
+
+    @Override
+    public void load() {
+        // sobras de uma gravação interrompida (app fechado no meio)
+        File[] old = tempDir().listFiles();
+        if (old != null) for (File f : old) //noinspection ResultOfMethodCallIgnored
+            f.delete();
+    }
+
+    private static boolean needsStoragePermission() { return Build.VERSION.SDK_INT < Build.VERSION_CODES.Q; }
+
+    @PluginMethod
+    public void saveStart(PluginCall call) {
+        if (needsStoragePermission() && getPermissionState("storage") != PermissionState.GRANTED) {
+            requestPermissionForAlias("storage", call, "storageResult");
+            return;
+        }
+        start(call);
+    }
+
+    @PermissionCallback
+    private void storageResult(PluginCall call) {
+        if (getPermissionState("storage") == PermissionState.GRANTED) start(call);
+        else call.reject("Sem permissão para salvar arquivos. Libere em Configurações › Apps › VYRON › Permissões.", "DENIED");
+    }
+
+    private void start(PluginCall call) {
+        long size = call.getLong("size", 0L);
+        if (size < 0 || size > MAX_BYTES) { call.reject("Arquivo grande demais para salvar no aparelho.", "TOO_BIG"); return; }
+        if (pending.size() >= MAX_PENDING) { call.reject("Espere os outros arquivos terminarem de salvar.", "BUSY"); return; }
+        String name = cleanName(call.getString("name"));
+        String mime = call.getString("mime", "");
+        if (mime == null || !MIME_OK.matcher(mime).matches()) mime = "application/octet-stream";
+        try {
+            File dir = tempDir();
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+            String id = UUID.randomUUID().toString();
+            File f = new File(dir, id + ".part");
+            pending.put(id, new Pending(name, mime, f, new FileOutputStream(f)));
+            JSObject r = new JSObject(); r.put("id", id); call.resolve(r);
+        } catch (Exception e) {
+            call.reject("Não deu para preparar o arquivo: " + e.getMessage(), "IO");
+        }
+    }
+
+    @PluginMethod
+    public void saveChunk(PluginCall call) {
+        Pending p = pending.get(String.valueOf(call.getString("id")));
+        if (p == null) { call.reject("Gravação não encontrada.", "NOT_FOUND"); return; }
+        String data = call.getString("data", "");
+        try {
+            byte[] bytes = Base64.decode(data, Base64.DEFAULT);
+            p.written += bytes.length;
+            if (p.written > MAX_BYTES) { abort(call.getString("id")); call.reject("Arquivo grande demais para salvar no aparelho.", "TOO_BIG"); return; }
+            p.out.write(bytes);
+            call.resolve();
+        } catch (Exception e) {
+            abort(call.getString("id"));
+            call.reject("Falha ao gravar o arquivo: " + e.getMessage(), "IO");
+        }
+    }
+
+    @PluginMethod
+    public void saveFinish(PluginCall call) {
+        String id = String.valueOf(call.getString("id"));
+        Pending p = pending.remove(id);
+        if (p == null) { call.reject("Gravação não encontrada.", "NOT_FOUND"); return; }
+        try {
+            p.out.close();
+            String saved = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? publishMediaStore(p) : publishLegacy(p);
+            JSObject r = new JSObject(); r.put("name", saved); r.put("folder", Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER);
+            call.resolve(r);
+        } catch (Exception e) {
+            call.reject("Não deu para salvar em Downloads: " + e.getMessage(), "IO");
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            p.file.delete();
+        }
+    }
+
+    @PluginMethod
+    public void saveAbort(PluginCall call) { abort(call.getString("id")); call.resolve(); }
+
+    private void abort(String id) {
+        if (id == null) return;
+        Pending p = pending.remove(id);
+        if (p == null) return;
+        try { p.out.close(); } catch (Exception ignored) { }
+        //noinspection ResultOfMethodCallIgnored
+        p.file.delete();
+    }
+
+    /** Android 10+: Downloads/VYRON pelo MediaStore (sem permissão nenhuma). */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private String publishMediaStore(Pending p) throws Exception {
+        ContentResolver cr = getContext().getContentResolver();
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, p.name);
+        v.put(MediaStore.MediaColumns.MIME_TYPE, p.mime);
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER);
+        v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+        if (uri == null) throw new IllegalStateException("o sistema recusou criar o arquivo");
+        try (InputStream in = new FileInputStream(p.file); OutputStream out = cr.openOutputStream(uri)) {
+            if (out == null) throw new IllegalStateException("o sistema não abriu o arquivo");
+            copy(in, out);
+        } catch (Exception e) {
+            cr.delete(uri, null, null);
+            throw e;
+        }
+        ContentValues done = new ContentValues();
+        done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+        cr.update(uri, done, null, null);
+        return p.name;   // se já existir um igual, o próprio Android acrescenta (1), (2)...
+    }
+
+    /** Android 7 a 9: pasta pública Downloads/VYRON (com a permissão de gravação pedida antes). */
+    @SuppressWarnings("deprecation")
+    private String publishLegacy(Pending p) throws Exception {
+        File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER);
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IllegalStateException("não deu para criar a pasta");
+        File target = unique(dir, p.name);
+        try (InputStream in = new FileInputStream(p.file); OutputStream out = new FileOutputStream(target)) { copy(in, out); }
+        MediaScannerConnection.scanFile(getContext(), new String[] { target.getAbsolutePath() }, new String[] { p.mime }, null);
+        return target.getName();
+    }
+
+    private static File unique(File dir, String name) {
+        File f = new File(dir, name);
+        if (!f.exists()) return f;
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : "";
+        for (int i = 1; i < 1000; i++) { f = new File(dir, base + " (" + i + ")" + ext); if (!f.exists()) return f; }
+        return new File(dir, base + " " + UUID.randomUUID() + ext);
+    }
+
+    private static void copy(InputStream in, OutputStream out) throws Exception {
+        byte[] buf = new byte[256 * 1024];
+        int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+    }
+
+    /** nome vindo da página: sem pastas, sem caracteres proibidos, sem começar com ponto, até 120 caracteres */
+    static String cleanName(String raw) {
+        String n = raw == null ? "" : NAME_BAD.matcher(raw).replaceAll("_").trim();
+        while (n.startsWith(".")) n = n.substring(1);
+        if (n.length() > 120) {
+            int dot = n.lastIndexOf('.');
+            String ext = dot > 0 && n.length() - dot <= 10 ? n.substring(dot) : "";
+            n = n.substring(0, 120 - ext.length()) + ext;
+        }
+        return n.isEmpty() ? "arquivo" : n;
+    }
+}
