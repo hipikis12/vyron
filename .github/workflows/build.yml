@@ -307,6 +307,13 @@ jobs:
           npm install --no-audit --no-fund
           npm run android:setup
           rm -f google-services.json
+          # v6.84: mostra no resumo do GitHub se este APK sai com os avisos (Firebase) ou sem
+          if [ -f android/app/google-services.json ]; then
+            P=$(node -e 'const g=require(process.argv[1]);console.log(g.project_info.project_id+" / "+g.client.map(c=>c.client_info.android_client_info.package_name).join(","))' "$PWD/android/app/google-services.json")
+            echo "::notice::APK com avisos (Firebase): $P"
+          else
+            echo "::warning::APK SEM avisos: cadastre o Secret GOOGLE_SERVICES_JSON_B64 (ANDROID.md)"
+          fi
       - name: Conferir o que o patch garante (segurança)
         run: |
           set -e
