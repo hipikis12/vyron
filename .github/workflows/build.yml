@@ -391,6 +391,10 @@ jobs:
             G=$( { grep -E '^\s*>' "$RUNNER_TEMP/vuln.txt" || true; } | { grep -E '\b(High|Critical)\b' || true; } | awk '{print $2" "$3" "$(NF-1)}' | sort -u | paste -sd'|' | sed 's/|/ | /g')
             M=$( { grep -E '^\s*>' "$RUNNER_TEMP/vuln.txt" || true; } | { grep -E '\b(Moderate|Low)\b' || true; } | awk '{print $2" "$3" "$(NF-1)}' | sort -u | paste -sd'|' | sed 's/|/ | /g')
             if [ -n "$G" ]; then echo "::error title=Dependência com falha grave ($p)::$G"; bad=1; fi
+            # versões mais novas disponíveis (para escolher a correção)
+            dotnet list "$p" package --outdated --include-transitive > "$RUNNER_TEMP/out.txt" 2>&1 || true
+            O=$( { grep -E '^\s*>' "$RUNNER_TEMP/out.txt" || true; } | awk '{print $2" "$(NF-1)"→"$NF}' | sort -u | paste -sd'|' | sed 's/|/ | /g')
+            [ -n "$O" ] && echo "::notice title=Versões novas ($p)::$O"
             if [ -n "$M" ]; then echo "::warning title=Dependência com falha média/baixa ($p)::$M"; fi
           done
           exit $bad
