@@ -48,6 +48,14 @@
     return h + "</div>";
   }
   const skelBlock = n => skel("block", n).replace('class="skel"', 'class="skel skel-block"');
+  /** v6.90: app Android — tela sensível (sem prints nem miniatura nos recentes) */
+  const secure = (on, why) => { if (window.VyNative && VyNative.isApp) VyNative.secure(on, why); };
+  /** v6.90: protege enquanto a janela (modal) estiver aberta */
+  function secureWhile(back, why) {
+    secure(true, why);
+    const mo = new MutationObserver(() => { if (!back.isConnected) { mo.disconnect(); secure(false, why); } });
+    mo.observe(document.body, { childList: true });
+  }
   function initials(n) { const p = String(n || "?").trim().split(/\s+/).filter(Boolean); if (!p.length) return "?"; return p.length === 1 ? p[0][0].toUpperCase() : p.slice(0, 2).map(x => x[0].toUpperCase()).join(""); }
   function avatar(id, name, url, cls, status) {
     const src = mediaUrl(url);
@@ -90,6 +98,7 @@
   // ── entrar / criar conta ───────────────────────────────────
   function showAuth(mode, msg) {
     if (rt) { rt.stop(); rt = null; }
+    secure(true, "auth");   // v6.90: senha na tela
     const reg = mode === "register";
     root.innerHTML = '<div class="auth"><form class="auth-card" autocomplete="on" novalidate><div class="brand"><div class="logo">V</div><b>VYRON</b></div>' +
       "<h1>" + (reg ? "Criar uma conta" : "Boas-vindas de volta!") + '</h1><p class="sub">' + (reg ? "Leva menos de um minuto." : "Que bom te ver de novo.") + "</p>" +
@@ -140,6 +149,7 @@
     return $("form", root);
   }
   function showForgot(msg) {
+    secure(true, "auth");   // v6.90
     const f = authCard("Esqueci a senha", "Digite o e-mail da sua conta. Vamos mandar um link para você criar uma senha nova.",
       '<div class="field"><label>E-mail <span class="req">*</span></label><input class="input" name="email" type="email" autocomplete="email" maxlength="254" required></div>' +
       '<div class="error-text">' + esc(msg || "") + '</div><div class="ok-text"></div><button class="btn primary" type="submit">Enviar o link</button>' +
@@ -157,6 +167,7 @@
     };
   }
   function showReset(token) {
+    secure(true, "auth");   // v6.90
     history.replaceState(null, "", location.pathname);   // o código sai da barra de endereço (e do histórico)
     const f = authCard("Criar uma senha nova", "Escolha uma senha forte que você não usa em outro lugar.",
       '<div class="field"><label>Senha nova <span class="req">*</span></label><input class="input" name="password" type="password" autocomplete="new-password" maxlength="72" required></div>' +
@@ -191,6 +202,7 @@
       root.innerHTML = '<div class="auth"><div class="auth-card"><div class="brand"><div class="logo">V</div><b>VYRON</b></div><p class="sub">' + esc(e.message) + '</p><button class="btn primary" id="retry">Tentar de novo</button></div></div>';
       $("#retry").onclick = boot; return;
     }
+    secure(false, "auth");   // v6.90: entrou — telas de login fora
     renderShell();
     connectRealtime();
     loadSiteStatus();   // v6.3: avisos gerais (faixa no topo)
@@ -1831,6 +1843,34 @@
       [{ text: "Ok", cls: "primary" }]);
   }
 
+  /** v6.90: Configurações › 🔒 Segurança (app Android) — bloqueio com digital/senha, apps recentes e prints */
+  async function securitySection(box) {
+    box.innerHTML = "<h3>🔒 Segurança</h3>" + skelBlock(4);
+    let st;
+    try { st = await VyNative.lockStatus(); } catch (e) { box.innerHTML = '<h3>🔒 Segurança</h3><p class="error-text">' + esc(e.message) + "</p>"; return; }
+    const times = [[0, "Na hora (sempre que sair do VYRON)"], [60, "Depois de 1 minuto fora"], [300, "Depois de 5 minutos fora"], [900, "Depois de 15 minutos fora"]];
+    const lockCard = !st.available
+      ? '<p class="muted" style="margin:0">' + (st.reason === "none" ? "Para usar, cadastre uma digital ou uma senha/PIN/padrão de tela nas configurações do celular." : "Este celular não tem como confirmar quem é você (sem digital nem trava de tela).") + "</p>"
+      : '<label class="check"><input type="checkbox" id="lkOn"' + (st.enabled ? " checked" : "") + "> Pedir a digital ou a senha do celular para abrir o VYRON</label>" +
+        '<div class="field" style="margin-top:12px"><label>Bloquear de novo</label><select id="lkTime"' + (st.enabled ? "" : " disabled") + ">" +
+        times.map(([v, t]) => '<option value="' + v + '"' + (st.timeout === v ? " selected" : "") + ">" + esc(t) + "</option>").join("") + "</select></div>" +
+        '<p class="muted small" style="margin:8px 0 0">A sala de voz e as chamadas continuam tocando com o VYRON bloqueado. Para atender uma chamada com o app bloqueado, você desbloqueia antes.</p>';
+    box.innerHTML = "<h3>🔒 Segurança</h3>" +
+      '<div class="card"><p style="margin-top:0"><b>Bloqueio do app</b></p>' + lockCard + "</div>" +
+      '<div class="card"><label class="check"><input type="checkbox" id="lkRecents"' + (st.hideRecents ? " checked" : "") + (st.enabled ? " disabled" : "") + "> Esconder as conversas na lista de apps recentes</label>" +
+      '<p class="muted small" style="margin:6px 0 0">' + (st.enabled ? "Com o bloqueio ligado, fica sempre escondido." : "Na troca de apps aparece só o fundo do VYRON.") + "</p></div>" +
+      '<div class="card"><label class="check"><input type="checkbox" id="lkShots"' + (st.noScreenshots ? " checked" : "") + "> Não deixar tirar print nem gravar a tela do VYRON</label>" +
+      '<p class="muted small" style="margin:6px 0 0">O login, a troca de senha e o pagamento já ficam sempre protegidos. Isto vale para o app todo (outras pessoas na sala continuam podendo ver o que você transmite).</p></div>';
+    const cur = () => ({ enabled: !!($("#lkOn", box) && $("#lkOn", box).checked), timeout: +(($("#lkTime", box) || {}).value || st.timeout || 60),
+      hideRecents: $("#lkRecents", box).checked, noScreenshots: $("#lkShots", box).checked });
+    const apply = async () => {
+      try { await VyNative.lockSet(cur()); toast("Segurança: salvo.", true); }
+      catch (e) { toast(e.message || "Não confirmado."); }
+      securitySection(box);   // mostra o que ficou valendo (ex.: não confirmou a digital → continua como estava)
+    };
+    for (const id of ["#lkOn", "#lkTime", "#lkRecents", "#lkShots"]) { const el = $(id, box); if (el) el.onchange = apply; }
+  }
+
   /**
    * v6.86 (v6.88: usada também nas Configurações do servidor) — janela com seções (.settings: nav + section).
    * No celular a lista de seções ocupa a tela toda; tocar numa abre a página dela com "‹ Configurações" no topo
@@ -1853,12 +1893,14 @@
   // ── configurações ──────────────────────────────────────────
   function openSettings(sec) {
     const back = modal("Configurações", '<div class="settings"><nav><button data-sec="account">Minha conta</button><button data-sec="profile">Perfil</button><button data-sec="messages">Mensagens</button><button data-sec="notify">Notificações</button>' +
-      '<button data-sec="look">💎 Visual</button><button data-sec="help">Ajuda e termos</button>' +
+      '<button data-sec="look">💎 Visual</button>' + (window.VyNative && VyNative.isApp ? '<button data-sec="security">🔒 Segurança</button>' : "") + '<button data-sec="help">Ajuda e termos</button>' +
       '<hr style="border:0;border-top:1px solid var(--sep)"><button data-sec="logout" style="color:var(--red)">Sair</button></nav><button class="set-back" type="button">‹ Configurações</button><section id="setSec"></section></div>', [], { wide: true, cls: "settings-modal" });
     const show = s => {
       if (s !== "look") revertThemePreview();   // v6.1: saiu do editor sem salvar → volta ao visual salvo
       $$("nav button", back).forEach(b => b.classList.toggle("active", b.dataset.sec === s));
       const box = $("#setSec", back);
+      secure(s === "account", "settings-account");   // v6.90: troca de senha/e-mail na tela
+      if (s === "security") { securitySection(box); return; }   // v6.90: só no app
       if (s === "look") { themeEditor(box, back); return; }
       if (s === "logout") { box.innerHTML = '<h3>Sair</h3><p class="muted">Encerra a sessão neste navegador.</p><button class="btn danger" id="doLogout">Sair</button>'; $("#doLogout", back).onclick = () => { back.remove(); logout(); }; return; }
       if (s === "account") {
@@ -2025,8 +2067,8 @@
       }
     };
     sectionNav(back, show, sec, "account");   // v6.86/v6.88
-    // v6.1: fechou as configurações no meio de uma prévia → volta ao visual salvo
-    const gone = new MutationObserver(() => { if (!back.isConnected) { gone.disconnect(); revertThemePreview(); } });
+    // v6.1: fechou as configurações no meio de uma prévia → volta ao visual salvo (v6.90: e a proteção da tela da conta)
+    const gone = new MutationObserver(() => { if (!back.isConnected) { gone.disconnect(); revertThemePreview(); secure(false, "settings-account"); } });
     gone.observe(document.body, { childList: true });
   }
 
@@ -2307,6 +2349,7 @@
       (b.serverTencent ? '<div class="plan" style="margin-top:12px"><h3>🖥️ Servidor com Tencent próprio</h3><p class="muted small">Dono de servidor? Use o seu próprio Tencent (SDKAppID + chave) e as salas do seu servidor rodam 100% no Tencent, pagas por você. Configure em Configurações do servidor → Tencent próprio' + (b.serverTencentRequiresPremium ? " (precisa do Premium)" : "") + ".</p>" + tierList(b.serverTencent) + "</div>" : "") +
       ((b.payments || []).length ? '<h3 style="margin-top:16px">Seus pagamentos</h3><table class="pays">' + b.payments.map(p => "<tr><td>" + esc(fmtDate(p.createdAt, true)) + "</td><td>" + esc(p.admin ? "cortesia" : p.plan === "annual" ? "Anual" : "Mensal") + "</td><td>" + (p.admin ? p.days + " dias" : brl(p.amount)) + "</td><td>" + esc({ approved: "aprovado", pending: "aguardando", granted: "cortesia", rejected: "recusado", cancelled: "cancelado", refunded: "estornado", in_process: "em análise" }[p.status] || p.status) + "</td><td>" + (p.status === "pending" || p.status === "in_process" ? '<a data-check="' + p.id + '">Já paguei</a>' : "") + "</td></tr>").join("") + "</table>" : "");
     const back = modal("Planos do VYRON", html, [], { wide: true });
+    secureWhile(back, "premium");   // v6.90: pagamento
     $$("[data-plan]", back).forEach(btn => btn.onclick = async () => {
       btn.disabled = true;
       try {

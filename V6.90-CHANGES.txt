@@ -1,0 +1,27 @@
+VYRON 6.90 — Segurança do app Android: bloqueio com digital, telas sensíveis e chave de assinatura
+
+Bloqueio do app (opcional) — Configurações › 🔒 Segurança (só aparece no app)
+• "Pedir a digital ou a senha do celular para abrir o VYRON": digital/rosto ou a senha/PIN/padrão da tela do próprio
+  celular (ninguém fica trancado para fora se a digital falhar). Bloquear de novo: na hora, ou depois de 1, 5 ou 15
+  minutos fora do VYRON.
+• Uma tela escura com o "V" cobre TUDO antes de aparecer qualquer conversa (desde a abertura) e só sai com o desbloqueio.
+• Ligar ou desligar pede a digital/senha antes (quem pegou o celular desbloqueado não desliga).
+• A sala de voz e a chamada em andamento continuam tocando com o app bloqueado. Chamada recebida com o app bloqueado:
+  o "Atender" (e tocar num aviso) só chega ao VYRON depois do desbloqueio.
+• Sem digital nem trava de tela no celular, a opção explica o que configurar.
+
+Telas sensíveis e apps recentes
+• Login, cadastro, esqueci/nova senha, a seção Minha conta (troca de senha e e-mail) e o pagamento do Premium ficam
+  sempre sem print, sem gravação e sem miniatura na lista de apps recentes.
+• Opções: "Esconder as conversas na lista de apps recentes" (sempre ligado com o bloqueio; Android 13+) e "Não deixar
+  tirar print nem gravar a tela do VYRON" (o app todo).
+
+Chave de assinatura (Play Store)
+• tools/android-keystore.ps1: cria a chave no SEU PC (a senha é digitada no keytool), protege o arquivo, copia o
+  conteúdo para o Secret VYRON_KEYSTORE_B64 e mostra os outros Secrets. O CI já gera o .aab/.apk assinados com eles.
+• GitHub Actions: os scripts .ps1 do projeto passam pelo leitor do PowerShell no Windows (erro de sintaxe para a
+  compilação).
+
+Técnico: AppLock.java (androidx.biometric 1.1.0, estável; BIOMETRIC_WEAK | DEVICE_CREDENTIAL), plugin lockStatus /
+lockSet / setSecure, MainActivity (cobertura, tempo fora, ações só depois do desbloqueio), native.js (VyNative.secure,
+lockStatus, lockSet), app.js (seção Segurança, telas sensíveis); scripts ?v=6900. APK novo necessário.

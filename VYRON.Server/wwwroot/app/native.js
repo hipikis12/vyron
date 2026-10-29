@@ -266,7 +266,20 @@
     Native.haptic({ kind: kind || "tap" }).catch(() => {});
   }
 
-  window.VyNative = Object.freeze({ isApp, platform: isApp ? "android" : "web", canSave: !!Native, saveBlob, canShareScreen,
+  // ── v6.90: bloqueio do app e telas sensíveis ──
+  const secureReasons = new Set();
+  /** tela sensível ligada/desligada (login, senha, pagamento): sem prints nem miniatura nos recentes enquanto houver alguma */
+  function secure(on, reason) {
+    if (!Native) return;
+    const before = secureReasons.size > 0;
+    if (on) secureReasons.add(reason || "x"); else secureReasons.delete(reason || "x");
+    const now = secureReasons.size > 0;
+    if (before !== now) Native.setSecure({ on: now }).catch(() => {});
+  }
+  const lockStatus = () => Native ? Native.lockStatus() : Promise.resolve({ available: false });
+  const lockSet = o => Native ? Native.lockSet(o) : Promise.reject(new Error("Só no app."));
+
+  window.VyNative = Object.freeze({ isApp, platform: isApp ? "android" : "web", canSave: !!Native, saveBlob, canShareScreen, secure, lockStatus, lockSet,
     haptic, hapticsOn, setHaptics,
     pushAvailable, pushRegister, pushUnregister, onPushAction, clearNotifications, screenStats, alert,
     get foreground() { return foreground; },

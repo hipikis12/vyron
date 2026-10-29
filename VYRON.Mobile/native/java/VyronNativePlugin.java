@@ -45,6 +45,7 @@ import java.util.regex.Pattern;
  * VYRON v6.81 — salvar arquivos no aparelho (Downloads/VYRON). v6.82: pushAvailable().
  * v6.83: sala/chamada em segundo plano (sessionStart/sessionStop → VoiceService), chamada recebida
  * (eventos "callAction", callDismiss, showOnLockScreen) e o "Sair" do aviso fixo (evento "sessionAction").
+ * v6.90: bloqueio do app (lockStatus, lockSet — confirma com a digital/senha antes de mudar) e telas sensíveis (setSecure).
  * v6.88: haptic (vibração leve de toque do sistema).
  * v6.86: avisos locais do app (notify) quando a página recebe algo com o VYRON em segundo plano, e appState.
  * v6.84: transmitir a tela do celular (screenAvailable, screenStart → pergunta do Android → ScreenCaptureService, screenStop).
@@ -186,6 +187,49 @@ public class VyronNativePlugin extends Plugin {
         JSObject data = call.getObject("data", new JSObject());
         boolean shown = AppAlerts.show(getContext(), channel, tag, cut(call.getString("title", "VYRON"), 100), cut(call.getString("body", ""), 240), data == null ? "{}" : data.toString());
         JSObject r = new JSObject(); r.put("shown", shown); call.resolve(r);
+    }
+
+    // ── v6.90: bloqueio do app e telas sensíveis ──
+    @PluginMethod
+    public void lockStatus(PluginCall call) {
+        AppLock l = MainActivity.lock();
+        JSObject r = new JSObject();
+        int av = AppLock.availability(getContext());
+        r.put("available", av == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS);
+        r.put("reason", av == androidx.biometric.BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ? "none"
+            : av == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS ? "" : "unsupported");
+        r.put("enabled", l != null && l.enabled());
+        r.put("timeout", l != null ? l.timeoutSec() : 60);
+        r.put("hideRecents", l != null && l.hideRecents());
+        r.put("noScreenshots", l != null && l.noScreenshots());
+        call.resolve(r);
+    }
+
+    /** Muda as opções. Ligar/desligar o bloqueio pede a digital/senha antes (quem pegou o celular desbloqueado não desliga). */
+    @PluginMethod
+    public void lockSet(PluginCall call) {
+        AppLock l = MainActivity.lock();
+        if (l == null) { call.reject("Abra o VYRON de novo e tente outra vez.", "NO_ACTIVITY"); return; }
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", l.enabled()));
+        int timeout = call.getInt("timeout", l.timeoutSec());
+        boolean hide = Boolean.TRUE.equals(call.getBoolean("hideRecents", l.hideRecents()));
+        boolean shots = Boolean.TRUE.equals(call.getBoolean("noScreenshots", l.noScreenshots()));
+        Runnable save = () -> { l.save(enabled, timeout, hide, shots); call.resolve(); };
+        if (enabled == l.enabled()) { getActivity().runOnUiThread(save); return; }
+        getActivity().runOnUiThread(() -> l.authenticate(enabled ? "Ligar o bloqueio do VYRON" : "Desligar o bloqueio do VYRON",
+            "Confirme com a digital ou a senha do celular", (ok, err) -> {
+                if (ok) save.run();
+                else call.reject(err == null || err.isEmpty() ? "Não confirmado." : err, "AUTH");
+            }));
+    }
+
+    /** A página está numa tela sensível (login, senha, pagamento): sem prints nem miniatura nos recentes. */
+    @PluginMethod
+    public void setSecure(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        AppLock l = MainActivity.lock();
+        if (l != null) getActivity().runOnUiThread(() -> l.setSecureByPage(on));
+        call.resolve();
     }
 
     // ── v6.88: vibração leve ao tocar ──

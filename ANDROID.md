@@ -1,4 +1,4 @@
-# VYRON para Android (v6.88)
+# VYRON para Android (v6.90)
 
 O app Android é uma casca do **Capacitor 8** (pasta `VYRON.Mobile`) que abre a versão web do próprio servidor
 (`VYRON.Server/wwwroot/app`). Toda mudança na web chega no app na hora, sem publicar app novo.
@@ -73,6 +73,11 @@ O app Android é uma casca do **Capacitor 8** (pasta `VYRON.Mobile`) que abre a 
 * **v6.88 — vibração leve** ao entrar na sala, atender, mutar, enviar e desligar (a vibração de toque do Android;
   desliga em Configurações › Notificações). Janelas em tela cheia e esqueletos no lugar de "Carregando...".
 
+* **v6.90 — segurança do app:** Configurações › 🔒 Segurança — pedir a digital ou a senha do celular para abrir o
+  VYRON (na hora, ou depois de 1/5/15 minutos fora), esconder as conversas na lista de apps recentes e bloquear prints.
+  Login, troca de senha e pagamento ficam sempre sem print. Com o app bloqueado, "Atender" uma chamada só funciona
+  depois do desbloqueio (a sala e a chamada já em andamento continuam tocando).
+
 **Ainda não (próximas versões):** som do celular junto com a tela, câmera continuar com o app em segundo plano.
 
 ### Play Console (antes de publicar a v6.83)
@@ -143,6 +148,11 @@ Apontar um build para outro servidor (ex.: teste): `VYRON_SERVER_URL=https://tes
 (precisa ser https e só o endereço).
 
 ## Versão de lançamento assinada (Play Store)
+
+**Jeito fácil (v6.90):** no PowerShell, na pasta do projeto: `.\tools\android-keystore.ps1`. Ele cria a chave em
+`Documentos\VYRON-chave\vyron-release.jks` (a senha você digita no keytool), deixa o arquivo só para o seu usuário do
+Windows, copia o conteúdo para colar no Secret `VYRON_KEYSTORE_B64` e mostra os outros 3 Secrets. Faça 2 cópias da chave.
+Os passos manuais continuam abaixo.
 
 1. Crie a chave **uma vez** e guarde fora do repositório (e com backup! sem ela não dá para atualizar o app na loja):
    ```

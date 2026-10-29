@@ -1,6 +1,10 @@
+# VYRON v6.90 — Segurança do app Android
+Bloqueio com digital ou senha do celular, login/senha/pagamento sem print, conversas escondidas nos apps recentes e um
+script para criar a chave de assinatura da Play Store. Detalhes: `V6.90-CHANGES.txt`.
+
 # VYRON v6.89 — Barra de navegação embaixo no celular
 Servidores, Mensagens, Notificações e Você embaixo; servidores dentro da gaveta; tela Notificações com menções, DMs,
-pedidos e novidades; lista de mensagens mais leve. Detalhes: `V6.89-CHANGES.txt`.
+pedidos e novidades; lista de mensagens mais leve. Detalhes: `historico/V6.89-CHANGES.txt`.
 
 # VYRON v6.88 — Mais bonito no celular
 Esqueletos no lugar de "Carregando...", Configurações do servidor e janelas largas em tela cheia no celular e vibração

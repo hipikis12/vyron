@@ -24,6 +24,17 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "8.0.x"
+      # v6.90: os scripts PowerShell do projeto (deploy, publicação, chave do Android) sem erro de sintaxe
+      - name: Scripts PowerShell (sintaxe)
+        shell: pwsh
+        run: |
+          $bad = 0
+          foreach ($f in (git ls-files '*.ps1')) {
+            $err = $null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$err)
+            if ($err) { $bad++; foreach ($e in $err) { echo "::error file=$f,line=$($e.Extent.StartLineNumber)::$($e.Message)" } }
+          }
+          if ($bad) { exit 1 }
+          echo "scripts .ps1 ok"
       - name: Servidor (ASP.NET Core)
         run: dotnet build VYRON.Server/VYRON.Server.csproj -c Release -nologo
       - name: App para Windows

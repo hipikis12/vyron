@@ -23,6 +23,11 @@ import com.getcapacitor.JSObject;
  */
 public class MainActivity extends BridgeActivity {
     private static volatile boolean visible;
+    private static volatile MainActivity current;
+    private AppLock lock;
+
+    /** v6.90: bloqueio do app (o plugin liga/desliga e consulta) */
+    static AppLock lock() { MainActivity m = current; return m == null ? null : m.lock; }
 
     /** A tela do VYRON está na frente? (aí a própria página toca a chamada e não precisa do aviso do Android) */
     static boolean isVisible() { return visible; }
@@ -56,8 +61,19 @@ public class MainActivity extends BridgeActivity {
             return insets;
         });
 
+        // v6.90: bloqueio com digital/senha do celular (se ligado, cobre tudo antes do primeiro quadro)
+        current = this;
+        lock = new AppLock(this);
+        lock.onCreate();
+
         handleCallIntent(getIntent());
     }
+
+    @Override
+    public void onStop() { if (lock != null) lock.onStop(); super.onStop(); }
+
+    @Override
+    public void onDestroy() { if (current == this) current = null; super.onDestroy(); }
 
     @Override
     public void onNewIntent(Intent intent) {
@@ -66,7 +82,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
-    public void onResume() { super.onResume(); visible = true; appState(true); }
+    public void onResume() { super.onResume(); visible = true; appState(true); if (lock != null) lock.onResume(); }
 
     @Override
     public void onPause() { visible = false; appState(false); super.onPause(); }
@@ -80,7 +96,7 @@ public class MainActivity extends BridgeActivity {
         if (AppAlerts.ACTION_OPEN.equals(a)) {   // v6.86: tocou num aviso do próprio app → a página abre o lugar certo
             try {
                 JSObject d = new JSObject(i.getStringExtra("data") == null ? "{}" : i.getStringExtra("data"));
-                VyronNativePlugin.emit("notifAction", d, true);
+                lock.runWhenUnlocked(() -> VyronNativePlugin.emit("notifAction", d, true));   // v6.90: só depois do desbloqueio
             } catch (Exception ignored) { }
             setIntent(new Intent(this, MainActivity.class));
             return;
@@ -95,7 +111,8 @@ public class MainActivity extends BridgeActivity {
         d.put("conversationId", conv);
         d.put("fromUserId", i.getStringExtra("fromUserId"));
         d.put("fromName", i.getStringExtra("fromName"));
-        VyronNativePlugin.emit("callAction", d, true);   // guarda até a página terminar de abrir
+        // guarda até a página terminar de abrir; v6.90: com o app bloqueado, só depois do desbloqueio (ninguém atende sem você)
+        lock.runWhenUnlocked(() -> VyronNativePlugin.emit("callAction", d, true));
         setIntent(new Intent(this, MainActivity.class));   // girar a tela não repete a chamada
     }
 

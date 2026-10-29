@@ -11,6 +11,7 @@
 //    (VYRON.Mobile/google-services.json ou o caminho em VYRON_GOOGLE_SERVICES). Ele fica fora do Git.
 //  • v6.83: serviço de voz em primeiro plano (microphone/mediaPlayback), chamada recebida (VyronMessagingService no
 //    lugar do serviço do plugin de push, tela cheia) e o firebase-messaging no app para compilar esse serviço.
+//  • v6.90: bloqueio do app (androidx.biometric) — ver native/java/AppLock.java
 //  • v6.87: ícone do VYRON (adaptativo, monocromático e o antigo) e tela de abertura escura com o "V" (native/icons,
 //    gerados por tools/android-icons/make-icons.mjs) no lugar do ícone padrão do Capacitor
 //  • v6.84: transmitir a tela do celular (ScreenCaptureService do tipo mediaProjection) e o androidx.webkit no app
@@ -215,6 +216,16 @@ if (!gradle.includes(WK_MARK)) {
 ${WK_MARK} (FrameBridge — mesma versão do Capacitor)
 dependencies {
     implementation "androidx.webkit:webkit:\${rootProject.ext.has('androidxWebkitVersion') ? rootProject.ext.androidxWebkitVersion : '1.12.1'}"
+}
+`;
+}
+// v6.90: bloqueio do app com digital/senha do celular (androidx.biometric — versão estável)
+const BIO_MARK = "// VYRON: androidx.biometric no app";
+if (!gradle.includes(BIO_MARK)) {
+  gradle += `
+${BIO_MARK} (AppLock)
+dependencies {
+    implementation "androidx.biometric:biometric:1.1.0"
 }
 `;
 }
