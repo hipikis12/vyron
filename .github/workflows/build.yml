@@ -171,13 +171,22 @@ jobs:
             [xml]$x = Get-Content $rep
             echo "::notice::Kit de Certificação: $($x.REPORT.OVERALL_RESULT)"
             foreach ($t in $x.SelectNodes("//TEST")) {
-              if ($t.RESULT -notin @("FAIL", "WARNING")) { continue }
+              $res = "$($t.RESULT.InnerText)$($t.RESULT)".Trim(); if ($t.GetAttribute("RESULT")) { $res = $t.GetAttribute("RESULT") }
+              if ($res -notmatch "FAIL|WARN") { continue }
               $msgs = (@($t.SelectNodes(".//MESSAGE")) | ForEach-Object { $_.TEXT }) -join " / "
-              $line = ("$($t.RESULT): $($t.NAME) - $msgs") -replace "`r?`n", " "
+              $line = ("$res`: $($t.NAME) - $msgs") -replace "`r?`n", " "
               echo "::warning::WACK $($line.Substring(0, [Math]::Min(900, $line.Length)))"
             }
           } catch { echo "::warning::Kit de Certificação: $($_.Exception.Message)" }
           exit 0
+      - name: Relatório do Kit de Certificação
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: wack-relatorio
+          path: ${{ runner.temp }}/wack.xml
+          if-no-files-found: ignore
 
   # v6.66: voz neural no PC (Piper) com o mesmo código do app. A voz de teste (pt_BR faber) é baixada só aqui, com SHA-256
   # fixo; o app NÃO baixa voz nenhuma sozinho (cada voz tem a sua licença).
