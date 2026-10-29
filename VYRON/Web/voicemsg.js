@@ -17,8 +17,7 @@
   // estilos próprios (iguais na web e no app; usam as cores do tema quando existem)
   (function css() {
     if (document.getElementById("vy-voice-css")) return;
-    const s = document.createElement("style"); s.id = "vy-voice-css";
-    s.textContent =
+    const css =
       ".vy-msg{display:inline-flex;align-items:center;gap:10px;max-width:min(440px,100%);padding:8px 12px;border-radius:18px;background:var(--panel,#2b2d31);margin:2px 0;flex-wrap:wrap}" +
       ".vy-msg.once{box-shadow:inset 0 0 0 1px rgba(250,168,26,.55)}" +
       ".vy-play{width:36px;height:36px;border-radius:50%;border:0;background:var(--accent,#e5222e);color:#fff;font-size:14px;cursor:pointer;flex:none;display:inline-flex;align-items:center;justify-content:center}" +
@@ -38,6 +37,16 @@
       ".vy-rec-lv{display:flex;align-items:center;gap:2px;height:26px;flex:1;min-width:60px;overflow:hidden}.vy-rec-lv i{width:3px;border-radius:2px;background:#f23f43;flex:none}" +
       "@keyframes vyblink{50%{opacity:.25}}" +
       "@media (max-width:640px){.vy-rec .vy-rec-once{font-size:12px;padding:0 9px}.vy-tag{margin-left:0}}";
+    // v6.95: folha de estilo "construída" (não é um <style> na página) — vale com a CSP sem estilo embutido
+    try {
+      if (window.CSSStyleSheet && "adoptedStyleSheets" in document) {
+        const sh = new CSSStyleSheet(); sh.replaceSync(css);
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh];
+        const mark = document.createElement("meta"); mark.id = "vy-voice-css"; (document.head || document.documentElement).appendChild(mark);
+        return;
+      }
+    } catch (e) {}
+    const s = document.createElement("style"); s.id = "vy-voice-css"; s.textContent = css;   // navegador antigo
     (document.head || document.documentElement).appendChild(s);
   })();
 

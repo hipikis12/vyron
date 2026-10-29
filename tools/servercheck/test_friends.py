@@ -130,8 +130,10 @@ _, sug = call("GET", "/api/social/users/suggestions", token=T("alice"), expect=2
 check(U["bob"]["id"] not in [x["id"] for x in sug], "novo amigo sai das sugestões")
 
 # v6.95: CSP — cabeçalhos das páginas e os avisos do navegador indo para os relatórios do painel (origem "csp")
-with urllib.request.urlopen(BASE + "/app/", timeout=10) as r:
-    csp, ro = r.headers.get("Content-Security-Policy") or "", r.headers.get("Content-Security-Policy-Report-Only") or ""
+try:   # aqui o servidor roda sem a pasta wwwroot (404) — os cabeçalhos das páginas vêm do mesmo jeito
+    with urllib.request.urlopen(BASE + "/app/", timeout=10) as r: hdr = r.headers
+except urllib.error.HTTPError as e: hdr = e.headers
+csp, ro = hdr.get("Content-Security-Policy") or "", hdr.get("Content-Security-Policy-Report-Only") or ""
 check("report-uri /api/diagnostics/csp" in csp and "script-src 'self' blob:" in csp, "CSP da página manda os bloqueios para /api/diagnostics/csp")
 check("style-src-elem 'self'" in ro and "report-uri" in ro, "CSP só avisando: nenhum <style> embutido (style-src-elem 'self')")
 def post_raw(ctype, body):
