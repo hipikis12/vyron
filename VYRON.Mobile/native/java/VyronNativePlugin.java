@@ -43,6 +43,7 @@ import java.util.regex.Pattern;
  * VYRON v6.81 — salvar arquivos no aparelho (Downloads/VYRON). v6.82: pushAvailable().
  * v6.83: sala/chamada em segundo plano (sessionStart/sessionStop → VoiceService), chamada recebida
  * (eventos "callAction", callDismiss, showOnLockScreen) e o "Sair" do aviso fixo (evento "sessionAction").
+ * v6.86: avisos locais do app (notify) quando a página recebe algo com o VYRON em segundo plano, e appState.
  * v6.84: transmitir a tela do celular (screenAvailable, screenStart → pergunta do Android → ScreenCaptureService, screenStop).
  *
  * A página já baixou o anexo com a sessão dela (cookie HttpOnly que só o WebView conhece) e manda os bytes para cá
@@ -162,6 +163,26 @@ public class VyronNativePlugin extends Plugin {
             m.runOnUiThread(() -> m.showOnLockScreen(on));
         }
         call.resolve();
+    }
+
+    // ── v6.86: avisos do próprio app (sala de voz, DM, menção) com o VYRON aberto em segundo plano ──
+    // O PC mostra "fulano entrou na sala" pelo Windows; no celular a página recebia o aviso mas só mostrava um balão
+    // dentro dela (ninguém via com a tela bloqueada ou em outro app). Mesma etiqueta do aviso do Firebase ("voice-12",
+    // "dm-5", "ch-3"): se os dois chegarem, um substitui o outro (sem aviso duplo).
+    @PluginMethod
+    public void isForeground(PluginCall call) {
+        JSObject r = new JSObject(); r.put("foreground", MainActivity.isVisible()); call.resolve(r);
+    }
+
+    @PluginMethod
+    public void showAlert(PluginCall call) {
+        if (MainActivity.isVisible()) { JSObject r = new JSObject(); r.put("shown", false); call.resolve(r); return; }   // na tela: a página avisa
+        String channel = call.getString("channel", CallNotifier.CHANNEL_MSGS);
+        if (!CallNotifier.CHANNEL_MSGS.equals(channel) && !CallNotifier.CHANNEL_ROOMS.equals(channel)) channel = CallNotifier.CHANNEL_MSGS;
+        String tag = cut(call.getString("tag", "vyron"), 60);
+        JSObject data = call.getObject("data", new JSObject());
+        boolean shown = AppAlerts.show(getContext(), channel, tag, cut(call.getString("title", "VYRON"), 100), cut(call.getString("body", ""), 240), data == null ? "{}" : data.toString());
+        JSObject r = new JSObject(); r.put("shown", shown); call.resolve(r);
     }
 
     // ── v6.84: tela do celular ──

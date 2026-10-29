@@ -1,0 +1,20 @@
+VYRON 6.86 — Configurações no celular e avisos "entrou na sala" no app Android
+
+Configurações no celular (web e app)
+• Antes: a lista de seções ficava de um lado (180px) e o texto espremido no canto.
+• Agora: a lista ocupa a tela toda, com itens maiores; tocar numa seção abre a página dela na largura inteira, com
+  "‹ Configurações" no topo para voltar. Campos e botões quebram a linha em vez de vazar. No app, o botão Voltar do
+  Android volta para a lista. No PC continua igual.
+• Teste no GitHub (tools/page-tests/test_settings_mobile.py): Chromium com tela de celular e de PC confere o layout.
+
+Avisos do app Android (como o PC mostra pelo Windows)
+• Com o VYRON aberto mas fora da tela (tela bloqueada, outro app), "🔊 fulano entrou na sala", mensagem direta e
+  menção agora aparecem como aviso do Android. Antes a página recebia e mostrava só um balão dentro dela (ninguém via).
+• Tocar no aviso de sala entra na sala; DM abre a conversa; menção abre o canal na mensagem.
+• Funciona mesmo sem o Firebase. Com o Firebase também ligado, os dois usam a mesma etiqueta: um substitui o outro
+  (sem aviso duplo). Com o VYRON na tela, continua o balão com "Entrar" e o som.
+• Os avisos de sala seguem as mesmas regras do PC: o dono liga em Configurações do servidor › Avisos e arquivos, e cada
+  pessoa escolhe no menu do servidor (quando a sala abrir, toda entrada, só amigos ou desligado).
+
+Técnico: AppAlerts.java, plugin showAlert/isForeground, eventos appState e notifAction (MainActivity), native.js
+(VyNative.alert, VyNative.foreground), app.js (voz, DM e menção), app.css (Configurações no celular); scripts ?v=6860.

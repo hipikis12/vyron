@@ -46,7 +46,7 @@
   function modal(title, bodyHtml, buttons, opts) {
     opts = opts || {};
     const back = document.createElement("div"); back.className = "modal-back";
-    back.innerHTML = '<div class="modal' + (opts.wide ? " wide" : "") + '"><div class="modal-head"><div><h2>' + esc(title) + "</h2>" + (opts.sub ? "<p>" + esc(opts.sub) + "</p>" : "") +
+    back.innerHTML = '<div class="modal' + (opts.wide ? " wide" : "") + (opts.cls ? " " + opts.cls : "") + '"><div class="modal-head"><div><h2>' + esc(title) + "</h2>" + (opts.sub ? "<p>" + esc(opts.sub) + "</p>" : "") +
       '</div><button class="icon-btn" data-x title="Fechar">✕</button></div><div class="modal-body">' + bodyHtml + '</div>' + (buttons && buttons.length ? '<div class="modal-foot"></div>' : "") + "</div>";
     const close = () => { back.remove(); document.removeEventListener("keydown", onKey); };
     const onKey = e => { if (e.key === "Escape") close(); };
@@ -417,7 +417,11 @@
       if ((mentioned || []).includes(S.me.id)) u.mentions++;
       S.unread.set(cid, u); renderRail(); if (S.serverId === sid) renderSidebar();
     });
-    on("MentionNotification", n => { if (!document.hasFocus() && window.VySound) VySound.play("notify"); notifyDesktop((n.authorName || "Alguém") + " em #" + (n.channelName || ""), n.preview || ""); });
+    on("MentionNotification", n => {
+      const title = (n.authorName || "Alguém") + " em #" + (n.channelName || "") + (n.serverName ? " • " + n.serverName : "");
+      if (appBack()) { VyNative.alert("mensagens", "ch-" + n.channelId, title, n.preview || "", { kind: "mention", serverId: n.serverId, channelId: n.channelId, messageId: n.messageId }); return; }   // v6.86
+      if (!document.hasFocus() && window.VySound) VySound.play("notify"); notifyDesktop((n.authorName || "Alguém") + " em #" + (n.channelName || ""), n.preview || "");
+    });
     on("ChannelTyping", (cid, uid, name, typing) => { if (cid !== S.channelId || uid === S.me.id) return; setTyper(uid, name, typing); });
     on("VoiceHeard", ev => { if (ev) voiceHeard(ev); });   // v6.21: alguém ouviu um áudio temporário
     on("DirectMessageCreated", dto => { if (dto.conversationId === S.dmId) appendMessage(normDm(dto)); loadDms(); });
@@ -425,7 +429,11 @@
     on("DirectMessageDeleted", (conv, id) => { if (conv === S.dmId) removeMessage(id); });
     on("DirectReactionsChanged", (conv, id, list) => { if (conv !== S.dmId) return; const m = S.byId.get(id); if (m) { m.reactions = list || []; refreshMessage(m); } });
     on("DirectTyping", (conv, uid, typing) => { if (conv !== S.dmId || uid === S.me.id) return; setTyper(uid, S.dm ? S.dm.displayName || S.dm.username : "Alguém", typing); });
-    on("DirectNotification", n => { loadDms(); if (n.conversationId !== S.dmId || !document.hasFocus()) { if (window.VySound) VySound.play("dm"); notifyDesktop(n.senderName || "Mensagem direta", n.preview || ""); } });
+    on("DirectNotification", n => {
+      loadDms();
+      if (appBack()) { VyNative.alert("mensagens", "dm-" + n.conversationId, n.senderName || "Mensagem direta", n.preview || "", { kind: "dm", conversationId: n.conversationId, messageId: n.messageId }); return; }   // v6.86
+      if (n.conversationId !== S.dmId || !document.hasFocus()) { if (window.VySound) VySound.play("dm"); notifyDesktop(n.senderName || "Mensagem direta", n.preview || ""); }
+    });
     on("PresenceChanged", (uid, status) => {
       const m = S.members.find(x => x.userId === uid); if (m) { m.status = status; renderMembers(); }
       if (S.view === "friends" && S.serverId === null) renderFriendsSoon();
@@ -473,8 +481,15 @@
 
   // ── v6.22: aviso "alguém entrou numa sala de voz" (o dono liga; cada um escolhe no menu do servidor) ──
   const pushOn = () => { try { return localStorage.getItem("vyron.push") === String(S.me.id); } catch (e) { return false; } };
+  /** v6.86: app Android aberto mas fora da tela (tela bloqueada, outro app) — o aviso vai pelo Android, como no PC pelo Windows */
+  const appBack = () => !!(window.VyNative && VyNative.isApp && !VyNative.foreground);
   function onVoiceAlert(ev) {
     if (ev.userId === S.me.id || (window.VyVoice && window.VyVoice.channelId === ev.channelId) || (S.me.status || "") === "Busy") return;
+    if (appBack()) {   // v6.86: "🔊 fulano entrou na sala" — tocar entra na sala
+      VyNative.alert("salas", "voice-" + ev.channelId, ev.title || "Sala de voz", (ev.body || "") + " • Toque para entrar", { kind: "voice", serverId: ev.serverId, channelId: ev.channelId });
+      return;
+    }
+    if (window.VyNative && VyNative.isApp) { if (window.VySound) VySound.play("voiceAlert"); alertBanner(ev); return; }   // app na tela: balão com "Entrar"
     const visible = document.visibilityState === "visible" && document.hasFocus();
     if (!visible && pushOn()) return;   // com as notificações push ligadas neste navegador, quem avisa é o push (sem aviso duplo)
     if (window.VySound) VySound.play("voiceAlert");
@@ -1671,7 +1686,7 @@
   function openSettings(sec) {
     const back = modal("Configurações", '<div class="settings"><nav><button data-sec="account">Minha conta</button><button data-sec="profile">Perfil</button><button data-sec="messages">Mensagens</button><button data-sec="notify">Notificações</button>' +
       '<button data-sec="look">💎 Visual</button><button data-sec="help">Ajuda e termos</button>' +
-      '<hr style="border:0;border-top:1px solid var(--sep)"><button data-sec="logout" style="color:var(--red)">Sair</button></nav><section id="setSec"></section></div>', [], { wide: true });
+      '<hr style="border:0;border-top:1px solid var(--sep)"><button data-sec="logout" style="color:var(--red)">Sair</button></nav><button class="set-back" type="button">‹ Configurações</button><section id="setSec"></section></div>', [], { wide: true, cls: "settings-modal" });
     const show = s => {
       if (s !== "look") revertThemePreview();   // v6.1: saiu do editor sem salvar → volta ao visual salvo
       $$("nav button", back).forEach(b => b.classList.toggle("active", b.dataset.sec === s));
@@ -1838,8 +1853,19 @@
         const sn = $("#sndOn", back); if (sn) sn.onchange = () => { if (window.VySound) { VySound.enabled = sn.checked; if (sn.checked) VySound.play("notify"); } };
       }
     };
-    $$("nav button", back).forEach(b => b.onclick = () => show(b.dataset.sec));
-    show(sec || "account");
+    // v6.86: no celular a lista de seções ocupa a tela toda; tocar numa abre a página dela com "‹ Voltar" (antes ficava
+    // a lista de um lado e o texto espremido no canto)
+    const setBox = $(".settings", back);
+    const narrow = () => window.matchMedia("(max-width:640px)").matches;
+    const openPage = s => {
+      show(s);
+      setBox.classList.add("m-page");
+      const body = back.querySelector(".modal-body"); if (body) body.scrollTop = 0;
+    };
+    $(".set-back", back).onclick = () => { setBox.classList.remove("m-page"); const body = back.querySelector(".modal-body"); if (body) body.scrollTop = 0; };
+    $$("nav button", back).forEach(b => b.onclick = () => openPage(b.dataset.sec));
+    if (narrow() && !sec) show("account");   // a lista aparece primeiro; a página só ao tocar
+    else openPage(sec || "account");
     // v6.1: fechou as configurações no meio de uma prévia → volta ao visual salvo
     const gone = new MutationObserver(() => { if (!back.isConnected) { gone.disconnect(); revertThemePreview(); } });
     gone.observe(document.body, { childList: true });

@@ -1,6 +1,10 @@
+# VYRON v6.86 — Configurações no celular e avisos "entrou na sala" no app Android
+Configurações em tela cheia no celular (lista → página, sem texto espremido) e os avisos de sala/DM/menção pelo
+Android com o app em segundo plano, como no PC. Detalhes: `V6.86-CHANGES.txt`.
+
 # VYRON v6.85 — Tela do celular sem travar
 A transmissão da tela do app Android continua com o VYRON em segundo plano e com a tela parada, e ficou mais leve
-(até 720p, sem VP9). Novo "Diagnóstico da conexão" no app. Detalhes: `V6.85-CHANGES.txt`.
+(até 720p, sem VP9). Novo "Diagnóstico da conexão" no app. Detalhes: `historico/V6.85-CHANGES.txt`.
 
 # VYRON v6.84 — Transmitir a tela do celular (app Android)
 Na sala de voz e na chamada, o botão 🖥️ agora funciona no app Android (Android 10+): a tela vai para todos, como no PC.

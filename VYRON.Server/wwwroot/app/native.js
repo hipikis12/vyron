@@ -50,6 +50,9 @@
 
   // ── botão Voltar ──
   function back() {
+    // v6.86: dentro de uma página das Configurações, Voltar volta para a lista (não fecha tudo)
+    const sp = document.querySelector(".settings.m-page .set-back");
+    if (sp && sp.offsetParent !== null) { sp.click(); return; }
     const modals = document.querySelectorAll(".modal-back");
     if (modals.length) {   // a janela de cima fecha pelo próprio ✕ (mesma coisa que tocar nele)
       const x = modals[modals.length - 1].querySelector("[data-x]");
@@ -105,6 +108,23 @@
     } catch (e) {}
   }
   function onPushAction(cb) { actionCb = cb; for (const d of pendingActions.splice(0)) cb(d); }
+
+  // ── v6.86: avisos do próprio app (sala de voz, DM, menção) com o VYRON aberto em segundo plano ──
+  // O WebView não fica "escondido" para a página quando o app vai para trás (o Capacitor não pausa), então quem diz se
+  // o VYRON está na tela é o Android (appState).
+  let foreground = true;
+  if (Native && Native.addListener) {
+    try {
+      Native.addListener("appState", d => { foreground = !!(d && d.foreground); });
+      Native.addListener("notifAction", d => { const x = d || {}; if (actionCb) actionCb(x); else pendingActions.push(x); });   // tocar abre igual ao aviso do Firebase
+      Native.isForeground().then(r => { foreground = !!(r && r.foreground); }).catch(() => {});
+    } catch (e) {}
+  }
+  /** Aviso do Android (canal "mensagens" ou "salas"); data = o que abrir ao tocar ({ kind, serverId, channelId, conversationId, messageId }). */
+  function alert(channel, tag, title, body, data) {
+    if (!Native) return Promise.resolve(false);
+    return Native.showAlert({ channel, tag, title: String(title || "VYRON"), body: String(body || ""), data: data || {} }).then(r => !!(r && r.shown)).catch(() => false);
+  }
 
   /** Tira da barra de avisos os desta conversa/canal (ex.: "dm-12", "ch-5"). */
   async function clearNotifications(tag) {
@@ -235,7 +255,8 @@
   }
 
   window.VyNative = Object.freeze({ isApp, platform: isApp ? "android" : "web", canSave: !!Native, saveBlob, canShareScreen,
-    pushAvailable, pushRegister, pushUnregister, onPushAction, clearNotifications, screenStats,
+    pushAvailable, pushRegister, pushUnregister, onPushAction, clearNotifications, screenStats, alert,
+    get foreground() { return foreground; },
     session, onSession, onCallAction, callDismiss, lockScreen });
   if (isApp) document.documentElement.classList.add("vy-android");
 })();

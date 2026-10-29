@@ -576,3 +576,30 @@ table.pays{width:100%;border-collapse:collapse;font-size:13px}table.pays td{padd
 .qopt.cap-risk .capb{color:#f0b232}
 .qopt.cap-no .capb{color:var(--red,#f23f43)}
 .qopt.cap-no b{opacity:.75}
+/* v6.86: Configurações no celular — lista de seções na tela toda; tocar abre a página dela com "‹ Configurações"
+   (antes a lista ficava de um lado com 180px e o texto espremido no canto) */
+.set-back{display:none}
+@media (max-width:640px){
+  .modal-back:has(.settings-modal){padding:var(--sat) 0 0 0;align-items:stretch}
+  .modal.settings-modal{width:100%;max-width:100%;height:100%;max-height:none;border-radius:0}
+  .settings-modal .modal-body{padding:0 0 var(--sab) 0;flex:1}
+  .settings{display:block;min-height:0}
+  .settings nav{width:auto;border-right:0;padding:4px 0}
+  .settings nav button{padding:15px 18px;font-size:16px;border-radius:0;margin:0;border-bottom:1px solid var(--sep)}
+  .settings nav button.active{background:none;color:var(--int)}
+  .settings nav hr{display:none}
+  .settings section{display:none;padding:4px 16px 24px}
+  .settings.m-page nav{display:none}
+  .settings.m-page section{display:block}
+  .settings.m-page .set-back{display:block;position:sticky;top:0;z-index:2;width:100%;text-align:left;padding:14px 16px;border:0;
+    border-bottom:1px solid var(--sep);background:var(--bg);color:var(--link,#00a8fc);font-size:15px;font-weight:600;cursor:pointer}
+  .settings h3{font-size:20px;margin:12px 0 14px}
+  .settings .card{padding:14px;margin-bottom:12px}
+  .settings .card .row{flex-wrap:wrap;align-items:flex-start}
+  .settings .card .row > div{min-width:0;flex:1 1 180px}
+  .settings .card .val{word-break:break-word}
+  .settings .card .btn{min-height:40px}
+  .settings .input, .settings input[type=text], .settings input[type=password], .settings input[type=email], .settings textarea, .settings select{width:100%;max-width:100%;box-sizing:border-box;font-size:16px}
+  .settings label.check{align-items:flex-start;line-height:1.4}
+  .settings p, .settings small{line-height:1.45}
+}

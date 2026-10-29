@@ -192,6 +192,9 @@ jobs:
           # v6.76: o que o PC e a internet aguentam na versão web (selos, recomendação, escadas e o teste de envio)
           T2=$(mktemp -d); cp VYRON.Server/wwwroot/app/caps.js "$T2"/
           python3 tools/page-tests/test_caps.py "$T2"
+          # v6.86: Configurações no celular (lista na tela toda, seção sem ficar espremida) e no PC igual a antes
+          T3=$(mktemp -d); cp VYRON.Server/wwwroot/shared/vyron.css VYRON.Server/wwwroot/app/app.css "$T3"/
+          python3 tools/page-tests/test_settings_mobile.py "$T3"
 
   # v6.78: encontrar pessoas e pedir amizade, no servidor de verdade (SQLite, contas de teste)
   friends:

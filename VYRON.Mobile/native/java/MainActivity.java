@@ -66,15 +66,25 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
-    public void onResume() { super.onResume(); visible = true; }
+    public void onResume() { super.onResume(); visible = true; appState(true); }
 
     @Override
-    public void onPause() { visible = false; super.onPause(); }
+    public void onPause() { visible = false; appState(false); super.onPause(); }
+
+    private static void appState(boolean fg) { JSObject d = new JSObject(); d.put("foreground", fg); VyronNativePlugin.emit("appState", d, false); }
 
     /** Tocou no aviso de chamada (tela cheia ou o aviso) ou em Atender. */
     private void handleCallIntent(Intent i) {
         if (i == null) return;
         String a = i.getAction();
+        if (AppAlerts.ACTION_OPEN.equals(a)) {   // v6.86: tocou num aviso do próprio app → a página abre o lugar certo
+            try {
+                JSObject d = new JSObject(i.getStringExtra("data") == null ? "{}" : i.getStringExtra("data"));
+                VyronNativePlugin.emit("notifAction", d, true);
+            } catch (Exception ignored) { }
+            setIntent(new Intent(this, MainActivity.class));
+            return;
+        }
         boolean ring = CallNotifier.ACTION_RING.equals(a), answer = CallNotifier.ACTION_ANSWER.equals(a);
         if (!ring && !answer) return;
         long conv = i.getLongExtra("conversationId", 0);
