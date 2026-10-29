@@ -125,6 +125,45 @@ final class AudioRoute {
         }
     }
 
+    /**
+     * v6.96 (voz nativa): no automático, a saída de uma sala em grupo — Bluetooth, senão fone com fio/USB, senão o
+     * alto-falante (no modo "conversa" o Android usaria o fone do ouvido, como numa ligação).
+     */
+    @SuppressWarnings("deprecation")
+    static void applyDefault(Context ctx) {
+        AudioManager a = am(ctx);
+        if (a == null || !"auto".equals(chosen)) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            AudioDeviceInfo bt = null, wired = null, spk = null;
+            for (AudioDeviceInfo d : a.getAvailableCommunicationDevices()) {
+                String k = kindOf(d.getType());
+                if ("bluetooth".equals(k) && bt == null) bt = d;
+                else if ("wired".equals(k) && wired == null) wired = d;
+                else if ("speaker".equals(k)) spk = d;
+            }
+            AudioDeviceInfo pick = bt != null ? bt : wired != null ? wired : spk;
+            if (pick != null) a.setCommunicationDevice(pick);
+            return;
+        }
+        boolean wired = false, bt = false;
+        for (AudioDeviceInfo d : a.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            String k = kindOf(d.getType());
+            if ("wired".equals(k)) wired = true;
+            if ("bluetooth".equals(k)) bt = true;
+        }
+        if (bt) { a.setSpeakerphoneOn(false); a.startBluetoothSco(); a.setBluetoothScoOn(true); }
+        else a.setSpeakerphoneOn(!wired);
+    }
+
+    /** v6.96: saiu da sala (voz nativa) — devolve a saída ao Android */
+    @SuppressWarnings("deprecation")
+    static void release(Context ctx) {
+        AudioManager a = am(ctx);
+        if (a == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) { a.clearCommunicationDevice(); return; }
+        a.stopBluetoothSco(); a.setBluetoothScoOn(false); a.setSpeakerphoneOn(false);
+    }
+
     /** fone/Bluetooth entrou ou saiu: avisa a página; se a saída escolhida sumiu, volta para o automático */
     static synchronized void watch(Context ctx) {
         if (watching) return;
@@ -146,6 +185,7 @@ final class AudioRoute {
             if (a != null) for (AudioDeviceInfo d : a.getAvailableCommunicationDevices()) if (("dev:" + d.getId()).equals(c)) still = true;
             if (!still) { if (a != null) a.clearCommunicationDevice(); chosen = "auto"; }
         }
+        if (NativeVoice.getRunning()) applyDefault(ctx);   // v6.96: o fone entrou/saiu no meio da sala (voz nativa)
         VyronNativePlugin.emit("audioRoutes", list(ctx), false);
     }
 }

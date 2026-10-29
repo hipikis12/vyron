@@ -122,7 +122,9 @@ public sealed class VoiceSync(LiveKitService livekit, IServiceProvider services,
             foreach (var p in parts)
             {
                 if (UserIdOf(p.Identity) is not int u) continue;
-                if (LiveKitService.IsNativeScreen(p.Identity)) natives.Add(p); else inAudio[u] = p;
+                if (LiveKitService.IsNativeScreen(p.Identity)) natives.Add(p);
+                else if (LiveKitService.IsNativeViewer(p.Identity)) continue;   // v6.96: a página escondida da voz nativa não é a voz
+                else inAudio[u] = p;
             }
 
             // gente da lista da sala (uma vez por pessoa)

@@ -157,7 +157,8 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
   registerPlugin: n => n === 'VyronNative' ? mk(n) : { addListener: () => Promise.resolve({ remove(){} }) } };
 """ % json.dumps(methods)
     for label, methods in [("APK antigo (6.84)", OLD), ("APK novo", OLD + ["haptic", "isForeground", "showAlert", "lockStatus", "lockSet", "setSecure", "screenConfig",
-                                                              "liveScreenAvailable", "liveScreenStart", "liveScreenStop", "audioRoutes", "audioRoute", "voiceVolumeKeys"])]:
+                                                              "liveScreenAvailable", "liveScreenStart", "liveScreenStop", "audioRoutes", "audioRoute", "voiceVolumeKeys",
+                                                              "nativeVoiceStart", "nativeVoiceStop", "nativeVoiceMic", "nativeVoiceDeaf", "nativeVoiceVolume", "nativeVoiceCamera", "nativeVoiceSwitchCamera"])]:
         c = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, user_agent="Mozilla/5.0 (Linux; Android 14) VYRON-Android/6.84")
         c.add_init_script("localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
         c.add_init_script(fake(methods))
@@ -167,6 +168,13 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
         q.evaluate("document.getElementById('app').classList.add('show-side')"); q.wait_for_timeout(200)
         q.click("[data-act=settings].tb"); q.wait_for_selector('nav button[data-sec="notify"]', timeout=5000)
         q.click('nav button[data-sec="notify"]'); q.wait_for_timeout(600)
+        old = label.startswith("APK antigo")
+        nvbox = q.evaluate("!!document.getElementById('nvOn')")
+        check(nvbox == (not old), f"{label}: opção de voz nativa {'escondida' if old else 'aparece'}")
+        if not old:
+            q.click("#nvOn"); q.wait_for_timeout(200)
+            check(q.evaluate("VyNative.nativeVoice.enabled && localStorage.getItem('vyron.nativeVoice') === '1'"), "voz nativa: ligar fica guardado")
+            check("VyronNative.nativeVoiceStop" in q.evaluate("__calls"), "voz nativa: ao abrir a página, solta uma voz nativa que sobrou")
         sec = q.is_visible('nav button[data-sec="security"]') or q.evaluate("!!document.querySelector('nav button[data-sec=\"security\"]')")
         hp = q.evaluate("!!document.getElementById('hpOn')")
         calls = q.evaluate("__calls")

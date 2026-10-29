@@ -23,7 +23,7 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
     int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
     [Authorize, HttpGet("api/voice/channels/{channelId:int}/connect")]
-    public async Task<IActionResult> Connect(int channelId)
+    public async Task<IActionResult> Connect(int channelId, bool native = false)   // v6.96: native = voz nativa do app Android
     {
         // v5.6: versão mínima do app nas salas de voz (Clients:MinVersion; vazio = qualquer uma).
         // Evita salas "partidas" quando alguém com um app muito antigo entra (cada um num servidor de voz).
@@ -86,6 +86,8 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
                     mode, channelId, channelName = channel.Name, identity,
                     url = place.Node.PublicUrl, node = place.Node.Name,
                     token = livekit.JoinToken(place.Node, channelId, identity, name, p?.AvatarUrl ?? "", mod.Mute || isAfk, mod.Deaf, camOk, screenOk),   // v5.2: na Ausente ninguém fala
+                    // v6.96: voz nativa (app Android, ?native=1): o app usa o "token" acima; a página assiste escondida com este
+                    viewer = native ? new { identity = identity + LiveKitService.NativeViewerSuffix, token = livekit.ViewerToken(place.Node, channelId, identity, name, mod.Deaf) } : null,
                     vendor = VendorVersion(),
                     video, ent = ent.ToClient()
                 });

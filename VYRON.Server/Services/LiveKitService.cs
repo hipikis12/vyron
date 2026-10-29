@@ -230,6 +230,30 @@ public sealed class LiveKitService
         return Sign(node, identity, name, grant, TimeSpan.FromMinutes(10));
     }
 
+    /// <summary>
+    /// v6.96: voz nativa do app Android — o app entra com o nome de sempre ("u12_ana": microfone, som e câmera) e a página
+    /// dentro dele assiste escondida como "u12_ana.app" (só recebe vídeo; não publica nada; ninguém a vê na sala).
+    /// </summary>
+    public const string NativeViewerSuffix = ".app";
+    public static bool IsNativeViewer(string identity) => identity.EndsWith(NativeViewerSuffix, StringComparison.Ordinal);
+
+    /// <summary>v6.96: passe da página que assiste escondida (voz nativa): entra, recebe, não publica nada, invisível.</summary>
+    public string ViewerToken(MediaNode node, int channelId, string identity, string name, bool serverDeafened)
+    {
+        var grant = new Dictionary<string, object>
+        {
+            ["room"] = RoomName(channelId),
+            ["roomJoin"] = true,
+            ["canPublish"] = false,
+            ["canSubscribe"] = !serverDeafened,
+            ["canPublishData"] = false,
+            ["canPublishSources"] = Array.Empty<string>(),
+            ["canUpdateOwnMetadata"] = false,
+            ["hidden"] = true,
+        };
+        return Sign(node, identity + NativeViewerSuffix, name, grant, TimeSpan.FromHours(1));
+    }
+
     /// <summary>v6.44: sufixo do participante da tela nativa (laboratório): "u12_ana" transmite a tela como "u12_ana.tela".</summary>
     public const string NativeScreenSuffix = ".tela";
     public static bool IsNativeScreen(string identity) => identity.EndsWith(NativeScreenSuffix, StringComparison.Ordinal);
@@ -692,6 +716,9 @@ public sealed class LiveKitService
     public async Task<bool> Remove(int channelId, string identity)
     {
         var ok = await Call("RemoveParticipant", RoomName(channelId), new { room = RoomName(channelId), identity });
+        // v6.96: a página escondida da voz nativa e a tela nativa saem junto (se não existirem, o LiveKit responde "não encontrado")
+        await Call("RemoveParticipant", RoomName(channelId), new { room = RoomName(channelId), identity = identity + NativeViewerSuffix }, quiet: true);
+        await Call("RemoveParticipant", RoomName(channelId), new { room = RoomName(channelId), identity = identity + NativeScreenSuffix }, quiet: true);
         await Call("RemoveParticipant", ScreenRoomName(channelId), new { room = ScreenRoomName(channelId), identity }, quiet: true);
         return ok;
     }

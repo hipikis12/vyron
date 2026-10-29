@@ -51,6 +51,7 @@ import java.util.regex.Pattern;
  * v6.84: transmitir a tela do celular (screenAvailable, screenStart → pergunta do Android → ScreenCaptureService, screenStop).
  * v6.94: tela nativa (liveScreenStart/Stop → LiveScreen: SDK do LiveKit, H.264 do chip) e saída do som (audioRoutes,
  *        audioRoute, voiceVolumeKeys — AudioRoute).
+ * v6.96: voz nativa (nativeVoiceStart/Stop/Mic/Deaf/Volume/Camera/SwitchCamera → NativeVoice).
  *
  * A página já baixou o anexo com a sessão dela (cookie HttpOnly que só o WebView conhece) e manda os bytes para cá
  * em pedaços. Assim a sessão nunca sai do WebView, o download conta uma vez só no servidor (anexos que somem depois
@@ -354,6 +355,59 @@ public class VyronNativePlugin extends Plugin {
         LiveScreen.stop();
         call.resolve();
     }
+
+    // ── v6.96: voz nativa (teste) — o app entra na sala com o seu nome; a página assiste escondida ──
+    private boolean granted(String perm) { return ContextCompat.checkSelfPermission(getContext(), perm) == android.content.pm.PackageManager.PERMISSION_GRANTED; }
+
+    /** { url, token, ice: [...], mic } — url/token = o passe de sempre da sala (do servidor); ice = servidores TURN */
+    @PluginMethod
+    public void nativeVoiceStart(PluginCall call) {
+        String url = call.getString("url", ""), token = call.getString("token", "");
+        if (url == null || !url.startsWith("wss://") || url.length() > 300) { call.reject("Endereço da sala inválido.", "BAD_URL"); return; }
+        if (token == null || !token.matches("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$") || token.length() > 4096) { call.reject("Passe da sala inválido.", "BAD_TOKEN"); return; }
+        boolean mic = Boolean.TRUE.equals(call.getBoolean("mic", true));
+        if (mic && !granted(Manifest.permission.RECORD_AUDIO)) { call.reject("O microfone não está liberado para o VYRON.", "PERMISSION"); return; }
+        org.json.JSONArray ice = call.getArray("ice", null);
+        try {
+            NativeVoice.start(getContext(), url, token, ice, mic, err -> {
+                if (err == null) call.resolve(); else call.reject("A voz nativa não conectou: " + err, "FAILED");
+                return kotlin.Unit.INSTANCE;
+            });
+        } catch (Throwable e) { call.reject("A voz nativa não conectou: " + e.getMessage(), "FAILED"); }
+    }
+
+    @PluginMethod
+    public void nativeVoiceStop(PluginCall call) { NativeVoice.stop(getContext()); call.resolve(); }
+
+    @PluginMethod
+    public void nativeVoiceMic(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        if (on && !granted(Manifest.permission.RECORD_AUDIO)) { call.reject("O microfone não está liberado para o VYRON.", "PERMISSION"); return; }
+        NativeVoice.setMic(on); call.resolve();
+    }
+
+    @PluginMethod
+    public void nativeVoiceDeaf(PluginCall call) { NativeVoice.setDeaf(Boolean.TRUE.equals(call.getBoolean("on", false))); call.resolve(); }
+
+    @PluginMethod
+    public void nativeVoiceVolume(PluginCall call) {
+        String id = call.getString("identity", "");
+        if (id == null || id.isEmpty() || id.length() > 120) { call.reject("Pessoa inválida."); return; }
+        NativeVoice.setVolume(id, call.getInt("volume", 100)); call.resolve();
+    }
+
+    @PluginMethod
+    public void nativeVoiceCamera(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        if (on && !granted(Manifest.permission.CAMERA)) { call.reject("A câmera não está liberada para o VYRON.", "PERMISSION"); return; }
+        NativeVoice.camera(on, call.getString("facing", "user"), err -> {
+            if (err == null) call.resolve(); else call.reject("A câmera não ligou: " + err, "FAILED");
+            return kotlin.Unit.INSTANCE;
+        });
+    }
+
+    @PluginMethod
+    public void nativeVoiceSwitchCamera(PluginCall call) { NativeVoice.switchCamera(call.getString("facing", "user")); call.resolve(); }
 
     // ── v6.94: saída do som (alto-falante, fone, Bluetooth) — vale para a voz do WebView também ──
     @PluginMethod

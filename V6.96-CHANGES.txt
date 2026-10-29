@@ -1,0 +1,27 @@
+VYRON 6.96 — Voz nativa no Android (teste)
+
+Como liga
+• App Android › Configurações › Notificações e som › "Voz nativa (teste)". Vale a partir da próxima sala.
+  Desligada (padrão), tudo funciona como na 6.95. Salas no Tencent (modo vídeo) continuam pela voz de antes.
+
+Como funciona
+• O app entra na sala com o SEU nome ("u12_ana") pelo SDK do LiveKit para Android: microfone, som de quem fala e a câmera
+  ficam no Android (cancelamento de eco do celular, Bluetooth, sem passar pelo WebView).
+• A página do app continua sendo a tela da sala: entra ESCONDIDA como "u12_ana.app" (passe novo do servidor: só assiste,
+  não publica nada, ninguém a vê) e manda para o app: mudo, surdo, volume de cada pessoa, ligar/trocar a câmera.
+• Para quem está na sala (PC, web, app do Windows, APKs antigos) nada muda: aparece você, como sempre.
+• Saída do som: no automático vai para o Bluetooth, senão fone com fio, senão o ALTO-FALANTE (sala em grupo);
+  o botão 🔈 continua escolhendo. Se a voz nativa não conectar, a sala entra pela voz de antes sozinha.
+• Expulso por moderador, entrou em outro aparelho (mesma conta) ou queda: igual à voz de antes (sai / entra de novo).
+• Página recarregada com a voz nativa ligada: o app solta a sala e a página oferece voltar (nada de som "fantasma").
+
+Servidor
+• /api/voice/channels/{id}/connect?native=1 devolve também o passe da página escondida (LiveKit "hidden", sem publicar).
+• Ela não conta como voz na sincronização das salas e sai junto quando a pessoa é tirada da sala.
+• Segredos continuam só no servidor: o app recebe o endereço da sala, o passe de sempre e os servidores TURN.
+
+Teste novo: test_hidden_viewer.py — LiveKit de verdade (livekit-server --dev) com o LiveKit do navegador e os mesmos
+direitos dos passes: quem está na sala não vê a espectadora; ela vê todos, recebe a câmera e não recebe som sem pedir,
+e não publica nada. test_app_mobile.py: a opção só aparece no APK novo e fica guardada.
+
+Publicar: servidor (deploy-server.ps1) E APK novo (6.96.0).

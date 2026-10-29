@@ -13,6 +13,8 @@
 //    canvas → canvas.captureStream(). A sala (LiveKit ou Tencent) recebe uma faixa de vídeo como a do PC.
 //  • v6.94: tela nativa (liveScreen: o Android entra na sala como "….tela" com um passe só de tela e codifica no chip;
 //    as salas do Tencent continuam pelo caminho da v6.84) e saída do som (audio.routes/route: alto-falante, fone, Bluetooth).
+//  • v6.96: voz nativa (nativeVoice, teste): o app entra na sala com o seu nome (microfone, som, câmera) e a página
+//    assiste escondida ("….app"); liga em Configurações › Notificações e som.
 // Nenhuma chave nem segredo passa por aqui: o identificador do aparelho não é secreto; quem manda avisos é o servidor.
 "use strict";
 (function () {
@@ -328,12 +330,33 @@
     on: cb => { routesCb = cb; }
   });
 
+  // ── v6.96: voz nativa (teste) — o app entra na sala com o seu nome; a página assiste escondida ──
+  const canNativeVoice = isApp && has("nativeVoiceStart");
+  const NV_KEY = "vyron.nativeVoice";
+  let nvCb = null;
+  if (canNativeVoice && Native.addListener) { try { Native.addListener("nativeVoice", d => { if (nvCb) nvCb(d || {}); }); } catch (e) {} }
+  // a página recarregou com a voz nativa ligada (sobrou do carregamento anterior): solta — a sala oferece voltar
+  if (canNativeVoice) { Native.nativeVoiceStop().catch(() => {}); }
+  if (isApp && has("liveScreenStop")) Native.liveScreenStop().catch(() => {});
+  const nativeVoice = Object.freeze({
+    get enabled() { try { return canNativeVoice && localStorage.getItem(NV_KEY) === "1"; } catch (e) { return false; } },
+    setEnabled: on => { try { localStorage.setItem(NV_KEY, on ? "1" : "0"); } catch (e) {} },
+    start: o => Native.nativeVoiceStart(o),   // { url, token, ice, mic }
+    stop: () => Native.nativeVoiceStop().catch(() => {}),
+    mic: on => Native.nativeVoiceMic({ on: !!on }),
+    deaf: on => Native.nativeVoiceDeaf({ on: !!on }).catch(() => {}),
+    volume: (identity, volume) => Native.nativeVoiceVolume({ identity: String(identity), volume: Math.round(volume) }).catch(() => {}),
+    camera: (on, facing) => Native.nativeVoiceCamera({ on: !!on, facing: facing || "user" }),
+    switchCamera: facing => Native.nativeVoiceSwitchCamera({ facing: facing || "user" }).catch(() => {}),
+    on: cb => { nvCb = cb; }   // { state: connected | reconnecting | disconnected, reason }
+  });
+
   window.VyNative = Object.freeze({ isApp, platform: isApp ? "android" : "web", canSave: has("saveStart"), saveBlob, canShareScreen, secure, lockStatus, lockSet,
     has, appVersion, canHaptic: has("haptic"), canLock: has("lockStatus"), canAlert: has("showAlert"),
     haptic, hapticsOn, setHaptics,
     pushAvailable, pushRegister, pushUnregister, onPushAction, clearNotifications, screenStats, alert,
     get foreground() { return foreground; },
     session, onSession, onCallAction, callDismiss, lockScreen,
-    canLiveScreen, liveScreen, canAudioRoute, audio });
+    canLiveScreen, liveScreen, canAudioRoute, audio, canNativeVoice, nativeVoice });
   if (isApp) document.documentElement.classList.add("vy-android");
 })();

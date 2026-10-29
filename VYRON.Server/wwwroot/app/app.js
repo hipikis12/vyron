@@ -2030,7 +2030,11 @@
           const sounds = '<div class="card"><label class="check"><input type="checkbox" id="sndOn"' + (window.VySound && VySound.enabled ? " checked" : "") + "> Sons com o app aberto (notificação, entrar/sair da sala, aviso de sala)</label></div>";
           // v6.88: vibração leve ao tocar (a do próprio Android — se a "vibração ao tocar" do celular estiver desligada, não vibra)
           const haptics = !VyNative.canHaptic ? "" : '<div class="card"><label class="check"><input type="checkbox" id="hpOn"' + (VyNative.hapticsOn() ? " checked" : "") + "> Vibração leve ao tocar (entrar na sala, mutar, enviar, desligar)</label></div>";   // v6.91: só com o APK que vibra
-          box.innerHTML = '<h3>Notificações</h3><div class="card">' + skelBlock(2) + "</div>" + sounds + haptics;
+          // v6.96: voz nativa (teste) — só com o APK que tem
+          const nvoice = !VyNative.canNativeVoice ? "" : '<div class="card"><label class="check"><input type="checkbox" id="nvOn"' + (VyNative.nativeVoice.enabled ? " checked" : "") + "> Voz nativa (teste) — o microfone e o som da sala pelo Android, não pelo navegador do app</label>" +
+            '<p class="muted small">Menos bateria e som mais estável com a tela desligada e no Bluetooth. Vale a partir da próxima vez que entrar numa sala. Se algo der errado, desligue aqui.</p></div>';
+          box.innerHTML = '<h3>Notificações e som</h3><div class="card">' + skelBlock(2) + "</div>" + sounds + haptics + nvoice;
+          const nv = $("#nvOn", back); if (nv) nv.onchange = () => { VyNative.nativeVoice.setEnabled(nv.checked); toast(nv.checked ? "Voz nativa ligada: vale ao entrar na próxima sala." : "Voz nativa desligada: vale ao entrar na próxima sala.", true); };
           const so = $("#sndOn", back); if (so) so.onchange = () => { if (window.VySound) { VySound.enabled = so.checked; if (so.checked) VySound.play("notify"); } };
           const hp = $("#hpOn", back); if (hp) hp.onchange = () => { VyNative.setHaptics(hp.checked); if (hp.checked) VyNative.haptic("confirm"); };
           (async () => {

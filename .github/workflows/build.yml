@@ -322,6 +322,13 @@ jobs:
           # v6.92: câmera com tentativas ("Could not start video source" no celular) — câmera falsa do Chromium
           T6=$(mktemp -d); cp VYRON.Server/wwwroot/app/mediakit.js "$T6"/
           python3 tools/page-tests/test_camera.py "$T6"
+          # v6.96: voz nativa — a página do app assiste escondida ("….app"): LiveKit de verdade + o LiveKit do navegador
+          LKT=$(mktemp -d)
+          curl -fsSL -o "$LKT/lk.tgz" https://github.com/livekit/livekit/releases/download/v1.13.10/livekit_1.13.10_linux_amd64.tar.gz
+          echo "c25a3e45fb922e9a93c6443d10c0ed041ba64342097e38632331736630283165  $LKT/lk.tgz" | sha256sum -c -
+          tar xzf "$LKT/lk.tgz" -C "$LKT"
+          (cd "$LKT" && npm pack livekit-client@2.22.3 --silent >/dev/null && tar xzf livekit-client-2.22.3.tgz)
+          python3 tools/page-tests/test_hidden_viewer.py "$LKT/livekit-server" "$LKT/package/dist/livekit-client.umd.js"
           # v6.87: os scripts da web abrem sem travar a página (defer) e com a mesma versão
           grep -E '<script src=' VYRON.Server/wwwroot/app/index.html && { echo "::error::script sem defer no app/index.html"; exit 1; } || true
           [ "$(grep -oE '\?v=[0-9]+' VYRON.Server/wwwroot/app/index.html | sort -u | wc -l)" = "1" ] || { echo "::error::app/index.html com versões diferentes nos ?v="; exit 1; }

@@ -58,7 +58,8 @@
       if (V.afkForced && !V.afk) V.muted = false;
       V.afkForced = false;
       if (V.afk && !V.muted) { V.muted = true; V.afkForced = true; }
-      const info = await Api.get("/api/voice/channels/" + c.id + "/connect");
+      const wantNv = !!(window.VyNative && VyNative.canNativeVoice && VyNative.nativeVoice.enabled);   // v6.96: voz nativa (teste)
+      const info = await Api.get("/api/voice/channels/" + c.id + "/connect" + (wantNv ? "?native=1" : ""));
       // v6.16: sala no modo vídeo (Tencent) também entra pela web
       if (info.mode === "trtc" && info.trtc) { await joinTrtc(c, info); return; }
       if (!info.url || !info.token) throw new Error("O servidor de voz não respondeu direito. Tente de novo em instantes.");
@@ -87,7 +88,7 @@
           const sa = V.screenAudios.get(p.identity); if (sa) { sa.el.remove(); V.screenAudios.delete(p.identity); }
           render();
         })
-        .on(E.TrackPublished, (pub, p) => { if (V.video) onRemotePub(pub, p); })
+        .on(E.TrackPublished, (pub, p) => { if (V.video || V.nv) onRemotePub(pub, p); })
         .on(E.TrackUnpublished, (pub, p) => {
           const S = LK.Track.Source;
           if (pub.source === S.ScreenShare) { const sid = baseOf(p.identity); V.screens.delete(sid); if (V.watching.delete(sid)) notifyWatch(sid, false); if (V.focus === "s:" + sid) V.focus = null; }
@@ -133,13 +134,18 @@
           await cleanup(true);
           if (retry && ch) { V.lastAutoRejoin = Date.now(); setTimeout(() => { if (!V.channel && !V.joining) join(ch); }, 1500); }
         });
-      const opts = { autoSubscribe: !V.video, peerConnectionTimeout: 20000, websocketTimeout: 20000 };   // v5.10: com vídeo, tela só para quem assiste
+      // v6.96: voz nativa — o app entra com o seu nome (microfone, som, câmera); a página assiste escondida
+      V.nv = null;
+      if (wantNv && info.viewer && info.viewer.token) V.nv = await startNativeVoice(info, ice);
+      const opts = { autoSubscribe: !V.video && !V.nv, peerConnectionTimeout: 20000, websocketTimeout: 20000 };   // v5.10: com vídeo, tela só para quem assiste
       if (ice.length) opts.rtcConfig = { iceServers: ice };
-      await room.connect(info.url, info.token, opts);
+      await room.connect(info.url, V.nv ? info.viewer.token : info.token, opts);
       try { await room.startAudio(); } catch (e) {}
-      if (V.video) for (const p of room.remoteParticipants.values()) for (const pub of p.trackPublications.values()) onRemotePub(pub, p);
-      try { await room.localParticipant.setMicrophoneEnabled(!V.muted && !V.deaf); }
-      catch (e) { V.muted = true; A().toast("Não foi possível usar o microfone: " + (e.message || e) + ". Você entrou só ouvindo."); }
+      if (V.video || V.nv) for (const p of room.remoteParticipants.values()) for (const pub of p.trackPublications.values()) onRemotePub(pub, p);
+      if (!V.nv) {
+        try { await room.localParticipant.setMicrophoneEnabled(!V.muted && !V.deaf); }
+        catch (e) { V.muted = true; A().toast("Não foi possível usar o microfone: " + (e.message || e) + ". Você entrou só ouvindo."); }
+      }
       await pushState();
       V.joining = false;
       saveResume();   // v6.14: lembra a sala (recarregou a página ou a internet caiu → oferece voltar)
@@ -290,7 +296,45 @@
     if (e.plansOn && !V.afk && A().openPremium) setTimeout(() => A().openPremium(), 600);
     return false;
   }
-  function setMic(on) { return V.trtc ? V.trtc.setMic(on) : V.room.localParticipant.setMicrophoneEnabled(on); }
+  function setMic(on) { return V.trtc ? V.trtc.setMic(on) : V.nv ? VyNative.nativeVoice.mic(on) : V.room.localParticipant.setMicrophoneEnabled(on); }   // v6.96
+  /** v6.96: quem é você na sala — com a voz nativa, o app (a página é a espectadora escondida "….app") */
+  const myId = () => V.nv ? V.nv.identity : V.room ? V.room.localParticipant.identity : "";
+  /**
+   * v6.96: liga a voz nativa (o app entra na sala com o passe de sempre). Devolve { identity } ou null (a página faz a voz,
+   * como antes). O microfone é liberado pelo WebView primeiro (a mesma pergunta do Android de sempre).
+   */
+  async function startNativeVoice(info, ice) {
+    let mic = !V.muted && !V.deaf;
+    if (mic) {
+      try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach(t => t.stop()); }
+      catch (e) { mic = false; V.muted = true; A().toast("Não foi possível usar o microfone: " + (e.message || e) + ". Você entrou só ouvindo."); }
+    }
+    try {
+      await VyNative.nativeVoice.start({ url: info.url, token: info.token, ice: ice || [], mic });
+      if (V.deaf) VyNative.nativeVoice.deaf(true);
+      for (const [id, v] of V.volumes) VyNative.nativeVoice.volume(id, v);
+      return { identity: info.identity };
+    } catch (e) {
+      VyNative.nativeVoice.stop();
+      A().toast("A voz nativa não conectou (" + ((e && e.message) || "erro") + "). Usando a voz do app de antes.");
+      return null;
+    }
+  }
+  if (window.VyNative && VyNative.canNativeVoice) {
+    VyNative.nativeVoice.on(async d => {
+      if (!V.nv || !V.channel || V.leaving) return;
+      if (d.state === "reconnecting") { status("Reconectando a voz..."); return; }
+      if (d.state === "connected") { status(""); return; }
+      if (d.state !== "disconnected") return;
+      if (d.reason === "DUPLICATE_IDENTITY") { await elsewhere(); return; }
+      const kicked = d.reason === "PARTICIPANT_REMOVED";
+      const retry = !kicked && Date.now() - (V.lastAutoRejoin || 0) > 60000;
+      A().toast(kicked ? "Você foi desconectado da sala por um moderador." : retry ? "A conexão de voz caiu. Entrando de novo..." : "A conexão de voz caiu.");
+      const ch = V.channel;
+      await leave(true);
+      if (retry && ch) { V.lastAutoRejoin = Date.now(); setTimeout(() => { if (!V.channel && !V.joining) join(ch); }, 1500); }
+    });
+  }
   /** v6.16: o plano mudou no meio da sala do Tencent → passe novo; se câmera/tela mudaram, entra de novo (1–2 s). */
   async function planChanged() {
     if (!V.trtc || !V.channel || V.joining) return;
@@ -324,6 +368,7 @@
     if (idle) { idle.stop(); idle = null; }
     if (V.screenPub && V.screenPub.native && window.VyNative && VyNative.liveScreen) VyNative.liveScreen.stop();   // v6.94: a tela nativa sai junto
     V.liveScreenOff = false;
+    if (V.nv) { VyNative.nativeVoice.stop(); V.nv = null; }   // v6.96: o app sai da sala junto
     V.camPub = V.screenPub = V.screenAudioPub = null; V.cams.clear(); V.screens.clear(); V.screenAudios.clear(); V.watching.clear(); V.focus = null; V.video = false;
     try { if (V.room) V.room.disconnect(); } catch (e) {}
     for (const el of V.audios.values()) el.remove();
@@ -359,6 +404,7 @@
     await pushState(); render(); dock();
   }
   function applyPlayback() {
+    if (V.nv) { VyNative.nativeVoice.deaf(V.deaf); for (const [id, v] of V.volumes) VyNative.nativeVoice.volume(id, v); }   // v6.96: o som está no app
     if (V.trtc) for (const id of V.trtc.users.keys()) V.trtc.setVolume(id, V.deaf ? 0 : (V.volumes.get(id) ?? 100));   // v6.16
     for (const [id, el] of V.audios) { el.muted = V.deaf; el.volume = Math.max(0, Math.min(1, (V.volumes.get(id) ?? 100) / 100)); }
     for (const [id, sa] of V.screenAudios) { const s = V.screenVol.get(id) || { muted: false, v: 100 }; sa.el.muted = V.deaf || s.muted; sa.el.volume = Math.max(0, Math.min(1, s.v / 100)); }   // v5.11
@@ -438,13 +484,16 @@
   // ── v5.10: câmera e tela no servidor próprio ────────────────
   function onRemotePub(pub, p) {
     const S = V.LK.Track.Source;
-    if (isNativeScreen(p.identity) && V.room && baseOf(p.identity) === V.room.localParticipant.identity) return;   // v6.94: a sua tela nativa (app Android) — você não assiste a si mesmo
+    if (isNativeScreen(p.identity) && V.room && baseOf(p.identity) === myId()) return;   // v6.94: a sua tela nativa (app Android) — você não assiste a si mesmo
     if (pub.source === S.ScreenShare) {
       const sid = baseOf(p.identity); if (!V.screens.has(sid)) V.screens.set(sid, null);
       if (isNativeScreen(p.identity)) applyLayer(sid); else { try { pub.setSubscribed(V.watching.has(sid)); } catch (e) {} }   // v6.58: camada normal ou leve
       render();
     }
     else if (pub.source === S.ScreenShareAudio) { try { pub.setSubscribed(V.watching.has(p.identity)); } catch (e) {} }
+    else if (V.nv && pub.kind === "audio") { try { pub.setSubscribed(false); } catch (e) {} }   // v6.96: a voz toca no app, não aqui
+    else if (V.nv && p.identity === myId() && pub.source === S.Camera) { try { pub.setSubscribed(true); } catch (e) {} }   // v6.96: a sua câmera (do app) aparece aqui
+    else if (V.nv && pub.source === S.Camera && !V.video) { try { pub.setSubscribed(false); } catch (e) {} }
     else { try { if (!pub.isSubscribed) pub.setSubscribed(true); } catch (e) {} }
   }
   function notifyWatch(identity, on) {
@@ -470,6 +519,7 @@
   }
   async function toggleCamera() {
     if (V.trtc) return toggleTrtcCamera();   // v6.16
+    if (V.nv) return toggleNativeCamera();   // v6.96
     const LK = V.LK; if (!V.room) return;
     if (V.camPub) { const t = V.camPub.track; V.camPub = null; try { await V.room.localParticipant.unpublishTrack(t, true); } catch (e) {} }
     else {
@@ -481,6 +531,18 @@
         V.camCount = (await VyMedia.cameras()).length;
         V.camPub = await V.room.localParticipant.publishTrack(mst, { source: LK.Track.Source.Camera, name: "camera", simulcast: true });
       } catch (e) { VyMedia.releaseCamera(mst); V.camPub = null; if (e && e.name !== "NotAllowedError") A().toast(e.message || "A câmera não abriu."); }
+    }
+    await pushState(); render();
+  }
+  /** v6.96: câmera pela voz nativa (o app captura e envia; a página mostra a sua imagem vinda da sala) */
+  async function toggleNativeCamera() {
+    if (V.camPub) { V.camPub = null; try { await VyNative.nativeVoice.camera(false); } catch (e) {} }
+    else {
+      if (!(await videoOk("camera"))) return;
+      try { const st = await navigator.mediaDevices.getUserMedia({ video: true }); st.getTracks().forEach(t => t.stop()); }   // a pergunta do Android
+      catch (e) { if (e && e.name !== "NotAllowedError") A().toast("A câmera não abriu: " + (e.message || e)); return; }
+      try { await VyNative.nativeVoice.camera(true, V.facing || "user"); V.camPub = { native: true }; V.camCount = 2; }
+      catch (e) { V.camPub = null; A().toast(e.message || "A câmera não abriu."); }
     }
     await pushState(); render();
   }
@@ -504,6 +566,11 @@
   }
   /** v6.8: troca a câmera (frente ↔ traseira no celular; a próxima webcam no PC) sem sair da sala. */
   async function switchCamera() {
+    if (V.nv && V.camPub) {   // v6.96
+      V.facing = V.facing === "environment" ? "user" : "environment";
+      VyNative.nativeVoice.switchCamera(V.facing);
+      A().toast(V.facing === "environment" ? "Câmera traseira" : "Câmera da frente", true); render(); return;
+    }
     const t = V.camPub && V.camPub.track; if (!t) return;
     if (V.trtc) {   // v6.16
       try {
@@ -1051,9 +1118,10 @@
       return list;
     }
     if (!V.room) return list;
-    list.push({ id: V.room.localParticipant.identity, name: me.displayName + " (você)", uid: me.id, avatar: me.avatarUrl, muted: V.muted || V.deaf, local: true });
+    list.push({ id: myId(), name: me.displayName + " (você)", uid: me.id, avatar: me.avatarUrl, muted: V.muted || V.deaf, local: true });
     for (const p of V.room.remoteParticipants.values()) {
       if (isNativeScreen(p.identity)) continue;   // v6.55: a tela nativa não é uma pessoa
+      if (V.nv && p.identity === myId()) continue;   // v6.96: você (pelo app) já está na lista
       const m = /^u(\d+)_/.exec(p.identity); const uid = m ? +m[1] : 0;
       const mem = A().S.members.find(x => x.userId === uid);
       let muted = true;
@@ -1099,7 +1167,7 @@
     // v6.56: quem está transmitindo: o bloco de voz dele dá lugar ao da transmissão (os outros continuam)
     for (const p of list) {
       if ((p.local ? !!V.screenPub : V.screens.has(p.id)) && V.focus !== "p:" + p.id) continue;
-      const hasVid = p.local ? !!(V.camPub && V.camPub.track) : !!V.cams.get(p.id);
+      const hasVid = p.local ? !!(V.camPub && V.camPub.track) || !!(V.nv && V.cams.get(p.id)) : !!V.cams.get(p.id);   // v6.96
       tiles.push({ key: "p:" + p.id, video: hasVid, remote: !p.local, html: '<div class="vtile' + (V.speaking.has(p.id) ? " speaking" : "") + '" data-id="' + esc(p.id) + '">' + A().avatar(p.uid, p.name, p.avatar) +
         '<span class="vn">' + esc(p.name) + '</span>' + (p.muted ? '<span class="vm" title="Microfone desligado">🔇</span>' : "") +
         (p.local ? "" : '<input type="range" min="0" max="100" value="' + (V.volumes.get(p.id) ?? 100) + '" title="Volume de ' + esc(p.name) + '">') + "</div>" });
@@ -1126,7 +1194,7 @@
     const flip = $("#vFlip"); if (flip) flip.hidden = !(V.camPub && (V.camCount > 1 || VyMedia.touch()));
     const gb = $("#vGridBtn"); if (gb) gb.hidden = !fk;
     const putVideo = (tile, track, mirror) => { if (!tile || !track) return; const el = track.attach(); el.muted = true; el.playsInline = true; el.autoplay = true; if (mirror) el.style.transform = "scaleX(-1)"; tile.insertBefore(el, tile.firstChild); tile.classList.add("has-video"); };
-    const me = V.trtc ? V.trtc.identity : V.room && V.room.localParticipant.identity;
+    const me = V.trtc ? V.trtc.identity : V.room && myId();
     if (V.camPub && V.camPub.track) putVideo(grid.querySelector('.vtile[data-id="' + CSS.escape(me) + '"]'), V.camPub.track, V.facing !== "environment");   // v6.8: traseira não espelha
     for (const [id, t] of V.cams) putVideo(grid.querySelector('.vtile[data-id="' + CSS.escape(id) + '"]'), t);
     if (V.screenPub && V.screenPub.track) putVideo(grid.querySelector('.vtile[data-screen="me"]'), V.screenPub.track);
