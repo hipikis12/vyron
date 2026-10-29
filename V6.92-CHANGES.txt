@@ -1,0 +1,24 @@
+VYRON 6.92 — Câmera: corrige "Não foi possível ligar a câmera: Could not start video source"
+
+O que era
+• "Could not start video source" é o erro do Chromium (e do WebView do Android) quando o celular não consegue ABRIR a
+  câmera — não é falta de permissão. Causas: a câmera ainda presa por uma abertura anterior (o Android só deixa uma
+  aberta, e alguns celulares demoram para soltar, ex.: trocar frente/traseira ou ligar logo depois de desligar), outro
+  app usando a câmera, ou celulares com várias câmeras traseiras que se confundem com o pedido "traseira".
+• O VYRON abria a câmera de 5 jeitos diferentes (sala LiveKit, sala Tencent, trocar câmera nas duas, chamada de DM),
+  sem nenhuma nova tentativa; na troca de câmera da sala (LiveKit) a câmera antiga podia não ser solta antes.
+
+A correção (web — vale para o celular e o PC)
+• Uma função só para abrir a câmera (VyMedia.openCamera), usada nos 5 lugares:
+  - fecha qualquer câmera do VYRON que tenha ficado aberta antes de abrir;
+  - se der "câmera presa", espera um pouco e tenta de novo: do jeito pedido (720p/30) → só frente/traseira → a câmera
+    certa pela lista (pelo nome: traseira/frontal) → qualquer câmera;
+  - sem permissão: não insiste (como antes);
+  - se não abrir mesmo assim: "A câmera não abriu. Ela pode estar sendo usada por outro app (câmera, videochamada,
+    Instagram…): feche o outro app e tente de novo."
+• Trocar a câmera na sala (LiveKit): solta a atual ANTES de abrir a outra (antes usava restartTrack). Se a nova não abrir,
+  a câmera é desligada em vez de ficar uma imagem parada para todos.
+
+Teste novo no GitHub: tools/page-tests/test_camera.py (Chromium com câmera falsa) simula o erro do celular 2x (abre na 3ª
+tentativa), sempre falhando (mensagem em português), câmera esquecida aberta e sem permissão (não insiste).
+Publicar: só o servidor/web (scripts ?v=6920). Não precisa de APK novo.

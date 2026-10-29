@@ -469,17 +469,17 @@
     if (V.camPub) { const t = V.camPub.track; V.camPub = null; try { await V.room.localParticipant.unpublishTrack(t, true); } catch (e) {} }
     else {
       if (!(await videoOk("camera"))) return;
+      let mst = null;
       try {
-        const track = await LK.createLocalVideoTrack({ resolution: LK.VideoPresets.h720.resolution, facingMode: V.facing });   // v6.8
-        V.facing = VyMedia.facingOf(track.mediaStreamTrack) || V.facing;
+        mst = await VyMedia.openCamera({ facingMode: V.facing });   // v6.92: com tentativas (antes: "Could not start video source" no celular)
+        V.facing = VyMedia.facingOf(mst) || V.facing;
         V.camCount = (await VyMedia.cameras()).length;
-        V.camPub = await V.room.localParticipant.publishTrack(track, { source: LK.Track.Source.Camera, name: "camera", simulcast: true });
-      } catch (e) { V.camPub = null; if (e && e.name !== "NotAllowedError") A().toast("Não foi possível ligar a câmera: " + e.message); }
+        V.camPub = await V.room.localParticipant.publishTrack(mst, { source: LK.Track.Source.Camera, name: "camera", simulcast: true });
+      } catch (e) { VyMedia.releaseCamera(mst); V.camPub = null; if (e && e.name !== "NotAllowedError") A().toast(e.message || "A câmera não abriu."); }
     }
     await pushState(); render();
   }
-  /** v6.16: câmera no Tencent — a captura é nossa (720p, frente/traseira), o Tencent envia. */
-  function camConstraints(extra) { return { video: Object.assign({ width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, extra) }; }
+  /** v6.16: câmera no Tencent — a captura é nossa (720p, frente/traseira; v6.92: VyMedia.openCamera), o Tencent envia. */
   async function toggleTrtcCamera() {
     const T = V.trtc;
     if (V.camPub) { V.camPub = null; await T.stopCamera(); }
@@ -487,13 +487,13 @@
       if (!trtcMediaOk("camera")) return;
       let mst = null;
       try {
-        mst = (await navigator.mediaDevices.getUserMedia(camConstraints({ facingMode: V.facing }))).getVideoTracks()[0];
+        mst = await VyMedia.openCamera({ facingMode: V.facing });   // v6.92
         V.facing = VyMedia.facingOf(mst) || V.facing;
         V.camCount = (await VyMedia.cameras()).length;
         const track = await T.startCamera(mst);
         if (V.trtc !== T) { mst.stop(); return; }
         V.camPub = { track };
-      } catch (e) { try { if (mst) mst.stop(); } catch (x) {} V.camPub = null; if (e && e.name !== "NotAllowedError") A().toast("Não foi possível ligar a câmera: " + (e.message || e)); }
+      } catch (e) { VyMedia.releaseCamera(mst); V.camPub = null; if (e && e.name !== "NotAllowedError") A().toast(e.message || "A câmera não abriu."); }
     }
     await pushState(); render();
   }
@@ -507,7 +507,7 @@
         if (VyMedia.touch() || cams.length < 2) extra = { facingMode: V.facing === "environment" ? "user" : "environment" };
         else { const cur = old.getSettings().deviceId; const i = cams.findIndex(c => c.deviceId === cur); extra = { deviceId: { exact: cams[(i + 1) % cams.length].deviceId } }; }
         old.stop();   // no celular, duas câmeras ao mesmo tempo costumam falhar
-        const mst = (await navigator.mediaDevices.getUserMedia(camConstraints(extra))).getVideoTracks()[0];
+        const mst = await VyMedia.openCamera(extra.deviceId ? { deviceId: extra.deviceId.exact } : { facingMode: extra.facingMode });   // v6.92
         V.camPub = { track: await V.trtc.replaceCamera(mst) };
         V.facing = VyMedia.facingOf(mst) || (extra.facingMode || "user");
         A().toast(V.facing === "environment" ? "Câmera traseira" : "Câmera da frente", true);
@@ -520,18 +520,30 @@
     const res = V.LK.VideoPresets.h720.resolution;
     try {
       const cams = await VyMedia.cameras();
+      // v6.92: solta a câmera atual ANTES de abrir a outra (o Android só abre uma) e abre com tentativas
+      const old = t.mediaStreamTrack;
       if (VyMedia.touch() || cams.length < 2) {
         const next = V.facing === "environment" ? "user" : "environment";
-        await t.restartTrack({ facingMode: next, resolution: res });
+        try { old.stop(); } catch (e) {}
+        await t.replaceTrack(await VyMedia.openCamera({ facingMode: next, width: res.width, height: res.height }));
         V.facing = VyMedia.facingOf(t.mediaStreamTrack) || next;
       } else {
-        const cur = t.mediaStreamTrack.getSettings().deviceId;
+        const cur = old.getSettings().deviceId;
         const i = cams.findIndex(c => c.deviceId === cur);
-        await t.restartTrack({ deviceId: cams[(i + 1) % cams.length].deviceId, resolution: res });
+        try { old.stop(); } catch (e) {}
+        await t.replaceTrack(await VyMedia.openCamera({ deviceId: cams[(i + 1) % cams.length].deviceId, width: res.width, height: res.height }));
         V.facing = VyMedia.facingOf(t.mediaStreamTrack) || "user";
       }
       A().toast(V.facing === "environment" ? "Câmera traseira" : "Câmera da frente", true);
-    } catch (e) { A().toast("Não foi possível trocar a câmera: " + (e.message || e)); }
+    } catch (e) {
+      A().toast(e.message || "Não foi possível trocar a câmera.");
+      // v6.92: a câmera antiga já foi solta e a nova não abriu → desliga a câmera (em vez de ficar uma imagem parada)
+      if (V.camPub && V.camPub.track && V.camPub.track.mediaStreamTrack.readyState === "ended") {
+        const tr = V.camPub.track; V.camPub = null;
+        try { await V.room.localParticipant.unpublishTrack(tr, true); } catch (x) {}
+        await pushState();
+      }
+    }
     render();
   }
   async function toggleScreen() {

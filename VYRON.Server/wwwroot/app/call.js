@@ -224,9 +224,9 @@
   async function setCamera(on, quiet) {
     if (on) {
       try {
-        const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: C.facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
-        C.cam = st.getVideoTracks()[0]; C.facing = M().facingOf(C.cam) || C.facing;
-      } catch (e) { C.cam = null; if (!quiet || e.name !== "NotAllowedError") A().toast("Não foi possível ligar a câmera: " + (e.message || e.name)); }
+        C.cam = await M().openCamera({ facingMode: C.facing });   // v6.92: com tentativas
+        C.facing = M().facingOf(C.cam) || C.facing;
+      } catch (e) { C.cam = null; if (!quiet || e.name !== "NotAllowedError") A().toast(e.name === "NotAllowedError" ? "Sem permissão para usar a câmera." : (e.message || "A câmera não abriu.")); }
     } else { if (C.cam) C.cam.stop(); C.cam = null; }
     if (C.tC) { try { await C.tC.sender.replaceTrack(C.cam); } catch (e) {} }
     sendState(); paint();
@@ -240,11 +240,11 @@
     else { const cur = C.cam.getSettings().deviceId; const i = cams.findIndex(c => c.deviceId === cur); constraints = { deviceId: { exact: cams[(i + 1) % cams.length].deviceId } }; }
     try {
       C.cam.stop();   // no celular, duas câmeras abertas juntas costuma falhar: solta a atual antes
-      const st = await navigator.mediaDevices.getUserMedia({ video: Object.assign({ width: { ideal: 1280 }, height: { ideal: 720 } }, constraints) });
-      C.cam = st.getVideoTracks()[0]; C.facing = M().facingOf(C.cam) || C.facing;
+      C.cam = await M().openCamera(constraints.deviceId ? { deviceId: constraints.deviceId.exact } : { facingMode: C.facing });   // v6.92
+      C.facing = M().facingOf(C.cam) || C.facing;
       if (C.tC) await C.tC.sender.replaceTrack(C.cam);
       A().toast(C.facing === "environment" ? "Câmera traseira" : "Câmera da frente", true);
-    } catch (e) { A().toast("Não foi possível trocar a câmera: " + (e.message || e.name)); C.cam = null; if (C.tC) C.tC.sender.replaceTrack(null).catch(() => {}); sendState(); }
+    } catch (e) { A().toast(e.message || "Não foi possível trocar a câmera."); C.cam = null; if (C.tC) C.tC.sender.replaceTrack(null).catch(() => {}); sendState(); }
     paint();
   }
 

@@ -40,6 +40,64 @@
   M.cameras = async () => {
     try { return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput"); } catch (e) { return []; }
   };
+  /**
+   * v6.92: abre a câmera com tentativas (no celular o erro "Could not start video source" era comum).
+   *  • o Android só deixa UMA câmera aberta: antes de abrir, fecha qualquer câmera nossa que ficou aberta;
+   *  • alguns celulares demoram para soltar a câmera (trocar frente/traseira, ligar logo depois de desligar):
+   *    espera um pouco e tenta de novo;
+   *  • tenta do jeito pedido (720p, 30 fps) → só frente/traseira → a câmera certa pela lista → qualquer câmera.
+   * want: { facingMode: "user" | "environment", deviceId, width, height, fps }. Devolve a MediaStreamTrack.
+   * Erro final com mensagem em português (câmera em uso por outro app, sem câmera, sem permissão).
+   */
+  const camOpen = new Set();
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  function camError(e) {
+    const n = e && e.name;
+    if (n === "NotAllowedError" || n === "SecurityError") return e;   // sem permissão: quem chamou já trata em silêncio
+    const msg = n === "NotReadableError" || n === "AbortError" || n === "TrackStartError"
+      ? "A câmera não abriu. Ela pode estar sendo usada por outro app (câmera, videochamada, Instagram…): feche o outro app e tente de novo."
+      : n === "NotFoundError" || n === "DevicesNotFoundError" || n === "OverconstrainedError" ? "Nenhuma câmera encontrada neste aparelho."
+      : (e && e.message) || "A câmera não abriu.";
+    const out = new Error(msg); out.name = n || "Error"; out.cause = e; return out;
+  }
+  M.openCamera = async want => {
+    want = want || {};
+    for (const t of camOpen) { try { if (t.readyState === "live") t.stop(); } catch (e) {} }   // câmera esquecida aberta
+    camOpen.clear();
+    const size = { width: { ideal: want.width || 1280 }, height: { ideal: want.height || 720 }, frameRate: { ideal: want.fps || 30 } };
+    const face = want.facingMode ? { facingMode: { ideal: want.facingMode } } : {};
+    const tries = want.deviceId
+      ? [Object.assign({ deviceId: { exact: want.deviceId } }, size), { deviceId: { exact: want.deviceId } }]
+      : [Object.assign({}, size, face), Object.assign({}, face)];
+    tries.push("pick", true);   // a câmera certa pela lista; qualquer câmera
+    let last = null;
+    for (let i = 0; i < tries.length; i++) {
+      let v = tries[i];
+      if (v === "pick") {   // celulares com várias câmeras traseiras confundem o facingMode: escolhe pelo nome
+        const cams = await M.cameras();
+        const back = /back|rear|traseira|environment/i, front = /front|frontal|user|selfie/i;
+        const c = want.facingMode ? cams.find(x => (want.facingMode === "environment" ? back : front).test(x.label || "")) : null;
+        if (!c || !c.deviceId) continue;
+        v = { deviceId: { exact: c.deviceId } };
+      }
+      try {
+        const st = await navigator.mediaDevices.getUserMedia({ video: v });
+        const t = st.getVideoTracks()[0];
+        st.getAudioTracks().forEach(a => a.stop());
+        camOpen.add(t);
+        t.addEventListener("ended", () => camOpen.delete(t));
+        return t;
+      } catch (e) {
+        last = e;
+        if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) break;   // sem permissão: não insiste
+        if (e && (e.name === "NotReadableError" || e.name === "AbortError" || e.name === "TrackStartError")) await sleep(i === 0 ? 400 : 250);   // câmera ainda presa
+      }
+    }
+    throw camError(last);
+  };
+  /** v6.92: não é mais nossa (fechada por quem usava) */
+  M.releaseCamera = t => { try { if (t) { camOpen.delete(t); t.stop(); } } catch (e) {} };
+
   /** Frente ("user") ou traseira ("environment") — o que o navegador disser da trilha. */
   M.facingOf = track => { try { return (track && track.getSettings && track.getSettings().facingMode) || ""; } catch (e) { return ""; } };
 

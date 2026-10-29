@@ -1,6 +1,10 @@
+# VYRON v6.92 — Câmera que abre no celular
+Corrige "Não foi possível ligar a câmera: Could not start video source": a câmera abre com tentativas, solta a anterior
+antes e explica quando outro app está usando. Detalhes: `V6.92-CHANGES.txt`.
+
 # VYRON v6.91 — Correção: web nova com APK antigo
 Com um APK mais antigo que a web do servidor, o app dava erro ("Native.haptic is not a function"). Agora cada recurso
-nativo só aparece se o APK instalado tiver. Detalhes: `V6.91-CHANGES.txt`.
+nativo só aparece se o APK instalado tiver. Detalhes: `historico/V6.91-CHANGES.txt`.
 
 # VYRON v6.90 — Segurança do app Android
 Bloqueio com digital ou senha do celular, login/senha/pagamento sem print, conversas escondidas nos apps recentes e um
