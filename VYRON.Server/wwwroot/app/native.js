@@ -22,7 +22,30 @@
     if (!isApp) return null;
     try { return cap.registerPlugin ? cap.registerPlugin(name) : (cap.Plugins && cap.Plugins[name]) || null; } catch (e) { return (cap.Plugins && cap.Plugins[name]) || null; }
   }
-  const Native = plugin("VyronNative"), App = plugin("App"), Push = plugin("PushNotifications");
+  /**
+   * v6.91: a web publicada no servidor é sempre mais nova que o APK de alguém. Comando nativo que o APK instalado não
+   * tem (ex.: vibração da v6.88 num APK da v6.84) não pode quebrar a página: vira uma promessa recusada ("atualize o
+   * app") e o recurso some da tela (VyNative.has). Antes: "Native.haptic is not a function".
+   */
+  function safe(raw, name) {
+    if (!raw) return null;
+    return new Proxy({}, {
+      get(_, m) {
+        if (m === "has") return k => typeof raw[k] === "function";
+        if (m === "then") return undefined;   // não é uma promessa
+        const f = raw[m];
+        if (typeof f === "function") return (...a) => {
+          try { const r = f.apply(raw, a); return r && typeof r.then === "function" ? r : Promise.resolve(r); }
+          catch (e) { return Promise.reject(e); }
+        };
+        return () => { const e = new Error("Atualize o app do VYRON para usar isto."); e.code = "OLD_APP"; e.missing = name + "." + String(m); return Promise.reject(e); };
+      }
+    });
+  }
+  const Native = safe(plugin("VyronNative"), "VyronNative"), App = safe(plugin("App"), "App"), Push = safe(plugin("PushNotifications"), "PushNotifications");
+  /** o APK instalado tem este comando? (ex.: has("haptic")) */
+  const has = name => !!(Native && Native.has(name));
+  const appVersion = (navigator.userAgent.match(/VYRON-Android\/([\d.]+)/) || [])[1] || "";
 
   const CHUNK = 768 * 1024;   // múltiplo de 3: cada pedaço vira base64 sem "=" no meio
   function b64(buf) {
@@ -117,7 +140,7 @@
     try {
       Native.addListener("appState", d => { foreground = !!(d && d.foreground); });
       Native.addListener("notifAction", d => { const x = d || {}; if (actionCb) actionCb(x); else pendingActions.push(x); });   // tocar abre igual ao aviso do Firebase
-      Native.isForeground().then(r => { foreground = !!(r && r.foreground); }).catch(() => {});
+      if (has("isForeground")) Native.isForeground().then(r => { foreground = !!(r && r.foreground); }).catch(() => {});
     } catch (e) {}
   }
   /** Aviso do Android (canal "mensagens" ou "salas"); data = o que abrir ao tocar ({ kind, serverId, channelId, conversationId, messageId }). */
@@ -140,7 +163,7 @@
   const sessions = new Map();   // "voice" | "call" → texto do aviso fixo
   let sessionOn = false, sessionHandlers = {};
   function session(who, on, label) {
-    if (!Native) return;
+    if (!has("sessionStart")) return;   // v6.91: APK antes da v6.83
     if (on) sessions.set(who, label || (who === "call" ? "Em chamada" : "Na sala de voz")); else sessions.delete(who);
     if (sessions.size) {
       const title = sessions.get("call") || sessions.get("voice");
@@ -166,7 +189,7 @@
 
   // ── v6.84: tela do celular ──
   const Screen = isApp && Native && typeof window.VyronScreen === "object" ? window.VyronScreen : null;
-  const canShareScreen = !!Screen && !!(navigator.mediaDevices) && typeof HTMLCanvasElement !== "undefined" && !!HTMLCanvasElement.prototype.captureStream;
+  const canShareScreen = !!Screen && has("screenStart") && !!(navigator.mediaDevices) && typeof HTMLCanvasElement !== "undefined" && !!HTMLCanvasElement.prototype.captureStream;
   let screenLive = null;
   const pick = (v, d) => { if (typeof v === "number") return v; if (v && typeof v === "object") return v.max || v.ideal || v.exact || d; return d; };
   function screenError(msg, name) { let e; try { e = new DOMException(msg, name); } catch (x) { e = new Error(msg); e.name = name; } return e; }
@@ -261,7 +284,7 @@
   function setHaptics(on) { try { localStorage.setItem(HKEY, on ? "1" : "0"); } catch (e) {} }
   /** kind: "tap" (botão), "confirm" (entrou/atendeu), "reject" (desligou), "long" (menu de toque longo) */
   function haptic(kind) {
-    if (!Native || !hapticsOn()) return;
+    if (!has("haptic") || !hapticsOn()) return;   // v6.91: APK sem vibração (antes da v6.88): nada
     const now = Date.now(); if (now - lastHaptic < 60) return; lastHaptic = now;   // dois toques juntos = uma vibração só
     Native.haptic({ kind: kind || "tap" }).catch(() => {});
   }
@@ -270,7 +293,7 @@
   const secureReasons = new Set();
   /** tela sensível ligada/desligada (login, senha, pagamento): sem prints nem miniatura nos recentes enquanto houver alguma */
   function secure(on, reason) {
-    if (!Native) return;
+    if (!has("setSecure")) return;   // v6.91: APK antes da v6.90
     const before = secureReasons.size > 0;
     if (on) secureReasons.add(reason || "x"); else secureReasons.delete(reason || "x");
     const now = secureReasons.size > 0;
@@ -279,7 +302,8 @@
   const lockStatus = () => Native ? Native.lockStatus() : Promise.resolve({ available: false });
   const lockSet = o => Native ? Native.lockSet(o) : Promise.reject(new Error("Só no app."));
 
-  window.VyNative = Object.freeze({ isApp, platform: isApp ? "android" : "web", canSave: !!Native, saveBlob, canShareScreen, secure, lockStatus, lockSet,
+  window.VyNative = Object.freeze({ isApp, platform: isApp ? "android" : "web", canSave: has("saveStart"), saveBlob, canShareScreen, secure, lockStatus, lockSet,
+    has, appVersion, canHaptic: has("haptic"), canLock: has("lockStatus"), canAlert: has("showAlert"),
     haptic, hapticsOn, setHaptics,
     pushAvailable, pushRegister, pushUnregister, onPushAction, clearNotifications, screenStats, alert,
     get foreground() { return foreground; },

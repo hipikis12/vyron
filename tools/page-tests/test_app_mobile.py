@@ -1,4 +1,4 @@
-# v6.89 — a versão web DE VERDADE (app/index.html + todos os scripts) num Chromium com tela de celular, contra uma API
+# v6.89 (v6.91: + app Android com APK antigo e novo) — a versão web DE VERDADE (app/index.html + todos os scripts) num Chromium com tela de celular, contra uma API
 # falsa com dados de exemplo. Confere a barra de navegação de baixo, os servidores dentro da gaveta, a tela de
 # Notificações e a lista de mensagens mais leve (content-visibility e o limite de 500 na tela).
 # Uso: python3 test_app_mobile.py <pasta wwwroot>   (CHROMIUM_PATH opcional) — prints em <pasta>/../prints-*.png
@@ -129,6 +129,40 @@ with sync_playwright() as p:
     check(not pp.evaluate("getComputedStyle(document.getElementById('tabbar')).display !== 'none'"), "PC: sem barra de baixo")
     check(pp.evaluate("document.getElementById('rail').getBoundingClientRect().width") >= 70, "PC: servidores à esquerda como sempre")
     pp.screenshot(path=os.path.join(OUT, "5-pc.png"))
+
+    # v6.91: app Android com APK ANTIGO (só os comandos da v6.84) e com o APK novo — a web publicada nunca pode quebrar
+    # por faltar um comando nativo (antes: "Native.haptic is not a function")
+    OLD = ["addListener", "saveStart", "saveChunk", "saveFinish", "saveAbort", "pushAvailable", "sessionStart", "sessionStop",
+           "callDismiss", "showOnLockScreen", "screenAvailable", "screenStart", "screenStop"]
+    def fake(methods):
+        return """
+window.__calls = [];
+const ALLOWED = %s;
+const mk = name => { const o = {}; for (const m of ALLOWED) o[m] = m === 'addListener' ? (() => Promise.resolve({ remove(){} })) :
+  (async a => { __calls.push(name + '.' + m); if (m === 'lockStatus') return { available: true, enabled: false, timeout: 60 };
+    if (m === 'isForeground') return { foreground: true }; if (/Available$/.test(m)) return { available: false }; return {}; }); return o; };
+window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
+  registerPlugin: n => n === 'VyronNative' ? mk(n) : { addListener: () => Promise.resolve({ remove(){} }) } };
+""" % json.dumps(methods)
+    for label, methods in [("APK antigo (6.84)", OLD), ("APK novo", OLD + ["haptic", "isForeground", "showAlert", "lockStatus", "lockSet", "setSecure", "screenConfig"])]:
+        c = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, user_agent="Mozilla/5.0 (Linux; Android 14) VYRON-Android/6.84")
+        c.add_init_script("localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
+        c.add_init_script(fake(methods))
+        q = c.new_page(); errs = []; q.on("pageerror", lambda e, errs=errs: errs.append(str(e)))
+        q.goto(BASE + "/app/#/s/5/11"); q.wait_for_selector("#msgs .msg", timeout=15000); q.wait_for_timeout(400)
+        q.fill("#input", "teste da vibração"); q.press("#input", "Enter"); q.wait_for_timeout(300)   # enviar = vibração
+        q.evaluate("document.getElementById('app').classList.add('show-side')"); q.wait_for_timeout(200)
+        q.click("[data-act=settings].tb"); q.wait_for_selector('nav button[data-sec="notify"]', timeout=5000)
+        q.click('nav button[data-sec="notify"]'); q.wait_for_timeout(600)
+        sec = q.is_visible('nav button[data-sec="security"]') or q.evaluate("!!document.querySelector('nav button[data-sec=\"security\"]')")
+        hp = q.evaluate("!!document.getElementById('hpOn')")
+        calls = q.evaluate("__calls")
+        old = label.startswith("APK antigo")
+        check(not errs, f"{label}: sem erros de JavaScript " + " | ".join(errs[:2]))
+        check(sec == (not old), f"{label}: 🔒 Segurança {'escondida' if old else 'aparece'}")
+        check(hp == (not old), f"{label}: opção de vibração {'escondida' if old else 'aparece'}")
+        check(("VyronNative.haptic" in calls) == (not old), f"{label}: vibração {'não chamada' if old else 'chamada ao enviar'}")
+        c.close()
     b.close()
 
 srv.shutdown()

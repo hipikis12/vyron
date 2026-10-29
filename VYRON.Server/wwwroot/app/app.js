@@ -1893,7 +1893,7 @@
   // ── configurações ──────────────────────────────────────────
   function openSettings(sec) {
     const back = modal("Configurações", '<div class="settings"><nav><button data-sec="account">Minha conta</button><button data-sec="profile">Perfil</button><button data-sec="messages">Mensagens</button><button data-sec="notify">Notificações</button>' +
-      '<button data-sec="look">💎 Visual</button>' + (window.VyNative && VyNative.isApp ? '<button data-sec="security">🔒 Segurança</button>' : "") + '<button data-sec="help">Ajuda e termos</button>' +
+      '<button data-sec="look">💎 Visual</button>' + (window.VyNative && VyNative.canLock ? '<button data-sec="security">🔒 Segurança</button>' : "") + '<button data-sec="help">Ajuda e termos</button>' +
       '<hr style="border:0;border-top:1px solid var(--sep)"><button data-sec="logout" style="color:var(--red)">Sair</button></nav><button class="set-back" type="button">‹ Configurações</button><section id="setSec"></section></div>', [], { wide: true, cls: "settings-modal" });
     const show = s => {
       if (s !== "look") revertThemePreview();   // v6.1: saiu do editor sem salvar → volta ao visual salvo
@@ -1999,7 +1999,8 @@
         const inApp = !!(window.VyNative && VyNative.isApp);   // v6.81: app Android
         const standalone = inApp || window.matchMedia && matchMedia("(display-mode: standalone)").matches || navigator.standalone;
         const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-        const inst = inApp ? '<p style="color:var(--green);margin:0">✔ Você está usando o app do VYRON para Android.</p>'
+        const inst = inApp ? '<p style="color:var(--green);margin:0">✔ Você está usando o app do VYRON para Android' + (VyNative.appVersion ? " (versão " + esc(VyNative.appVersion) + ")" : "") + ".</p>" +
+            (VyNative.canLock ? "" : '<p class="muted small" style="margin:6px 0 0">Existe uma versão mais nova do app com bloqueio por digital e vibração. Instale o APK novo para ter tudo.</p>')   // v6.91
           : standalone ? '<p style="color:var(--green);margin:0">✔ Você está usando o VYRON instalado.</p>'
           : installPrompt ? '<button class="btn primary" id="pwaInstall">📲 Instalar o VYRON neste aparelho</button>'
           : ios ? '<p class="muted" style="margin:0">No iPhone/iPad: abra no <b>Safari</b>, toque em <b>Compartilhar</b> (□↑) e em <b>Adicionar à Tela de Início</b>.</p>'
@@ -2028,7 +2029,7 @@
         if (window.VyNative && VyNative.isApp) {   // v6.82: app Android — avisos pelo sistema do Android (Firebase)
           const sounds = '<div class="card"><label class="check"><input type="checkbox" id="sndOn"' + (window.VySound && VySound.enabled ? " checked" : "") + "> Sons com o app aberto (notificação, entrar/sair da sala, aviso de sala)</label></div>";
           // v6.88: vibração leve ao tocar (a do próprio Android — se a "vibração ao tocar" do celular estiver desligada, não vibra)
-          const haptics = '<div class="card"><label class="check"><input type="checkbox" id="hpOn"' + (VyNative.hapticsOn() ? " checked" : "") + "> Vibração leve ao tocar (entrar na sala, mutar, enviar, desligar)</label></div>";
+          const haptics = !VyNative.canHaptic ? "" : '<div class="card"><label class="check"><input type="checkbox" id="hpOn"' + (VyNative.hapticsOn() ? " checked" : "") + "> Vibração leve ao tocar (entrar na sala, mutar, enviar, desligar)</label></div>";   // v6.91: só com o APK que vibra
           box.innerHTML = '<h3>Notificações</h3><div class="card">' + skelBlock(2) + "</div>" + sounds + haptics;
           const so = $("#sndOn", back); if (so) so.onchange = () => { if (window.VySound) { VySound.enabled = so.checked; if (so.checked) VySound.play("notify"); } };
           const hp = $("#hpOn", back); if (hp) hp.onchange = () => { VyNative.setHaptics(hp.checked); if (hp.checked) VyNative.haptic("confirm"); };

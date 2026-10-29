@@ -1,6 +1,10 @@
+# VYRON v6.91 — Correção: web nova com APK antigo
+Com um APK mais antigo que a web do servidor, o app dava erro ("Native.haptic is not a function"). Agora cada recurso
+nativo só aparece se o APK instalado tiver. Detalhes: `V6.91-CHANGES.txt`.
+
 # VYRON v6.90 — Segurança do app Android
 Bloqueio com digital ou senha do celular, login/senha/pagamento sem print, conversas escondidas nos apps recentes e um
-script para criar a chave de assinatura da Play Store. Detalhes: `V6.90-CHANGES.txt`.
+script para criar a chave de assinatura da Play Store. Detalhes: `historico/V6.90-CHANGES.txt`.
 
 # VYRON v6.89 — Barra de navegação embaixo no celular
 Servidores, Mensagens, Notificações e Você embaixo; servidores dentro da gaveta; tela Notificações com menções, DMs,
