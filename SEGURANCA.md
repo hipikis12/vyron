@@ -148,3 +148,28 @@ Guarde uma cópia fora do servidor (outro provedor, Google Drive, etc.).
 - [ ] App publicado em **Release** (`publish-release.ps1` já faz isso)
 - [ ] Verificação em duas etapas ligada no painel (/admin › 🔐 Segurança)
 - [ ] `Legal__Controller`, `Legal__ContactEmail` e `Legal__DpoName` preenchidos em /etc/vyron.env
+
+## v6.98 — Checklist dos 20 itens de segurança antes de lançar
+
+| # | Item | Como está no VYRON |
+|---|------|--------------------|
+| 1 | Esconder chaves de API | Nenhuma chave na página nem no APK: TRTC, LiveKit, FCM, Mercado Pago, JWT só no servidor (`/etc/vyron.env`, `Data/`). O app recebe só passes curtos assinados pelo servidor. O GitHub barra segredo no código (job `seguranca`). |
+| 2 | Limpar segredos do git | Histórico inteiro (todos os branches) conferido na v6.98: nenhuma chave privada, token, keystore, `.env` ou `google-services.json` versionado. Keystore e Firebase só nos Secrets do GitHub. |
+| 3 | Chave pública do banco | Não se aplica: o banco (SQLite/PostgreSQL) não fica exposto — só o servidor fala com ele; a página e os apps só usam a API. |
+| 4 | RLS (segurança por linha) | Feito na API: cada rota confere se você é membro do servidor, tem acesso ao canal privado ou participa da conversa (`ServerPermissionService`, `CanAccessChannel`, `Conversation`). |
+| 5 | Criptografia de dados | HTTPS (TLS) sempre; senhas com bcrypt; segredo do 2FA do admin cifrado (`SecretBox`); cookie de sessão sem o token no navegador; `Data/` com acesso só do serviço (`chmod 700`), `vyron.env` `600`; backup do app desligado no Android. |
+| 6 | Autenticação no servidor | JWT/cookie validados no servidor; sessões revogáveis (sair de todos os aparelhos); nada de "logado" decidido pela página. |
+| 7 | Restringir acessos | Toda rota exige login, menos uma lista conferida. **Novo:** o GitHub gera a lista real das rotas sem login e compara com `tools/security/anonymous-routes.txt` — rota aberta sem querer derruba o build. Painel admin com desbloqueio por senha + código. |
+| 8 | Bloquear mass assignment | A API só recebe DTOs (`record`) com os campos permitidos; **novo:** o GitHub barra entidade do banco como entrada de rota. |
+| 9 | Proteger cookies | `__Host-vyron`: `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`; anti-CSRF (cabeçalho próprio + mesma origem). |
+| 10 | Hash nas senhas | bcrypt com fator configurável; senhas antigas ganham o fator novo no login; mesma demora quando a conta não existe. |
+| 11 | Rate limit | Geral 600/min por pessoa/IP + limites próprios: login/cadastro, contas por IP por dia, mensagens, envios, relatórios, desafio anti-robô. Conta bloqueada 15 min após 5 senhas erradas. |
+| 12 | Proteção contra robôs | **Novo:** cadastro com desafio de trabalho (SHA-256, `Security:RegisterPowBits`, padrão 16 ≈ 1 s no celular, vale 5 min e uma vez) + campo-isca invisível. Soma-se ao limite de contas por IP. Sem serviço de fora, sem rastrear ninguém. |
+| 13 | Queries parametrizadas | Entity Framework (sempre parametrizado); SQL na mão só nas migrações com texto fixo. **Novo:** o GitHub barra SQL montado com interpolação. |
+| 14 | Validação das entradas | Tamanho máximo de mensagem, nomes, bio, e-mail, senha; filtro de caracteres de controle/direção em todo texto (`InputSanitizer`); tipos de arquivo pela assinatura (não pelo nome). |
+| 15 | Vazamento de conteúdo | Erros sem pilha para o usuário; relatórios sem conteúdo de mensagem; CSP avisa o painel do que barrar (v6.95); `X-Content-Type-Options: nosniff`; arquivos baixados como anexo. |
+| 16 | Restringir uploads | Limite de tamanho por plano, extensões perigosas bloqueadas, imagens conferidas pelos primeiros bytes, nome aleatório no disco, tipo seguro na resposta. |
+| 17 | Respostas da API | Só o necessário: e-mail, nascimento e hash nunca saem nas listas/perfis; busca de pessoas não revela quem não tem nada em comum com você. |
+| 18 | Cabeçalhos de segurança | CSP, HSTS, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, COOP/CORP, `Permissions-Policy`. |
+| 19 | Forçar HTTPS | Caddy com certificado e redireciona http→https; HSTS; app Android só https (`cleartext=false`, network security config). |
+| 20 | Scan de dependências | **Novo:** job `seguranca` (NuGet `--vulnerable` e `npm audit`: grave/crítica derruba o build) e Dependabot semanal (NuGet, npm, Actions). |

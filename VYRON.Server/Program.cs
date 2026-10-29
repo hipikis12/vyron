@@ -171,6 +171,8 @@ b.Services.AddRateLimiter(o =>
         RateLimitPartition.GetFixedWindowLimiter(UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
     // login/cadastro: 10 por minuto por IP
     o.AddPolicy("auth", c => RateLimitPartition.GetFixedWindowLimiter(ClientIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+    // v6.98: desafio anti-robô do cadastro: 30 por minuto por IP (pegar um desafio não cria nada)
+    o.AddPolicy("challenge", c => RateLimitPartition.GetFixedWindowLimiter("pow:" + ClientIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
     // v6.2: contas novas por IP por dia (anti robôs criando contas em massa) — Security:RegistrationsPerIpPerDay
     var regPerDay = Math.Clamp(b.Configuration.GetValue<int?>("Security:RegistrationsPerIpPerDay") ?? 5, 1, 1000);
     o.AddPolicy("register", c => RateLimitPartition.GetFixedWindowLimiter("reg:" + ClientIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = regPerDay, Window = TimeSpan.FromDays(1) }));
@@ -405,6 +407,21 @@ using (var s = app.Services.CreateScope())
         File.WriteAllText(seeded, DateTime.UtcNow.ToString("O"));
     }
 }
+// v6.98: lista das rotas e quem pode chamar (Diagnostics__DumpRoutes=true → Data/routes.txt). O GitHub compara as
+// rotas SEM login com tools/security/anonymous-routes.txt: rota nova aberta sem querer não passa despercebida.
+if (app.Configuration.GetValue<bool>("Diagnostics:DumpRoutes"))
+    app.Lifetime.ApplicationStarted.Register(() =>
+    {
+        var ds = app.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>();
+        var lines = ds.Endpoints.OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>().Select(e =>
+        {
+            bool anon = e.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAllowAnonymous>() != null;
+            bool auth = e.Metadata.GetOrderedMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>().Any();
+            var methods = e.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()?.HttpMethods ?? new[] { "*" };
+            return (auth && !anon ? "auth " : "anon ") + string.Join(",", methods.OrderBy(m => m)) + " /" + (e.RoutePattern.RawText ?? "").TrimStart('/');
+        }).Distinct().OrderBy(x => x, StringComparer.Ordinal);
+        File.WriteAllLines(Path.Combine("Data", "routes.txt"), lines);
+    });
 app.Run();
 
 // v6.2: CSP das páginas (web, painel, termos, ajuda, 404): tempo real só no mesmo endereço; em HTTPS, nada carrega por http

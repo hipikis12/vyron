@@ -702,3 +702,4 @@ table.pays{width:100%;border-collapse:collapse;font-size:13px}table.pays td{padd
 .ch.flash{animation:vyflash 1.6s ease}
 @keyframes vyflash{0%,60%{background:var(--selected)}100%{background:transparent}}
 .hp .status-dot{border-color:var(--bg)}
+.hp-trap{position:absolute!important;left:-10000px!important;width:1px;height:1px;overflow:hidden}   /* v6.98: campo-isca do cadastro */

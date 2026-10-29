@@ -61,10 +61,24 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
         return null;
     }
 
+    /// <summary>v6.98: desafio anti-robô do cadastro (ver PowChallenge). bits = 0: desligado.</summary>
+    [HttpGet("challenge"), EnableRateLimiting("challenge")]
+    public IActionResult Challenge()
+    {
+        var bits = PowChallenge.Bits(cfg);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new { bits, challenge = bits > 0 ? PowChallenge.Issue(bits) : "" });
+    }
+
     [HttpPost("register"), EnableRateLimiting("register")]
     public async Task<IActionResult> Register(AuthRequest r)
     {
         if (!(cfg.GetValue<bool?>("Security:AllowRegistration") ?? true)) return StatusCode(403, "O cadastro de novas contas está fechado neste servidor.");
+        // v6.98: campo-isca (invisível para pessoas) e o desafio anti-robô
+        if (!string.IsNullOrEmpty(r.Website)) { log.LogWarning("Cadastro recusado (campo-isca preenchido) de {Ip}", Ip); return BadRequest("Não foi possível criar a conta agora."); }
+        var bits = PowChallenge.Bits(cfg);
+        if (bits > 0 && !PowChallenge.Verify(r.Pow, bits))
+            return BadRequest("Confirmação anti-robô inválida ou vencida. Tente de novo (se o app não fizer isso sozinho, atualize o app ou recarregue a página).");
         var name = (r.Username ?? "").Trim();
         if (SecurityPolicy.UsernameProblem(name) is string un) return BadRequest(un);
         if (SecurityPolicy.PasswordProblem(r.Password, name) is string pw) return BadRequest(pw);

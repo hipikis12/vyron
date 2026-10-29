@@ -109,7 +109,8 @@
           '<div class="field"><label>Data de nascimento <span class="req">*</span></label><input class="input" name="birth" type="date" autocomplete="bday" required max="' + new Date().toISOString().slice(0, 10) + '" min="1900-01-01"></div>' +
           '<p class="hint">Serve só para conferir a idade mínima (13 anos). Não aparece no seu perfil.</p>' +
           '<div class="field"><label>Senha <span class="req">*</span></label><input class="input" name="password" type="password" autocomplete="new-password" maxlength="72" required></div>' +
-          '<div class="field"><label>Confirmar senha <span class="req">*</span></label><input class="input" name="password2" type="password" autocomplete="new-password" maxlength="72" required></div>'
+          '<div class="field"><label>Confirmar senha <span class="req">*</span></label><input class="input" name="password2" type="password" autocomplete="new-password" maxlength="72" required></div>' +
+          '<div class="hp-trap" aria-hidden="true"><label>Site <input name="website" tabindex="-1" autocomplete="off"></label></div>'
         : '<div class="field"><label>Usuário ou e-mail <span class="req">*</span></label><input class="input" name="username" autocomplete="username" maxlength="254" required></div>' +
           '<div class="field"><label>Senha <span class="req">*</span></label><input class="input" name="password" type="password" autocomplete="current-password" maxlength="72" required></div>') +
       '<label class="check" style="margin-bottom:12px"><input type="checkbox" name="remember" checked> Manter conectado neste navegador</label>' +
@@ -133,14 +134,35 @@
         if (!f.terms) { err.textContent = "Para criar a conta, leia e aceite os Termos de uso."; return; }
       }
       btn.disabled = true;
+      const label = btn.textContent;
       try {
+        let pow = null;
+        if (reg) { btn.textContent = "Confirmando que você não é um robô…"; pow = await solvePow(); }   // v6.98
         const r = await Api.post("/api/auth/" + (reg ? "register" : "login"),
-          { username: (f.username || "").trim(), password: f.password || "", remember: !!f.remember, email: reg ? (f.email || "").trim() : null, acceptTerms: reg && !!f.terms, birthDate: reg ? f.birth : null }, { noLogout: true });
+          { username: (f.username || "").trim(), password: f.password || "", remember: !!f.remember, email: reg ? (f.email || "").trim() : null, acceptTerms: reg && !!f.terms, birthDate: reg ? f.birth : null,
+            pow, website: reg ? (f.website || "") : null }, { noLogout: true });
         Session.save(r, !!f.remember);
         await boot();
       } catch (ex) { err.textContent = ex.message; }
-      finally { btn.disabled = false; }
+      finally { btn.disabled = false; btn.textContent = label; }
     };
+  }
+  /**
+   * v6.98: desafio anti-robô do cadastro — acha o número que deixa o SHA-256 de "desafio:número" começando com N bits
+   * zero (≈1 s no celular; para quem cria contas em massa vira horas). Sem serviço de fora e sem rastrear ninguém.
+   */
+  async function solvePow() {
+    const c = await Api.get("/api/auth/challenge");
+    if (!c || !c.bits) return null;
+    if (!(window.crypto && crypto.subtle)) throw new Error("Este navegador não consegue confirmar o cadastro. Use o endereço com https ou outro navegador.");
+    const enc = new TextEncoder(), bits = c.bits, B = 512;
+    const zeros = h => { let z = 0; for (const b of new Uint8Array(h)) { if (b === 0) { z += 8; continue; } z += Math.clz32(b) - 24; break; } return z; };
+    for (let n = 0; n < 1 << 26; n += B) {
+      const hs = await Promise.all(Array.from({ length: B }, (_, k) => crypto.subtle.digest("SHA-256", enc.encode(c.challenge + ":" + (n + k)))));
+      const i = hs.findIndex(h => zeros(h) >= bits);
+      if (i >= 0) return c.challenge + ":" + (n + i);
+    }
+    throw new Error("Não foi possível confirmar o cadastro. Tente de novo.");
   }
 
   // ── v6.4: esqueci a senha (link por e-mail) ────────────────

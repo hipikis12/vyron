@@ -30,6 +30,21 @@ def check(cond, msg):
     print(("ok   " if cond else "::error::FAIL ") + msg)
     if not cond: fails.append(msg)
 
+# v6.98: o cadastro pede o desafio anti-robô resolvido (GET /api/auth/challenge → achar o número)
+import hashlib
+def solve_pow():
+    _, c = call("GET", "/api/auth/challenge", expect=200)
+    if not c.get("bits"): return None
+    ch, bits, n = c["challenge"], c["bits"], 0
+    while True:
+        h = hashlib.sha256((ch + ":" + str(n)).encode()).digest()
+        z = 0
+        for byte in h:
+            if byte == 0: z += 8; continue
+            z += 8 - byte.bit_length(); break
+        if z >= bits: return ch + ":" + str(n)
+        n += 1
+
 def subs(user_id):
     con = sqlite3.connect(DB)
     try: return con.execute("SELECT Endpoint, SessionId FROM PushSubs WHERE UserId = ? ORDER BY Id", (user_id,)).fetchall()
@@ -45,7 +60,7 @@ else: raise SystemExit("::error::o servidor não subiu")
 
 U = {}
 for n in ["ana", "beto"]:
-    _, r = call("POST", "/api/auth/register", {"username": "p" + n, "password": PW, "acceptTerms": True}, expect=200)
+    _, r = call("POST", "/api/auth/register", {"username": "p" + n, "password": PW, "acceptTerms": True, "pow": solve_pow()}, expect=200)
     U[n] = {"id": r["userId"], "t": r["token"]}
 A1 = U["ana"]["t"]
 _, r = call("POST", "/api/auth/login", {"username": "pana", "password": PW}, expect=200)

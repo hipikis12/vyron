@@ -352,10 +352,68 @@ jobs:
           export ConnectionStrings__Default="Data Source=$W/Data/teste.db"
           export Jwt__Key="$(head -c 48 /dev/urandom | base64 -w0)"
           export Security__RequireEmail=false Security__RequireTerms=false Security__RequireBirthDate=false Security__RegistrationsPerIpPerDay=100
+          export Diagnostics__DumpRoutes=true   # v6.98: lista das rotas (quem pode chamar) em Data/routes.txt
           dotnet "$RUNNER_TEMP/srv/VYRON.Server.dll" > "$W/server.log" 2>&1 &
           PID=$!
           python3 "$GITHUB_WORKSPACE/tools/servercheck/test_friends.py" http://127.0.0.1:5199 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; kill -0 $PID 2>/dev/null || echo "::error::o processo do servidor terminou"; grep -vE "^\s*$|Database.Command|ALTER TABLE|CREATE |Failed executing|SQLite Error 1: 'duplicate" "$W/server.log" | grep -iE "exception|error|fail|unhandled|listening|now listening" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
           kill $PID
+          # v6.98: nenhuma rota nova SEM login sem estar na lista conferida (tools/security/anonymous-routes.txt)
+          test -s "$W/Data/routes.txt" || { echo "::error::o servidor não gravou a lista de rotas"; exit 1; }
+          grep '^anon ' "$W/Data/routes.txt" | sort > "$W/anon.txt"
+          { echo "### Rotas sem login ($(wc -l < "$W/anon.txt"))"; echo '```'; cat "$W/anon.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          NEW=$(comm -23 "$W/anon.txt" <(grep -v '^#' "$GITHUB_WORKSPACE/tools/security/anonymous-routes.txt" | sed '/^$/d' | sort))
+          if [ -n "$NEW" ]; then echo "$NEW" | while read -r l; do echo "::error title=Rota sem login fora da lista::$l"; done; exit 1; fi
+
+  # v6.98: segurança — dependências com falha conhecida (NuGet e npm) e regras do código (segredos, SQL montado na mão,
+  # eval, entidade do banco recebida direto do pedido). Falha grave/crítica derruba o build; média vira aviso.
+  seguranca:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Dependências com falha conhecida (NuGet)
+        shell: bash
+        run: |
+          set -e
+          bad=0
+          for p in VYRON.Server/VYRON.Server.csproj VYRON/VYRON.csproj; do
+            dotnet restore "$p" -p:EnableWindowsTargeting=true -nologo -v:q >/dev/null
+            dotnet list "$p" package --vulnerable --include-transitive 2>&1 | tee "$RUNNER_TEMP/vuln.txt"
+            if grep -qE '\b(High|Critical)\b' "$RUNNER_TEMP/vuln.txt"; then echo "::error title=Dependência com falha grave::$p (veja o log)"; bad=1; fi
+            if grep -qE '\b(Moderate|Low)\b' "$RUNNER_TEMP/vuln.txt"; then echo "::warning title=Dependência com falha média/baixa::$p (veja o log)"; fi
+          done
+          exit $bad
+      - name: Dependências com falha conhecida (npm do app Android)
+        shell: bash
+        working-directory: VYRON.Mobile
+        run: |
+          if [ ! -f package-lock.json ]; then echo "::warning::sem package-lock.json"; exit 0; fi
+          npm audit --omit=dev --audit-level=high
+      - name: Regras de segurança do código
+        shell: bash
+        run: |
+          set -e
+          fail() { echo "::error title=Segurança::$1"; bad=1; }
+          bad=0
+          # 1–2: nenhuma chave/segredo no código (e o histórico é conferido em tools/security/README)
+          P='-----BEGIN ([A-Z]+ )?PRIVATE KEY-----|AKIA[0-9A-Z]{16}|ghp_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{20,}|xox[baprs]-[0-9A-Za-z-]{10,}|sk_live_[0-9A-Za-z]{10,}|APP_USR-[0-9a-f]{8,}-|"private_key"\s*:'
+          if git grep -I -n -E -e "$P" -- . ':!.github/workflows/build.yml'; then fail "parece ter um segredo no código (veja acima)"; fi
+          if git ls-files | grep -iE '\.(jks|keystore|pfx|p12|pem|key)$|google-services\.json$|(^|/)\.env$|appsettings\.(Production|Local)\.json$'; then fail "arquivo de chave/segredo no repositório"; fi
+          # 13: SQL montado com texto do pedido (só consultas parametrizadas do EF)
+          if git grep -n -E 'SqlRaw(Async)?\(\s*\$' -- 'VYRON.Server/*.cs' ':!VYRON.Server/Data/SqliteToPostgres.cs'; then fail "SQL montado com interpolação — use FromSql/ExecuteSql (parametrizado)"; fi
+          # 8: entidade do banco recebida direto do pedido (mass assignment) — só DTOs
+          if git grep -n -E '\[FromBody\]\s*(User|UserProfile|Message|ChatServer|Channel|ServerMember|DirectMessage|Attachment)\b|public\s+async\s+Task<IActionResult>\s+\w+\(\s*(User|UserProfile|ChatServer|ServerMember)\s+\w+\s*[,)]' -- 'VYRON.Server/Controllers/*.cs'; then fail "entidade do banco como entrada da API (use um DTO)"; fi
+          # eval / new Function nas páginas (a CSP também bloqueia; aqui pega antes)
+          if git grep -n -E '\beval\(|new Function\(' -- 'VYRON.Server/wwwroot/*.js'; then fail "eval/new Function nas páginas"; fi
+          # 19: o app só fala https
+          node -e 'const c=require("./VYRON.Mobile/capacitor.config.json"); if(!/^https:\/\//.test(c.server.url)||c.server.cleartext!==false) process.exit(1)' || fail "app Android sem https"
+          exit $bad
 
   # v6.82: avisos do app Android no servidor de verdade (SQLite) com uma conta de serviço FALSA (gerada aqui)
   push-app:

@@ -1,0 +1,3 @@
+# v6.98 — rotas do servidor que respondem SEM login (conferidas uma a uma).
+# O GitHub (job "friends") compara com a lista real do servidor: rota nova sem login que não está aqui = erro.
+# Antes de acrescentar uma linha, confira que a rota não devolve nada pessoal e tem limite de pedidos.

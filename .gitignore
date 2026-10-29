@@ -28,3 +28,4 @@ Releases/
 __pycache__/
 *.pyc
 VYRON.Server/prints/
+__pycache__/

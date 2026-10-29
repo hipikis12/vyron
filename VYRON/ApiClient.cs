@@ -46,7 +46,9 @@ public sealed class ApiClient
     {
         var endpoint = register ? "/api/auth/register" : "/api/auth/login";
         // Mesma estrutura JSON do teste PowerShell: { username, password }
-        var payload = new AuthPayload(user.Trim(), pass, remember, email, acceptTerms, birthDate);
+        // v6.98: o cadastro pede o desafio anti-robô resolvido (o servidor manda o desafio; aqui acha o número)
+        var pow = register ? await SolvePowAsync() : null;
+        var payload = new AuthPayload(user.Trim(), pass, remember, email, acceptTerms, birthDate, pow);
         using var r = await _http.PostAsJsonAsync(Url(endpoint), payload);
         var body = await r.Content.ReadAsStringAsync();
 
@@ -88,7 +90,35 @@ public sealed class ApiClient
     }
 
     [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
-    sealed record AuthPayload(string Username, string Password, bool Remember, string? Email = null, bool AcceptTerms = false, string? BirthDate = null);   // v6.2: BirthDate (aaaa-mm-dd) no cadastro   // v5.9: aceite dos termos   // v5.8: e-mail no cadastro
+    sealed record AuthPayload(string Username, string Password, bool Remember, string? Email = null, bool AcceptTerms = false, string? BirthDate = null, string? Pow = null);   // v6.98: Pow = desafio anti-robô resolvido
+    sealed record PowChallengeDto(int Bits, string Challenge);
+
+    /// <summary>v6.98: SHA-256 de "desafio:número" começando com N bits zero (≈1 s). Servidor antigo (sem desafio): null.</summary>
+    async Task<string?> SolvePowAsync()
+    {
+        PowChallengeDto? c;
+        try
+        {
+            using var r = await _http.GetAsync(Url("/api/auth/challenge"));
+            if (r.StatusCode == HttpStatusCode.NotFound) return null;   // servidor antes da 6.98
+            r.EnsureSuccessStatusCode();
+            c = JsonSerializer.Deserialize<PowChallengeDto>(await r.Content.ReadAsStringAsync(), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        }
+        catch (HttpRequestException) { return null; }
+        if (c is null || c.Bits <= 0 || string.IsNullOrEmpty(c.Challenge)) return null;
+        var ch = c.Challenge; int bits = Math.Min(c.Bits, 30);
+        return await Task.Run(() =>
+        {
+            for (long n = 0; n < (1L << 34); n++)
+            {
+                var h = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(ch + ":" + n));
+                int z = 0;
+                foreach (var b in h) { if (b == 0) { z += 8; continue; } z += System.Numerics.BitOperations.LeadingZeroCount((uint)b) - 24; break; }
+                if (z >= bits) return ch + ":" + n;
+            }
+            return null;
+        });
+    }   // v6.2: BirthDate (aaaa-mm-dd) no cadastro   // v5.9: aceite dos termos   // v5.8: e-mail no cadastro
 
     /// <summary>v4.0: renova o token salvo ("manter conectado"). 401 = sessão encerrada; outras falhas = sem conexão.</summary>
     public async Task<AuthResponse> RefreshToken()

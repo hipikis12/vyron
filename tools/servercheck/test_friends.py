@@ -28,6 +28,21 @@ def check(cond, msg):
     print(("ok   " if cond else "::error::FAIL ") + msg)
     if not cond: fails.append(msg)
 
+# v6.98: o cadastro pede o desafio anti-robô resolvido (GET /api/auth/challenge → achar o número)
+import hashlib
+def solve_pow():
+    _, c = call("GET", "/api/auth/challenge", expect=200)
+    if not c.get("bits"): return None
+    ch, bits, n = c["challenge"], c["bits"], 0
+    while True:
+        h = hashlib.sha256((ch + ":" + str(n)).encode()).digest()
+        z = 0
+        for byte in h:
+            if byte == 0: z += 8; continue
+            z += 8 - byte.bit_length(); break
+        if z >= bits: return ch + ":" + str(n)
+        n += 1
+
 for _ in range(60):
     try:
         urllib.request.urlopen(BASE + "/api/config", timeout=3); break
@@ -38,9 +53,25 @@ else: raise SystemExit("::error::o servidor não subiu")
 
 U = {}
 for n in ["alice", "bob", "carol", "dave", "eve", "frank"]:
-    _, r = call("POST", "/api/auth/register", {"username": "t" + n, "password": PW, "acceptTerms": True}, expect=200)
+    _, r = call("POST", "/api/auth/register", {"username": "t" + n, "password": PW, "acceptTerms": True, "pow": solve_pow()}, expect=200)
     U[n] = {"id": r["userId"], "t": r["token"]}
 T = lambda n: U[n]["t"]
+
+# v6.98: cadastro sem o desafio, com desafio reaproveitado, número errado ou campo-isca preenchido → recusado
+code, _ = call("POST", "/api/auth/register", {"username": "tbot1", "password": PW, "acceptTerms": True})
+check(code == 400, f"cadastro sem o desafio anti-robô é recusado ({code})")
+p1 = solve_pow()
+code, _ = call("POST", "/api/auth/register", {"username": "tbot2", "password": PW, "acceptTerms": True, "pow": p1, "website": "http://spam"})
+check(code == 400, f"campo-isca preenchido é recusado ({code})")
+ch = p1.rsplit(":", 1)[0]
+bad = next(ch + ":" + str(n) for n in range(10**6) if hashlib.sha256((ch + ":" + str(n)).encode()).digest()[0] != 0)
+code, _ = call("POST", "/api/auth/register", {"username": "tbot3", "password": PW, "acceptTerms": True, "pow": bad})
+check(code == 400, f"número que não resolve o desafio é recusado ({code})")
+code, r = call("POST", "/api/auth/register", {"username": "tbot4", "password": PW, "acceptTerms": True, "pow": p1})
+check(code == 200, f"desafio certo cria a conta ({code} {r})")
+code, _ = call("POST", "/api/auth/register", {"username": "tbot5", "password": PW, "acceptTerms": True, "pow": p1})
+check(code == 400, f"o mesmo desafio não vale duas vezes ({code})")
+
 
 def search(who, q):
     _, r = call("GET", "/api/social/users/search?q=" + urllib.request.quote(q), token=T(who), expect=200)

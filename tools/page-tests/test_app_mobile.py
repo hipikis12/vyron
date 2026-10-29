@@ -33,6 +33,7 @@ API = {
     "/api/servers/5/channels": [{"id": 11, "name": "geral", "type": "Text", "position": 0}, {"id": 12, "name": "Sala 1", "type": "Voice", "position": 1}],
     "/api/servers/6/channels": [{"id": 21, "name": "dúvidas", "type": "Text", "position": 0}],
     "/api/channels/11/messages": MSGS,
+    "/api/auth/challenge": {"bits": 12, "challenge": "dGVzdGUtZGVzYWZpbw.YXNzaW5hdHVyYQ"},   # v6.98: desafio anti-robô (o servidor de verdade assina)
 }
 
 # v6.95: as páginas com a regra de estilo que vai entrar na CSP (nenhum <style> embutido — só os .css do VYRON)
@@ -230,6 +231,28 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
         errs2 = [e for e in errs]
         check(not errs2, f"{label}: saída do som sem erros")
         c.close()
+    # v6.98: cadastro resolve o desafio anti-robô e manda o campo-isca vazio
+    import hashlib
+    c = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    q = c.new_page(); bodies = []
+    q.on("request", lambda r: bodies.append(r.post_data) if r.url.endswith("/api/auth/register") else None)
+    q.goto(BASE + "/app/"); q.wait_for_selector("[data-go=register]", timeout=15000); q.click("[data-go=register]")
+    q.fill("input[name=email]", "novo@exemplo.com"); q.fill("input[name=username]", "novo_teste"); q.fill("input[name=birth]", "2000-01-02")
+    q.fill("input[name=password]", "Senha-Forte-Teste-123!"); q.fill("input[name=password2]", "Senha-Forte-Teste-123!"); q.check("input[name=terms]")
+    check(q.evaluate("(() => { const r = document.querySelector('input[name=website]').getBoundingClientRect(); return r.right < 0 || r.width <= 1; })()"), "cadastro: o campo-isca fica fora da tela (pessoas não veem)")
+    q.click("button[type=submit]"); q.wait_for_timeout(2500)
+    body = json.loads(bodies[0]) if bodies else {}
+    pw = body.get("pow") or ""
+    ok = pw.startswith("dGVzdGUtZGVzYWZpbw.YXNzaW5hdHVyYQ:")
+    if ok:
+        h = hashlib.sha256(pw.encode()).digest(); z = 0
+        for byte in h:
+            if byte == 0: z += 8; continue
+            z += 8 - byte.bit_length(); break
+        ok = z >= 12
+    check(ok and body.get("website") == "", f"cadastro: manda o desafio resolvido ({pw}) e o campo-isca vazio")
+    c.close()
+
     # v6.95: a CSP mais rígida (sem <style> embutido) não quebra nada nas páginas daqui
     c = b.new_context(viewport={"width": 390, "height": 844}, extra_http_headers={"X-Test-Csp": "1"})
     c.add_init_script("localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
