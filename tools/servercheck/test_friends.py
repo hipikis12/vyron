@@ -129,6 +129,34 @@ check(code == 200 and r.get("status") == "Accepted", "bob pede de volta → amiz
 _, sug = call("GET", "/api/social/users/suggestions", token=T("alice"), expect=200)
 check(U["bob"]["id"] not in [x["id"] for x in sug], "novo amigo sai das sugestões")
 
+# v6.95: CSP — cabeçalhos das páginas e os avisos do navegador indo para os relatórios do painel (origem "csp")
+with urllib.request.urlopen(BASE + "/app/", timeout=10) as r:
+    csp, ro = r.headers.get("Content-Security-Policy") or "", r.headers.get("Content-Security-Policy-Report-Only") or ""
+check("report-uri /api/diagnostics/csp" in csp and "script-src 'self' blob:" in csp, "CSP da página manda os bloqueios para /api/diagnostics/csp")
+check("style-src-elem 'self'" in ro and "report-uri" in ro, "CSP só avisando: nenhum <style> embutido (style-src-elem 'self')")
+def post_raw(ctype, body):
+    req = urllib.request.Request(BASE + "/api/diagnostics/csp", data=body.encode(), method="POST")
+    req.add_header("Content-Type", ctype)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r: return r.status
+    except urllib.error.HTTPError as e: return e.code
+old_fmt = json.dumps({"csp-report": {"document-uri": BASE + "/app/?segredo=1#/s/5", "violated-directive": "style-src-elem", "effective-directive": "style-src-elem",
+                                      "blocked-uri": "inline", "source-file": BASE + "/vendor/trtc.js?x=1", "line-number": 12, "disposition": "report"}})
+new_fmt = json.dumps([{"type": "csp-violation", "body": {"documentURL": BASE + "/admin/", "effectiveDirective": "script-src-elem", "blockedURL": "https://mal.example/x.js?t=9",
+                                                          "disposition": "enforce", "lineNumber": 3}}])
+check(post_raw("application/csp-report", old_fmt) == 204, "aviso da CSP (formato antigo) aceito")
+check(post_raw("application/reports+json", new_fmt) == 204, "aviso da CSP (formato novo) aceito")
+check(post_raw("application/csp-report", "{nada") == 204, "aviso da CSP quebrado não derruba nada")
+got = []
+for _ in range(20):
+    _, got = call("GET", "/api/diagnostics/errors?source=csp", token=T("alice"))
+    if isinstance(got, list) and len(got) >= 2: break
+    time.sleep(1)
+msgs = [x.get("message", "") for x in got] if isinstance(got, list) else []
+check(any("style-src-elem: inline em " + BASE + "/app/" == m.replace("CSP ", "", 1) for m in msgs), "relatório CSP: regra, o que foi barrado e a página (sem ? nem #) " + str(msgs))
+check(any("https://mal.example/x.js em" in m and "?t=" not in m for m in msgs), "relatório CSP: script de fora barrado, sem a consulta do endereço")
+check(not any("segredo" in m for m in msgs), "relatório CSP não guarda ?consulta nem #fragmento")
+
 print()
 if fails: raise SystemExit(f"::error::{len(fails)} falha(s)")
 print("encontrar pessoas: tudo certo")

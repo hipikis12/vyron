@@ -111,6 +111,7 @@ Guarde uma cópia fora do servidor (outro provedor, Google Drive, etc.).
   HttpOnly + Secure + SameSite=Strict (um script injetado não consegue ler) e todo pedido que muda algo exige o cabeçalho `X-Vyron-Version`
   e a mesma origem (anti-CSRF). O tempo real só aceita o cookie vindo do próprio site.
 - **Cabeçalhos:** CSP restrita (sem script de fora, `connect-src` só o site e o LiveKit), HSTS, `X-Frame-Options: DENY`, `nosniff`,
+- **v6.95 — avisos da CSP:** o que a CSP barra vai para os relatórios de erro do painel (origem "Segurança (CSP)", sem ?consulta nem #fragmento). Regra seguinte só avisando: nenhum `<style>` embutido (`style-src-elem 'self'`); passa a valer quando os avisos ficarem limpos.
   `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`, sem cabeçalho `Server`, API sem cache.
 - **Limites:** login 10/min por IP, contas novas por IP/dia, escrita, envio, admin, desbloqueio do admin, exportar dados e 60 chamadas/10 s por conexão no tempo real.
 - **Entradas:** caracteres de controle e de direção do texto (usados para disfarçar nomes e links) são removidos de tudo que chega.

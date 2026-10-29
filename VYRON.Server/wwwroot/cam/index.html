@@ -10,26 +10,7 @@
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" type="image/svg+xml" href="/shared/vyron-logo.svg">
 <link rel="stylesheet" href="/shared/vyron.css?v=6600">
-<style>
-html,body{background:#000;overflow:hidden}
-body{display:flex;flex-direction:column;height:100vh;height:100dvh}
-#stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#000}
-#prev{width:100%;height:100%;object-fit:contain;background:#000}
-#prev.mirror{transform:scaleX(-1)}
-#badge{position:absolute;top:calc(12px + env(safe-area-inset-top));left:12px;right:12px;display:flex;justify-content:center;pointer-events:none}
-#badge span{background:rgba(0,0,0,.6);color:#fff;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px}
-#badge i{width:9px;height:9px;border-radius:50%;background:#8e939e;display:inline-block}
-#badge.on i{background:#23a55a} #badge.wait i{background:#f0b232} #badge.err i{background:#e5222e}
-#bar{background:var(--rail);padding:12px 12px calc(12px + env(safe-area-inset-bottom));display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
-#bar .btn{min-width:0;flex:1 1 auto;padding:12px 10px}
-#bar select{flex:1 1 120px;height:44px}
-#intro{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:var(--bg)}
-#intro img{width:72px;height:72px}
-#intro h1{margin:0;font-size:22px;color:var(--text)}
-#intro p{margin:0;max-width:420px;color:var(--int)}
-#intro .btn{padding:14px 28px;font-size:16px}
-.hide{display:none!important}
-</style>
+<link rel="stylesheet" href="/cam/cam.css?v=6950">
 </head>
 <body>
 <div id="stage">

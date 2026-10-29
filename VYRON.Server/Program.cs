@@ -285,6 +285,7 @@ app.Use(async (c, next) =>
     h.ContentSecurityPolicy = page
         ? PageCsp(c.Request.IsHttps, mediaOrigins)
         : "default-src 'none'; img-src 'self'; media-src 'self'; frame-ancestors 'none'";
+    if (page) h["Content-Security-Policy-Report-Only"] = PageCspNext();   // v6.95: a próxima regra, só avisando
     if (path.StartsWithSegments("/admin")) h["X-Robots-Tag"] = "noindex, nofollow";
     await next();
 });
@@ -301,6 +302,7 @@ app.UseStatusCodePages(async ctx =>
     c.Response.ContentType = "text/html; charset=utf-8";
     c.Response.Headers.CacheControl = "no-store";
     c.Response.Headers.ContentSecurityPolicy = PageCsp(c.Request.IsHttps, mediaOrigins);
+    c.Response.Headers["Content-Security-Policy-Report-Only"] = PageCspNext();   // v6.95
     c.Response.Headers["X-Robots-Tag"] = "noindex";
     await c.Response.SendFileAsync(file);
 });
@@ -368,7 +370,8 @@ app.UseStaticFiles(new StaticFileOptions
 app.UseAuthentication();
 app.Use(async (c, next) =>
 {
-    if (c.Items.ContainsKey(Sessions.CookieAuthItem) && UnsafeMethod(c.Request.Method) &&
+    // v6.95: o aviso da CSP vem do próprio navegador (sem o cabeçalho); não muda nada da conta, só grava o relatório
+    if (c.Items.ContainsKey(Sessions.CookieAuthItem) && UnsafeMethod(c.Request.Method) && !c.Request.Path.Equals("/api/diagnostics/csp") &&
         (string.IsNullOrEmpty(c.Request.Headers["X-Vyron-Version"]) || !Sessions.SameOrigin(c.Request)))
     {
         c.Response.StatusCode = 403; c.Response.ContentType = "text/plain; charset=utf-8";
@@ -411,4 +414,9 @@ static string TencentOrigins() => " https://*.rtc-web.com wss://*.rtc-web.com ht
     " https://*.tencent-cloud.com wss://*.tencent-cloud.com https://*.qcloud.com wss://*.qcloud.com https://*.qq.com wss://*.qq.com https://*.my-imcloud.com wss://*.my-imcloud.com https://*.trtc.io wss://*.trtc.io";
 static string PageCsp(bool https, string mediaOrigins) =>
     "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'" + mediaOrigins + TencentOrigins() + "; " +
-    "font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; worker-src 'self' blob:" + (https ? "; upgrade-insecure-requests" : "");
+    "font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; worker-src 'self' blob:" + (https ? "; upgrade-insecure-requests" : "") +
+    "; report-uri /api/diagnostics/csp";   // v6.95: o que a CSP barrar (ex.: script injetado) chega aos relatórios de erro do painel
+// v6.95: a próxima regra, por enquanto só avisando (Report-Only): nenhum <style> embutido na página — só os arquivos .css do
+// próprio VYRON. Atributos style="" continuam (a interface usa). Quando os relatórios ficarem limpos (o SDK do Tencent é o
+// único que pode criar <style>), esta regra entra na CSP de verdade.
+static string PageCspNext() => "style-src 'self' 'unsafe-inline'; style-src-elem 'self'; style-src-attr 'unsafe-inline'; report-uri /api/diagnostics/csp";

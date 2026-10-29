@@ -866,7 +866,7 @@
   async function errors() {
     const pg = $("#pg"), q = st.errors;
     pg.innerHTML = "<h1>Erros</h1><p class='lead'>Erros que aconteceram nos apps, nas páginas e no próprio servidor (sem conteúdo de mensagens).</p>" +
-      '<div class="toolbar"><input class="input" id="eq" placeholder="Filtrar pelo texto" value="' + esc(q.q) + '"><select class="input" id="es">' + [["", "Todas as origens"], ["app", "App"], ["page", "Páginas"], ["server", "Servidor"]].map(([v, t]) => '<option value="' + v + '"' + (q.source === v ? " selected" : "") + ">" + t + "</option>").join("") +
+      '<div class="toolbar"><input class="input" id="eq" placeholder="Filtrar pelo texto" value="' + esc(q.q) + '"><select class="input" id="es">' + [["", "Todas as origens"], ["app", "App"], ["page", "Páginas"], ["server", "Servidor"], ["csp", "Segurança (CSP)"]].map(([v, t]) => '<option value="' + v + '"' + (q.source === v ? " selected" : "") + ">" + t + "</option>").join("") +
       '</select><select class="input" id="ed">' + [[1, "24 horas"], [7, "7 dias"], [30, "30 dias"]].map(([v, t]) => '<option value="' + v + '"' + (q.days === v ? " selected" : "") + ">" + t + "</option>").join("") +
       '</select><button class="btn primary" id="ego">Filtrar</button><span style="flex:1"></span><button class="btn danger sm" id="eclear">Apagar todos</button></div><div class="panel scroll-x" id="elist"><p class="muted">Carregando...</p></div>';
     const go = () => { q.q = $("#eq").value.trim(); q.source = $("#es").value; q.days = +$("#ed").value; loadErrors(); };

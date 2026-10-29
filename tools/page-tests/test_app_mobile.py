@@ -26,8 +26,15 @@ API = {
     "/api/channels/11/messages": MSGS,
 }
 
+# v6.95: as páginas com a regra de estilo que vai entrar na CSP (nenhum <style> embutido — só os .css do VYRON)
+CSP = ("default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; style-src-elem 'self'; style-src-attr 'unsafe-inline'; "
+       "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'")
 class H(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
+    def end_headers(self):
+        p = self.path.split("?")[0]
+        if self.headers.get("X-Test-Csp") and (p.endswith("/") or p.endswith(".html")): self.send_header("Content-Security-Policy", CSP)
+        super().end_headers()
     def _json(self, obj, code=200):
         b = json.dumps(obj).encode()
         self.send_response(code); self.send_header("Content-Type", "application/json; charset=utf-8"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
@@ -54,6 +61,9 @@ def check(cond, msg):
     if not cond:
         fails += 1
         if os.environ.get("GITHUB_ACTIONS"): print("::error title=App no celular::" + msg, flush=True)
+
+csp_msgs = []
+def watch_csp(page): page.on("console", lambda m: csp_msgs.append(page.url.split("?")[0] + ": " + m.text) if "Content Security Policy" in m.text else None)
 
 with sync_playwright() as p:
     kw = {"executable_path": os.environ["CHROMIUM_PATH"]} if os.environ.get("CHROMIUM_PATH") else {}
@@ -180,6 +190,18 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
         errs2 = [e for e in errs]
         check(not errs2, f"{label}: saída do som sem erros")
         c.close()
+    # v6.95: a CSP mais rígida (sem <style> embutido) não quebra nada nas páginas daqui
+    c = b.new_context(viewport={"width": 390, "height": 844}, extra_http_headers={"X-Test-Csp": "1"})
+    c.add_init_script("localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
+    for url in ["/app/#/s/5/11", "/404.html", "/cam/"]:
+        q = c.new_page(); watch_csp(q); q.goto(BASE + url); q.wait_for_timeout(1500)
+        if url.startswith("/app"):
+            check(q.evaluate("!!document.getElementById('vy-voice-css') && document.adoptedStyleSheets.length >= 1"), "CSP: estilo das mensagens de áudio sem <style> (folha construída)")
+        if url == "/404.html":
+            check(q.evaluate("getComputedStyle(document.querySelector('.nf')).textAlign") == "center", "CSP: 404 com o estilo vindo do 404.css")
+        q.close()
+    c.close()
+    check(not csp_msgs, "CSP: nenhuma violação nas páginas (" + " | ".join(csp_msgs[:3]) + ")")
     b.close()
 
 srv.shutdown()
