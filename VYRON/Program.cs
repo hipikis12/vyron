@@ -15,7 +15,7 @@ internal static class Program
             FirewallRule.HandleInstallerArgs(Environment.GetCommandLineArgs());   // v6.57: regra no firewall na instalação/atualização
             VelopackApp.Build().Run();
         }
-        else try { Directory.CreateDirectory(Path.Combine(AppPaths.LocalAppData, "VYRON")); } catch { }
+        else try { System.IO.Directory.CreateDirectory(System.IO.Path.Combine(AppPaths.LocalAppData, "VYRON")); } catch { }
 
         // v6.44: laboratório da tela nativa num processo próprio (código nativo do LiveKit/FFmpeg fora do VYRON principal)
         if (Environment.GetCommandLineArgs().Contains("--native-share"))
