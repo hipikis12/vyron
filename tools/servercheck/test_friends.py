@@ -159,6 +159,26 @@ check(any("style-src-elem: inline em " + BASE + "/app/" == m.replace("CSP ", "",
 check(any("https://mal.example/x.js em" in m and "?t=" not in m for m in msgs), "relatório CSP: script de fora barrado, sem a consulta do endereço")
 check(not any("segredo" in m for m in msgs), "relatório CSP não guarda ?consulta nem #fragmento")
 
+# v6.97: Início — as últimas mensagens dos servidores (só de quem pode ver; nada de quem você bloqueou)
+_, chans = call("GET", f"/api/servers/{sid}/channels", token=T("alice"), expect=200)
+txt = next(c for c in chans if c["type"] == "Text")
+call("GET", "/api/unread", token=T("alice"), expect=200)   # o canal começa como lido para a alice
+call("POST", f"/api/channels/{txt['id']}/messages", {"content": "oi pessoal do teste"}, token=T("bob"), expect=200)
+_, feed = call("GET", "/api/home/feed", token=T("alice"), expect=200)
+m = next((x for x in feed.get("messages", []) if x["channelId"] == txt["id"]), None)
+check(m is not None and m["preview"] == "oi pessoal do teste" and m["displayName"] == "Roberto Silva" and m["serverName"] == "Teste Amigos",
+      "Início: última mensagem do canal com quem mandou e o servidor " + str(m))
+check(m is not None and m["unread"] is True and m["mine"] is False, "Início: a mensagem nova aparece como não lida")
+_, feed_b = call("GET", "/api/home/feed", token=T("bob"), expect=200)
+mb = next((x for x in feed_b.get("messages", []) if x["channelId"] == txt["id"]), None)
+check(mb is not None and mb["mine"] is True and mb["unread"] is False, "Início: a sua própria mensagem não conta como nova")
+_, feed_f = call("GET", "/api/home/feed", token=T("frank"), expect=200)
+check(not any(x["channelId"] == txt["id"] for x in feed_f.get("messages", [])), "Início: quem não está no servidor não vê nada dele")
+check(isinstance(feed.get("voice"), list), "Início: lista das salas com gente agora")
+call("POST", "/api/social/blocks", {"userId": U["bob"]["id"]}, token=T("alice"), expect=200)
+_, feed2 = call("GET", "/api/home/feed", token=T("alice"), expect=200)
+check(not any(x["userId"] == U["bob"]["id"] for x in feed2.get("messages", [])), "Início: nada de quem você bloqueou")
+
 print()
 if fails: raise SystemExit(f"::error::{len(fails)} falha(s)")
 print("encontrar pessoas: tudo certo")

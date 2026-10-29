@@ -1,0 +1,20 @@
+VYRON 6.97 — Tela de Início
+
+• O app (e a web) abre no Início:
+  - AMIGOS E CONVERSAS: uma faixa que desliza para o lado com todos os seus amigos e as pessoas com quem você já
+    conversou (sem repetir). Online primeiro, depois quem tem mensagem nova (com o número) e a conversa mais recente.
+    Tocar abre a conversa; o "+" abre Adicionar amigo.
+  - ÚLTIMAS NOVIDADES: em cima, as salas de voz com gente agora (com quem está); embaixo, pela hora, a última mensagem de
+    cada canal dos seus servidores (quem mandou, canal e servidor), as mensagens diretas e as novidades do VYRON.
+    Não lidas com um ponto. Tocar abre o canal / a conversa / o servidor com a sala marcada.
+• Barra de baixo do celular: nova aba Início (Servidores, Mensagens, Notificações e Você continuam).
+• Amigos continua no menu (👥) e em #/friends.
+• Atualiza sozinho: presença na hora; novidades quando chega mensagem (no máximo a cada 15 s).
+
+Servidor: GET /api/home/feed — a última mensagem de cada canal que VOCÊ pode ver (até 20, últimos 14 dias; canal privado
+só com acesso; nada de quem você bloqueou) e as salas de voz com gente agora (as que você pode ver). Mesma regra de acesso
+das mensagens não lidas.
+
+Testes: test_app_mobile.py (faixa, ordem, desliza, novidades, abrir) e servercheck (mensagem nova, a sua, quem não é do
+servidor, bloqueado).
+Publicar: só o servidor (deploy-server.ps1). O APK 6.96 continua.

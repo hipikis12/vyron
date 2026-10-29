@@ -215,6 +215,7 @@
     else if (h && h[4]) { const d = S.dms.find(x => x.id === +h[4]); if (d) await openDm(d); else openHome(); }
     else if (location.hash === "#/vyron") openInbox();   // v6.3
     else if (location.hash === "#/atividade") openActivity();   // v6.89
+    else if (location.hash === "#/friends") openFriends();   // v6.97: Amigos tem endereço próprio; o resto abre o Início
     else openHome();
     if (window.VyVoice && window.VyVoice.offerResume) window.VyVoice.offerResume();   // v6.14: estava numa sala → oferece voltar
     const qv = /[?&]voice=(\d+):(\d+)/.exec(location.search);   // v6.22: clicou num aviso de sala com o VYRON fechado
@@ -468,6 +469,7 @@
     on("PresenceChanged", (uid, status) => {
       const m = S.members.find(x => x.userId === uid); if (m) { m.status = status; renderMembers(); }
       if (S.view === "friends" && S.serverId === null) renderFriendsSoon();
+      if (S.view === "home") { const f = (homeFriends || []).find(x => x.id === uid); if (f) f.status = status; const d = S.dms.find(x => x.otherUserId === uid); if (d) d.status = status; renderHomeSoon(false); }   // v6.97
     });
     on("VoiceStateChanged", (m, joined) => { roomSounds(m, joined); if (m && m.serverId === S.serverId) loadVoice(); });
     on("SoundsChanged", v => { if (window.VySound) VySound.refresh(v); });   // v6.22: sons mudaram no painel
@@ -746,6 +748,7 @@
     $$(".rail-item.has-img img", el).forEach(img => { if (!iconBg.has(img.getAttribute("src"))) { if (img.complete) iconColor(img); else img.onload = () => iconColor(img); } });
     renderTabbar();   // v6.89: os contadores da barra de baixo acompanham
     if (S.view === "activity") { clearTimeout(activityTimer); activityTimer = setTimeout(() => renderActivity(true), 400); }
+    if (S.view === "home") renderHomeSoon(true);   // v6.97: mensagem nova / lida → o Início acompanha
   }
   let activityTimer = 0;
 
@@ -753,6 +756,7 @@
   // Os servidores ficam dentro da gaveta (com os canais), e a conversa usa a tela toda. Dentro de uma conversa, sala de
   // voz ou chamada a barra some (o teclado e os controles precisam do espaço); volta ao abrir a gaveta (☰ ou Voltar).
   const TB_ICON = {
+    home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h5v-6h4v6h5V9.5"/></svg>',   // v6.97
     servers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>',
     dms: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>',
     activity: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>'
@@ -767,10 +771,11 @@
   function renderTabbar() {
     const el = $("#tabbar"); if (!el || !S.me) return;
     const dmUnread = S.dms.reduce((a, d) => a + (d.unread || 0), 0), act = activityCount();
-    const on = k => k === "servers" ? S.serverId > 0 : k === "dms" ? S.serverId === null && S.view !== "activity" : k === "activity" ? S.view === "activity" : false;
+    const on = k => k === "home" ? S.view === "home" : k === "servers" ? S.serverId > 0 : k === "dms" ? S.serverId === null && S.view !== "activity" && S.view !== "home" : k === "activity" ? S.view === "activity" : false;
     const badge = n => n ? '<span class="tb-badge">' + (n > 99 ? "99+" : n) + "</span>" : "";
     const u = S.me;
     el.innerHTML =
+      '<button class="tb' + (on("home") ? " on" : "") + '" data-act="home">' + TB_ICON.home + "<span>Início</span></button>" +   // v6.97
       '<button class="tb' + (on("servers") ? " on" : "") + '" data-act="tabServers">' + TB_ICON.servers + "<span>Servidores</span>" + ([...S.unread.values()].some(v => v.serverId > 0) ? '<i class="tb-dot"></i>' : "") + "</button>" +   // bolinha: tem canal não lido
       '<button class="tb' + (on("dms") ? " on" : "") + '" data-act="tabDms">' + TB_ICON.dms + "<span>Mensagens</span>" + badge(dmUnread) + "</button>" +
       '<button class="tb' + (on("activity") ? " on" : "") + '" data-act="tabActivity">' + TB_ICON.activity + "<span>Notificações</span>" + badge(act) + "</button>" +
@@ -799,7 +804,7 @@
     $("#app").classList.add("show-side");
   }
   function tabDms() {
-    if (!(S.serverId === null && S.view !== "activity")) openHome();
+    if (!(S.serverId === null && S.view !== "activity" && S.view !== "home")) openFriends();   // v6.97: Mensagens = Amigos + a lista de conversas
     $("#app").classList.add("show-side");   // a lista de conversas
   }
   /** v6.3.1: cor da borda do ícone do servidor (o fundo atrás dele fica dessa cor, não vermelho). */
@@ -972,7 +977,8 @@
   }
   function renderDmList() {
     const el = $("#sideList"); if (!el) return;
-    let h = '<div class="ch' + (S.view === "friends" ? " active" : "") + '" data-act="friends"><span class="ico">👥</span><span class="nm">Amigos</span></div><div class="cat"><span>Mensagens diretas</span></div>';
+    let h = '<div class="ch' + (S.view === "home" ? " active" : "") + '" data-act="home"><span class="ico">🏠</span><span class="nm">Início</span></div>' +   // v6.97
+      '<div class="ch' + (S.view === "friends" ? " active" : "") + '" data-act="friends"><span class="ico">👥</span><span class="nm">Amigos</span></div><div class="cat"><span>Mensagens diretas</span></div>';
     if (!S.dms.length) h += '<p class="muted small" style="padding:4px 8px">Nenhuma conversa ainda. Abra pela lista de amigos ou clicando em alguém.</p>';
     for (const d of S.dms) {
       h += '<div class="dm-row' + (d.id === S.dmId ? " active" : "") + (d.unread ? " unread" : "") + '" data-act="dm" data-id="' + d.id + '">' + avatar(d.otherUserId, d.displayName || d.username, d.avatarUrl, "", d.status || "Offline") +
@@ -980,12 +986,103 @@
     }
     el.innerHTML = h;
   }
+  /** v6.97: tela de Início — amigos e conversas numa faixa (de lado) e, embaixo, as últimas novidades */
   function openHome() {
     leaveCurrent();
+    S.serverId = null; S.view = "home"; S.dmId = null; S.dm = null; S.thread = null; S.members = []; S.emojis = new Map();
+    $("#sideHead").innerHTML = "<span>Mensagens diretas</span>";
+    renderRail(); renderDmList(); renderHome();
+    if (location.hash !== "#/inicio") location.hash = "#/inicio";
+  }
+  function openFriends(tab) {
+    leaveCurrent();
     S.serverId = null; S.view = "friends"; S.dmId = null; S.dm = null; S.thread = null; S.members = []; S.emojis = new Map();
+    if (tab) S.friendsTab = tab;
     $("#sideHead").innerHTML = "<span>Mensagens diretas</span>";
     renderRail(); renderDmList(); renderFriends();
     location.hash = "#/friends";
+  }
+
+  // ── v6.97: Início ──
+  const agoText = iso => {
+    const d = new Date(iso), s = Math.max(0, (Date.now() - d.getTime()) / 1000);
+    if (s < 60) return "agora"; if (s < 3600) return Math.floor(s / 60) + " min"; if (s < 86400) return Math.floor(s / 3600) + " h";
+    if (s < 7 * 86400) return Math.floor(s / 86400) + (Math.floor(s / 86400) === 1 ? " dia" : " dias");
+    return pad(d.getDate()) + "/" + pad(d.getMonth() + 1);
+  };
+  let homeTimer = null, homeSeq = 0, homeFriends = null, homeFeed = null, homeFetchedAt = 0;
+  /** refetch = buscar as novidades de novo (no máximo a cada 15 s — servidor movimentado não vira uma enxurrada de pedidos) */
+  function renderHomeSoon(refetch) {
+    clearTimeout(homeTimer);
+    homeTimer = setTimeout(() => { if (S.view === "home" && S.serverId === null) renderHome(!(refetch && Date.now() - homeFetchedAt > 15000)); }, 400);
+  }
+  /** pessoas da faixa: amigos + quem já conversou com você; online primeiro, depois a conversa mais recente */
+  function homePeople() {
+    const map = new Map();
+    for (const d of S.dms) map.set(d.otherUserId, { uid: d.otherUserId, name: d.displayName || d.username, avatar: d.avatarUrl, status: d.status || "Offline", at: d.lastAt ? Date.parse(d.lastAt) : 0, unread: d.unread || 0, dm: d.id });
+    for (const f of homeFriends || []) {
+      const x = map.get(f.id);
+      if (x) { x.friend = true; x.status = f.status || x.status; }
+      else map.set(f.id, { uid: f.id, name: f.displayName || f.username, avatar: f.avatarUrl, status: f.status || "Offline", at: 0, unread: 0, friend: true });
+    }
+    const on = p => p.status && p.status !== "Offline" ? 1 : 0;
+    return [...map.values()].sort((a, b) => on(b) - on(a) || b.unread - a.unread || b.at - a.at || a.name.localeCompare(b.name, "pt-BR"));
+  }
+  /** cached = desenha de novo com o que já tem (presença/mensagem nova) sem buscar o servidor */
+  async function renderHome(cached) {
+    const main = $("#main"); if (!main || S.view !== "home") return;
+    const seq = ++homeSeq;
+    if (!$("#homeBox")) {
+      main.innerHTML = '<div class="main-head"><button class="icon-btn menu-toggle" data-act="toggleSide">☰</button><span class="ico">🏠</span><span class="t">Início</span><span class="sp"></span>' +
+        '<button class="icon-btn" data-act="friends" title="Amigos">👥</button></div>' + emailBanner() +
+        '<div class="home" id="homeBox"><div class="home-sec">AMIGOS E CONVERSAS</div><div class="home-people" id="homePeople">' +
+        '<div class="skel home-skel">' + '<i class="sk c"></i>'.repeat(6) + '</div></div><div class="home-sec">ÚLTIMAS NOVIDADES</div><div class="home-feed" id="homeFeed">' + skel("list", 5) + "</div></div>";
+    }
+    if (!cached || !homeFeed) {
+      const [fr, fd] = await Promise.all([Api.get("/api/social/friends").catch(() => homeFriends || []), Api.get("/api/home/feed").catch(() => homeFeed)]);
+      if (seq !== homeSeq || S.view !== "home") return;
+      homeFriends = fr; homeFeed = fd || { messages: [], voice: [] }; homeFetchedAt = Date.now();
+    }
+    const pe = $("#homePeople"), fe = $("#homeFeed"); if (!pe || !fe) return;
+    // faixa de pessoas (desliza para o lado)
+    const people = homePeople();
+    pe.innerHTML = '<button class="hp hp-add" data-act="homeAdd" title="Adicionar amigo"><span class="hp-plus">＋</span><span class="hp-n">Adicionar</span></button>' +
+      people.map(p => '<button class="hp" data-act="homePerson" data-uid="' + p.uid + '"' + (p.dm ? ' data-dm="' + p.dm + '"' : "") + ' title="' + esc(p.name) + '">' +
+        avatar(p.uid, p.name, p.avatar, "hp-av", p.status) + (p.unread ? '<span class="hp-badge">' + (p.unread > 99 ? "99+" : p.unread) + "</span>" : "") +
+        '<span class="hp-n">' + esc(String(p.name).split(" ")[0]) + "</span></button>").join("") +
+      (people.length ? "" : '<p class="muted small hp-empty">Seus amigos e as pessoas com quem você conversar aparecem aqui.</p>');
+    // novidades: salas com gente agora, depois mensagens dos servidores e conversas, da mais nova para a mais antiga
+    let h = "";
+    const voice = homeFeed.voice || [];
+    if (voice.length) h += '<div class="home-sub">AGORA NAS SALAS</div>' + voice.map(v =>
+      '<div class="hf hf-voice" data-act="homeOpen" data-sid="' + v.serverId + '" data-vid="' + v.channelId + '"><div class="act-ic">' + (v.video ? "🎥" : "🔊") + '</div><div class="nm"><b>' + esc(v.channelName) +
+      "</b><small>" + esc(v.serverName) + " · " + v.count + (v.count === 1 ? " pessoa" : " pessoas") + '</small></div><div class="hf-stack">' +
+      (v.people || []).slice(0, 4).map(x => avatar(x.userId, x.name, x.avatarUrl, "hf-av")).join("") + "</div></div>").join("");
+    const items = [];
+    for (const m of homeFeed.messages || []) items.push({ at: Date.parse(m.at), html:
+      '<div class="hf' + (m.unread ? " unread" : "") + '" data-act="homeOpen" data-sid="' + m.serverId + '" data-cid="' + m.channelId + '">' + avatar(m.userId, m.displayName, m.avatarUrl) +
+      '<div class="nm"><b>' + esc(m.mine ? "Você" : m.displayName) + ' <span class="hf-where">em #' + esc(m.channelName) + " · " + esc(m.serverName) + "</span></b><small>" + esc(m.preview) + "</small></div>" +
+      '<span class="hf-t">' + agoText(m.at) + "</span></div>" });
+    for (const d of S.dms) if (d.lastAt && d.lastMessage) items.push({ at: Date.parse(d.lastAt), html:
+      '<div class="hf' + (d.unread ? " unread" : "") + '" data-act="dm" data-id="' + d.id + '">' + avatar(d.otherUserId, d.displayName || d.username, d.avatarUrl, "", d.status || "Offline") +
+      '<div class="nm"><b>' + esc(d.displayName || d.username) + ' <span class="hf-where">mensagem direta</span></b><small>' + esc(d.lastMessage) + "</small></div>" +
+      '<span class="hf-t">' + agoText(d.lastAt) + "</span></div>" });
+    const news = S.inbox && S.inbox.items && S.inbox.items[0];
+    if (news && news.createdAt) items.push({ at: Date.parse(news.createdAt), html:
+      '<div class="hf' + (S.inbox.unread ? " unread" : "") + '" data-act="act" data-kind="inbox"><div class="act-ic">📣</div><div class="nm"><b>Novidades do VYRON</b><small>' + esc(news.title || "") + "</small></div>" +
+      '<span class="hf-t">' + agoText(news.createdAt) + "</span></div>" });
+    items.sort((a, b) => b.at - a.at);
+    if (items.length) h += '<div class="home-sub">RECENTES</div>' + items.slice(0, 30).map(x => x.html).join("");
+    fe.innerHTML = h || '<div class="empty"><div style="font-size:42px">✨</div><p>Nada novo por aqui ainda. Entre num servidor ou chame alguém para conversar.</p></div>';
+  }
+  async function openHomeItem(d) {
+    const sid = +d.sid;
+    if (!S.servers.some(x => x.id === sid)) await loadServers();
+    if (!S.servers.some(x => x.id === sid)) { toast("Você não está mais nesse servidor."); return; }
+    if (d.cid) { await openServer(sid, +d.cid); return; }
+    await openServer(sid);   // sala de voz: abre o servidor com a sala na lista (entrar é um toque nela)
+    if (narrowNow()) $("#app").classList.add("show-side");
+    const row = document.querySelector('#sideList [data-act="voice"][data-id="' + (+d.vid) + '"]'); if (row) { row.scrollIntoView({ block: "center" }); row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 1600); }
   }
 
   let friendsTimer = null;
@@ -2210,7 +2307,10 @@
       case "unpin": try { await setPinned({ id: +a.dataset.id, dm: !!S.dmId }, false); openPins(); } catch (ex) { toast(ex.message); } break;
       case "msgMenu": { const m = msgOf(a); if (m) { const r = a.getBoundingClientRect(); messageMenu(m, r.left - 150, r.bottom + 4, inThread); } break; }
       case "newChannel": newChannel(a.dataset.cat || null); break;
-      case "friends": openHome(); break;
+      case "friends": openFriends(); break;   // v6.97
+      case "homeAdd": openFriends("add"); break;
+      case "homePerson": { const dm = S.dms.find(x => x.id === +a.dataset.dm); if (dm) await openDm(dm); else { try { await dmWith(+a.dataset.uid); } catch (ex) { toast(ex.message); } } break; }
+      case "homeOpen": openHomeItem(a.dataset); break;
       case "dm": { const d = S.dms.find(x => x.id === +a.dataset.id); if (d) openDm(d); break; }
       case "ftab": S.friendsTab = a.dataset.tab; renderFriends(); break;
       case "fsearch": searchUsers(); break;

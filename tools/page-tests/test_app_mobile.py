@@ -18,7 +18,16 @@ API = {
     "/api/config": {}, "/api/billing/me": {}, "/api/billing/plans": {}, "/api/me/theme": {},
     "/api/servers": [{"id": 5, "name": "Gamers Ariquemes", "iconUrl": "", "role": "Owner", "voiceAlerts": True}, {"id": 6, "name": "Estudos", "iconUrl": "", "role": "Member"}],
     "/api/unread": [{"channelId": 11, "serverId": 5, "mentions": 0}, {"channelId": 21, "serverId": 6, "mentions": 2}],
-    "/api/social/dms": [{"id": 9, "otherUserId": 2, "username": "ana", "displayName": "Ana", "avatarUrl": "", "status": "Online", "unread": 3, "lastMessage": "bora jogar?"}],
+    "/api/social/dms": [{"id": 9, "otherUserId": 2, "username": "ana", "displayName": "Ana", "avatarUrl": "", "status": "Online", "unread": 3, "lastMessage": "bora jogar?", "lastAt": iso(5)}],
+    # v6.97: Início — amigos (a Ana também é amiga; os outros nunca conversaram) e as novidades dos servidores
+    "/api/social/friends": [{"id": 2, "username": "ana", "displayName": "Ana", "status": "Online", "avatarUrl": ""}] +
+        [{"id": 10 + i, "username": "amigo%d" % i, "displayName": n, "status": "Online" if i == 3 else "Offline", "avatarUrl": ""} for i, n in enumerate(["Carla Souza", "Diego", "Eva", "Fábio Lima", "Gabi", "Hugo", "Iara", "João"])],
+    "/api/home/feed": {"voice": [{"serverId": 5, "serverName": "Gamers Ariquemes", "channelId": 12, "channelName": "Sala 1", "count": 2, "video": False,
+                                  "people": [{"userId": 11, "name": "Diego", "avatarUrl": ""}, {"userId": 13, "name": "Fábio Lima", "avatarUrl": ""}]}],
+                       "messages": [{"serverId": 6, "serverName": "Estudos", "channelId": 21, "channelName": "dúvidas", "messageId": 900, "userId": 12, "displayName": "Eva",
+                                     "avatarUrl": "", "preview": "alguém tem o resumo de física?", "at": iso(2), "mine": False, "unread": True},
+                                    {"serverId": 5, "serverName": "Gamers Ariquemes", "channelId": 11, "channelName": "geral", "messageId": 60, "userId": 1, "displayName": "Charles",
+                                     "avatarUrl": "", "preview": "boa noite!", "at": iso(90), "mine": True, "unread": False}]},
     "/api/vyron/inbox": {"items": [{"id": 1, "title": "Novidade: app Android", "body": "x", "kind": "news", "createdAt": iso(30)}], "unread": 1, "lastRead": 0},
     "/api/social/friends/pending": [{"id": 77, "userId": 3, "displayName": "Bruno", "incoming": True}],
     "/api/servers/5/channels": [{"id": 11, "name": "geral", "type": "Text", "position": 0}, {"id": 12, "name": "Sala 1", "type": "Voice", "position": 1}],
@@ -73,7 +82,7 @@ with sync_playwright() as p:
     errors = []
     pg = ctx.new_page()
     pg.on("pageerror", lambda e: errors.append(str(e)))
-    pg.goto(BASE + "/app/#/friends")
+    pg.goto(BASE + "/app/")
     pg.wait_for_selector("#tabbar .tb", timeout=15000)
     pg.wait_for_timeout(800)
 
@@ -85,12 +94,35 @@ with sync_playwright() as p:
     tb = rect("#tabbar")
     check(tb["y"] + tb["h"] >= 843 and tb["h"] >= 56, f"barra colada embaixo ({tb})")
     labels = pg.eval_on_selector_all("#tabbar .tb span:not(.tb-badge)", "els => els.map(e => e.textContent)")
-    check(labels == ["Servidores", "Mensagens", "Notificações", "Você"], "abas: " + ", ".join(labels))
+    check(labels == ["Início", "Servidores", "Mensagens", "Notificações", "Você"], "abas: " + ", ".join(labels))
     badges = pg.eval_on_selector_all("#tabbar .tb-badge", "els => els.map(e => e.textContent)")
     check(badges == ["3", "4"], f"contadores: Mensagens 3 (DM), Notificações 4 (2 menções + 1 pedido + 1 novidade) → {badges}")
     check(rect("#main")["x"] <= 1 and rect("#main")["w"] >= 388, f"conversa na largura toda ({rect('#main')})")
     check(not vis("#rail"), "servidores escondidos (ficam na gaveta)")
+    # v6.97: Início — faixa de pessoas (de lado) e as últimas novidades
+    pg.wait_for_selector("#homePeople .hp[data-uid]", timeout=8000); pg.wait_for_selector("#homeFeed .hf", timeout=8000); pg.wait_for_timeout(300)
+    check(pg.evaluate("location.hash") == "#/inicio" and pg.evaluate("document.querySelector('#tabbar .tb.on span').textContent") == "Início", "o app abre no Início (aba Início marcada)")
+    order = pg.eval_on_selector_all("#homePeople .hp[data-uid]", "els => els.map(e => e.title)")
+    check(order[:2] == ["Ana", "Fábio Lima"] and len(order) == 9 and order.count("Ana") == 1, "faixa: amigos + conversas, sem repetir, online e com mensagem primeiro → " + ", ".join(order))
+    check(pg.evaluate("document.querySelector('#homePeople .hp-badge').textContent") == "3", "faixa: a Ana com 3 mensagens não lidas")
+    sw = pg.evaluate("(() => { const e = document.getElementById('homePeople'); return [e.scrollWidth, e.clientWidth, getComputedStyle(e).overflowX]; })()")
+    check(sw[0] > sw[1] + 100 and sw[2] == "auto", f"faixa desliza para o lado (largura {sw[0]} na tela {sw[1]})")
+    hb = rect("#homePeople"); check(hb["h"] < 130, f"faixa baixa, sobra espaço para as novidades ({hb})")
+    subs = pg.eval_on_selector_all("#homeFeed .home-sub", "els => els.map(e => e.textContent)")
+    check(subs == ["AGORA NAS SALAS", "RECENTES"], "novidades: " + ", ".join(subs))
+    feed = pg.eval_on_selector_all("#homeFeed .hf", r"els => els.map(e => e.innerText.replace(/\s+/g, ' ').trim())")
+    check("Sala 1" in feed[0] and "2 pessoas" in feed[0], "sala com gente agora em cima: " + feed[0])
+    check("Eva" in feed[1] and "#dúvidas" in feed[1] and "Estudos" in feed[1], "mensagem mais nova dos servidores: " + feed[1])
+    check("Ana" in feed[2] and "bora jogar?" in feed[2] and "Novidades do VYRON" in feed[3] and "Você" in feed[4] and "#geral" in feed[4], "depois a DM, a novidade do VYRON e a sua mensagem (pela hora) → " + " | ".join(feed[2:]))
     pg.screenshot(path=os.path.join(OUT, "1-inicio.png"))
+    pg.click('#homeFeed .hf[data-cid="11"]'); pg.wait_for_function("location.hash === '#/s/5/11'", timeout=5000)
+    check(True, "tocar na novidade abre o canal")
+    pg.click('#tabbar [data-act="home"]') if vis("#tabbar") else (pg.evaluate("document.getElementById('app').classList.add('show-side')"), pg.wait_for_timeout(300), pg.click('#tabbar [data-act="home"]'))
+    pg.wait_for_selector("#homePeople .hp[data-uid]", timeout=8000)
+    pg.click('#homePeople .hp[data-uid="2"]'); pg.wait_for_function("location.hash === '#/dm/9'", timeout=5000)
+    check(True, "tocar na pessoa da faixa abre a conversa")
+    pg.evaluate("document.getElementById('app').classList.add('show-side')"); pg.wait_for_timeout(300)
+    pg.click('#tabbar [data-act="home"]'); pg.wait_for_selector("#homePeople .hp[data-uid]", timeout=8000); pg.wait_for_timeout(300)
 
     # 2) aba Servidores: abre o último/primeiro servidor com a gaveta (servidores + canais)
     pg.click("[data-act=tabServers]")
