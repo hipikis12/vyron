@@ -384,11 +384,12 @@ jobs:
           bad=0
           export EnableWindowsTargeting=true   # o app do Windows (WinForms) também restaura aqui no Linux
           for p in VYRON.Server/VYRON.Server.csproj VYRON/VYRON.csproj; do
-            dotnet restore "$p" -nologo -v:q >/dev/null
+            dotnet restore "$p" -nologo -v:q > "$RUNNER_TEMP/restore.txt" 2>&1 || { echo "::error title=Não restaurou $p::$(grep -E 'error' "$RUNNER_TEMP/restore.txt" | head -3 | paste -sd'|')"; exit 1; }
             dotnet list "$p" package --vulnerable --include-transitive 2>&1 | tee "$RUNNER_TEMP/vuln.txt"
             # linhas "> Pacote  versão  Gravidade  link" → um aviso por pacote (nome, versão e gravidade no resumo)
-            G=$(grep -E '^\s*>' "$RUNNER_TEMP/vuln.txt" | grep -E '\b(High|Critical)\b' | awk '{print $2" "$3" "$(NF-1)}' | sort -u | paste -sd'|' | sed 's/|/ | /g')
-            M=$(grep -E '^\s*>' "$RUNNER_TEMP/vuln.txt" | grep -E '\b(Moderate|Low)\b' | awk '{print $2" "$3" "$(NF-1)}' | sort -u | paste -sd'|' | sed 's/|/ | /g')
+            # (o bash do GitHub usa pipefail: grep sem resultado não pode derrubar o passo)
+            G=$( { grep -E '^\s*>' "$RUNNER_TEMP/vuln.txt" || true; } | { grep -E '\b(High|Critical)\b' || true; } | awk '{print $2" "$3" "$(NF-1)}' | sort -u | paste -sd'|' | sed 's/|/ | /g')
+            M=$( { grep -E '^\s*>' "$RUNNER_TEMP/vuln.txt" || true; } | { grep -E '\b(Moderate|Low)\b' || true; } | awk '{print $2" "$3" "$(NF-1)}' | sort -u | paste -sd'|' | sed 's/|/ | /g')
             if [ -n "$G" ]; then echo "::error title=Dependência com falha grave ($p)::$G"; bad=1; fi
             if [ -n "$M" ]; then echo "::warning title=Dependência com falha média/baixa ($p)::$M"; fi
           done
