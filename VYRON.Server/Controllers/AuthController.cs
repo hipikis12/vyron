@@ -63,7 +63,7 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
 
     /// <summary>v6.98: desafio anti-robô do cadastro (ver PowChallenge). bits = 0: desligado.</summary>
     [HttpGet("challenge"), EnableRateLimiting("challenge")]
-    public IActionResult Challenge()
+    public IActionResult RegisterChallenge()
     {
         var bits = PowChallenge.Bits(cfg);
         Response.Headers.CacheControl = "no-store";
