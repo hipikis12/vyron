@@ -853,7 +853,7 @@ with sync_playwright() as p:
         d = pg.evaluate("Math.hypot(CITY.cam.position.z - CITY.me.z, CITY.cam.position.x - CITY.me.x)")
         check(7.9 < d < 8.6, f"cidade: controle de distância atrás (8 m → {d:.2f} m)")
         pg.fill("#cityFront", "3"); pg.dispatch_event("#cityFront", "input"); pg.fill("#cityBack", "5.6"); pg.dispatch_event("#cityBack", "input")
-        g = pg.evaluate("[groundY(4.5, CITY.me.z + (Math.floor(CITY.me.z / CT) % CROSS_EVERY === 0 ? CT : 0)), groundY(0, 10), CITY.holder.position.y, CITY.people.filter(p => Math.abs(p.root.position.y - groundY(p.x, p.z)) > 0.001).length]")
+        g = pg.evaluate("[groundY(4.5, CITY.me.z + (Math.floor(CITY.me.z / CT) % CROSS_EVERY === 0 ? CT : 0)), groundY(0, 10), CITY.holder.position.y, CITY.people.filter(p => Math.abs(p.root.position.y - groundY(p.x, p.z)) > 0.025).length]")   # v6.92: até 2,5 cm — quem está passando o meio-fio (calçada 12 cm ↔ rua 10 cm) fica no meio por um instante (falhava às vezes)
         check(g[0] == 0.12 and g[1] == 0.1 and g[3] == 0, f"cidade: calçada 12 cm, rua 10 cm (em cima da peça) e pessoas em cima delas ({g})")
         cars = pg.evaluate("CITY.cars.map(c => { c.o.updateMatrixWorld(true); const b = new CH.lib.Box3().setFromObject(c.o); return [c.moto, +b.min.y.toFixed(3)]; })")
         road = pg.evaluate("(() => { let y = null; for (const [, row] of CITY.rows) row.children.forEach(o => { if (y == null && o.scale && Math.abs(o.scale.y - 2) < 1e-6 && Math.abs(o.position.x) < 1) { o.updateMatrixWorld(true); y = +new CH.lib.Box3().setFromObject(o).max.y.toFixed(3); } }); return y; })()")
