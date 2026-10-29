@@ -392,9 +392,13 @@ jobs:
             M=$( { grep -E '^\s*>' "$RUNNER_TEMP/vuln.txt" || true; } | { grep -E '\b(Moderate|Low)\b' || true; } | awk '{print $2" "$3" "$(NF-1)}' | sort -u | paste -sd'|' | sed 's/|/ | /g')
             if [ -n "$G" ]; then echo "::error title=Dependência com falha grave ($p)::$G"; bad=1; fi
             # versões mais novas disponíveis (para escolher a correção)
-            dotnet list "$p" package --outdated --include-transitive > "$RUNNER_TEMP/out.txt" 2>&1 || true
+            # (só a correção da mesma versão: 8.0.x → 8.0.y — sem pular de versão grande)
+            dotnet list "$p" package --outdated --include-transitive --highest-patch > "$RUNNER_TEMP/out.txt" 2>&1 || true
             O=$( { grep -E '^\s*>' "$RUNNER_TEMP/out.txt" || true; } | awk '{print $2" "$(NF-1)"→"$NF}' | sort -u | paste -sd'|' | sed 's/|/ | /g')
-            [ -n "$O" ] && echo "::notice title=Versões novas ($p)::$O"
+            if [ -n "$O" ]; then echo "::notice title=Correções da mesma versão ($p)::$O"; fi
+            dotnet list "$p" package --outdated --include-transitive --highest-minor > "$RUNNER_TEMP/out2.txt" 2>&1 || true
+            O=$( { grep -E '^\s*>' "$RUNNER_TEMP/out2.txt" || true; } | grep -E 'SQLitePCL|ImageSharp|SignalR|DotNetZip' | awk '{print $2" "$(NF-1)"→"$NF}' | sort -u | paste -sd'|' | sed 's/|/ | /g')
+            if [ -n "$O" ]; then echo "::notice title=Versões menores ($p)::$O"; fi
             if [ -n "$M" ]; then echo "::warning title=Dependência com falha média/baixa ($p)::$M"; fi
           done
           exit $bad
