@@ -1,0 +1,30 @@
+VYRON 6.89 — Celular: barra de navegação embaixo, tela Notificações e lista de mensagens mais leve
+
+Barra de navegação embaixo (web e app, só em tela de celular)
+• Servidores • Mensagens • Notificações • Você — como os apps de chat no celular.
+  - Servidores: abre a gaveta com os servidores e os canais (volta para o último servidor que você abriu).
+  - Mensagens: suas conversas diretas (contador de não lidas).
+  - Notificações: tela nova (abaixo), com o total de menções + pedidos de amizade + novidades do VYRON.
+  - Você: Configurações (sua foto com o status).
+• Os servidores agora ficam dentro da gaveta junto com os canais: a conversa usa a largura toda (antes perdia 60 px).
+• Dentro de uma conversa, sala de voz ou chamada a barra some (espaço para o teclado e os controles); volta ao abrir a
+  gaveta (☰, deslizar da borda ou o Voltar do Android). Avisos e a miniatura da sala sobem para não ficar atrás dela.
+• No PC nada muda.
+
+Tela Notificações
+• Menções que você ainda não viu (canal e servidor), mensagens diretas não lidas, pedidos de amizade (com Aceitar e
+  Recusar ali mesmo) e novidades do VYRON. Tocar abre o lugar certo. Atualiza sozinha quando chega algo novo.
+
+Lista de mensagens mais leve
+• As mensagens fora da tela não são desenhadas (content-visibility), e o navegador lembra a altura de cada uma (sem
+  pulos ao rolar).
+• Canal movimentado aberto por muito tempo: passou de 500 mensagens na tela com você no fim, as 150 mais antigas saem
+  (voltam ao rolar para cima). Menos memória no celular.
+
+Correções
+• Celular: a beirada da gaveta fechada (o aviso "Reconectando...") aparecia na borda esquerda.
+• Celular: as abas de Amigos (Online, Todos, Pendentes, Adicionar amigo) eram cortadas — agora rolam para o lado.
+
+Teste novo no GitHub: tools/page-tests/test_app_mobile.py abre a web DE VERDADE (todos os scripts) num Chromium com tela
+de celular contra uma API falsa e confere a barra, a gaveta, as Notificações, a lista leve e que o PC continua igual.
+Scripts ?v=6890.

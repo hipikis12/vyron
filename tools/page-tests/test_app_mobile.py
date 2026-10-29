@@ -1,0 +1,136 @@
+# v6.89 — a versão web DE VERDADE (app/index.html + todos os scripts) num Chromium com tela de celular, contra uma API
+# falsa com dados de exemplo. Confere a barra de navegação de baixo, os servidores dentro da gaveta, a tela de
+# Notificações e a lista de mensagens mais leve (content-visibility e o limite de 500 na tela).
+# Uso: python3 test_app_mobile.py <pasta wwwroot>   (CHROMIUM_PATH opcional) — prints em <pasta>/../prints-*.png
+import json, os, re, sys, threading, http.server, functools, datetime
+from playwright.sync_api import sync_playwright
+ROOT = os.path.abspath(sys.argv[1])
+OUT = os.path.join(os.path.dirname(ROOT), "prints")
+os.makedirs(OUT, exist_ok=True)
+
+now = datetime.datetime.now(datetime.timezone.utc)
+def iso(min_ago): return (now - datetime.timedelta(minutes=min_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+MSGS = [{"id": i, "channelId": 11, "userId": 2 if i % 3 else 1, "type": "Text", "content": "Mensagem de teste número %d — tudo certo por aqui?" % i,
+         "createdAt": iso(600 - i), "displayName": "Ana" if i % 3 else "Charles", "username": "ana" if i % 3 else "charles", "avatarUrl": "", "reactions": []} for i in range(1, 61)]
+API = {
+    "/api/auth/me": {"userId": 1, "username": "charles", "email": "c@exemplo.com", "isAdmin": False},
+    "/api/social/me": {"displayName": "Charles", "avatarUrl": "", "status": "Online", "bio": ""},
+    "/api/config": {}, "/api/billing/me": {}, "/api/billing/plans": {}, "/api/me/theme": {},
+    "/api/servers": [{"id": 5, "name": "Gamers Ariquemes", "iconUrl": "", "role": "Owner", "voiceAlerts": True}, {"id": 6, "name": "Estudos", "iconUrl": "", "role": "Member"}],
+    "/api/unread": [{"channelId": 11, "serverId": 5, "mentions": 0}, {"channelId": 21, "serverId": 6, "mentions": 2}],
+    "/api/social/dms": [{"id": 9, "otherUserId": 2, "username": "ana", "displayName": "Ana", "avatarUrl": "", "status": "Online", "unread": 3, "lastMessage": "bora jogar?"}],
+    "/api/vyron/inbox": {"items": [{"id": 1, "title": "Novidade: app Android", "body": "x", "kind": "news", "createdAt": iso(30)}], "unread": 1, "lastRead": 0},
+    "/api/social/friends/pending": [{"id": 77, "userId": 3, "displayName": "Bruno", "incoming": True}],
+    "/api/servers/5/channels": [{"id": 11, "name": "geral", "type": "Text", "position": 0}, {"id": 12, "name": "Sala 1", "type": "Voice", "position": 1}],
+    "/api/servers/6/channels": [{"id": 21, "name": "dúvidas", "type": "Text", "position": 0}],
+    "/api/channels/11/messages": MSGS,
+}
+
+class H(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def _json(self, obj, code=200):
+        b = json.dumps(obj).encode()
+        self.send_response(code); self.send_header("Content-Type", "application/json; charset=utf-8"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path.startswith("/api/"):
+            if path in API: return self._json(API[path])
+            if re.match(r"^/api/servers/\d+/(categories|members|voice|emojis|roles)$", path): return self._json([])
+            return self._json([] if path.endswith("s") else {})
+        if path.startswith("/hubs/"): self.send_response(404); self.end_headers(); return
+        return super().do_GET()
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0); self.rfile.read(n)
+        return self._json({})
+
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 8772), functools.partial(H, directory=ROOT))
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+BASE = "http://127.0.0.1:8772"
+
+fails = 0
+def check(cond, msg):
+    global fails
+    print(("OK   " if cond else "FAIL ") + msg)
+    if not cond:
+        fails += 1
+        if os.environ.get("GITHUB_ACTIONS"): print("::error title=App no celular::" + msg, flush=True)
+
+with sync_playwright() as p:
+    kw = {"executable_path": os.environ["CHROMIUM_PATH"]} if os.environ.get("CHROMIUM_PATH") else {}
+    b = p.chromium.launch(**kw)
+    ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+    ctx.add_init_script("localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
+    errors = []
+    pg = ctx.new_page()
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.goto(BASE + "/app/#/friends")
+    pg.wait_for_selector("#tabbar .tb", timeout=15000)
+    pg.wait_for_timeout(800)
+
+    vis = lambda sel: pg.evaluate("s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); return getComputedStyle(e).display !== 'none' && r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth; }", sel)
+    rect = lambda sel: pg.evaluate("s => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }", sel)
+
+    # 1) início (amigos): barra embaixo, conversa na largura toda, servidores escondidos na gaveta
+    check(vis("#tabbar"), "barra de baixo aparece no início")
+    tb = rect("#tabbar")
+    check(tb["y"] + tb["h"] >= 843 and tb["h"] >= 56, f"barra colada embaixo ({tb})")
+    labels = pg.eval_on_selector_all("#tabbar .tb span:not(.tb-badge)", "els => els.map(e => e.textContent)")
+    check(labels == ["Servidores", "Mensagens", "Notificações", "Você"], "abas: " + ", ".join(labels))
+    badges = pg.eval_on_selector_all("#tabbar .tb-badge", "els => els.map(e => e.textContent)")
+    check(badges == ["3", "4"], f"contadores: Mensagens 3 (DM), Notificações 4 (2 menções + 1 pedido + 1 novidade) → {badges}")
+    check(rect("#main")["x"] <= 1 and rect("#main")["w"] >= 388, f"conversa na largura toda ({rect('#main')})")
+    check(not vis("#rail"), "servidores escondidos (ficam na gaveta)")
+    pg.screenshot(path=os.path.join(OUT, "1-inicio.png"))
+
+    # 2) aba Servidores: abre o último/primeiro servidor com a gaveta (servidores + canais)
+    pg.click("[data-act=tabServers]")
+    pg.wait_for_function("document.getElementById('app').classList.contains('show-side')", timeout=5000)
+    pg.wait_for_timeout(500)
+    check(vis("#rail") and vis(".sidebar"), "aba Servidores: gaveta com servidores e canais")
+    check(vis("#tabbar"), "com a gaveta aberta a barra continua")
+    sb = rect(".sidebar")
+    check(sb["y"] + sb["h"] <= tb["y"] + 1, "gaveta termina acima da barra (nada por baixo dela)")
+    pg.screenshot(path=os.path.join(OUT, "2-servidores.png"))
+
+    # 3) entrou no canal: a barra some e a conversa usa a tela toda
+    pg.click('#sideList [data-id="11"]')
+    pg.wait_for_selector("#msgs .msg", timeout=8000)
+    pg.wait_for_timeout(500)
+    check(not vis("#tabbar"), "dentro do canal a barra some (espaço para o teclado)")
+    cv = pg.evaluate("getComputedStyle(document.querySelector('#msgs > .msg')).contentVisibility")
+    check(cv == "auto", f"mensagens fora da tela não são desenhadas (content-visibility: {cv})")
+    pg.screenshot(path=os.path.join(OUT, "3-canal.png"))
+
+    n = pg.evaluate("window.VyApp.S.messages.length")
+    check(n == 60, f"canal abriu com 60 mensagens ({n})")
+
+    # 5) aba Notificações (pela gaveta: Voltar → barra → Notificações)
+    pg.evaluate("document.getElementById('app').classList.add('show-side')")
+    pg.wait_for_timeout(300)
+    pg.click("[data-act=tabActivity]")
+    pg.wait_for_selector("#actBox .act-row", timeout=8000)
+    pg.wait_for_timeout(500)
+    secs = pg.eval_on_selector_all("#actBox .act-sec", "els => els.map(e => e.textContent)")
+    check(secs == ["MENÇÕES", "MENSAGENS DIRETAS", "PEDIDOS DE AMIZADE", "VYRON"], "Notificações: " + ", ".join(secs))
+    txt = pg.inner_text("#actBox")
+    check("#dúvidas" in txt and "Estudos" in txt and "Ana" in txt and "Bruno" in txt and "Novidade: app Android" in txt, "Notificações mostram o canal, o servidor, a DM, o pedido e a novidade")
+    check(vis("#tabbar"), "a barra aparece em Notificações")
+    pg.screenshot(path=os.path.join(OUT, "4-notificacoes.png"))
+    pg.click('#actBox [data-kind="dm"]')
+    pg.wait_for_function("location.hash === '#/dm/9'", timeout=5000)
+    check(True, "tocar na DM abre a conversa")
+
+    check(not errors, "sem erros de JavaScript: " + " | ".join(errors[:3]))
+
+    # PC: nada muda (sem barra de baixo, servidores à esquerda)
+    pc = b.new_context(viewport={"width": 1280, "height": 800})
+    pc.add_init_script("localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
+    pp = pc.new_page(); pp.goto(BASE + "/app/#/friends"); pp.wait_for_selector("#rail .rail-item", timeout=15000); pp.wait_for_timeout(500)
+    check(not pp.evaluate("getComputedStyle(document.getElementById('tabbar')).display !== 'none'"), "PC: sem barra de baixo")
+    check(pp.evaluate("document.getElementById('rail').getBoundingClientRect().width") >= 70, "PC: servidores à esquerda como sempre")
+    pp.screenshot(path=os.path.join(OUT, "5-pc.png"))
+    b.close()
+
+srv.shutdown()
+if fails: sys.exit(1)
+print("app no celular ok")

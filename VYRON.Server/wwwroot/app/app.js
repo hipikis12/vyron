@@ -196,11 +196,13 @@
     loadSiteStatus();   // v6.3: avisos gerais (faixa no topo)
     await Promise.all([loadServers(), loadUnread(), loadDms(), loadInbox()]);
     loadFeedbackUnread();   // v6.18: resposta da equipe que você ainda não viu
+    loadPendingCount();     // v6.89: pedidos de amizade (contador da aba Notificações)
     // volta para onde estava (endereço com #)
     const h = location.hash.match(/^#\/(s)\/(\d+)(?:\/(\d+))?$|^#\/dm\/(\d+)$/);
     if (h && h[1] && S.servers.some(s => s.id === +h[2])) await openServer(+h[2], h[3] ? +h[3] : null);
     else if (h && h[4]) { const d = S.dms.find(x => x.id === +h[4]); if (d) await openDm(d); else openHome(); }
     else if (location.hash === "#/vyron") openInbox();   // v6.3
+    else if (location.hash === "#/atividade") openActivity();   // v6.89
     else openHome();
     if (window.VyVoice && window.VyVoice.offerResume) window.VyVoice.offerResume();   // v6.14: estava numa sala → oferece voltar
     const qv = /[?&]voice=(\d+):(\d+)/.exec(location.search);   // v6.22: clicou num aviso de sala com o VYRON fechado
@@ -465,8 +467,8 @@
     on("RolesChanged", sid => { if (sid === S.serverId) loadMembers(); });
     on("EmojisChanged", sid => { if (sid === S.serverId) loadEmojis(); });
     on("ServerDeleted", sid => { S.servers = S.servers.filter(s => s.id !== sid); renderRail(); if (S.serverId === sid) { toast("Você não faz mais parte desse servidor."); openHome(); } });
-    on("FriendRequestReceived", () => { toast("Você recebeu um pedido de amizade."); renderFriendsSoon(); });
-    on("FriendshipChanged", () => renderFriendsSoon());
+    on("FriendRequestReceived", () => { toast("Você recebeu um pedido de amizade."); renderFriendsSoon(); loadPendingCount(); if (S.view === "activity") renderActivity(); });
+    on("FriendshipChanged", () => { renderFriendsSoon(); loadPendingCount(); if (S.view === "activity") renderActivity(); });
     on("ProfileUpdated", p => { if (p.userId === S.me.id) { Object.assign(S.me, { displayName: p.displayName, avatarUrl: p.avatarUrl, status: p.status, bio: p.bio }); renderUserbar(); } });
     on("PinsChanged", cid => { if (cid === S.channelId && S.sideMode === "pins") openPins(); });
     on("DirectPinsChanged", conv => { if (conv === S.dmId && S.sideMode === "pins") openPins(); });
@@ -685,8 +687,10 @@
   // ── estrutura da tela ──────────────────────────────────────
   function renderShell() {
     root.innerHTML = '<div id="app"><nav class="rail" id="rail"></nav><aside class="sidebar"><div class="side-head" id="sideHead"></div><div class="conn hidden" id="conn">Reconectando ao tempo real...</div>' +
-      '<div class="side-list" id="sideList"></div><div class="userbar" id="userbar"></div></aside><div class="side-shade" data-act="closeSide"></div><main class="main" id="main"></main></div>';
+      '<div class="side-list" id="sideList"></div><div class="userbar" id="userbar"></div></aside><div class="side-shade" data-act="closeSide"></div><main class="main" id="main"></main>' +
+      '<nav class="tabbar" id="tabbar" aria-label="Navegação"></nav></div>';   // v6.89: barra de baixo (só no celular)
     renderUserbar();
+    tabbarWatch();
     document.addEventListener("click", globalClick);
     sideSwipe();
     window.addEventListener("focus", () => { if (S.channelId || S.dmId) markRead(); });
@@ -728,6 +732,63 @@
       (S.inbox.unread ? '<span class="rail-badge">' + Math.min(S.inbox.unread, 99) + "</span>" : "") + "</div>";
     el.innerHTML = h;
     $$(".rail-item.has-img img", el).forEach(img => { if (!iconBg.has(img.getAttribute("src"))) { if (img.complete) iconColor(img); else img.onload = () => iconColor(img); } });
+    renderTabbar();   // v6.89: os contadores da barra de baixo acompanham
+    if (S.view === "activity") { clearTimeout(activityTimer); activityTimer = setTimeout(() => renderActivity(true), 400); }
+  }
+  let activityTimer = 0;
+
+  // ── v6.89: barra de navegação embaixo no celular (Servidores, Mensagens, Notificações, Você) ──
+  // Os servidores ficam dentro da gaveta (com os canais), e a conversa usa a tela toda. Dentro de uma conversa, sala de
+  // voz ou chamada a barra some (o teclado e os controles precisam do espaço); volta ao abrir a gaveta (☰ ou Voltar).
+  const TB_ICON = {
+    servers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>',
+    dms: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>',
+    activity: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>'
+  };
+  const narrowNow = () => window.matchMedia("(max-width:640px)").matches;
+  let lastServerId = null;
+  function activityCount() {
+    let n = 0;
+    for (const [, v] of S.unread) n += v.mentions || 0;
+    return n + (S.pendingIn || 0) + (S.inbox && S.inbox.unread || 0);
+  }
+  function renderTabbar() {
+    const el = $("#tabbar"); if (!el || !S.me) return;
+    const dmUnread = S.dms.reduce((a, d) => a + (d.unread || 0), 0), act = activityCount();
+    const on = k => k === "servers" ? S.serverId > 0 : k === "dms" ? S.serverId === null && S.view !== "activity" : k === "activity" ? S.view === "activity" : false;
+    const badge = n => n ? '<span class="tb-badge">' + (n > 99 ? "99+" : n) + "</span>" : "";
+    const u = S.me;
+    el.innerHTML =
+      '<button class="tb' + (on("servers") ? " on" : "") + '" data-act="tabServers">' + TB_ICON.servers + "<span>Servidores</span>" + ([...S.unread.values()].some(v => v.serverId > 0) ? '<i class="tb-dot"></i>' : "") + "</button>" +   // bolinha: tem canal não lido
+      '<button class="tb' + (on("dms") ? " on" : "") + '" data-act="tabDms">' + TB_ICON.dms + "<span>Mensagens</span>" + badge(dmUnread) + "</button>" +
+      '<button class="tb' + (on("activity") ? " on" : "") + '" data-act="tabActivity">' + TB_ICON.activity + "<span>Notificações</span>" + badge(act) + "</button>" +
+      '<button class="tb me" data-act="settings">' + avatar(u.id, u.displayName, u.avatarUrl, "tb-av", u.status) + "<span>Você</span></button>";
+    updateTabbar();
+  }
+  /** a barra aparece na lista (gaveta aberta) e nas telas de início; some dentro de conversa, sala de voz e chamada */
+  function updateTabbar() {
+    const app = $("#app"); if (!app) return;
+    const inChat = !!(S.channelId || S.dmId || S.view === "feedback");
+    const voice = !!$("#main .voice-view");
+    const vis = narrowNow() && !voice && (app.classList.contains("show-side") || !inChat);
+    document.body.classList.toggle("tabs-on", vis);
+  }
+  function tabbarWatch() {
+    const app = $("#app"), main = $("#main"); if (!app || !main) return;
+    new MutationObserver(updateTabbar).observe(app, { attributes: true, attributeFilter: ["class"] });
+    new MutationObserver(updateTabbar).observe(main, { childList: true });
+    window.matchMedia("(max-width:640px)").addEventListener("change", updateTabbar);
+  }
+  async function tabServers() {
+    if (S.serverId > 0) { $("#app").classList.add("show-side"); return; }   // já num servidor: mostra os canais
+    const target = S.servers.find(x => x.id === lastServerId) || S.servers[0];
+    if (!target) { addServer(); return; }
+    await openServer(target.id);
+    $("#app").classList.add("show-side");
+  }
+  function tabDms() {
+    if (!(S.serverId === null && S.view !== "activity")) openHome();
+    $("#app").classList.add("show-side");   // a lista de conversas
   }
   /** v6.3.1: cor da borda do ícone do servidor (o fundo atrás dele fica dessa cor, não vermelho). */
   const iconBg = new Map();
@@ -751,6 +812,7 @@
   async function openServer(id, channelId) {
     const s = S.servers.find(x => x.id === id); if (!s) return;
     leaveCurrent();
+    lastServerId = id;   // v6.89: a aba "Servidores" volta para ele
     S.serverId = id; S.dmId = null; S.dm = null; S.view = "chat"; S.thread = null;
     S.channels = []; S.members = []; S.voice = []; S.emojis = new Map();
     renderRail();
@@ -992,7 +1054,66 @@
         : '<p class="muted">Ninguém encontrado com "' + esc(q) + '". Confira o nome de usuário (ex.: @maria_23). Pelo nome de exibição só aparece quem tem algo em comum com você.</p>';
     } catch (e) { if (seq === findSeq) res.innerHTML = '<p class="error-text">' + esc(e.message) + "</p>"; }
   }
-  function refreshFriendsView() { if (S.friendsTab === "add" && $("#fres")) searchUsers(); else renderFriends(); }
+  function refreshFriendsView() { if (S.view === "activity") { renderActivity(); return; } if (S.friendsTab === "add" && $("#fres")) searchUsers(); else renderFriends(); }
+
+  // ── v6.89: Notificações (aba do celular) — tudo o que espera por você num lugar só ──
+  const chanNames = new Map();   // canal → { name, serverId } (servidores que não estão abertos)
+  async function loadPendingCount() {
+    try { const list = await Api.get("/api/social/friends/pending"); S.pendingList = list; S.pendingIn = list.filter(p => p.incoming).length; }
+    catch (e) { S.pendingList = S.pendingList || []; }
+    renderTabbar();
+  }
+  function openActivity() {
+    leaveCurrent();
+    S.serverId = null; S.view = "activity"; S.dmId = null; S.dm = null; S.thread = null; S.members = []; S.emojis = new Map();
+    $("#sideHead").innerHTML = "<span>Mensagens diretas</span>";
+    renderRail(); renderDmList();
+    location.hash = "#/atividade";
+    renderActivity();
+  }
+  /** refresh = só atualiza a lista (chegou menção/DM), sem esqueleto e sem buscar os pedidos de novo */
+  async function renderActivity(refresh) {
+    const main = $("#main"); if (!main || S.view !== "activity") return;
+    if (!refresh || !$("#actBox")) {
+      main.innerHTML = '<div class="main-head"><button class="icon-btn menu-toggle" data-act="toggleSide">☰</button><span class="ico">🔔</span><span class="t">Notificações</span></div>' +
+        '<div class="activity" id="actBox">' + skel("list", 5) + "</div>";
+      await loadPendingCount();
+    }
+    // nomes dos canais com menção (dos servidores que não estão abertos agora)
+    const sids = [...new Set([...S.unread.entries()].filter(([cid, v]) => v.mentions && !chanNames.has(cid)).map(([, v]) => v.serverId))];
+    await Promise.all(sids.map(async sid => {
+      try { for (const c of await Api.get("/api/servers/" + sid + "/channels")) chanNames.set(c.id, { name: c.name, serverId: sid }); } catch (e) {}
+    }));
+    if (S.view !== "activity") return;
+    const box = $("#actBox"); if (!box) return;
+    const srvName = id => { const x = S.servers.find(v => v.id === id); return x ? x.name : "Servidor"; };
+    const row = (icon, title, sub, n, attrs) => '<div class="act-row" data-act="act" ' + attrs + ">" + icon + '<div class="nm"><b>' + esc(title) + "</b><small>" + esc(sub) + "</small></div>" +
+      (n ? '<span class="act-n">' + (n > 99 ? "99+" : n) + "</span>" : "") + "</div>";
+    let h = "";
+    const ment = [...S.unread.entries()].filter(([, v]) => v.mentions).sort((a, b) => b[1].mentions - a[1].mentions);
+    if (ment.length) h += '<div class="act-sec">MENÇÕES</div>' + ment.map(([cid, v]) => {
+      const c = chanNames.get(cid) || S.channels.find(x => x.id === cid);
+      return row('<div class="act-ic">@</div>', "#" + (c ? c.name : "canal"), srvName(v.serverId), v.mentions, 'data-kind="mention" data-sid="' + v.serverId + '" data-cid="' + cid + '"');
+    }).join("");
+    const dms = S.dms.filter(d => d.unread);
+    if (dms.length) h += '<div class="act-sec">MENSAGENS DIRETAS</div>' + dms.map(d =>
+      row(avatar(d.otherUserId, d.displayName || d.username, d.avatarUrl, "", d.status || "Offline"), d.displayName || d.username, d.lastMessage || "", d.unread, 'data-kind="dm" data-id="' + d.id + '"')).join("");
+    const inc = (S.pendingList || []).filter(p => p.incoming);
+    if (inc.length) h += '<div class="act-sec">PEDIDOS DE AMIZADE</div>' + inc.map(p => '<div class="act-row">' + avatar(p.userId, p.displayName, "") +
+      '<div class="nm"><b>' + esc(p.displayName) + '</b><small>Quer ser seu amigo</small></div><button class="btn success sm" data-act="faccept" data-id="' + p.id + '">Aceitar</button><button class="btn sm" data-act="freject" data-id="' + p.id + '">Recusar</button></div>').join("");
+    if (S.inbox && S.inbox.unread) h += '<div class="act-sec">VYRON</div>' + row('<div class="act-ic">📣</div>', "Novidades do VYRON", (S.inbox.items[0] && S.inbox.items[0].title) || "", S.inbox.unread, 'data-kind="inbox"');
+    box.innerHTML = h || '<div class="empty"><div style="font-size:42px">🔔</div><p>Tudo em dia! Quando alguém te mencionar, mandar mensagem ou pedir amizade, aparece aqui.</p></div>';
+  }
+  async function openActivityItem(d) {
+    if (d.kind === "mention") {
+      const sid = +d.sid, cid = +d.cid;
+      if (!S.servers.some(x => x.id === sid)) await loadServers();
+      if (!S.servers.some(x => x.id === sid)) { toast("Você não está mais nesse servidor."); return; }
+      await openServer(sid, cid);
+    } else if (d.kind === "dm") {
+      const dm = S.dms.find(x => x.id === +d.id); if (dm) await openDm(dm);
+    } else if (d.kind === "inbox") openInbox();
+  }
 
   function emailBanner() {
     return S.me && !S.me.email ? '<div class="banner"><span>📧 Sua conta ainda não tem e-mail. Adicione para recuperar o acesso se esquecer a senha.</span><button class="btn sm" data-act="settings" data-sec="account">Adicionar e-mail</button></div>' : "";
@@ -1254,7 +1375,15 @@
     setTyper(m.userId, "", false);
     if (wasBottom || m.userId === S.me.id) el.scrollTop = el.scrollHeight;
     if (document.hasFocus()) markReadSoon();
+    // v6.89: conversa aberta muito tempo (canal movimentado): passou de 500 na tela e você está no fim → as 150 mais
+    // antigas saem da tela (voltam ao rolar para cima). Menos memória e rolagem leve no celular.
+    if (S.messages.length > MAX_ON_SCREEN && (wasBottom || m.userId === S.me.id)) {
+      for (const x of S.messages.splice(0, 150)) S.byId.delete(x.id);
+      S.hasMore = true;
+      renderMessages(true);
+    }
   }
+  const MAX_ON_SCREEN = 500;
   let readTimer = null;
   function markReadSoon() { clearTimeout(readTimer); readTimer = setTimeout(markRead, 600); }
   function replaceMessage(m) {
@@ -2008,6 +2137,10 @@
     const inThread = !!a.closest("#thread");
     switch (act) {
       case "home": openHome(); break;
+      case "tabServers": tabServers(); break;    // v6.89
+      case "tabDms": tabDms(); break;            // v6.89
+      case "tabActivity": openActivity(); break; // v6.89
+      case "act": openActivityItem(a.dataset); break;   // v6.89
       case "inbox": openInbox(); break;   // v6.3
       case "dmCall": if (window.VyCall && S.dm) window.VyCall.start(S.dm, false); break;   // v6.8: chamada de DM na web
       case "dmVideo": if (window.VyCall && S.dm) window.VyCall.start(S.dm, true); break;

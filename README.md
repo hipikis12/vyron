@@ -1,6 +1,10 @@
+# VYRON v6.89 — Barra de navegação embaixo no celular
+Servidores, Mensagens, Notificações e Você embaixo; servidores dentro da gaveta; tela Notificações com menções, DMs,
+pedidos e novidades; lista de mensagens mais leve. Detalhes: `V6.89-CHANGES.txt`.
+
 # VYRON v6.88 — Mais bonito no celular
 Esqueletos no lugar de "Carregando...", Configurações do servidor e janelas largas em tela cheia no celular e vibração
-leve no app Android. Detalhes: `V6.88-CHANGES.txt`.
+leve no app Android. Detalhes: `historico/V6.88-CHANGES.txt`.
 
 # VYRON v6.87 — Ícone do VYRON no Android e abertura mais rápida
 Ícone e tela de abertura próprios no app Android; a web abre sem travar nos scripts e guarda os arquivos que não mudam

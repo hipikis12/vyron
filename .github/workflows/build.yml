@@ -202,6 +202,9 @@ jobs:
           # v6.87: o service worker guarda só os arquivos com ?v= (nunca a página, a API ou anexos)
           T4=$(mktemp -d); mkdir -p "$T4/app"; cp VYRON.Server/wwwroot/app/sw.js "$T4/app/"
           python3 tools/page-tests/test_sw.py "$T4"
+          # v6.89: a web de verdade num celular (API falsa): barra de baixo, gaveta, Notificações e lista leve; e o PC igual
+          T5=$(mktemp -d); cp -r VYRON.Server/wwwroot "$T5/www"
+          python3 tools/page-tests/test_app_mobile.py "$T5/www"
           # v6.87: os scripts da web abrem sem travar a página (defer) e com a mesma versão
           grep -E '<script src=' VYRON.Server/wwwroot/app/index.html && { echo "::error::script sem defer no app/index.html"; exit 1; } || true
           [ "$(grep -oE '\?v=[0-9]+' VYRON.Server/wwwroot/app/index.html | sort -u | wc -l)" = "1" ] || { echo "::error::app/index.html com versões diferentes nos ?v="; exit 1; }
