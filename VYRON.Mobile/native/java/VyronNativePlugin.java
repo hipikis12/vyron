@@ -12,6 +12,8 @@ import android.os.Environment;
 import android.media.projection.MediaProjectionManager;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.view.HapticFeedbackConstants;
+import android.webkit.WebView;
 
 import androidx.activity.result.ActivityResult;
 import androidx.annotation.RequiresApi;
@@ -43,6 +45,7 @@ import java.util.regex.Pattern;
  * VYRON v6.81 — salvar arquivos no aparelho (Downloads/VYRON). v6.82: pushAvailable().
  * v6.83: sala/chamada em segundo plano (sessionStart/sessionStop → VoiceService), chamada recebida
  * (eventos "callAction", callDismiss, showOnLockScreen) e o "Sair" do aviso fixo (evento "sessionAction").
+ * v6.88: haptic (vibração leve de toque do sistema).
  * v6.86: avisos locais do app (notify) quando a página recebe algo com o VYRON em segundo plano, e appState.
  * v6.84: transmitir a tela do celular (screenAvailable, screenStart → pergunta do Android → ScreenCaptureService, screenStop).
  *
@@ -183,6 +186,22 @@ public class VyronNativePlugin extends Plugin {
         JSObject data = call.getObject("data", new JSObject());
         boolean shown = AppAlerts.show(getContext(), channel, tag, cut(call.getString("title", "VYRON"), 100), cut(call.getString("body", ""), 240), data == null ? "{}" : data.toString());
         JSObject r = new JSObject(); r.put("shown", shown); call.resolve(r);
+    }
+
+    // ── v6.88: vibração leve ao tocar ──
+    // A vibração de toque do próprio Android: não precisa de permissão e respeita a opção "vibração ao tocar" do celular.
+    @PluginMethod
+    public void haptic(PluginCall call) {
+        String kind = call.getString("kind", "tap");
+        int c;
+        if ("confirm".equals(kind)) c = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY;
+        else if ("reject".equals(kind)) c = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.LONG_PRESS;
+        else if ("long".equals(kind)) c = HapticFeedbackConstants.LONG_PRESS;
+        else c = HapticFeedbackConstants.VIRTUAL_KEY;
+        final int fc = c;
+        WebView w = getBridge().getWebView();
+        if (w != null) w.post(() -> w.performHapticFeedback(fc));
+        call.resolve();
     }
 
     // ── v6.84: tela do celular ──

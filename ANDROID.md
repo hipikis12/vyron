@@ -1,4 +1,4 @@
-# VYRON para Android (v6.87)
+# VYRON para Android (v6.88)
 
 O app Android é uma casca do **Capacitor 8** (pasta `VYRON.Mobile`) que abre a versão web do próprio servidor
 (`VYRON.Server/wwwroot/app`). Toda mudança na web chega no app na hora, sem publicar app novo.
@@ -69,6 +69,9 @@ O app Android é uma casca do **Capacitor 8** (pasta `VYRON.Mobile`) que abre a 
 * **v6.87 — ícone e abertura do VYRON:** ícone adaptativo com o "V" (também o monocromático dos ícones temáticos do
   Android 13+) no lugar do ícone padrão do Capacitor, e tela de abertura escura com o "V". Para trocar o desenho:
   edite `VYRON.Server/wwwroot/shared/vyron-mark.svg` e rode `node tools/android-icons/make-icons.mjs` (precisa do Playwright).
+
+* **v6.88 — vibração leve** ao entrar na sala, atender, mutar, enviar e desligar (a vibração de toque do Android;
+  desliga em Configurações › Notificações). Janelas em tela cheia e esqueletos no lugar de "Carregando...".
 
 **Ainda não (próximas versões):** som do celular junto com a tela, câmera continuar com o app em segundo plano.
 

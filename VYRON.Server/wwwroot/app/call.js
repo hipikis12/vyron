@@ -58,6 +58,7 @@
     if (video) await setCamera(true, true);
     newPc();
     M().keepAwake("call", true, "📞 Chamada com " + peer.name);
+    if (window.VyNative) VyNative.haptic("confirm");   // v6.88: ligou ou atendeu
     signal("hello", {});
     status(ring ? "Chamando " + peer.name + "..." : "Conectando com " + peer.name + "...");
     if (ring && A().rt) {
@@ -93,6 +94,7 @@
     const v = $("#callView"); if (v) v.remove();
     C.conv = 0; C.peer = null;
     if (!silent) A().toast("Chamada encerrada.", true);
+    if (window.VyNative) VyNative.haptic("reject");   // v6.88
   }
 
   // ── conexão (igual ao app) ──────────────────────────────────

@@ -143,6 +143,7 @@
       await pushState();
       V.joining = false;
       saveResume();   // v6.14: lembra a sala (recarregou a página ou a internet caiu → oferece voltar)
+      if (window.VyNative) VyNative.haptic("confirm");   // v6.88: entrou na sala
       if (window.VyMedia) VyMedia.keepAwake("voice", true, "🔊 Sala de voz: " + (V.channel ? V.channel.name : ""));   // v6.8: a tela do celular não apaga na sala (v6.83: nem o som com a tela desligada)
       status(""); render(); dock();
     } catch (e) {
@@ -235,6 +236,7 @@
     await pushState();
     V.joining = false;
     saveResume();
+    if (window.VyNative) VyNative.haptic("confirm");   // v6.88: entrou na sala
     if (window.VyMedia) VyMedia.keepAwake("voice", true, "🔊 Sala de voz: " + (V.channel ? V.channel.name : ""));
     if (V.viewing) show(); else render();   // a barra da sala é refeita: câmera e tela liberadas no modo vídeo
     status(""); dock();
@@ -304,7 +306,7 @@
     V.leaving = true;
     try { if (V.room) await V.room.disconnect(); } catch (e) {}
     await cleanup(true);
-    if (!silent) A().toast("Você saiu da sala de voz.", true);
+    if (!silent) { A().toast("Você saiu da sala de voz.", true); if (window.VyNative) VyNative.haptic("reject"); }   // v6.88
   }
 
   async function cleanup(notifyServer) {
@@ -339,6 +341,7 @@
     if (V.muted && (V.afk || V.modMute)) { A().toast(V.afk ? "Na sala Ausente ninguém fala." : "Um moderador silenciou você nesta sala."); return; }   // v6.16
     if (V.deaf) { if (V.modDeaf) { A().toast("Um moderador ensurdeceu você nesta sala."); return; } V.deaf = false; applyPlayback(); }
     V.muted = !V.muted;
+    if (window.VyNative) VyNative.haptic("tap");   // v6.88
     try { await setMic(!V.muted); } catch (e) { A().toast("Microfone: " + (e.message || e)); V.muted = true; }
     await pushState(); render(); dock();
   }
@@ -346,6 +349,7 @@
     if (!V.room && !V.trtc) return;
     if (V.deaf && V.modDeaf) { A().toast("Um moderador ensurdeceu você nesta sala."); return; }   // v6.16
     V.deaf = !V.deaf;
+    if (window.VyNative) VyNative.haptic("tap");   // v6.88
     applyPlayback();
     try { await setMic(!V.deaf && !V.muted); } catch (e) {}
     await pushState(); render(); dock();

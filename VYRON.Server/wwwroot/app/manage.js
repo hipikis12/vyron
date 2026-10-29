@@ -136,7 +136,7 @@
   // ── integrações (webhooks e bots) ──────────────────────────
   async function webhooks(c) {
     const back = A().modal("Integrações de #" + c.name, '<p class="muted" style="margin-top:0">Webhook: outros sistemas mandam avisos para este canal. Bot: comandos como <code>!ping</code> vão para o endereço do seu bot. ' +
-      '<a href="/ajuda/#bots" target="_blank" rel="noopener">Como criar bots</a></p><div id="whList"><p class="muted">Carregando...</p></div>',
+      '<a href="/ajuda/#bots" target="_blank" rel="noopener">Como criar bots</a></p><div id="whList">' + A().skelBlock(3) + '</div>',
       [{ text: "Novo webhook", cls: "primary", onClick: () => { editHook(c, null); return false; } }, { text: "Fechar" }], { wide: true });
     back.dataset.cid = c.id;
     await loadHooks(back, c);
@@ -207,14 +207,13 @@
       const box = $("#ssSec", back);
       ({ overview, roles, members, emojis, alerts, audit, tencent, reports, sanctions, filter, delete: del })[k](box, back);
     };
-    $$("nav button", back).forEach(b => b.onclick = () => show(b.dataset.sec));
-    show(secs.some(x => x[0] === section) ? section : "overview");
+    A().sectionNav(back, show, secs.some(x => x[0] === section) ? section : null, "overview");   // v6.88: no celular, lista → página (como as Configurações)
   }
 
   // v6.22: aviso "alguém entrou numa sala de voz" (todas as salas ou só algumas) e prazo dos arquivos do servidor
   async function alerts(box) {
     const s = server(), ok = can(P.ManageServer), S = A().S;
-    box.innerHTML = "<h3>Avisos e arquivos</h3><p class='muted'>Carregando...</p>";
+    box.innerHTML = "<h3>Avisos e arquivos</h3>" + A().skelBlock(3) + "";
     let d;
     try { d = await Api.get("/api/servers/" + s.id + "/alerts"); } catch (e) { box.innerHTML = '<h3>Avisos e arquivos</h3><p class="error-text">' + esc(e.message) + "</p>"; return; }
     const voices = S.channels.filter(c => c.type === "Voice"), only = new Set(d.channelIds || []);
@@ -245,7 +244,7 @@
   // v6.0: servidor com o Tencent do dono (salas 100% Tencent, pagas por ele). A chave fica cifrada no servidor.
   async function tencent(box) {
     const s = server();
-    box.innerHTML = "<h3>Tencent próprio</h3><p class='muted'>Carregando...</p>";
+    box.innerHTML = "<h3>Tencent próprio</h3>" + A().skelBlock(3) + "";
     let t; try { t = await Api.get("/api/servers/" + s.id + "/tencent"); } catch (e) { box.innerHTML = '<h3>Tencent próprio</h3><p class="error-text">' + esc(e.message) + "</p>"; return; }
     const tier = t.tier || {};
     box.innerHTML = "<h3>Tencent próprio</h3>" +
@@ -323,7 +322,7 @@
 
   async function roles(box) {
     const ok = can(P.ManageRoles), S = A().S;
-    box.innerHTML = '<h3>Cargos</h3><p class="muted">Cargos dão cor ao nome e permissões extras. Os de cima mandam nos de baixo.</p>' + (ok ? '<button class="btn primary sm" id="rNew" style="margin-bottom:12px">Criar cargo</button>' : "") + '<div id="rList"><p class="muted">Carregando...</p></div>';
+    box.innerHTML = '<h3>Cargos</h3><p class="muted">Cargos dão cor ao nome e permissões extras. Os de cima mandam nos de baixo.</p>' + (ok ? '<button class="btn primary sm" id="rNew" style="margin-bottom:12px">Criar cargo</button>' : "") + '<div id="rList">' + A().skelBlock(3) + '</div>';
     let list;
     try { list = await Api.get("/api/servers/" + sid() + "/roles"); } catch (e) { $("#rList", box).innerHTML = '<p class="error-text">' + esc(e.message) + "</p>"; return; }
     const me = S.members.find(z => z.userId === S.me.id), admin = me && rank(me.role) >= 3;
@@ -389,7 +388,7 @@
     const ok = can(P.ManageServer);
     box.innerHTML = '<h3>Emojis</h3><p class="muted">Use escrevendo <code>:nome:</code> nas mensagens e nas reações. PNG, JPG, GIF ou WEBP de até ' + A().S.limits.maxEmojiKB + ' KB (ideal 128×128). Até 50 por servidor.</p>' +
       (ok ? '<div style="display:flex;gap:8px;align-items:flex-end;margin-bottom:12px"><div class="field" style="flex:1;margin:0"><label>Nome do emoji</label><input class="input" id="en" maxlength="32" placeholder="festa_boa"></div><button class="btn primary" id="eUp">Escolher imagem e enviar</button></div><div class="error-text" id="eErr"></div>' : "") +
-      '<div id="eList"><p class="muted">Carregando...</p></div>';
+      '<div id="eList">' + A().skelBlock(3) + '</div>';
     const load = async () => {
       try {
         const list = await Api.get("/api/servers/" + sid() + "/emojis");
@@ -416,7 +415,7 @@
   async function reports(box, back, status) {
     status = status || "open";
     box.innerHTML = '<h3>Denúncias</h3><p class="muted">O que os membros denunciaram neste servidor e o que o filtro automático marcou. Motivos graves (ameaça, risco à vida, menores, dados pessoais) e mensagens diretas vão direto para a equipe do VYRON.</p>' +
-      '<div class="tabs" style="margin-bottom:10px"><button class="btn sm' + (status === "open" ? " primary" : "") + '" data-st="open">Abertas</button> <button class="btn sm' + (status === "all" ? " primary" : "") + '" data-st="all">Todas</button></div><div id="rpList"><p class="muted">Carregando...</p></div>';
+      '<div class="tabs" style="margin-bottom:10px"><button class="btn sm' + (status === "open" ? " primary" : "") + '" data-st="open">Abertas</button> <button class="btn sm' + (status === "all" ? " primary" : "") + '" data-st="all">Todas</button></div><div id="rpList">' + A().skelBlock(3) + '</div>';
     $$("[data-st]", box).forEach(b => b.onclick = () => reports(box, back, b.dataset.st));
     let d; try { d = await Api.get("/api/servers/" + sid() + "/reports?status=" + status); } catch (e) { $("#rpList", box).innerHTML = '<p class="error-text">' + esc(e.message) + "</p>"; return; }
     const list = $("#rpList", box);
@@ -439,7 +438,7 @@
       [{ text: "Cancelar", cls: "link" }, { text: "Silenciar", cls: "danger", onClick: async b => { await Api.post("/api/servers/" + sid() + "/members/" + m.userId + "/timeout", { minutes: +$(".tmDur", b).value, reason: $("#tmWhy", b).value.trim() }); A().toast(m.displayName + " silenciado.", true); } }]);
   }
   async function sanctions(box) {
-    box.innerHTML = "<h3>Punições</h3><p class='muted'>Quem está silenciado agora e a punição automática por pontos.</p><div id='snBox'><p class='muted'>Carregando...</p></div>";
+    box.innerHTML = "<h3>Punições</h3><p class='muted'>Quem está silenciado agora e a punição automática por pontos.</p><div id='snBox'>" + A().skelBlock(3) + "</div>";
     let d; try { d = await Api.get("/api/servers/" + sid() + "/moderation"); } catch (e) { $("#snBox", box).innerHTML = '<p class="error-text">' + esc(e.message) + "</p>"; return; }
     const pts = Object.entries(d.points || {}).filter(([, v]) => v > 0).map(([k, v]) => esc(k) + " " + v).join(" • ");
     $("#snBox", box).innerHTML =
@@ -461,7 +460,7 @@
 
   // ── v6.3: filtro de palavras do servidor ──
   async function filter(box) {
-    box.innerHTML = '<h3>Filtro de palavras</h3><p class="muted">Termos proibidos <b>só neste servidor</b>. A lista do VYRON (ofensas graves, ódio, ameaças) vale sempre, além desta. "Esconde + avisa" deixa a mensagem como spoiler e manda para as Denúncias.</p><div id="flBox"><p class="muted">Carregando...</p></div>';
+    box.innerHTML = '<h3>Filtro de palavras</h3><p class="muted">Termos proibidos <b>só neste servidor</b>. A lista do VYRON (ofensas graves, ódio, ameaças) vale sempre, além desta. "Esconde + avisa" deixa a mensagem como spoiler e manda para as Denúncias.</p><div id="flBox">' + A().skelBlock(3) + '</div>';
     let d; try { d = await Api.get("/api/servers/" + sid() + "/filter"); } catch (e) { $("#flBox", box).innerHTML = '<p class="error-text">' + esc(e.message) + "</p>"; return; }
     $("#flBox", box).insertAdjacentHTML("beforebegin", '<p class="muted small">Lista do VYRON: ' + d.globalCount + " termos (sempre ligada).</p>");
     window.VyMod.renderFilter($("#flBox", box), d, {
@@ -473,7 +472,7 @@
   }
 
   async function audit(box) {
-    box.innerHTML = '<h3>Registro de auditoria</h3><div id="aList"><p class="muted">Carregando...</p></div>';
+    box.innerHTML = '<h3>Registro de auditoria</h3><div id="aList">' + A().skelBlock(3) + '</div>';
     try {
       const list = await Api.get("/api/servers/" + sid() + "/audit");
       $("#aList", box).innerHTML = list.length ? list.map(a => '<div class="card" style="padding:10px 14px"><b style="color:var(--text)">' + esc(a.actor) + "</b> " + esc(String(a.action).toLowerCase()) +

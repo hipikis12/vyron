@@ -31,6 +31,23 @@
     $("#toasts").appendChild(t); setTimeout(() => t.remove(), 4500);
   }
   const color = id => COLORS[((id % 6) + 6) % 6];
+  /**
+   * v6.88: esqueleto no formato do que vai aparecer (no lugar de "Carregando...").
+   * kind: "msgs" (mensagens), "list" (canais, amigos, membros) ou "block" (linhas de texto). Larguras variadas e fixas
+   * por posição (não pisca diferente a cada vez).
+   */
+  function skel(kind, n) {
+    const W = [72, 46, 88, 58, 80, 40, 66, 92, 52, 76];
+    let h = '<div class="skel" role="status" aria-label="Carregando">';
+    for (let i = 0; i < (n || (kind === "msgs" ? 6 : kind === "list" ? 7 : 3)); i++) {
+      const w = W[i % W.length];
+      if (kind === "msgs") h += '<div class="skel-msg"><i class="sk c"></i><div class="tx"><i class="sk h" style="width:' + Math.round(w / 3 + 12) + '%"></i><i class="sk l" style="width:' + w + '%"></i>' + (i % 3 === 1 ? '<i class="sk l" style="width:' + Math.round(w * 0.6) + '%"></i>' : "") + "</div></div>";
+      else if (kind === "list") h += '<div class="skel-row"><i class="sk c"></i><i class="sk l" style="width:' + Math.round(w * 0.7) + '%"></i></div>';
+      else h += '<i class="sk l" style="width:' + w + '%"></i>';
+    }
+    return h + "</div>";
+  }
+  const skelBlock = n => skel("block", n).replace('class="skel"', 'class="skel skel-block"');
   function initials(n) { const p = String(n || "?").trim().split(/\s+/).filter(Boolean); if (!p.length) return "?"; return p.length === 1 ? p[0][0].toUpperCase() : p.slice(0, 2).map(x => x[0].toUpperCase()).join(""); }
   function avatar(id, name, url, cls, status) {
     const src = mediaUrl(url);
@@ -296,7 +313,7 @@
     const box = $("#fbMsgs"); if (!box) return;
     const cfg = fbCfg(), list = S.feedback.messages;
     box.innerHTML = '<div class="fb-intro"><div class="av vyav">V</div><div><b>Fale com o VYRON</b><p>' + esc(cfg.intro || "Perguntas, reclamações e opiniões para melhorar o VYRON. Só a equipe do VYRON lê o que você escreve aqui — os outros membros do servidor não veem. A resposta chega aqui mesmo.") + "</p></div></div>" +
-      (!S.feedback.loaded ? '<p class="muted small">Carregando...</p>' : list.length ? list.map(m => '<div class="fb-msg ' + (m.fromStaff ? "staff" : "mine") + '"><div class="fb-meta">' +
+      (!S.feedback.loaded ? skel("msgs", 3) : list.length ? list.map(m => '<div class="fb-msg ' + (m.fromStaff ? "staff" : "mine") + '"><div class="fb-meta">' +
         (m.fromStaff ? "<b>" + esc(m.staffName || "Equipe VYRON") + '</b><span class="tag">equipe</span>' : '<b>Você</b><span class="fb-k k-' + esc(m.kind) + '">' + esc(fbLabel(m.kind)) + "</span>") +
         '<span class="when">' + esc(fmtDate(m.createdAt, true)) + '</span></div><div class="fb-text">' + esc(m.text) + "</div></div>").join("")
         : '<p class="muted small fb-empty">Nenhuma mensagem ainda. Escolha o tipo, escreva abaixo e envie. 👇</p>');
@@ -738,7 +755,7 @@
     S.channels = []; S.members = []; S.voice = []; S.emojis = new Map();
     renderRail();
     $("#sideHead").innerHTML = '<span>' + esc(s.name) + '</span><button class="icon-btn" data-act="serverMenu" title="Opções do servidor">⌄</button>';
-    $("#sideList").innerHTML = '<p class="muted small" style="padding:8px">Carregando...</p>';
+    $("#sideList").innerHTML = skel("list", 8);   // v6.88
     $("#main").innerHTML = "";
     await Promise.all([loadChannels(), loadMembers(), loadVoice(), loadEmojis()]);
     if (S.serverId !== id) return;
@@ -904,7 +921,7 @@
     const tab = S.friendsTab;
     main.innerHTML = '<div class="main-head"><button class="icon-btn menu-toggle" data-act="toggleSide">☰</button><span class="ico">👥</span><span class="t">Amigos</span><div class="tabs">' +
       [["online", "Online"], ["all", "Todos"], ["pending", "Pendentes"], ["add", "Adicionar amigo"]].map(([k, t]) => '<button class="tab' + (k === "add" ? " add" : "") + (tab === k ? " active" : "") + '" data-act="ftab" data-tab="' + k + '">' + t + "</button>").join("") +
-      '</div></div>' + emailBanner() + '<div class="friends" id="friends"><p class="muted">Carregando...</p></div>';
+      '</div></div>' + emailBanner() + '<div class="friends" id="friends">' + skel("list", 6) + '</div>';
     const box = $("#friends");
     try {
       if (tab === "add") {
@@ -1001,6 +1018,7 @@
     const sb = $("#searchBox");
     if (sb) sb.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); runSearch(sb.value.trim(), 0); } else if (e.key === "Escape") { sb.value = ""; closeSidePanel(); } });
     $("#msgs").addEventListener("scroll", onScroll);
+    $("#msgs").innerHTML = skel("msgs");   // v6.88: some quando o histórico chega (renderMessages troca tudo)
     renderComposer();
     if (withMembers) renderMembers();
   }
@@ -1416,6 +1434,7 @@
     ta.value = ""; fit(ta);
     if (S.replyTo) { S.replyTo = null; renderComposer(); }
     try {
+      if (window.VyNative) VyNative.haptic("tap");   // v6.88: enviou
       if (S.channelId) await Api.post("/api/channels/" + S.channelId + "/messages", { content: text, type: "Text", replyToId: replyTo, expiresInMinutes: prefs.expireChannel });
       else if (S.dmId) await Api.post("/api/social/dms/" + S.dmId + "/messages", { content: text, type: "Text", replyToId: replyTo, expiresInMinutes: prefs.expireDm });
       S.lastTyping = 0;
@@ -1611,6 +1630,7 @@
   let ctx = null;
   function closeCtx() { if (ctx) { ctx.remove(); ctx = null; } }
   function openCtx(x, y, items) {
+    if (window.VyNative) VyNative.haptic("long");   // v6.88: menu do toque longo
     closeCtx();
     ctx = document.createElement("div"); ctx.className = "ctx";
     for (const it of items) {
@@ -1680,6 +1700,25 @@
     modal("🔊 " + c.name, '<p>As salas de voz, câmera e transmissão de tela funcionam no <b>app para Windows</b>. Na versão web você acompanha quem está na sala e conversa pelos canais de texto.</p>' +
       (people.length ? '<div class="card">' + people.map(v => '<div style="display:flex;align-items:center;gap:8px;margin:4px 0">' + avatar(v.userId, v.name, v.avatarUrl) + esc(v.name) + "</div>").join("") + "</div>" : '<p class="muted">Ninguém na sala agora.</p>'),
       [{ text: "Ok", cls: "primary" }]);
+  }
+
+  /**
+   * v6.86 (v6.88: usada também nas Configurações do servidor) — janela com seções (.settings: nav + section).
+   * No celular a lista de seções ocupa a tela toda; tocar numa abre a página dela com "‹ Configurações" no topo
+   * (antes a lista ficava de um lado e o texto espremido no canto). No PC: lista ao lado, como sempre.
+   * Se pedir uma seção (sec), abre direto nela; senão, no celular mostra a lista e no PC a primeira seção (first).
+   */
+  function sectionNav(back, show, sec, first) {
+    const box = $(".settings", back); if (!box) { show(sec || first); return; }
+    const modalEl = $(".modal", back); if (modalEl) modalEl.classList.add("settings-modal");
+    if (!$(".set-back", box)) { const nav = $("nav", box); if (nav) nav.insertAdjacentHTML("afterend", '<button class="set-back" type="button">‹ Configurações</button>'); }
+    const narrow = () => window.matchMedia("(max-width:640px)").matches;
+    const top = () => { const body = back.querySelector(".modal-body"); if (body) body.scrollTop = 0; };
+    const openPage = k => { show(k); box.classList.add("m-page"); top(); };
+    $(".set-back", box).onclick = () => { box.classList.remove("m-page"); top(); };
+    $$("nav button", box).forEach(b => b.onclick = () => openPage(b.dataset.sec));
+    if (narrow() && !sec) show(first);   // a lista aparece primeiro; a página só ao tocar
+    else openPage(sec || first);
   }
 
   // ── configurações ──────────────────────────────────────────
@@ -1817,8 +1856,11 @@
       if (s === "notify") {
         if (window.VyNative && VyNative.isApp) {   // v6.82: app Android — avisos pelo sistema do Android (Firebase)
           const sounds = '<div class="card"><label class="check"><input type="checkbox" id="sndOn"' + (window.VySound && VySound.enabled ? " checked" : "") + "> Sons com o app aberto (notificação, entrar/sair da sala, aviso de sala)</label></div>";
-          box.innerHTML = '<h3>Notificações</h3><div class="card"><p class="muted" style="margin:0">Conferindo...</p></div>' + sounds;
+          // v6.88: vibração leve ao tocar (a do próprio Android — se a "vibração ao tocar" do celular estiver desligada, não vibra)
+          const haptics = '<div class="card"><label class="check"><input type="checkbox" id="hpOn"' + (VyNative.hapticsOn() ? " checked" : "") + "> Vibração leve ao tocar (entrar na sala, mutar, enviar, desligar)</label></div>";
+          box.innerHTML = '<h3>Notificações</h3><div class="card">' + skelBlock(2) + "</div>" + sounds + haptics;
           const so = $("#sndOn", back); if (so) so.onchange = () => { if (window.VySound) { VySound.enabled = so.checked; if (so.checked) VySound.play("notify"); } };
+          const hp = $("#hpOn", back); if (hp) hp.onchange = () => { VyNative.setHaptics(hp.checked); if (hp.checked) VyNative.haptic("confirm"); };
           (async () => {
             const card = $(".card", box); if (!card) return;
             const avail = await VyNative.pushAvailable();
@@ -1853,19 +1895,7 @@
         const sn = $("#sndOn", back); if (sn) sn.onchange = () => { if (window.VySound) { VySound.enabled = sn.checked; if (sn.checked) VySound.play("notify"); } };
       }
     };
-    // v6.86: no celular a lista de seções ocupa a tela toda; tocar numa abre a página dela com "‹ Voltar" (antes ficava
-    // a lista de um lado e o texto espremido no canto)
-    const setBox = $(".settings", back);
-    const narrow = () => window.matchMedia("(max-width:640px)").matches;
-    const openPage = s => {
-      show(s);
-      setBox.classList.add("m-page");
-      const body = back.querySelector(".modal-body"); if (body) body.scrollTop = 0;
-    };
-    $(".set-back", back).onclick = () => { setBox.classList.remove("m-page"); const body = back.querySelector(".modal-body"); if (body) body.scrollTop = 0; };
-    $$("nav button", back).forEach(b => b.onclick = () => openPage(b.dataset.sec));
-    if (narrow() && !sec) show("account");   // a lista aparece primeiro; a página só ao tocar
-    else openPage(sec || "account");
+    sectionNav(back, show, sec, "account");   // v6.86/v6.88
     // v6.1: fechou as configurações no meio de uma prévia → volta ao visual salvo
     const gone = new MutationObserver(() => { if (!back.isConnected) { gone.disconnect(); revertThemePreview(); } });
     gone.observe(document.body, { childList: true });
@@ -1898,7 +1928,7 @@
     window.VyTheme.apply(S.theme ? S.theme.active : null);
   }
   async function themeEditor(box, back) {
-    box.innerHTML = '<h3>💎 Visual personalizado</h3><p class="muted">Carregando...</p>';
+    box.innerHTML = '<h3>💎 Visual personalizado</h3>' + skelBlock(4);
     await loadTheme();
     const T = S.theme, VT = window.VyTheme;
     if (!T) { box.innerHTML = '<h3>💎 Visual personalizado</h3><p class="muted">O servidor ainda não tem o visual personalizado.</p>'; return; }
@@ -2070,7 +2100,7 @@
   }
   async function openPins() {
     S.sideMode = "pins";
-    const p = sidePanel("Mensagens fixadas", '<p class="muted" style="padding:12px">Carregando...</p>'); if (!p) return;
+    const p = sidePanel("Mensagens fixadas", skel("msgs", 3)); if (!p) return;
     try {
       const list = S.dmId ? (await Api.get("/api/social/dms/" + S.dmId + "/pins")).map(normDm) : (await Api.get("/api/channels/" + S.channelId + "/pins")).map(m => normChannel(m));
       if (S.sideMode !== "pins") return;
@@ -2169,7 +2199,7 @@
   window.addEventListener("appinstalled", () => { installPrompt = null; });
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/app/sw.js", { scope: "/app/" }).catch(() => {});
   window.VyApp = {
-    S, openPremium, loadBilling, PERM, can, toast, modal, confirmBox, avatar, color, openCtx, closeCtx, initials,
+    S, openPremium, loadBilling, PERM, can, toast, modal, confirmBox, avatar, color, openCtx, closeCtx, initials, skel, skelBlock, sectionNav,
     get rt() { return rt; },
     loadChannels, loadMembers, loadServers, loadEmojis, loadVoice, openServer, openChannel, openHome, showProfile, dmWith, renderSidebar, renderMembers
   };

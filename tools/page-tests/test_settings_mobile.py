@@ -1,4 +1,4 @@
-# v6.86 — Configurações no celular (VYRON.Server/wwwroot/app/app.css): a lista de seções ocupa a tela toda e a página
+# v6.86 — Configurações no celular (v6.88: + janela larga em tela cheia e esqueletos) (VYRON.Server/wwwroot/app/app.css): a lista de seções ocupa a tela toda e a página
 # de uma seção usa a largura inteira (antes a lista ficava de um lado e o texto espremido no canto). No PC continua igual.
 # Uso: python3 test_settings_mobile.py <pasta com vyron.css e app.css>
 import os, sys
@@ -49,6 +49,18 @@ with sync_playwright() as p:
     check(bk["shown"], "celular: botão '‹ Configurações' aparece na página")
     check(card["sw"] <= card["cw"] + 1, f"celular: nada vaza para o lado no cartão ({card['sw']} > {card['cw']})")
     pg.screenshot(path=os.path.join(ROOT, "settings-celular.png"))
+
+    # v6.88: janela larga comum (Planos, webhooks...) em tela cheia, botões grandes; esqueletos no lugar de "Carregando..."
+    pg.goto(url)   # mesmos CSS; troca só o conteúdo
+    pg.evaluate("""() => { document.body.innerHTML = `<div class="modal-back"><div class="modal wide" id="wm"><div class="modal-head"><div><h2>Planos do VYRON</h2></div><button class="icon-btn" data-x>✕</button></div>
+<div class="modal-body"><div class="skel" id="sk"><div class="skel-msg"><i class="sk c"></i><div class="tx"><i class="sk h" style="width:40%"></i><i class="sk l" style="width:80%"></i></div></div></div></div>
+<div class="modal-foot"><button class="btn link">Cancelar</button><button class="btn primary" id="ok">Assinar</button></div></div></div>`; }""")
+    wm, ok = box(pg, "#wm"), box(pg, "#ok")
+    check(wm["w"] >= 388 and wm["h"] >= 800, f"celular: janela larga em tela cheia ({wm['w']:.0f}×{wm['h']:.0f})")
+    check(ok["h"] >= 43, f"celular: botão do rodapé fácil de tocar (altura {ok['h']:.0f})")
+    sk = pg.evaluate("() => { const e = document.querySelector('#sk .sk.l'); const r = e.getBoundingClientRect(); return { w: r.width, h: r.height, anim: getComputedStyle(e).animationName }; }")
+    check(sk["w"] > 100 and sk["h"] >= 8 and sk["anim"] == "vy-sk", f"esqueleto aparece com o brilho ({sk})")
+    pg.screenshot(path=os.path.join(ROOT, "janela-celular.png"))
 
     # PC (1280 × 800): igual a antes
     pc = b.new_page(viewport={"width": 1280, "height": 800})

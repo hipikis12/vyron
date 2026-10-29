@@ -1,6 +1,10 @@
+# VYRON v6.88 — Mais bonito no celular
+Esqueletos no lugar de "Carregando...", Configurações do servidor e janelas largas em tela cheia no celular e vibração
+leve no app Android. Detalhes: `V6.88-CHANGES.txt`.
+
 # VYRON v6.87 — Ícone do VYRON no Android e abertura mais rápida
 Ícone e tela de abertura próprios no app Android; a web abre sem travar nos scripts e guarda os arquivos que não mudam
-no aparelho; versões travadas e CI com o mínimo de permissão. Detalhes: `V6.87-CHANGES.txt`.
+no aparelho; versões travadas e CI com o mínimo de permissão. Detalhes: `historico/V6.87-CHANGES.txt`.
 
 # VYRON v6.86 — Configurações no celular e avisos "entrou na sala" no app Android
 Configurações em tela cheia no celular (lista → página, sem texto espremido) e os avisos de sala/DM/menção pelo

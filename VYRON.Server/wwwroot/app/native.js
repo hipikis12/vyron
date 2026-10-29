@@ -254,7 +254,20 @@
     try { navigator.mediaDevices.getDisplayMedia = nativeDisplayMedia; } catch (e) {}
   }
 
+  // ── v6.88: vibração leve ao tocar (a do próprio Android; desliga em Configurações › Notificações do app) ──
+  const HKEY = "vyron.haptics";
+  let lastHaptic = 0;
+  function hapticsOn() { try { return localStorage.getItem(HKEY) !== "0"; } catch (e) { return true; } }
+  function setHaptics(on) { try { localStorage.setItem(HKEY, on ? "1" : "0"); } catch (e) {} }
+  /** kind: "tap" (botão), "confirm" (entrou/atendeu), "reject" (desligou), "long" (menu de toque longo) */
+  function haptic(kind) {
+    if (!Native || !hapticsOn()) return;
+    const now = Date.now(); if (now - lastHaptic < 60) return; lastHaptic = now;   // dois toques juntos = uma vibração só
+    Native.haptic({ kind: kind || "tap" }).catch(() => {});
+  }
+
   window.VyNative = Object.freeze({ isApp, platform: isApp ? "android" : "web", canSave: !!Native, saveBlob, canShareScreen,
+    haptic, hapticsOn, setHaptics,
     pushAvailable, pushRegister, pushUnregister, onPushAction, clearNotifications, screenStats, alert,
     get foreground() { return foreground; },
     session, onSession, onCallAction, callDismiss, lockScreen });
