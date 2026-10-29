@@ -560,7 +560,9 @@
     const vp8 = Object.assign({}, base, simul, { videoCodec: "vp8" });
     const h264 = Object.assign({}, base, simul, { videoCodec: "h264" });   // v6.10: jogo em H.264 quando a placa de vídeo codifica
     const vp9 = Object.assign({}, base, { videoCodec: "vp9", scalabilityMode: "L1T3", backupCodec: { codec: "vp8" } });   // v6.9: texto em VP9; sem VP9 → cópia em VP8 • v6.77: L1T3 (uma resolução, 3 camadas de quadros)
-    const tries = game ? ((await hwH264(q)) ? [h264, vp8] : [vp8]) : [vp9, vp8];   // texto: VP9 (nítido); a placa de vídeo é usada sozinha quando codifica VP9
+    // texto: VP9 (nítido); a placa de vídeo é usada sozinha quando codifica VP9
+    // v6.85: no celular nunca VP9 (o WebView codifica VP9 no processador — esquentava e travava): H.264 do chip ou VP8
+    const tries = inApp() ? ((await hwH264(q)) ? [h264, vp8] : [vp8]) : game ? ((await hwH264(q)) ? [h264, vp8] : [vp8]) : [vp9, vp8];
     V.capsSt = {};   // v6.76: escada (desce/sobe) começa do zero
     try {
       V.screenPub = null; V.screenCodec = "";
@@ -648,8 +650,14 @@
    * Durante a transmissão a escada desce quando não dá conta e sobe sozinha até o teto quando sobra folga.
    */
   const pxr = q => q.w * q.h * q.fps;
-  function ceilingQ(mode, rep) { const VC = window.VyCaps; return VC ? VC.ceiling(QUALITIES, mode, rep, qLocked) : (QUALITIES.filter(q => !qLocked(q)).pop() || QUALITIES[0]); }
-  function startQ(mode, rep) { const VC = window.VyCaps; return VC ? VC.start(QUALITIES, mode, rep, qLocked, extraKbps) : ceilingQ(mode, rep); }
+  // v6.85: no app Android a tela do celular vai no máximo em 720p • 30 fps (mais que isso pesa no celular e a internet móvel não leva)
+  const inApp = () => !!(window.VyNative && VyNative.isApp);
+  function appCap(q) {
+    if (!inApp() || !q || (q.h <= 720 && q.fps <= 30)) return q;
+    return QUALITIES.filter(x => x.h <= 720 && x.fps <= 30 && pxr(x) <= pxr(q) && !qLocked(x)).sort((a, b) => pxr(b) - pxr(a))[0] || QUALITIES[0];
+  }
+  function ceilingQ(mode, rep) { const VC = window.VyCaps; return appCap(VC ? VC.ceiling(QUALITIES, mode, rep, qLocked) : (QUALITIES.filter(q => !qLocked(q)).pop() || QUALITIES[0])); }
+  function startQ(mode, rep) { const VC = window.VyCaps; return appCap(VC ? VC.start(QUALITIES, mode, rep, qLocked, extraKbps) : ceilingQ(mode, rep)); }
   function ladderOf(mode) { const VC = window.VyCaps; return VC ? VC.preference(mode, QUALITIES).filter(q => !qLocked(q)) : QUALITIES; }
   function stepDown(cur, mode) {   // o próximo mais leve (menos pixels por segundo) na ordem do modo
     const pr = q => q.w * q.h * q.fps;

@@ -1782,6 +1782,19 @@
         box.innerHTML = '<h3>Ajuda e termos</h3><div class="card"><p style="margin-top:0">Use o VYRON como um app, com ícone próprio, sem abrir o navegador.</p>' + inst + '</div>' +
           '<div class="card"><p style="margin-top:0">Guia completo das funções, atalhos e como criar bots e webhooks.</p><a class="btn primary" href="/ajuda/" target="_blank" rel="noopener">Abrir a Central de ajuda</a></div>' +
           '<div class="card"><p style="margin-top:0">Regras de uso e como cuidamos dos seus dados (LGPD).</p><a class="btn" href="/termos/" target="_blank" rel="noopener">Ler os Termos de uso</a></div>';
+        if (inApp) {   // v6.85: diagnóstico da sala/transmissão para mandar ao suporte (o celular não tem console)
+          box.insertAdjacentHTML("beforeend", '<div class="card"><p style="margin-top:0"><b>Diagnóstico da conexão</b></p><p class="muted small" style="margin:0 0 10px">Use durante a sala de voz ou a transmissão da tela quando algo travar, e mande o texto para o suporte. Não tem senha nem mensagens.</p><button class="btn sm" id="diagBtn">Ver diagnóstico</button></div>');
+          const db = $("#diagBtn", back);
+          if (db) db.onclick = () => {
+            const c = navigator.connection || {};
+            const d = { app: navigator.userAgent.match(/VYRON-Android\/[\d.]+/) ? navigator.userAgent.match(/VYRON-Android\/[\d.]+/)[0] : "", hora: new Date().toISOString(),
+              rede: { tipo: c.effectiveType || "", download_mbps: c.downlink || "", rtt_ms: c.rtt || "", economia: !!c.saveData }, servidor: S.rtState || "",
+              sala: window.VyVoice ? VyVoice.diag() : null, tela: VyNative.screenStats ? VyNative.screenStats() : null };
+            const txt = JSON.stringify(d, null, 2);
+            modal("Diagnóstico", '<pre style="white-space:pre-wrap;font-size:12px;max-height:50vh;overflow:auto;user-select:text">' + esc(txt) + "</pre>",
+              [{ text: "Fechar", cls: "link" }, { text: "Copiar", cls: "primary", onClick: async () => { try { await navigator.clipboard.writeText(txt); toast("Copiado.", true); } catch (e) { toast("Não deu para copiar: segure o texto e copie."); } return false; } }]);
+          };
+        }
         const ib = $("#pwaInstall", back);
         if (ib) ib.onclick = async () => { const p = installPrompt; installPrompt = null; try { p.prompt(); const r = await p.userChoice; if (r && r.outcome === "accepted") toast("VYRON instalado!", true); } catch (e) {} show("help"); };
         return;

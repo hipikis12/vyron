@@ -200,6 +200,18 @@ public class VyronNativePlugin extends Plugin {
         }
     }
 
+    /** v6.85: a sala mudou a qualidade (escada automática) → a captura acompanha. */
+    @PluginMethod
+    public void screenConfig(PluginCall call) {
+        if (!ScreenCaptureService.running) { call.resolve(); return; }
+        Intent i = new Intent(getContext(), ScreenCaptureService.class).setAction(ScreenCaptureService.ACTION_CONFIG)
+            .putExtra("maxWidth", call.getInt("maxWidth", 1280))
+            .putExtra("maxHeight", call.getInt("maxHeight", 720))
+            .putExtra("fps", call.getInt("fps", 15));
+        try { getContext().startService(i); } catch (Exception ignored) { }   // o serviço já está em primeiro plano
+        call.resolve();
+    }
+
     @PluginMethod
     public void screenStop(PluginCall call) {
         try { getContext().stopService(new Intent(getContext(), ScreenCaptureService.class)); } catch (Exception ignored) { }

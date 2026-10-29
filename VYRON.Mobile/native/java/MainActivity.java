@@ -40,6 +40,9 @@ public class MainActivity extends BridgeActivity {
         // a página vem só do servidor (https): nada de abrir arquivos do aparelho por file:// nem localização
         s.setAllowFileAccess(false);
         s.setGeolocationEnabled(false);
+        // v6.85: com o VYRON em segundo plano (transmitindo outro app, tela desligada na sala) o WebView continua com
+        // prioridade alta — sem isso o Android rebaixava a página e a transmissão/voz engasgava
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
 
         // Teclado: com a tela de ponta a ponta (Android 15+) a janela não encolhe sozinha quando o teclado abre.
         // A área do app sobe só o que o teclado cobre além da barra de navegação (as barras do sistema ficam com o

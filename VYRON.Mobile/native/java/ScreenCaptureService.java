@@ -43,6 +43,7 @@ import java.nio.ByteBuffer;
 public class ScreenCaptureService extends Service {
     static final String ACTION_START = "br.com.vyronbr.app.SCREEN_START";
     static final String ACTION_STOP = "br.com.vyronbr.app.SCREEN_STOP";
+    static final String ACTION_CONFIG = "br.com.vyronbr.app.SCREEN_CONFIG";
     static final int NOTIF_ID = 4301;
     static volatile boolean running;
 
@@ -53,7 +54,24 @@ public class ScreenCaptureService extends Service {
     private Handler handler;
     private int maxLong = 1280, maxShort = 720, fps = 15, quality = 75, w, h, dpi;
     private long lastFrame;
+    private int contentW, contentH;
+    private byte[] lastJpeg;
     private Bitmap raw;
+    /**
+     * v6.85: o Android só manda imagem quando algo muda na tela. Tela parada = nenhum quadro = a sala achava que a
+     * transmissão "pausou" (imagem congelada para todos). A cada 0,5 s: se passou 1 s sem quadro, reenvia o último.
+     */
+    private final Runnable keepAlive = new Runnable() {
+        @Override public void run() {
+            if (ended || handler == null) return;
+            byte[] j = lastJpeg;
+            if (j != null && SystemClock.elapsedRealtime() - lastFrame > 1000 && FrameBridge.ready()) {
+                lastFrame = SystemClock.elapsedRealtime();
+                FrameBridge.sendFrame(j);
+            }
+            handler.postDelayed(this, 500);
+        }
+    };
     private final ByteArrayOutputStream jpeg = new ByteArrayOutputStream(256 * 1024);
     private boolean ended;
 
@@ -63,12 +81,20 @@ public class ScreenCaptureService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null || ACTION_STOP.equals(intent.getAction())) { stopSelf(); return START_NOT_STICKY; }
+        if (ACTION_CONFIG.equals(intent.getAction())) {   // v6.85: a sala baixou/subiu a qualidade → captura menor/maior (menos trabalho no celular)
+            int a = intent.getIntExtra("maxWidth", 1280), b = intent.getIntExtra("maxHeight", 720), f = intent.getIntExtra("fps", 15);
+            if (handler != null) handler.post(() -> {
+                maxLong = clamp(Math.max(a, b), 320, 1280); maxShort = clamp(Math.min(a, b), 240, 720); fps = clamp(f, 1, 30);
+                if (contentW > 0) resize(contentW, contentH);
+            });
+            return START_NOT_STICKY;
+        }
         if (!ACTION_START.equals(intent.getAction()) || projection != null) return START_NOT_STICKY;
         int code = intent.getIntExtra("resultCode", Activity.RESULT_CANCELED);
         Intent data = IntentCompat.getParcelableExtra(intent, "data", Intent.class);
         int a = intent.getIntExtra("maxWidth", 1280), b = intent.getIntExtra("maxHeight", 720);
-        maxLong = clamp(Math.max(a, b), 320, 1920);
-        maxShort = clamp(Math.min(a, b), 240, 1080);
+        maxLong = clamp(Math.max(a, b), 320, 1280);   // v6.85: celular até 720p (mais que isso pesa e a internet móvel não leva)
+        maxShort = clamp(Math.min(a, b), 240, 720);
         fps = clamp(intent.getIntExtra("fps", 15), 1, 30);
         quality = clamp(intent.getIntExtra("quality", 75), 40, 90);
         try {
@@ -90,6 +116,7 @@ public class ScreenCaptureService extends Service {
             reader = newReader();
             display = projection.createVirtualDisplay("VYRON-tela", w, h, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, handler);
             running = true;
+            handler.postDelayed(keepAlive, 500);
             FrameBridge.control("started:" + w + "x" + h);
         } catch (Exception e) {
             FrameBridge.control("error:" + e.getMessage());
@@ -117,6 +144,7 @@ public class ScreenCaptureService extends Service {
 
     /** Tamanho da captura: a tela (ou o app) reduzida para caber na qualidade pedida, sem distorcer, em números pares. */
     private void fit(int cw, int ch) {
+        contentW = cw; contentH = ch;
         double s = Math.min(1.0, Math.min((double) maxLong / Math.max(cw, ch), (double) maxShort / Math.min(cw, ch)));
         w = Math.max(2, ((int) Math.round(cw * s)) & ~1);
         h = Math.max(2, ((int) Math.round(ch * s)) & ~1);
@@ -133,7 +161,7 @@ public class ScreenCaptureService extends Service {
         if (display == null || cw <= 0 || ch <= 0) return;
         int ow = w, oh = h;
         fit(cw, ch);
-        if (w == ow && h == oh) return;
+        if (w == ow && h == oh) return;   // mesmo tamanho (só mudou o ritmo de quadros): nada a refazer
         ImageReader old = reader;
         reader = newReader();
         display.resize(w, h, dpi);
@@ -168,7 +196,9 @@ public class ScreenCaptureService extends Service {
             jpeg.reset();
             out.compress(Bitmap.CompressFormat.JPEG, quality, jpeg);
             if (out != raw) out.recycle();
-            FrameBridge.sendFrame(jpeg.toByteArray());
+            byte[] j = jpeg.toByteArray();
+            lastJpeg = j;
+            FrameBridge.sendFrame(j);
         } catch (Exception ignored) {
         } finally {
             if (img != null) img.close();
@@ -190,8 +220,9 @@ public class ScreenCaptureService extends Service {
         try { if (display != null) display.release(); } catch (Exception ignored) { }
         try { if (reader != null) reader.close(); } catch (Exception ignored) { }
         try { if (projection != null) projection.stop(); } catch (Exception ignored) { }
+        if (handler != null) handler.removeCallbacks(keepAlive);
         if (thread != null) thread.quitSafely();
-        display = null; reader = null; projection = null; raw = null;
+        display = null; reader = null; projection = null; raw = null; lastJpeg = null;
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
         super.onDestroy();
     }
