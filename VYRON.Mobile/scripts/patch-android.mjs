@@ -16,6 +16,8 @@
 //    gerados por tools/android-icons/make-icons.mjs) no lugar do ícone padrão do Capacitor
 //  • v6.84: transmitir a tela do celular (ScreenCaptureService do tipo mediaProjection) e o androidx.webkit no app
 //    (canal binário dos quadros até a página).
+//  • v6.94: tela nativa — SDK do LiveKit para Android (io.livekit:livekit-android) e Kotlin no app (LiveScreen.kt).
+//    O JitPack entra só para o grupo com.github.davidliu (o audioswitch que o LiveKit usa), nada mais vem de lá.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, readdirSync, unlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -61,7 +63,8 @@ const javaDir = join(main, "java", ...appId.split("."));
 mkdirSync(javaDir, { recursive: true });
 for (const f of readdirSync(join(root, "native", "java"))) {
   const src = readFileSync(join(root, "native", "java", f), "utf8");
-  if (!src.startsWith("package " + appId + ";")) fail(f + ": o package não bate com o appId (" + appId + ")");
+  // .java termina o package com ";" — o .kt (v6.94: LiveScreen.kt) não
+  if (!src.startsWith("package " + appId + (f.endsWith(".kt") ? "\n" : ";"))) fail(f + ": o package não bate com o appId (" + appId + ")");
   writeFileSync(join(javaDir, f), src);
 }
 // MainActivity.kt do modelo (se algum dia vier em Kotlin) brigaria com o nosso .java
@@ -141,6 +144,7 @@ const perms = [
   '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />',
   '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />',
   '<uses-permission android:name="android.permission.WAKE_LOCK" />',
+  '<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />',   // v6.94: fone Bluetooth na sala (Android 11 ou mais antigo)
   '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />',
   '<uses-feature android:name="android.hardware.microphone" android:required="false" />',
   '<uses-feature android:name="android.hardware.camera" android:required="false" />',
@@ -229,6 +233,40 @@ dependencies {
 }
 `;
 }
+// v6.94: tela nativa (LiveScreen.kt) — Kotlin e o SDK do LiveKit para Android
+const LK_VERSION = "2.29.0", KOTLIN_VERSION = "2.2.20", COROUTINES_VERSION = "1.10.2";
+const LK_MARK = "// VYRON: LiveKit no app";
+if (!gradle.includes(LK_MARK)) {
+  if (!/apply plugin:\s*'com\.android\.application'/.test(gradle)) fail("Não achei apply plugin: 'com.android.application' no android/app/build.gradle");
+  gradle = gradle.replace(/(apply plugin:\s*'com\.android\.application')/, "$1\napply plugin: 'kotlin-android'   " + LK_MARK + " (Kotlin)");
+  gradle += `
+${LK_MARK} (tela nativa — LiveScreen.kt)
+dependencies {
+    implementation "io.livekit:livekit-android:${LK_VERSION}"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:${COROUTINES_VERSION}"
+}
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21   // igual ao Java do Capacitor (capacitor.build.gradle)
+    }
+}
+`;
+}
+const rootGradlePath = join(android, "build.gradle");
+let rootGradle = readFileSync(rootGradlePath, "utf8");
+if (!rootGradle.includes("kotlin-gradle-plugin")) {
+  if (!/classpath\s+'com\.android\.tools\.build:gradle:[^']+'/.test(rootGradle)) fail("Não achei o classpath do Android Gradle Plugin em android/build.gradle");
+  rootGradle = rootGradle.replace(/(classpath\s+'com\.android\.tools\.build:gradle:[^']+')/, `$1\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:${KOTLIN_VERSION}'   // VYRON v6.94`);
+}
+if (!rootGradle.includes("jitpack.io")) {
+  const m2 = rootGradle.match(/allprojects\s*\{\s*repositories\s*\{/);
+  if (!m2) fail("Não achei allprojects { repositories { em android/build.gradle");
+  rootGradle = rootGradle.replace(m2[0], m2[0] + `
+        // VYRON v6.94: só o audioswitch do LiveKit vem do JitPack (o resto, Google e Maven Central)
+        maven { url 'https://jitpack.io'; content { includeGroup 'com.github.davidliu' } }`);
+}
+writeFileSync(rootGradlePath, rootGradle);
+
 const MARK = "// VYRON: assinatura da versão de lançamento";
 if (!gradle.includes(MARK)) {
   gradle += `

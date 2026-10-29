@@ -245,4 +245,24 @@ public class ScreenCaptureService extends Service {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build();
     }
+
+    /** v6.94: aviso da tela nativa (LiveScreen) — o mesmo texto; o "Parar" vai pelo CallActionReceiver. */
+    static Notification liveNotification(Context ctx) {
+        CallNotifier.ensureChannels(ctx);
+        Intent open = new Intent(ctx, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        PendingIntent openPi = PendingIntent.getActivity(ctx, 4203, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent stopPi = PendingIntent.getBroadcast(ctx, 4202, new Intent(ctx, CallActionReceiver.class).setAction(LiveScreen.ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        return new NotificationCompat.Builder(ctx, CallNotifier.CHANNEL_ACTIVE)
+            .setSmallIcon(R.drawable.ic_stat_vyron)
+            .setColor(0xFFE0242F)
+            .setContentTitle("Transmitindo a sua tela")
+            .setContentText("Todos na sala veem o que aparece no celular. Cuidado com senhas e mensagens.")
+            .setContentIntent(openPi)
+            .addAction(0, "Parar", stopPi)
+            .setOngoing(true)
+            .setSilent(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .build();
+    }
 }

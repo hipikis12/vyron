@@ -154,5 +154,55 @@
     return api;
   };
 
+  // ── v6.94: saída do som no app Android (alto-falante, fone do celular, fone com fio, Bluetooth) ──
+  // A escolha vale para a sala e para a chamada (é o mesmo som "de conversa" do Android) e é lembrada neste aparelho.
+  const OUT_KEY = "vyron.audioOut";
+  const outIcon = k => ({ speaker: "🔊", earpiece: "📱", wired: "🎧", bluetooth: "🎧", hearing: "🦻" })[k] || "🔈";
+  const escH = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  /** a escolha guardada: { kind, name } (o id do aparelho muda entre conexões — guardamos o tipo) */
+  function savedOut() { try { return JSON.parse(localStorage.getItem(OUT_KEY) || "null"); } catch (e) { return null; } }
+  M.audioOutDialog = async () => {
+    const N = window.VyNative, A = window.VyApp;
+    if (!N || !N.canAudioRoute || !A) return;
+    let r;
+    try { r = await N.audio.routes(); } catch (e) { A.toast("Não deu para ver as saídas de som: " + (e.message || e)); return; }
+    const list = (r && r.routes) || [];
+    const auto = !r || r.chosen === "auto";
+    const html = '<div class="aout">' +
+      '<button data-r="auto" class="' + (auto ? "on" : "") + '"><span>🔁</span><b>Automático<small>o Android escolhe (fone conectado primeiro)</small></b></button>' +
+      list.map(x => '<button data-r="' + escH(x.id) + '" data-k="' + escH(x.kind) + '" data-n="' + escH(x.name) + '" class="' + (!auto && x.id === r.chosen ? "on" : "") + '"><span>' + outIcon(x.kind) + "</span><b>" + escH(x.name) +
+        (x.active ? "<small>tocando agora</small>" : "") + "</b></button>").join("") + "</div>" +
+      (list.length ? "" : '<p class="muted small">Entre na sala ou na chamada para ver as saídas.</p>');
+    const back = A.modal("Saída do som", html, [{ text: "Fechar", cls: "link" }]);
+    back.querySelectorAll("[data-r]").forEach(b => b.onclick = async () => {
+      try {
+        await N.audio.route(b.dataset.r);
+        try { localStorage.setItem(OUT_KEY, JSON.stringify(b.dataset.r === "auto" ? null : { kind: b.dataset.k, name: b.dataset.n })); } catch (e) {}
+        A.toast(b.dataset.r === "auto" ? "Saída do som: automática" : "Som saindo por: " + b.dataset.n, true);
+        N.haptic("tap");
+        const x = back.querySelector("[data-x]"); if (x) x.click();
+      } catch (e) { A.toast(e.message || "Essa saída não está disponível agora."); }
+    });
+  };
+  /** ao entrar na sala/chamada: volta para a saída escolhida (o mesmo tipo; o Bluetooth com o mesmo nome primeiro) */
+  M.reapplyAudioOut = () => {
+    const N = window.VyNative, want = savedOut();
+    if (!N || !N.canAudioRoute || !want) return;
+    setTimeout(async () => {   // depois que o WebView liga o som de conversa (ele escolhe o dele primeiro)
+      try {
+        const r = await N.audio.routes(), list = (r && r.routes) || [];
+        const hit = list.find(x => x.kind === want.kind && x.name === want.name) || list.find(x => x.kind === want.kind);
+        if (hit && !hit.active) await N.audio.route(hit.id);
+      } catch (e) {}
+    }, 1200);
+  };
+  if (window.VyNative && VyNative.canAudioRoute) {
+    VyNative.audio.on(d => {   // a saída escolhida sumiu (desligou o Bluetooth, tirou o fone)
+      const want = savedOut();
+      if (want && d && d.chosen === "auto" && document.querySelector(".voice-view,.call-view") && window.VyApp)
+        VyApp.toast("A saída de som mudou (" + want.name + " saiu).", true);
+    });
+  }
+
   window.VyMedia = M;
 })();

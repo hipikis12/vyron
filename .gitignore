@@ -27,3 +27,4 @@ Releases/
 # v6.87: cache do Python dos testes
 __pycache__/
 *.pyc
+VYRON.Server/prints/

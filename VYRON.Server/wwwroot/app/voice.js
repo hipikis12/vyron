@@ -144,6 +144,7 @@
       V.joining = false;
       saveResume();   // v6.14: lembra a sala (recarregou a página ou a internet caiu → oferece voltar)
       if (window.VyNative) VyNative.haptic("confirm");   // v6.88: entrou na sala
+      if (window.VyMedia && VyMedia.reapplyAudioOut) VyMedia.reapplyAudioOut();   // v6.94: a saída de som escolhida
       if (window.VyMedia) VyMedia.keepAwake("voice", true, "🔊 Sala de voz: " + (V.channel ? V.channel.name : ""));   // v6.8: a tela do celular não apaga na sala (v6.83: nem o som com a tela desligada)
       status(""); render(); dock();
     } catch (e) {
@@ -237,6 +238,7 @@
     V.joining = false;
     saveResume();
     if (window.VyNative) VyNative.haptic("confirm");   // v6.88: entrou na sala
+    if (window.VyMedia && VyMedia.reapplyAudioOut) VyMedia.reapplyAudioOut();   // v6.94
     if (window.VyMedia) VyMedia.keepAwake("voice", true, "🔊 Sala de voz: " + (V.channel ? V.channel.name : ""));
     if (V.viewing) show(); else render();   // a barra da sala é refeita: câmera e tela liberadas no modo vídeo
     status(""); dock();
@@ -320,6 +322,8 @@
     removePip(); closeNativePip(); PIP.closed = false;   // v6.6
     if (window.VyMedia) VyMedia.keepAwake("voice", false);   // v6.8
     if (idle) { idle.stop(); idle = null; }
+    if (V.screenPub && V.screenPub.native && window.VyNative && VyNative.liveScreen) VyNative.liveScreen.stop();   // v6.94: a tela nativa sai junto
+    V.liveScreenOff = false;
     V.camPub = V.screenPub = V.screenAudioPub = null; V.cams.clear(); V.screens.clear(); V.screenAudios.clear(); V.watching.clear(); V.focus = null; V.video = false;
     try { if (V.room) V.room.disconnect(); } catch (e) {}
     for (const el of V.audios.values()) el.remove();
@@ -434,6 +438,7 @@
   // ── v5.10: câmera e tela no servidor próprio ────────────────
   function onRemotePub(pub, p) {
     const S = V.LK.Track.Source;
+    if (isNativeScreen(p.identity) && V.room && baseOf(p.identity) === V.room.localParticipant.identity) return;   // v6.94: a sua tela nativa (app Android) — você não assiste a si mesmo
     if (pub.source === S.ScreenShare) {
       const sid = baseOf(p.identity); if (!V.screens.has(sid)) V.screens.set(sid, null);
       if (isNativeScreen(p.identity)) applyLayer(sid); else { try { pub.setSubscribed(V.watching.has(sid)); } catch (e) {} }   // v6.58: camada normal ou leve
@@ -549,6 +554,7 @@
   async function toggleScreen() {
     const LK = V.LK; if (!V.room && !V.trtc) return;
     if (V.screenPub) { await stopScreen(); return; }
+    if (V.room && !V.trtc && window.VyNative && VyNative.canLiveScreen && !V.liveScreenOff) { notice(null); if (await startLiveScreen()) return; }   // v6.94
     if (!navigator.mediaDevices.getDisplayMedia) { A().toast("Este navegador não transmite a tela."); return; }
     notice(null);
     if (V.trtc && !trtcMediaOk("screen")) return;   // v6.16
@@ -599,6 +605,72 @@
     let surface = ""; try { surface = vt.getSettings().displaySurface || ""; } catch (e) {}
     if (surface === "window") A().toast("Dica: se minimizar a janela transmitida, a imagem pausa para todos. Para nunca pausar, transmita a tela inteira ou uma aba.");
     await pushState(); render();
+  }
+  // ── v6.94: tela nativa do app Android ──
+  // O celular entra na sala como "….tela" (igual ao app do Windows) e codifica no chip de vídeo (H.264). A página só
+  // pede ao servidor o endereço da sala e um passe que só publica a tela (1 h) e entrega ao app — nenhum segredo aqui.
+  // Quem assiste já entende "….tela" desde a v6.55. Salas no Tencent e APKs antigos seguem o caminho da v6.84.
+  function nativeQ(mode) {   // o chip aguenta mais que o WebView: até 1080p, no máximo 30 quadros (celular e internet móvel)
+    const ok = QUALITIES.filter(x => x.fps <= 30 && !qLocked(x));
+    const pref = mode === "game" ? ["1080p30", "720p30", "540p30"] : ["1080p15", "720p30", "540p30"];
+    for (const id of pref) { const q = ok.find(x => x.id === id); if (q) return q; }
+    return ok[0] || QUALITIES[0];
+  }
+  /** true = resolvido aqui (transmitindo, cancelado ou recusado com motivo); false = usar o caminho antigo */
+  function liveShareDialog() {
+    return new Promise(res => {
+      const html = '<p class="muted">O Android pergunta em seguida. Todos na sala veem o que aparecer no celular — inclusive avisos e mensagens. A qualidade é automática.</p>' +
+        '<div class="smode"><label><input type="radio" name="smode" value="text"' + (V.mode !== "game" ? " checked" : "") + '><span><b>Texto e apps</b><small>imagem sempre nítida</small></span></label>' +
+        '<label><input type="radio" name="smode" value="game"' + (V.mode === "game" ? " checked" : "") + '><span><b>Jogo e vídeo</b><small>movimento mais fluido</small></span></label></div>';
+      let done = false; const fin = v => { if (!done) { done = true; res(v); } };
+      const back = A().modal("Transmitir a tela do celular", html, [{ text: "Cancelar", cls: "link", onClick: () => fin(false) },
+        { text: "Transmitir", cls: "primary", onClick: b => { const m = b.querySelector("input[name=smode]:checked"); if (m) V.mode = m.value; savePrefs(); fin(true); } }]);
+      new MutationObserver((_, o) => { if (!back.isConnected) { o.disconnect(); fin(false); } }).observe(document.body, { childList: true });
+    });
+  }
+  async function startLiveScreen() {
+    if (!(await liveShareDialog())) return true;
+    if (!(await videoOk("screen"))) return true;
+    const ch = V.channel; if (!ch) return true;
+    let pass;
+    try { pass = await Api.get("/api/voice/channels/" + ch.id + "/native-screen"); }
+    catch (e) {
+      // plano, silenciado, sala Ausente: o caminho antigo daria o mesmo "não" — avisa e para
+      if (e && e.status === 403 && !/desligada/.test(e.message || "")) { A().toast(e.message || "Transmitir a tela não está liberado agora."); return true; }
+      return false;   // tela nativa desligada no servidor ou sala ainda não está no servidor próprio → caminho antigo
+    }
+    if (!pass || !pass.url || !pass.token || V.channel !== ch || V.screenPub) return true;
+    const q = nativeQ(V.mode === "game" ? "game" : "text");
+    V.screenPub = { native: true, starting: true }; V.screenAudioPub = null; V.screenPaused = false; V.liveQ = q.id; V.screenCodec = "";
+    render();
+    try {
+      const r = await VyNative.liveScreen.start({ url: pass.url, token: pass.token, maxLong: q.w, fps: q.fps, kbps: Math.min(q.kbps, 5000) });
+      if (V.channel !== ch || !V.screenPub || !V.screenPub.native) { VyNative.liveScreen.stop(); return true; }   // saiu da sala enquanto o Android perguntava
+      V.screenPub = { native: true }; V.screenCodec = (r && r.codec) || "";
+      if (window.VyNative) VyNative.haptic("confirm");
+    } catch (e) {
+      if (V.screenPub && V.screenPub.native) V.screenPub = null;
+      V.liveQ = null; render();
+      if (e && e.code === "DENIED") return true;   // tocou em "Cancelar" na pergunta do Android
+      if (e && e.code === "BUSY") { A().toast(e.message); return true; }
+      A().toast("A tela nativa não começou (" + ((e && e.message) || "erro") + "). Usando o modo antigo.");
+      V.liveScreenOff = true;   // até sair da sala: o modo antigo (v6.84)
+      return false;
+    }
+    await pushState(); render();
+    return true;
+  }
+  if (window.VyNative && VyNative.canLiveScreen) {
+    VyNative.liveScreen.on(d => {
+      if (!V.screenPub || !V.screenPub.native || V.screenPub.starting) return;
+      if (d.state === "reconnecting") { V.screenPub.recon = true; render(); return; }
+      if (d.state === "live") { V.screenPub.recon = false; render(); return; }
+      if (d.state === "stopped") {
+        V.screenPub = null; V.liveQ = null; pushState(); render();
+        if (d.reason === "user") A().toast("Você parou a transmissão da tela.", true);
+        else notice("A transmissão da sua tela parou.", "Transmitir de novo", toggleScreen);
+      }
+    });
   }
   /** v6.16: sua tela no Tencent (como a "segunda imagem", igual ao app); o som vai pela sala do som das telas. */
   async function startTrtcScreen(media, vt, at, q, game) {
@@ -922,6 +994,7 @@
     const pub = V.screenPub, apub = V.screenAudioPub; V.screenPub = V.screenAudioPub = null; V.screenPaused = false; V.liveQ = null; V.outDiag = "";
     try { if (pub && pub.track) { const m = pub.track.mediaStreamTrack; m.onended = m.onmute = m.onunmute = null; } } catch (e) {}
     if (V.focus === "me") V.focus = null;
+    if (pub && pub.native) { if (window.VyNative && VyNative.liveScreen) await VyNative.liveScreen.stop(); await pushState(); render(); return; }   // v6.94
     if (V.trtc) {   // v6.16
       if (V.sa && apub && V.sa.pub === apub) await V.sa.unpublish();
       try { if (apub && apub.track) apub.track.stop(); } catch (e) {}
@@ -946,6 +1019,7 @@
       (vid ? '<button class="vbtn" id="vCam" title="Ligar câmera"' + (V.ent && V.ent.camera === false ? ' disabled title="Câmera no Premium 💎"' : "") + '>📷</button>' +
              (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && (!VyMedia.touch() || (window.VyNative && VyNative.canShareScreen)) ? '<button class="vbtn" id="vScr" title="Compartilhar tela"' + (V.ent && V.ent.screen === false ? ' disabled title="Tela no Premium 💎"' : "") + '>🖥️</button>' : "")   // v6.8: celular não transmite a tela
            : '<button class="vbtn" disabled title="Câmera e tela: use o app para Windows">📷</button><button class="vbtn" disabled title="Câmera e tela: use o app para Windows">🖥️</button>') +
+      (window.VyNative && VyNative.canAudioRoute ? '<button class="vbtn" id="vOut" title="Saída do som (alto-falante, fone, Bluetooth)">🔈</button>' : "") +   // v6.94
       '<button class="vbtn" id="vFlip" title="Trocar câmera (frente/traseira)" hidden>🔄</button>' +
       '<button class="vbtn" id="vGridBtn" title="Ver todos (grade)" hidden>⊞</button>' +
       (VyMedia.canFullscreen() ? '<button class="vbtn" id="vFull" title="Tela cheia">⛶</button>' : "") +
@@ -953,6 +1027,7 @@
     $("#vMic").onclick = toggleMute; $("#vDeaf").onclick = toggleDeaf; $("#vLeave").onclick = () => leave(false);
     if ($("#vCam")) $("#vCam").onclick = toggleCamera;
     if ($("#vScr")) $("#vScr").onclick = toggleScreen;
+    if ($("#vOut")) $("#vOut").onclick = () => VyMedia.audioOutDialog();   // v6.94
     // v6.8: trocar câmera, voltar à grade, tela cheia e controles que somem sozinhos no celular
     $("#vFlip").onclick = switchCamera;
     $("#vGridBtn").onclick = () => { V.focus = "grid"; V.fill = false; render(); };
@@ -1009,8 +1084,9 @@
     if (V.screenPub) {
       const aon = V.screenAudioPub && !V.screenAudioPub.isMuted;
       tiles.push({ key: "me", video: true, remote: false, html: '<div class="vtile screen" data-screen="me"><span class="live">AO VIVO</span><span class="vn">Sua tela</span><button class="vx" data-stop="1">Parar transmissão</button>' +
+        (V.screenPub.native ? '<div class="watch"><span>' + (V.screenPub.starting ? "Começando a transmissão…" : V.screenPub.recon ? "Reconectando a transmissão…" : "📱 A tela do celular está indo direto para a sala" + (V.screenCodec ? " (" + esc(V.screenCodec.toUpperCase()) + " do chip)" : "")) + "</span></div>" : "") +   // v6.94
         (V.screenPaused ? '<div class="paused"><b>⏸ Tela pausada</b><small>Ninguém está vendo imagem nova: a janela transmitida foi minimizada ou parou de desenhar.</small></div>' : "") +
-        '<div class="vctl"><button class="' + (aon ? "" : "off") + '" data-myaudio="1" title="' + (aon ? "Parar de mandar o som" : "Mandar o som") + '">' + (V.screenAudioPub ? (aon ? "🔊 Som ligado" : "🔇 Som desligado") : "🔇 Sem som") + "</button></div></div>" });   // v6.79: sem escolher qualidade (automática)
+        (V.screenPub.native ? "</div>" : '<div class="vctl"><button class="' + (aon ? "" : "off") + '" data-myaudio="1" title="' + (aon ? "Parar de mandar o som" : "Mandar o som") + '">' + (V.screenAudioPub ? (aon ? "🔊 Som ligado" : "🔇 Som desligado") : "🔇 Sem som") + "</button></div></div>") });   // v6.79: sem escolher qualidade (automática)
     }
     const S = V.LK && V.LK.Track.Source;
     for (const [id, track] of V.screens) {

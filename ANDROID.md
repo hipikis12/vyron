@@ -57,6 +57,12 @@ O app Android é uma casca do **Capacitor 8** (pasta `VYRON.Mobile`) que abre a 
   entra na chamada; Recusar para o toque (com o app vivo em segundo plano, quem ligou fica sabendo na hora). Se quem
   ligou desistir, o celular para de tocar.
 
+* **v6.94 — tela nativa:** nas salas do servidor próprio a tela do celular vai pelo SDK do LiveKit para Android
+  (participante "….tela", como o app do Windows), codificada pelo chip de vídeo (H.264), até 1080p. Nada passa pela página.
+  O passe vem do servidor e só publica a tela (1 h); o segredo do LiveKit fica no servidor. Salas no Tencent continuam
+  pelo caminho da v6.84. Botão 🔈 na sala e na chamada: **saída do som** (alto-falante, fone, fone com fio, Bluetooth);
+  os botões de volume mexem no volume da conversa. O build usa Kotlin e o JitPack (só o grupo `com.github.davidliu`).
+
 * **v6.84 — transmitir a tela do celular** (Android 10+) na sala de voz e na chamada: botão 🖥️ → o Android pergunta
   ("tela inteira" ou "um app só") → todos veem. Aviso fixo "Transmitindo a sua tela" com **Parar**; o ícone de gravação do
   Android aparece na barra. Bloquear a tela para a transmissão (regra do Android). Até 720p e 15–30 quadros por segundo,

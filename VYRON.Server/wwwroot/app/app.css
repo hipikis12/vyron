@@ -663,3 +663,10 @@ table.pays{width:100%;border-collapse:collapse;font-size:13px}table.pays td{padd
   .main-head .tabs::-webkit-scrollbar{display:none}
   .main-head .tabs .tab{flex:none}
 }
+/* v6.94: saída do som (app Android) */
+.aout{display:flex;flex-direction:column;gap:6px}
+.aout button{display:flex;align-items:center;gap:12px;text-align:left;padding:10px 12px;border-radius:10px;border:1px solid var(--border,#3f4147);background:transparent;color:var(--text);font:inherit;cursor:pointer;min-height:48px}
+.aout button span{font-size:20px;width:26px;text-align:center}
+.aout button b{display:flex;flex-direction:column;font-weight:600}
+.aout button small{font-weight:400;color:var(--muted);font-size:12px}
+.aout button.on{border-color:var(--accent);background:var(--accent-soft)}

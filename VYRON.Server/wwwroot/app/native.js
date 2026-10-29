@@ -11,6 +11,8 @@
 //  • v6.84: transmitir a tela do celular — o WebView não tem getDisplayMedia; aqui ele ganha um: o Android captura a tela
 //    (pergunta toda vez), manda quadros JPEG pelo objeto "VyronScreen" (só nas páginas do VYRON) e a página desenha num
 //    canvas → canvas.captureStream(). A sala (LiveKit ou Tencent) recebe uma faixa de vídeo como a do PC.
+//  • v6.94: tela nativa (liveScreen: o Android entra na sala como "….tela" com um passe só de tela e codifica no chip;
+//    as salas do Tencent continuam pelo caminho da v6.84) e saída do som (audio.routes/route: alto-falante, fone, Bluetooth).
 // Nenhuma chave nem segredo passa por aqui: o identificador do aparelho não é secreto; quem manda avisos é o servidor.
 "use strict";
 (function () {
@@ -170,6 +172,8 @@
       Native.sessionStart({ title, text: "O som continua com a tela desligada. Toque para voltar." }).then(() => { sessionOn = true; })
         .catch(e => { if (sessionHandlers.error) sessionHandlers.error(e); });
     } else if (sessionOn) { sessionOn = false; Native.sessionStop().catch(() => {}); }
+    // v6.94: na sala/chamada os botões de volume mexem no volume da conversa (não no da campainha)
+    if (has("voiceVolumeKeys")) Native.voiceVolumeKeys({ on: sessions.size > 0 }).catch(() => {});
   }
   /** h = { leave(), error(e) } — "Sair" no aviso fixo / o Android não deixou */
   function onSession(h) { sessionHandlers = h || {}; }
@@ -302,11 +306,34 @@
   const lockStatus = () => Native ? Native.lockStatus() : Promise.resolve({ available: false });
   const lockSet = o => Native ? Native.lockSet(o) : Promise.reject(new Error("Só no app."));
 
+  // ── v6.94: tela nativa (o Android manda a tela direto para a sala, H.264 do chip) ──
+  // A página pega no servidor só o endereço da sala e um passe de tela (1 h) e entrega ao app; nada de segredo aqui.
+  const canLiveScreen = isApp && has("liveScreenStart");
+  let liveCb = null;
+  if (canLiveScreen && Native.addListener) { try { Native.addListener("liveScreen", d => { if (liveCb) liveCb(d || {}); }); } catch (e) {} }
+  const liveScreen = Object.freeze({
+    start: o => Native.liveScreenStart(o),   // { url, token, maxLong, fps, kbps } → { codec }
+    stop: () => Native.liveScreenStop().catch(() => {}),
+    info: () => has("liveScreenAvailable") ? Native.liveScreenAvailable() : Promise.resolve({ available: false }),
+    on: cb => { liveCb = cb; }   // { state: "live" | "reconnecting" | "stopped", reason }
+  });
+
+  // ── v6.94: saída do som (alto-falante, fone, Bluetooth) ──
+  const canAudioRoute = isApp && has("audioRoutes");
+  let routesCb = null;
+  if (canAudioRoute && Native.addListener) { try { Native.addListener("audioRoutes", d => { if (routesCb) routesCb(d || {}); }); } catch (e) {} }
+  const audio = Object.freeze({
+    routes: () => Native.audioRoutes(),   // → { routes: [{ id, kind, name, active }], active, chosen }
+    route: id => Native.audioRoute({ id: String(id || "auto") }),
+    on: cb => { routesCb = cb; }
+  });
+
   window.VyNative = Object.freeze({ isApp, platform: isApp ? "android" : "web", canSave: has("saveStart"), saveBlob, canShareScreen, secure, lockStatus, lockSet,
     has, appVersion, canHaptic: has("haptic"), canLock: has("lockStatus"), canAlert: has("showAlert"),
     haptic, hapticsOn, setHaptics,
     pushAvailable, pushRegister, pushUnregister, onPushAction, clearNotifications, screenStats, alert,
     get foreground() { return foreground; },
-    session, onSession, onCallAction, callDismiss, lockScreen });
+    session, onSession, onCallAction, callDismiss, lockScreen,
+    canLiveScreen, liveScreen, canAudioRoute, audio });
   if (isApp) document.documentElement.classList.add("vy-android");
 })();

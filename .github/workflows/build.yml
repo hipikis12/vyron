@@ -488,6 +488,10 @@ jobs:
           # nenhum segredo dentro do app: nada de chave do TRTC, do JWT ou arquivo de chave
           if grep -rIiE 'SecretKey|Jwt__Key|BEGIN (RSA |EC )?PRIVATE KEY' www native capacitor.config.json android/app/src/main/assets; then echo "::error::parece ter um segredo dentro do app"; exit 1; fi
           test -f android/app/src/main/java/br/com/vyronbr/app/VyronNativePlugin.java
+          # v6.94: tela nativa (SDK do LiveKit + Kotlin) e o JitPack preso ao grupo do audioswitch
+          test -f android/app/src/main/java/br/com/vyronbr/app/LiveScreen.kt
+          grep -q 'io.livekit:livekit-android:' android/app/build.gradle || { echo "::error::faltou o SDK do LiveKit no app"; exit 1; }
+          grep -q "includeGroup 'com.github.davidliu'" android/build.gradle || { echo "::error::JitPack sem filtro de grupo"; exit 1; }
           # a conta de serviço (chave privada do Firebase) nunca entra no app
           if grep -rl '"type": *"service_account"' android/app 2>/dev/null; then echo "::error::conta de serviço do Firebase dentro do app"; exit 1; fi
       - name: APK de teste (debug)

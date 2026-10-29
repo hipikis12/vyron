@@ -140,11 +140,14 @@ window.__calls = [];
 const ALLOWED = %s;
 const mk = name => { const o = {}; for (const m of ALLOWED) o[m] = m === 'addListener' ? (() => Promise.resolve({ remove(){} })) :
   (async a => { __calls.push(name + '.' + m); if (m === 'lockStatus') return { available: true, enabled: false, timeout: 60 };
-    if (m === 'isForeground') return { foreground: true }; if (/Available$/.test(m)) return { available: false }; return {}; }); return o; };
+    if (m === 'isForeground') return { foreground: true }; if (/Available$/.test(m)) return { available: false };
+    if (m === 'audioRoutes') return { routes: [{ id: 'dev:1', kind: 'speaker', name: 'Alto-falante', active: true }, { id: 'dev:7', kind: 'bluetooth', name: 'Bluetooth • JBL', active: false }], active: 'dev:1', chosen: 'auto' };
+    if (m === 'audioRoute') __calls.push('route:' + (a && a.id)); return {}; }); return o; };
 window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
   registerPlugin: n => n === 'VyronNative' ? mk(n) : { addListener: () => Promise.resolve({ remove(){} }) } };
 """ % json.dumps(methods)
-    for label, methods in [("APK antigo (6.84)", OLD), ("APK novo", OLD + ["haptic", "isForeground", "showAlert", "lockStatus", "lockSet", "setSecure", "screenConfig"])]:
+    for label, methods in [("APK antigo (6.84)", OLD), ("APK novo", OLD + ["haptic", "isForeground", "showAlert", "lockStatus", "lockSet", "setSecure", "screenConfig",
+                                                              "liveScreenAvailable", "liveScreenStart", "liveScreenStop", "audioRoutes", "audioRoute", "voiceVolumeKeys"])]:
         c = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, user_agent="Mozilla/5.0 (Linux; Android 14) VYRON-Android/6.84")
         c.add_init_script("localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
         c.add_init_script(fake(methods))
@@ -162,6 +165,20 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
         check(sec == (not old), f"{label}: 🔒 Segurança {'escondida' if old else 'aparece'}")
         check(hp == (not old), f"{label}: opção de vibração {'escondida' if old else 'aparece'}")
         check(("VyronNative.haptic" in calls) == (not old), f"{label}: vibração {'não chamada' if old else 'chamada ao enviar'}")
+        # v6.94: tela nativa e saída do som só com o APK novo; com o APK antigo nada quebra (e nada aparece)
+        caps = q.evaluate("[VyNative.canLiveScreen, VyNative.canAudioRoute]")
+        check(caps == [not old, not old], f"{label}: tela nativa e saída do som {'desligadas' if old else 'disponíveis'} ({caps})")
+        if not old:
+            q.evaluate("VyMedia.audioOutDialog()"); q.wait_for_selector(".aout button[data-r]", timeout=5000)
+            names = q.evaluate("[...document.querySelectorAll('.aout button[data-r]')].map(b => b.textContent)")
+            check(len(names) == 3 and "Bluetooth • JBL" in names[2] and names[0].startswith("🔁Automático"), "saída do som: automático + alto-falante + Bluetooth " + str(names))
+            q.screenshot(path=os.path.join(OUT, "6-saida-do-som.png"))
+            q.click('.aout button[data-r="dev:7"]'); q.wait_for_timeout(300)
+            check("route:dev:7" in q.evaluate("__calls") and not q.is_visible(".aout"), "saída do som: escolher o Bluetooth chama o app e fecha a janela")
+            check(q.evaluate("JSON.parse(localStorage.getItem('vyron.audioOut')).kind") == "bluetooth", "saída do som: escolha lembrada (pelo tipo)")
+        q.evaluate("VyMedia.audioOutDialog()"); q.wait_for_timeout(200)   # APK antigo: não faz nada nem dá erro
+        errs2 = [e for e in errs]
+        check(not errs2, f"{label}: saída do som sem erros")
         c.close()
     b.close()
 

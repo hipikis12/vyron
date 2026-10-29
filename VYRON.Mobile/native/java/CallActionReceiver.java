@@ -7,13 +7,20 @@ import android.content.Intent;
 import com.getcapacitor.JSObject;
 
 /**
- * VYRON v6.83 — "Recusar" no aviso de chamada. Para o toque na hora. Com o VYRON aberto em segundo plano, a página
+ * VYRON v6.83 — "Recusar" no aviso de chamada (v6.94: e o "Parar" da tela nativa). Para o toque na hora. Com o VYRON aberto em segundo plano, a página
  * avisa quem ligou; com o app fechado, quem ligou vê "não atendeu" depois de 35 s (nada de abrir o app só para recusar).
  */
 public class CallActionReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context ctx, Intent intent) {
-        if (intent == null || !CallNotifier.ACTION_DECLINE.equals(intent.getAction())) return;
+        if (intent == null) return;
+        if (LiveScreen.ACTION_STOP.equals(intent.getAction())) {   // v6.94: "Parar" do aviso da tela nativa
+            LiveScreen.stop();
+            JSObject d = new JSObject(); d.put("state", "stopped"); d.put("reason", "user");
+            VyronNativePlugin.emit("liveScreen", d, false);
+            return;
+        }
+        if (!CallNotifier.ACTION_DECLINE.equals(intent.getAction())) return;
         long conv = intent.getLongExtra("conversationId", 0);
         CallNotifier.cancel(ctx, conv);
         JSObject d = new JSObject(); d.put("action", "decline"); d.put("conversationId", conv);

@@ -59,6 +59,7 @@
     newPc();
     M().keepAwake("call", true, "📞 Chamada com " + peer.name);
     if (window.VyNative) VyNative.haptic("confirm");   // v6.88: ligou ou atendeu
+    if (window.VyMedia && VyMedia.reapplyAudioOut) VyMedia.reapplyAudioOut();   // v6.94: a saída de som escolhida
     signal("hello", {});
     status(ring ? "Chamando " + peer.name + "..." : "Conectando com " + peer.name + "...");
     if (ring && A().rt) {
@@ -280,6 +281,7 @@
       '<button class="vbtn" id="cMic" title="Silenciar">🎙️</button>' +
       '<button class="vbtn" id="cCam" title="Câmera">📷</button>' +
       '<button class="vbtn" id="cFlip" title="Trocar câmera (frente/traseira)" hidden>🔄</button>' +
+      (window.VyNative && VyNative.canAudioRoute ? '<button class="vbtn" id="cOut" title="Saída do som (alto-falante, fone, Bluetooth)">🔈</button>' : "") +   // v6.94
       (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && (!M().touch() || (window.VyNative && VyNative.canShareScreen)) ? '<button class="vbtn" id="cScr" title="Compartilhar a tela">🖥️</button>' : "") +
       (M().canFullscreen() ? '<button class="vbtn" id="cFull" title="Tela cheia">⛶</button>' : "") +
       '<button class="vbtn hang" id="cHang" title="Desligar">📞</button></div>';
@@ -288,6 +290,7 @@
     $("#cMic").onclick = () => { C.muted = !C.muted; applyMute(); sendState(); paint(); };
     $("#cCam").onclick = () => setCamera(!C.cam);
     $("#cFlip").onclick = switchCamera;
+    if ($("#cOut")) $("#cOut").onclick = () => M().audioOutDialog();   // v6.94
     if ($("#cScr")) $("#cScr").onclick = toggleScreen;
     if ($("#cFull")) $("#cFull").onclick = async () => { $("#cFull").classList.toggle("on", await M().toggleFullscreen(v)); };
     $("#cHang").onclick = () => hangup(false);

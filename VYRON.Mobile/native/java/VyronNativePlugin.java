@@ -49,6 +49,8 @@ import java.util.regex.Pattern;
  * v6.88: haptic (vibração leve de toque do sistema).
  * v6.86: avisos locais do app (notify) quando a página recebe algo com o VYRON em segundo plano, e appState.
  * v6.84: transmitir a tela do celular (screenAvailable, screenStart → pergunta do Android → ScreenCaptureService, screenStop).
+ * v6.94: tela nativa (liveScreenStart/Stop → LiveScreen: SDK do LiveKit, H.264 do chip) e saída do som (audioRoutes,
+ *        audioRoute, voiceVolumeKeys — AudioRoute).
  *
  * A página já baixou o anexo com a sessão dela (cookie HttpOnly que só o WebView conhece) e manda os bytes para cá
  * em pedaços. Assim a sessão nunca sai do WebView, o download conta uma vez só no servidor (anexos que somem depois
@@ -108,6 +110,7 @@ public class VyronNativePlugin extends Plugin {
         // v6.84: canal dos quadros da tela do celular — só para as páginas do servidor do VYRON. Aqui (e não no
         // MainActivity) porque o Capacitor carrega os plugins antes de abrir a página: o objeto já existe no 1º carregamento.
         try { FrameBridge.attach(getBridge().getWebView(), getBridge().getConfig().getServerUrl()); } catch (Exception ignored) { }
+        AudioRoute.watch(getContext());   // v6.94: fone/Bluetooth entrou ou saiu → evento "audioRoutes"
         synchronized (waiting) {
             for (Object[] w : waiting) notifyListeners((String) w[0], (JSObject) w[1], true);
             waiting.clear();
@@ -299,6 +302,77 @@ public class VyronNativePlugin extends Plugin {
     @PluginMethod
     public void screenStop(PluginCall call) {
         try { getContext().stopService(new Intent(getContext(), ScreenCaptureService.class)); } catch (Exception ignored) { }
+        call.resolve();
+    }
+
+    // ── v6.94: tela nativa (LiveKit no Android: H.264 do chip, direto para a sala) ──
+    /** Este app transmite a tela pelo caminho nativo? (Android 10+) e com qual codec. */
+    @PluginMethod
+    public void liveScreenAvailable(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("available", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q);
+        r.put("codec", LiveScreen.codecName());
+        r.put("running", LiveScreen.getRunning());
+        call.resolve(r);
+    }
+
+    /**
+     * { url, token, maxLong, fps, kbps } — url e token vêm do servidor (GET /api/voice/channels/{id}/native-screen):
+     * passe só de tela, 1 h. Primeiro a pergunta do Android; com o sim, entra na sala e publica.
+     */
+    @PluginMethod
+    public void liveScreenStart(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) { call.reject("Transmitir a tela precisa do Android 10 ou mais novo.", "UNSUPPORTED"); return; }
+        if (LiveScreen.getRunning() || ScreenCaptureService.running) { call.reject("A tela já está sendo transmitida.", "BUSY"); return; }
+        String url = call.getString("url", ""), token = call.getString("token", "");
+        // só sala segura (wss://) e um passe com cara de JWT — nada de endereço qualquer vindo de outro lugar
+        if (url == null || !url.startsWith("wss://") || url.length() > 300) { call.reject("Endereço da sala inválido.", "BAD_URL"); return; }
+        if (token == null || !token.matches("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$") || token.length() > 4096) { call.reject("Passe da tela inválido.", "BAD_TOKEN"); return; }
+        MediaProjectionManager mpm = (MediaProjectionManager) getContext().getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE);
+        if (mpm == null) { call.reject("Este celular não transmite a tela.", "UNSUPPORTED"); return; }
+        startActivityForResult(call, mpm.createScreenCaptureIntent(), "liveScreenResult");
+    }
+
+    @ActivityCallback
+    private void liveScreenResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null) { call.reject("Você não liberou a transmissão.", "DENIED"); return; }
+        try {
+            LiveScreen.start(getContext(), result.getData(), call.getString("url"), call.getString("token"),
+                call.getInt("maxLong", 1280), call.getInt("fps", 30), call.getInt("kbps", 2500), err -> {
+                    if (err == null) { JSObject r = new JSObject(); r.put("codec", LiveScreen.codecName()); call.resolve(r); }
+                    else call.reject("Não foi possível transmitir a tela: " + err, "FAILED");
+                    return kotlin.Unit.INSTANCE;
+                });
+        } catch (Throwable e) {
+            call.reject("Não foi possível transmitir a tela: " + e.getMessage(), "FAILED");
+        }
+    }
+
+    @PluginMethod
+    public void liveScreenStop(PluginCall call) {
+        LiveScreen.stop();
+        call.resolve();
+    }
+
+    // ── v6.94: saída do som (alto-falante, fone, Bluetooth) — vale para a voz do WebView também ──
+    @PluginMethod
+    public void audioRoutes(PluginCall call) { call.resolve(AudioRoute.list(getContext())); }
+
+    /** { id } = um dos ids de audioRoutes(), ou "auto" (o Android escolhe). */
+    @PluginMethod
+    public void audioRoute(PluginCall call) {
+        String id = call.getString("id", "auto");
+        if (!AudioRoute.select(getContext(), id)) { call.reject("Essa saída de som não está disponível agora.", "UNAVAILABLE"); return; }
+        call.resolve(AudioRoute.list(getContext()));
+    }
+
+    /** { on } — na sala: botões de volume mexem no volume da conversa (e não no da campainha). */
+    @PluginMethod
+    public void voiceVolumeKeys(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        Activity a = getActivity();
+        if (a != null) a.runOnUiThread(() -> a.setVolumeControlStream(on ? android.media.AudioManager.STREAM_VOICE_CALL : android.media.AudioManager.USE_DEFAULT_STREAM_TYPE));
         call.resolve();
     }
 
