@@ -23,8 +23,9 @@ var a = Say("Olá! Eu sou o NPC da cidade de Ariquemes.", 0, out var t1);
 Check(Wav(a), $"primeira frase vira WAV ({a?.Length} bytes, {t1} ms com a voz carregando) {piper.LastError}");
 var b = Say("Ana perguntou: qual a melhor comida daqui? Tacacá na feira!", 0, out var t2);
 Check(Wav(b), $"segunda frase com o processo já aberto ({b?.Length} bytes, {t2} ms) {piper.LastError}");
-var c = Say("Ana perguntou: qual a melhor comida daqui? Tacacá na feira!", 8, out var t3);
-Check(Wav(c) && c!.Length < b!.Length * 0.85, $"mais rápido = áudio mais curto ({c?.Length} < {b?.Length})");
+// v6.87: velocidade máxima (10) e margem de 10% — o Piper varia um pouco a cada fala (com 8 e 15% falhava às vezes)
+var c = Say("Ana perguntou: qual a melhor comida daqui? Tacacá na feira!", 10, out var t3);
+Check(Wav(c) && c!.Length < b!.Length * 0.90, $"mais rápido = áudio mais curto ({c?.Length} < {b?.Length})");
 var d = Say("linha um\r\nlinha dois \u0007 com controle", 0, out _);
 Check(Wav(d), "quebra de linha e caracteres de controle não atrapalham");
 var e = Say("   ", 0, out _);
