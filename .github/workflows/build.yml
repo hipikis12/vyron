@@ -155,22 +155,29 @@ jobs:
         continue-on-error: true
         timeout-minutes: 25
         run: |
-          $kit = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\App Certification Kit\appcert.exe"
-          if (-not (Test-Path $kit)) { echo "::warning::Kit de Certificação não está nesta máquina do GitHub"; exit 0 }
-          $m = Get-ChildItem "$env:RUNNER_TEMP\store" -Filter *.msix | Select-Object -First 1
-          $rep = "$env:RUNNER_TEMP\wack.xml"
-          & $kit reset | Out-Null
-          & $kit test -appxpackagepath $m.FullName -reportoutputpath $rep | Out-Null
-          if (-not (Test-Path $rep)) { echo "::warning::o Kit de Certificação não gerou o relatório"; exit 0 }
-          [xml]$x = Get-Content $rep
-          $overall = $x.REPORT.OVERALL_RESULT
-          echo "::notice::Kit de Certificação: $overall"
-          $bad = $x.SelectNodes("//TEST[@RESULT='FAIL' or @RESULT='WARNING']")
-          foreach ($t in $bad) {
-            $msgs = ($t.SelectNodes(".//MESSAGE") | ForEach-Object { $_.TEXT }) -join " / "
-            $line = ("$($t.RESULT): $($t.NAME) — $msgs") -replace "`r?`n", " "
-            echo "::warning::WACK $($line.Substring(0, [Math]::Min(900, $line.Length)))"
-          }
+          try {
+            $kit = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\App Certification Kit\appcert.exe"
+            if (-not (Test-Path $kit)) { echo "::warning::Kit de Certificação não está nesta máquina do GitHub"; exit 0 }
+            $m = Get-ChildItem "$env:RUNNER_TEMP\store" -Filter *.msix | Select-Object -First 1
+            $rep = "$env:RUNNER_TEMP\wack.xml"; $log = "$env:RUNNER_TEMP\wack.txt"
+            & $kit reset *> $log
+            & $kit test -appxpackagepath $m.FullName -reportoutputpath $rep *>> $log
+            $code = $LASTEXITCODE
+            if (-not (Test-Path $rep)) {
+              $tail = ((Get-Content $log -ErrorAction SilentlyContinue | Select-Object -Last 6) -join " | ")
+              echo "::warning::o Kit de Certificação não gerou o relatório (código $code): $($tail.Substring(0, [Math]::Min(900, $tail.Length)))"
+              exit 0
+            }
+            [xml]$x = Get-Content $rep
+            echo "::notice::Kit de Certificação: $($x.REPORT.OVERALL_RESULT)"
+            foreach ($t in $x.SelectNodes("//TEST")) {
+              if ($t.RESULT -notin @("FAIL", "WARNING")) { continue }
+              $msgs = (@($t.SelectNodes(".//MESSAGE")) | ForEach-Object { $_.TEXT }) -join " / "
+              $line = ("$($t.RESULT): $($t.NAME) - $msgs") -replace "`r?`n", " "
+              echo "::warning::WACK $($line.Substring(0, [Math]::Min(900, $line.Length)))"
+            }
+          } catch { echo "::warning::Kit de Certificação: $($_.Exception.Message)" }
+          exit 0
 
   # v6.66: voz neural no PC (Piper) com o mesmo código do app. A voz de teste (pt_BR faber) é baixada só aqui, com SHA-256
   # fixo; o app NÃO baixa voz nenhuma sozinho (cada voz tem a sua licença).
