@@ -354,7 +354,7 @@ if [ -n "$DOMAIN" ]; then
   command -v caddy >/dev/null 2>&1 || { apt-get update -qq && apt-get install -y -qq caddy; }
   cat > /etc/caddy/Caddyfile <<CADDY
 $DOMAIN {
-    encode gzip
+    encode zstd gzip   # v6.87: zstd (menor e mais rápido) para quem aceita; gzip para o resto
     # v6.2: não anuncia o servidor web (os cabeçalhos de segurança vêm do VYRON)
     header -Server
     # v6.4: o IP real da Cloudflare só vale vindo do túnel — quem manda esse cabeçalho por aqui tem ele apagado

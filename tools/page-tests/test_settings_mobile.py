@@ -31,7 +31,7 @@ def box(page, sel):
     return page.evaluate("s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); const st = getComputedStyle(e); return { w: r.width, h: r.height, x: r.x, shown: st.display !== 'none' && r.width > 0, sw: e.scrollWidth, cw: e.clientWidth }; }", sel)
 
 with sync_playwright() as p:
-    b = p.chromium.launch()
+    b = p.chromium.launch(**({"executable_path": os.environ["CHROMIUM_PATH"]} if os.environ.get("CHROMIUM_PATH") else {}))
     url = "file://" + os.path.join(os.path.abspath(ROOT), "settings-test.html")
 
     # celular (390 × 844)

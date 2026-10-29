@@ -11,9 +11,11 @@
 //    (VYRON.Mobile/google-services.json ou o caminho em VYRON_GOOGLE_SERVICES). Ele fica fora do Git.
 //  • v6.83: serviço de voz em primeiro plano (microphone/mediaPlayback), chamada recebida (VyronMessagingService no
 //    lugar do serviço do plugin de push, tela cheia) e o firebase-messaging no app para compilar esse serviço.
+//  • v6.87: ícone do VYRON (adaptativo, monocromático e o antigo) e tela de abertura escura com o "V" (native/icons,
+//    gerados por tools/android-icons/make-icons.mjs) no lugar do ícone padrão do Capacitor
 //  • v6.84: transmitir a tela do celular (ScreenCaptureService do tipo mediaProjection) e o androidx.webkit no app
 //    (canal binário dos quadros até a página).
-import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, readdirSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, readdirSync, unlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -72,6 +74,40 @@ for (const sub of readdirSync(join(root, "native", "res"))) {   // xml/ (seguran
   }
 }
 ok("MainActivity, plugin VyronNative, XML de segurança e ícone do aviso copiados");
+
+// ── v6.87: ícone do app e tela de abertura ──
+const iconsDir = join(root, "native", "icons");
+if (existsSync(iconsDir)) {
+  const resDir = join(main, "res");
+  // a tela de abertura do modelo é splash.png em várias pastas (drawable-port-hdpi...): troca por um splash.xml só
+  for (const d of readdirSync(resDir)) {
+    if (!d.startsWith("drawable")) continue;
+    const png = join(resDir, d, "splash.png");
+    if (existsSync(png)) unlinkSync(png);
+  }
+  let n = 0;
+  for (const sub of readdirSync(iconsDir)) {
+    const dst = join(resDir, sub);
+    mkdirSync(dst, { recursive: true });
+    for (const f of readdirSync(join(iconsDir, sub))) {
+      if (!/^(ic_launcher(_round|_foreground|_background)?\.(png|xml)|splash\.xml)$/.test(f)) fail("native/icons/" + sub + "/" + f + ": nome inesperado");
+      copyFileSync(join(iconsDir, sub, f), join(dst, f)); n++;
+    }
+  }
+  // Android 12+: o sistema mostra o ícone sobre a cor do tema — escura, como a web (antes ficava branca)
+  const stylesPath = join(resDir, "values", "styles.xml");
+  if (existsSync(stylesPath)) {
+    let st = readFileSync(stylesPath, "utf8");
+    const m = st.match(/<style\s+name="AppTheme\.NoActionBarLaunch"\s+parent="([^"]+)"\s*>([\s\S]*?)<\/style>/);
+    if (m && m[1] === "Theme.SplashScreen") {
+      if (!m[2].includes("windowSplashScreenBackground")) {
+        st = st.replace(m[0], m[0].replace("</style>", '    <item name="windowSplashScreenBackground">@color/vyron_splash_bg</item>\n    </style>'));
+        writeFileSync(stylesPath, st);
+      }
+    } else console.log("• aviso: o tema de abertura do modelo mudou (" + (m ? m[1] : "não achei AppTheme.NoActionBarLaunch") + ") — no Android 12+ o fundo da abertura pode ficar claro");
+  }
+  ok("ícone do VYRON e tela de abertura (" + n + " arquivos)");
+}
 
 // ── v6.82: Firebase (avisos do app) ──
 const gsSrc = process.env.VYRON_GOOGLE_SERVICES || join(root, "google-services.json");

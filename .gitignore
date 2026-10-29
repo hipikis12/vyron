@@ -23,3 +23,7 @@ publish/
 Releases/
 .vs/
 *.user
+
+# v6.87: cache do Python dos testes
+__pycache__/
+*.pyc

@@ -1,0 +1,26 @@
+VYRON 6.87 — Ícone do VYRON no Android, abertura mais rápida e versões travadas
+
+Bonito
+• App Android com o ícone do VYRON (antes era o ícone padrão do Capacitor): ícone adaptativo (fundo escuro com o brilho
+  vermelho e a grade do logo + o "V"), versão monocromática para os ícones temáticos do Android 13+ e o ícone pronto
+  para Android 7. O "V" fica dentro da área segura (não é cortado em círculo, gota ou quadrado arredondado).
+• Tela de abertura escura com o "V" (antes branca). No Android 12+ o sistema mostra o ícone sobre o fundo #0A0B0E.
+• Gerador em tools/android-icons/make-icons.mjs (a partir do vyron-mark.svg) — para mudar o desenho, edite o SVG e rode.
+
+Mais rápido
+• Web: os 15 scripts carregam com "defer" (baixam em paralelo enquanto a página monta, sem travar a abertura).
+• Service worker guarda no aparelho só os scripts, estilos e imagens com versão no endereço (?v=6870): versão nova =
+  endereço novo, então nunca fica coisa velha presa. Abrir o VYRON passa a baixar só a página. Páginas, API, anexos e
+  login continuam sempre do servidor. A versão anterior de cada arquivo sai do aparelho quando chega a nova.
+• Caddy (servidor único com -Domain): "encode zstd gzip". Com o túnel da Cloudflare (3 VPS) quem comprime para o
+  usuário é a própria Cloudflare.
+
+Mais seguro / confiável
+• GitHub Actions: o token só LÊ o código em todos os jobs (antes valia o padrão do repositório). Só o job "lockfile"
+  pode gravar, e ele só cria o package-lock.json (sem rodar código de pacote: --ignore-scripts).
+• VYRON.Mobile/package-lock.json: criado pelo CI na 1ª compilação e gravado no branch; depois o CI usa "npm ci"
+  (sempre as mesmas versões).
+• actions/setup-java v5 e actions/upload-artifact v6 (Node 24; o GitHub avisava que as antigas iam parar).
+
+Testes novos no GitHub: service worker (tools/page-tests/test_sw.py, Chromium de verdade) e conferência do defer/versão
+no app/index.html. Publicar: servidor + web (6.87.0) e o APK novo (ícone).

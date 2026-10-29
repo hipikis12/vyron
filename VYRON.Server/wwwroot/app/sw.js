@@ -1,10 +1,48 @@
 // VYRON v6.7 — torna a versão web instalável (celular, Mac, Linux, Windows).
 // Não guarda páginas nem dados em cache: tudo vem sempre do servidor (sem versão velha presa no aparelho).
 // Sem internet, a abertura do app mostra um aviso em vez da página de erro do navegador.
+// v6.87: guarda no aparelho SÓ os scripts, estilos e imagens com versão no endereço (?v=6870) — eles nunca mudam:
+// versão nova = endereço novo. Abrir o VYRON passa a baixar só a página (index.html); o resto sai do aparelho.
+// Páginas, API, anexos, login e qualquer coisa sem ?v= continuam vindo sempre do servidor.
 "use strict";
+const STATIC = "vyron-static-v1";
 self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
+self.addEventListener("activate", e => e.waitUntil((async () => {
+  for (const k of await caches.keys()) if (k !== STATIC) await caches.delete(k);   // caches de versões antigas do service worker
+  await self.clients.claim();
+})()));
+
+/** Só arquivos do próprio site, em /app/ ou /shared/, com ?v= e sem mais nada no endereço. */
+function versioned(req) {
+  if (req.method !== "GET") return null;
+  let u; try { u = new URL(req.url); } catch (e) { return null; }
+  if (u.origin !== self.location.origin || !/^\/(app|shared)\//.test(u.pathname) || u.pathname.endsWith("/sw.js")) return null;
+  const keys = [...u.searchParams.keys()];
+  if (keys.length !== 1 || keys[0] !== "v" || !/^[0-9A-Za-z._-]{1,20}$/.test(u.searchParams.get("v"))) return null;
+  if (!/\.(js|css|png|svg|webp|jpg|ico|woff2|wasm|json|mp3|ogg)$/i.test(u.pathname)) return null;
+  return u;
+}
+async function fromCache(req, u) {
+  let c;
+  try { c = await caches.open(STATIC); } catch (e) { return fetch(req); }   // sem armazenamento (modo anônimo): direto
+  const hit = await c.match(req);
+  if (hit) return hit;
+  const resp = await fetch(req);
+  if (resp.ok && resp.status === 200 && resp.type === "basic") {
+    const copy = resp.clone();
+    (async () => {
+      try {
+        await c.put(req, copy);
+        // a versão anterior do mesmo arquivo não serve mais: sai do aparelho
+        for (const k of await c.keys()) { const ku = new URL(k.url); if (ku.pathname === u.pathname && ku.search !== u.search) await c.delete(k); }
+      } catch (e) {}
+    })();
+  }
+  return resp;
+}
 self.addEventListener("fetch", e => {
+  const u = versioned(e.request);
+  if (u) { e.respondWith(fromCache(e.request, u)); return; }
   if (e.request.mode !== "navigate") return;   // só a abertura da página; o resto segue direto
   e.respondWith(fetch(e.request).catch(() => new Response(
     '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VYRON</title>' +

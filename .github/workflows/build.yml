@@ -7,6 +7,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# v6.87: o token do GitHub só lê o código em todos os jobs (menor acesso possível); só o job "lockfile" pode gravar
+permissions:
+  contents: read
+
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
@@ -195,6 +199,12 @@ jobs:
           # v6.86: Configurações no celular (lista na tela toda, seção sem ficar espremida) e no PC igual a antes
           T3=$(mktemp -d); cp VYRON.Server/wwwroot/shared/vyron.css VYRON.Server/wwwroot/app/app.css "$T3"/
           python3 tools/page-tests/test_settings_mobile.py "$T3"
+          # v6.87: o service worker guarda só os arquivos com ?v= (nunca a página, a API ou anexos)
+          T4=$(mktemp -d); mkdir -p "$T4/app"; cp VYRON.Server/wwwroot/app/sw.js "$T4/app/"
+          python3 tools/page-tests/test_sw.py "$T4"
+          # v6.87: os scripts da web abrem sem travar a página (defer) e com a mesma versão
+          grep -E '<script src=' VYRON.Server/wwwroot/app/index.html && { echo "::error::script sem defer no app/index.html"; exit 1; } || true
+          [ "$(grep -oE '\?v=[0-9]+' VYRON.Server/wwwroot/app/index.html | sort -u | wc -l)" = "1" ] || { echo "::error::app/index.html com versões diferentes nos ?v="; exit 1; }
 
   # v6.78: encontrar pessoas e pedir amizade, no servidor de verdade (SQLite, contas de teste)
   friends:
@@ -279,6 +289,34 @@ jobs:
           node verify.mjs < out.json
 
 
+  # v6.87: grava o VYRON.Mobile/package-lock.json no branch quando ainda não existe (versões travadas para o CI e para
+  # o seu PC). Só lê as versões dos pacotes (--package-lock-only --ignore-scripts): nenhum código de pacote roda aqui.
+  lockfile:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/claude/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: package-lock.json do app
+        shell: bash
+        working-directory: VYRON.Mobile
+        run: |
+          set -e
+          if [ -f package-lock.json ]; then echo "package-lock.json já existe"; exit 0; fi
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          test -s package-lock.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "VYRON.Mobile: package-lock.json (versões travadas, gerado pelo CI)"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+          echo "::notice::package-lock.json gravado no branch ${GITHUB_REF_NAME}"
+
   # v6.81: app Android (Capacitor 8) — gera o projeto, aplica o patch de segurança do VYRON e compila o APK de teste.
   # Com os Secrets VYRON_KEYSTORE_B64 / VYRON_KEYSTORE_PASSWORD / VYRON_KEY_ALIAS / VYRON_KEY_PASSWORD, também sai a
   # versão de lançamento assinada (.aab para a Play Store e .apk). A chave nunca fica no repositório.
@@ -296,7 +334,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -307,7 +345,8 @@ jobs:
           set -e
           # v6.82: o google-services.json (identificadores públicos do Firebase) vem dos Secrets — sem ele o APK sai sem avisos
           if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then echo "$GOOGLE_SERVICES_JSON_B64" | base64 -d > google-services.json; fi
-          npm install --no-audit --no-fund
+          # v6.87: com o package-lock.json, as versões exatas de sempre (npm ci); sem ele (1ª vez), npm install
+          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else echo "::warning::sem package-lock.json — o job lockfile grava no branch"; npm install --no-audit --no-fund; fi
           npm run android:setup
           rm -f google-services.json
           # v6.84: mostra no resumo do GitHub se este APK sai com os avisos (Firebase) ou sem
@@ -333,7 +372,7 @@ jobs:
           if grep -rl '"type": *"service_account"' android/app 2>/dev/null; then echo "::error::conta de serviço do Firebase dentro do app"; exit 1; fi
       - name: APK de teste (debug)
         run: cd android && ./gradlew assembleDebug --no-daemon -q
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: vyron-android-debug
           path: VYRON.Mobile/android/app/build/outputs/apk/debug/*.apk
@@ -351,7 +390,7 @@ jobs:
           echo "$VYRON_KEYSTORE_B64" | base64 -d > "$VYRON_KEYSTORE"
           cd android && ./gradlew bundleRelease assembleRelease --no-daemon -q
           rm -f "$VYRON_KEYSTORE"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: env.HAS_KEYSTORE == 'true'
         with:
           name: vyron-android-release

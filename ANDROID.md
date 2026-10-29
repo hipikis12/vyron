@@ -1,4 +1,4 @@
-# VYRON para Android (v6.85)
+# VYRON para Android (v6.87)
 
 O app Android é uma casca do **Capacitor 8** (pasta `VYRON.Mobile`) que abre a versão web do próprio servidor
 (`VYRON.Server/wwwroot/app`). Toda mudança na web chega no app na hora, sem publicar app novo.
@@ -66,6 +66,10 @@ O app Android é uma casca do **Capacitor 8** (pasta `VYRON.Mobile`) que abre a 
   Como funciona: o Android captura (MediaProjection), cada quadro vai em JPEG para a página por um canal que só existe nas
   páginas do servidor do VYRON, e a página transmite como no PC (LiveKit ou Tencent, sem mudança no servidor).
 
+* **v6.87 — ícone e abertura do VYRON:** ícone adaptativo com o "V" (também o monocromático dos ícones temáticos do
+  Android 13+) no lugar do ícone padrão do Capacitor, e tela de abertura escura com o "V". Para trocar o desenho:
+  edite `VYRON.Server/wwwroot/shared/vyron-mark.svg` e rode `node tools/android-icons/make-icons.mjs` (precisa do Playwright).
+
 **Ainda não (próximas versões):** som do celular junto com a tela, câmera continuar com o app em segundo plano.
 
 ### Play Console (antes de publicar a v6.83)
@@ -127,7 +131,8 @@ npm run android:setup      # 1ª vez: cap add android + patch do VYRON (depois: 
 npm run android:open       # abre no Android Studio (▶ para rodar no celular)
 npm run android:apk        # ou só gera o APK de teste: android/app/build/outputs/apk/debug/
 ```
-Depois do primeiro `npm install`, **envie o `package-lock.json`** para o Git (versões travadas no CI também).
+O `package-lock.json` (versões exatas) é criado pelo GitHub na primeira compilação e gravado no branch; depois disso
+o CI usa `npm ci`. No seu PC, depois de `git pull`, prefira `npm ci` a `npm install` (mesmas versões do CI).
 A pasta `android/` é gerada e não vai para o Git; mudanças nativas ficam em `VYRON.Mobile/native` e no
 `scripts/patch-android.mjs`.
 

@@ -1,6 +1,10 @@
+# VYRON v6.87 — Ícone do VYRON no Android e abertura mais rápida
+Ícone e tela de abertura próprios no app Android; a web abre sem travar nos scripts e guarda os arquivos que não mudam
+no aparelho; versões travadas e CI com o mínimo de permissão. Detalhes: `V6.87-CHANGES.txt`.
+
 # VYRON v6.86 — Configurações no celular e avisos "entrou na sala" no app Android
 Configurações em tela cheia no celular (lista → página, sem texto espremido) e os avisos de sala/DM/menção pelo
-Android com o app em segundo plano, como no PC. Detalhes: `V6.86-CHANGES.txt`.
+Android com o app em segundo plano, como no PC. Detalhes: `historico/V6.86-CHANGES.txt`.
 
 # VYRON v6.85 — Tela do celular sem travar
 A transmissão da tela do app Android continua com o VYRON em segundo plano e com a tela parada, e ficou mais leve

@@ -25,7 +25,7 @@ Com `ASPNETCORE_URLS=http://127.0.0.1:5080` o servidor só escuta localmente: qu
 `/etc/caddy/Caddyfile`:
 ```
 chat.seudominio.com.br {
-    encode gzip
+    encode zstd gzip
     reverse_proxy 127.0.0.1:5080
     request_body {
         max_size 520MB
