@@ -23,6 +23,13 @@ No app, quando roda pelo pacote
 • Microfone e câmera declarados no pacote (aparecem nas configurações de privacidade do Windows).
 • Windows 10 versão 2004 ou mais novo.
 
+Kit de Certificação de Apps do Windows (o teste da Store), rodado no CI
+--------------------------------------------------------------------------
+• Resultado geral: AVISO (passa nos testes obrigatórios). Avisos que não impedem a Store:
+  – "Blocked executables" (teste opcional): bibliotecas como o TRTC, o LibVLC e o .NET têm funções de abrir programas.
+  – DPI: o VYRON.exe não declara "PerMonitorV2" no manifesto (o WinForms ajusta a escala ao abrir).
+• O pacote leva só o LibVLC x64 (o de ARM64 ficava junto e só aumentava o download).
+
 CI
 --
 • Novo job "msix": publica, gera o .msix pelo make-msix.ps1 no PowerShell do Windows, instala com certificado de

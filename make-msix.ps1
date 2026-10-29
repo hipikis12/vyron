@@ -57,6 +57,8 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 Write-Host "==> Copiando o app publicado ($PublishDir)"
 Copy-Item (Join-Path $PublishDir "*") $stage -Recurse -Force
 Get-ChildItem $stage -Recurse -Include *.pdb | Remove-Item -Force   # símbolos não vão para a Store
+# o pacote é só x64: o LibVLC de outros processadores (ARM64/x86) não serve e só aumenta o download
+foreach ($d in @("libvlc\win-arm64", "libvlc\win-x86")) { $p = Join-Path $stage $d; if (Test-Path $p) { Remove-Item $p -Recurse -Force } }
 Copy-Item (Join-Path $msixSrc "Assets") (Join-Path $stage "Assets") -Recurse -Force
 $esc = { param($s) [System.Security.SecurityElement]::Escape([string]$s) }
 $manifest = Get-Content (Join-Path $msixSrc "AppxManifest.xml") -Raw -Encoding UTF8
