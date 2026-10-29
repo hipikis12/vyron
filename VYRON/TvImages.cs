@@ -14,7 +14,7 @@ namespace Vyron;
 /// </summary>
 internal static class TvImages
 {
-    static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON", "tvcache");
+    static readonly string Dir = Path.Combine(AppPaths.LocalAppData, "VYRON", "tvcache");
     static readonly ConcurrentDictionary<string, Image?> Mem = new();      // null = falhou (não tenta de novo nesta sessão)
     static readonly ConcurrentDictionary<string, byte> Loading = new();
     static readonly SemaphoreSlim Gate = new(6);

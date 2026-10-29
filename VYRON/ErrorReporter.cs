@@ -52,7 +52,7 @@ internal static class ErrorReporter
     /// <summary>O que o app está fazendo agora (ex.: "voz: livekit sala 12; tela: 1080p30"). Definido pela janela principal.</summary>
     public static Func<string>? State { get; set; }
 
-    public static string LogDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON", "logs");
+    public static string LogDir => Path.Combine(AppPaths.LocalAppData, "VYRON", "logs");
     static string PendingFile => Path.Combine(LogDir, "pendentes.json");
     static string TodayLog => Path.Combine(LogDir, $"vyron-{DateTime.Now:yyyy-MM-dd}.log");
 

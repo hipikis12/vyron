@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\VYRON\StudioTts.cs" Link="StudioTts.cs" />
+    <Compile Include="..\..\VYRON\AppPaths.cs" Link="AppPaths.cs" />   <!-- v6.93: StudioTts usa AppPaths.LocalAppData -->
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
   </ItemGroup>
 </Project>

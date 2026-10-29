@@ -7,6 +7,8 @@
 #                                                                          # (token USB ou nuvem tipo SimplySign/eSigner)
 #   .\publish-release.ps1 -Version 3.7.0 -PfxPath .\teste.pfx              # arquivo .pfx (só para TESTE; senha em TRTC_SIGN_PFX_PASSWORD)
 #   .\publish-release.ps1 -Version 3.7.0 -AzureMetadata .\azure-signing.json   # Azure Artifact Signing
+#   .\publish-release.ps1 -Version 6.93.0 -Msix                           # v6.93: também o pacote da Microsoft Store (publish\store)
+#   .\publish-release.ps1 -Version 6.93.0 -Msix -MsixTestSign             #        ...assinado com certificado de teste (instalar no seu PC)
 #
 # Veja ASSINATURA.md para comprar/instalar o certificado e conferir o resultado.
 #
@@ -22,7 +24,9 @@ param(
     [string]$CertThumbprint = "",
     [string]$PfxPath = "",
     [string]$AzureMetadata = "",
-    [string]$TimestampUrl = "http://timestamp.digicert.com"
+    [string]$TimestampUrl = "http://timestamp.digicert.com",
+    [switch]$Msix,          # v6.93: gera também o .msix da Microsoft Store com esta MESMA compilação
+    [switch]$MsixTestSign
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -92,6 +96,13 @@ $packOut = Join-Path $packDir ("studio-" + $packHash.Substring(0, 16) + ".zip")
 Copy-Item $pack.FullName $packOut -Force
 Write-Host "==> Complemento do Estúdio: $packOut ($([math]::Round($pack.Length / 1KB)) KB, SHA-256 $packHash)"
 
+# -- v6.93: pacote MSIX da Microsoft Store (antes do vpk, com a pasta publicada intacta) --
+if ($Msix -or $MsixTestSign) {
+    $msixArgs = @{ Version = $Version; PublishDir = $publish }
+    if ($MsixTestSign) { $msixArgs.TestSign = $true }
+    & (Join-Path $root "make-msix.ps1") @msixArgs
+}
+
 
 # v3.7: o vpk precisa ser da MESMA versão do pacote Velopack usado pelo app (recomendação do Velopack)
 $assets = Join-Path $clientDir "obj\project.assets.json"
@@ -135,3 +146,4 @@ $vyronSetup = Join-Path $root "VYRON-Setup.exe"
 if (Test-Path $setup) { Copy-Item $setup $vyronSetup -Force }
 Write-Host "Pronto. Envie para os usuários: $vyronSetup"
 Write-Host "Copie TODO o conteúdo de $releases para a pasta Releases do servidor (inclusive a pasta studio\ — sem ela o Estúdio não baixa)."
+if ($Msix -or $MsixTestSign) { Write-Host "Microsoft Store: o .msix está em $(Join-Path $root 'publish\store') — publique o servidor ANTES de enviar à Store (o Estúdio dessa versão baixa de lá)." }

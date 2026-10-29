@@ -73,7 +73,7 @@ internal sealed class AppSettings
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     static AppSettings? _current;
 
-    public static string FilePath => Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "VYRON", "settings.json");
+    public static string FilePath => Path.Combine(AppPaths.LocalAppData, "VYRON", "settings.json");
 
     public static AppSettings Current => _current ??= Load();
 
@@ -85,7 +85,7 @@ internal sealed class AppSettings
         try
         {
             // v4.0: a pasta mudou de TRTCChat para VYRON — traz as configurações antigas na primeira vez
-            var old = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "TRTCChat", "settings.json");
+            var old = Path.Combine(AppPaths.LocalAppData, "TRTCChat", "settings.json");
             if (!File.Exists(FilePath) && File.Exists(old))
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);

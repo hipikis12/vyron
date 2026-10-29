@@ -34,7 +34,7 @@ internal static class ReadState
     {
         if (_file != null) return _file;
         var server = Regex.Replace(ClientSession.ServerUrl.ToLowerInvariant(), "[^a-z0-9]+", "_").Trim('_');
-        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON");
+        var dir = Path.Combine(AppPaths.LocalAppData, "VYRON");
         Directory.CreateDirectory(dir);
         return _file = Path.Combine(dir, $"lidas-{server}-{ClientSession.UserId}.json");
     }

@@ -18,7 +18,7 @@ internal static class StudioAI
 {
     static readonly byte[] Entropy = Encoding.UTF8.GetBytes("VYRON-studio-ai-v1");
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
-    static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON");
+    static string Dir => Path.Combine(AppPaths.LocalAppData, "VYRON");
     static string KeyPath => Path.Combine(Dir, "studio-ai.dat");
     static string CountPath => Path.Combine(Dir, "studio-ai-count.txt");
     public const string DefaultModel = "google/gemini-2.5-flash-lite";

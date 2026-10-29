@@ -85,6 +85,93 @@ jobs:
           $pk = (Get-ChildItem "$env:USERPROFILE\.nuget\packages\videolan.libvlc.windows","$env:USERPROFILE\.nuget\packages\libvlcsharp.winforms" -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Parent.Name + " " + $_.Name }) -join ", "
           echo "::notice::LibVLC x64 no app: $mb MB, $n plugins ($pk)"
 
+  # v6.93: pacote MSIX da Microsoft Store — gera com o make-msix.ps1 (no PowerShell do Windows, como no PC), instala com
+  # um certificado de teste, abre o VYRON pelo pacote e confere que ele roda e grava na pasta do pacote; depois o
+  # Kit de Certificação de Apps do Windows (o mesmo teste da Store) só avisa o que encontrar.
+  msix:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - name: Publicar o app (como o publish-release.ps1)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          dotnet publish VYRON/VYRON.csproj -c Release -r win-x64 --self-contained true -p:Obfuscate=false "-p:VyStudioPackOut=$env:RUNNER_TEMP\studio-pack.zip" -o "$env:RUNNER_TEMP\app" -nologo -v:minimal
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Gerar o .msix (make-msix.ps1, assinatura de teste)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          .\make-msix.ps1 -Version 6.93.0 -PublishDir "$env:RUNNER_TEMP\app" -OutDir "$env:RUNNER_TEMP\store" -TestSign
+          $m = Get-ChildItem "$env:RUNNER_TEMP\store" -Filter *.msix | Select-Object -First 1
+          if (-not $m) { echo "::error::o make-msix.ps1 não gerou o .msix"; exit 1 }
+          echo "::notice::MSIX: $($m.Name) $([math]::Round($m.Length / 1MB, 1)) MB"
+      - name: Instalar o pacote e abrir o VYRON por ele
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $m = Get-ChildItem "$env:RUNNER_TEMP\store" -Filter *.msix | Select-Object -First 1
+          Import-Certificate -FilePath "$env:RUNNER_TEMP\store\VYRON-teste.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          Add-AppxPackage -Path $m.FullName
+          $pkg = Get-AppxPackage -Name "VYRON.Teste"
+          if (-not $pkg) { echo "::error::o pacote não ficou instalado"; exit 1 }
+          $pfn = $pkg.PackageFamilyName
+          echo "::notice::Instalado: $($pkg.PackageFullName)"
+          $plain = Join-Path $env:LOCALAPPDATA "VYRON"
+          if (Test-Path $plain) { Remove-Item $plain -Recurse -Force }
+          # abre como o menu Iniciar abriria (pelo identificador do app no pacote)
+          Add-Type -TypeDefinition @"
+          using System; using System.Runtime.InteropServices;
+          [ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+          public interface IAppActMgr {
+            [PreserveSig] int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string appUserModelId, [MarshalAs(UnmanagedType.LPWStr)] string arguments, int options, out uint processId);
+          }
+          [ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")] public class AppActMgrClass { }
+          public static class VyAct { public static string Run(string id) { uint pid; int hr = ((IAppActMgr)new AppActMgrClass()).ActivateApplication(id, null, 0, out pid); return hr == 0 ? pid.ToString() : "erro 0x" + hr.ToString("X8"); } }
+          "@
+          $r = [VyAct]::Run("$pfn!VYRON")
+          echo "::notice::Abrindo pelo pacote: $r"
+          if ($r -like "erro*") { Start-Process "shell:AppsFolder\$pfn!VYRON" }
+          Start-Sleep -Seconds 25
+          $p = Get-Process VYRON -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*WindowsApps*" }
+          $data = Join-Path $env:LOCALAPPDATA "Packages\$pfn\LocalCache\Local\VYRON"
+          $logs = Join-Path $data "logs"
+          if (Test-Path $logs) { Get-ChildItem $logs -File | Select-Object -First 3 | ForEach-Object { $t = ($_.Name + ": " + (Get-Content $_.FullName -Raw)) -replace "`r?`n", " | "; echo "::warning::registro do app: $($t.Substring(0, [Math]::Min(900, $t.Length)))" } }
+          if (-not $p) { echo "::error::o VYRON não ficou aberto pelo pacote (fechou ou não abriu)"; exit 1 }
+          echo "::notice::VYRON aberto pelo pacote: $($p[0].Path)"
+          if (-not (Test-Path $data)) { echo "::error::o app empacotado não usou a pasta do pacote ($data)"; exit 1 }
+          if (Test-Path $plain) { echo "::error::o app empacotado gravou em $plain (devia ser só na pasta do pacote)"; exit 1 }
+          $fw = Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.Owner -or $_.DisplayName -like "*VYRON*" } | Where-Object { $_.DisplayName -like "*VYRON*" }
+          echo "::notice::Regras de firewall do pacote: $(@($fw).Count)"
+          $p | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          Remove-AppxPackage -Package $pkg.PackageFullName
+      - name: Kit de Certificação de Apps do Windows (só avisa)
+        shell: powershell
+        continue-on-error: true
+        timeout-minutes: 25
+        run: |
+          $kit = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\App Certification Kit\appcert.exe"
+          if (-not (Test-Path $kit)) { echo "::warning::Kit de Certificação não está nesta máquina do GitHub"; exit 0 }
+          $m = Get-ChildItem "$env:RUNNER_TEMP\store" -Filter *.msix | Select-Object -First 1
+          $rep = "$env:RUNNER_TEMP\wack.xml"
+          & $kit reset | Out-Null
+          & $kit test -appxpackagepath $m.FullName -reportoutputpath $rep | Out-Null
+          if (-not (Test-Path $rep)) { echo "::warning::o Kit de Certificação não gerou o relatório"; exit 0 }
+          [xml]$x = Get-Content $rep
+          $overall = $x.REPORT.OVERALL_RESULT
+          echo "::notice::Kit de Certificação: $overall"
+          $bad = $x.SelectNodes("//TEST[@RESULT='FAIL' or @RESULT='WARNING']")
+          foreach ($t in $bad) {
+            $msgs = ($t.SelectNodes(".//MESSAGE") | ForEach-Object { $_.TEXT }) -join " / "
+            $line = ("$($t.RESULT): $($t.NAME) — $msgs") -replace "`r?`n", " "
+            echo "::warning::WACK $($line.Substring(0, [Math]::Min(900, $line.Length)))"
+          }
+
   # v6.66: voz neural no PC (Piper) com o mesmo código do app. A voz de teste (pt_BR faber) é baixada só aqui, com SHA-256
   # fixo; o app NÃO baixa voz nenhuma sozinho (cada voz tem a sua licença).
   voz-piper:

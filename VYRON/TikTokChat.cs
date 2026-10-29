@@ -32,7 +32,7 @@ internal sealed class TikTokChatWindow : Form
     /// <summary>Situação: "abrindo", "procurando", "login", "eventos", "pagina", "erro", "fechado" + texto para a pessoa.</summary>
     public event Action<string, string>? StatusChanged;
 
-    public static string LogPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON", "tiktok-chat.log");
+    public static string LogPath => Path.Combine(AppPaths.LocalAppData, "VYRON", "tiktok-chat.log");
 
     /// <summary>O @ do perfil, só com os caracteres que o TikTok aceita (ou null).</summary>
     public static string? CleanUser(string? s)
@@ -64,7 +64,7 @@ internal sealed class TikTokChatWindow : Form
         return _env ??= Create();
         static async Task<CoreWebView2Environment> Create()
         {
-            var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON", "WebView2-tiktok");
+            var data = Path.Combine(AppPaths.LocalAppData, "VYRON", "WebView2-tiktok");
             Directory.CreateDirectory(data);
             // como as páginas do VYRON: continua lendo com a janela atrás de outras
             var options = new CoreWebView2EnvironmentOptions("--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --disable-features=CalculateNativeWinOcclusion")

@@ -17,7 +17,7 @@ internal static class NativeShareRuntime
     const string ZipUrl = "https://github.com/livekit/rust-sdks/releases/download/livekit-ffi/v" + FfiVersion + "/ffi-windows-x86_64.zip";
     const string ZipSha256 = "518b6f6952b440f11f6c1c5e36e5dad68de249e29a76b77c81eda82579634308";
 
-    static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON", "tools", "livekit-ffi-" + FfiVersion);
+    static string Dir => Path.Combine(AppPaths.LocalAppData, "VYRON", "tools", "livekit-ffi-" + FfiVersion);
     public static string DllPath => Path.Combine(Dir, "livekit_ffi.dll");
     static string OkMark => Path.Combine(Dir, "ok.sha256");
 

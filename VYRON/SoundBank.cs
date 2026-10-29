@@ -20,7 +20,7 @@ internal static class SoundBank
     static readonly HashSet<string> Open = new();
     static Control? _ui;
     static long _version;
-    static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON", "sounds");
+    static readonly string Dir = Path.Combine(AppPaths.LocalAppData, "VYRON", "sounds");
 
     /// <summary>A janela principal: os comandos do MCI rodam sempre na thread dela.</summary>
     public static void Attach(Control ui) => _ui = ui;

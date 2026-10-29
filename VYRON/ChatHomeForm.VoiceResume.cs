@@ -16,7 +16,7 @@ public sealed partial class ChatHomeForm
 {
     sealed record VoiceResumeInfo(int UserId, int ServerId, int ChannelId, string ChannelName, string ServerName, DateTime SavedAt, bool Muted, bool Deafened);
 
-    static string VoiceResumePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON", "voice-resume.json");
+    static string VoiceResumePath => Path.Combine(AppPaths.LocalAppData, "VYRON", "voice-resume.json");
     static readonly TimeSpan VoiceResumeWindow = TimeSpan.FromMinutes(15);
     System.Windows.Forms.Timer? _resumeTouch;
     bool _resuming, _keepVoiceOnRestart;

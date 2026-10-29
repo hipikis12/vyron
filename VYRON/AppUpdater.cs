@@ -24,7 +24,7 @@ internal static class AppUpdater
     {
         get
         {
-            try { var m = new UpdateManager(ServerConfig.UpdatesUrl); if (m.IsInstalled && m.CurrentVersion != null) return m.CurrentVersion.ToString(); } catch { }
+            if (!AppPaths.Packaged) try { var m = new UpdateManager(ServerConfig.UpdatesUrl); if (m.IsInstalled && m.CurrentVersion != null) return m.CurrentVersion.ToString(); } catch { }
             return Application.ProductVersion.Split('+')[0];
         }
     }
@@ -34,6 +34,13 @@ internal static class AppUpdater
         // v5.9.1: se a verificação automática já está rodando e a pessoa pediu, espera ela terminar e procura de novo
         if (_busy && userAsked) { while (_busy) await Task.Delay(200); if (owner.IsDisposed) return; }
         if (_busy) return;
+        // v6.93: instalado pela Microsoft Store (MSIX) — quem atualiza é a Store, o Velopack fica de fora
+        if (AppPaths.Packaged)
+        {
+            if (userAsked && ModernDialog.Confirm(owner, "Atualizações", $"Esta é a versão da Microsoft Store ({CurrentVersion}). Ela se atualiza sozinha pela Store.\n\nPara atualizar agora: Microsoft Store › Biblioteca › Obter atualizações.", "Abrir a Microsoft Store"))
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-windows-store://downloadsandupdates") { UseShellExecute = true }); } catch { }
+            return;
+        }
         _busy = true;
         try
         {
@@ -79,6 +86,7 @@ internal static class AppUpdater
     /// </summary>
     public static async Task<bool> UpdateOnStartupAsync(Action<string> status)
     {
+        if (AppPaths.Packaged) return false;   // v6.93: versão da Microsoft Store (a Store atualiza)
         try
         {
             var mgr = new UpdateManager(ServerConfig.UpdatesUrl);

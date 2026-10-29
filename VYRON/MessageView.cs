@@ -136,7 +136,7 @@ internal sealed class MessageView : UserControl
         return _env ??= Create();
         static async Task<CoreWebView2Environment> Create()
         {
-            var data = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "VYRON", "WebView2");
+            var data = Path.Combine(AppPaths.LocalAppData, "VYRON", "WebView2");
             Directory.CreateDirectory(data);
             // v4.1: áudio da chamada P2P toca sem precisar de clique (a página é do próprio app)
             // v5.0.1: a sala de voz continua em tempo real mesmo escondida (você no chat de texto): sem "economia" do navegador
@@ -155,7 +155,7 @@ internal sealed class MessageView : UserControl
     internal static string WebDir()
     {
         if (_webDir != null) return _webDir;
-        var dir = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "VYRON", "web");
+        var dir = Path.Combine(AppPaths.LocalAppData, "VYRON", "web");
         Directory.CreateDirectory(dir);
         using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("chat.html")
             ?? throw new InvalidOperationException("Recurso chat.html não encontrado no executável.");

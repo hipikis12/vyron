@@ -22,7 +22,7 @@ internal sealed class StudioPiper : IDisposable
 {
     public const string ZipUrl = "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip";
     public const string ZipSha256 = "f3c58906402b24f3a96d92145f58acba6d86c9b5db896d207f78dc80811efcea";
-    public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON", "piper");
+    public static string Dir => Path.Combine(AppPaths.LocalAppData, "VYRON", "piper");
     public static string ExePath => Path.Combine(Dir, "piper", "piper.exe");
     public static bool Installed => File.Exists(ExePath);
 
@@ -179,7 +179,7 @@ internal static class StudioAzureTts
 {
     static readonly byte[] Entropy = Encoding.UTF8.GetBytes("VYRON-studio-azure-tts-v1");
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
-    static string KeyPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON", "studio-azure.dat");
+    static string KeyPath => Path.Combine(AppPaths.LocalAppData, "VYRON", "studio-azure.dat");
 
     record Cfg(string Key, string Region);
 
@@ -248,7 +248,7 @@ internal static class StudioEleven
 {
     static readonly byte[] Entropy = Encoding.UTF8.GetBytes("VYRON-studio-eleven-v1");
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
-    static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON");
+    static string Dir => Path.Combine(AppPaths.LocalAppData, "VYRON");
     static string KeyPath => Path.Combine(Dir, "studio-eleven.dat");
     static string CountPath => Path.Combine(Dir, "studio-eleven-count.txt");
     public const string DefaultModel = "eleven_flash_v2_5";

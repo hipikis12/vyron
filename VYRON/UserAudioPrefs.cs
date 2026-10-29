@@ -16,7 +16,7 @@ internal static class UserAudioPrefs
     static System.Threading.Timer? _saveTimer;
     static readonly object Lock = new();
 
-    static string FilePath => Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "VYRON", "user-audio.json");
+    static string FilePath => Path.Combine(AppPaths.LocalAppData, "VYRON", "user-audio.json");
     static readonly object WriteLock = new();
     static bool _dirty;
 

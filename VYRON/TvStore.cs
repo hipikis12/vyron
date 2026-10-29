@@ -53,7 +53,7 @@ internal static class TvStore
     }
 
     static readonly byte[] Entropy = Encoding.UTF8.GetBytes("VYRON.tv.v1");
-    static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON", "tv.dat");
+    static string FilePath => Path.Combine(AppPaths.LocalAppData, "VYRON", "tv.dat");
     static Data? _data;
 
     public static Data Current => _data ??= Load();

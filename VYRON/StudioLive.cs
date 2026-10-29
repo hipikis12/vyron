@@ -46,7 +46,7 @@ internal static class StudioDestinations
     };
 
     static readonly byte[] Entropy = Encoding.UTF8.GetBytes("VYRON.studio.live.v1");
-    static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON", "studio-live.dat");
+    static string FilePath => Path.Combine(AppPaths.LocalAppData, "VYRON", "studio-live.dat");
     static Data? _data;
 
     public static Data Current
@@ -109,7 +109,7 @@ internal static class StudioDestinations
 internal sealed class StudioLive : IDisposable
 {
     const string DownloadUrl = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip";
-    static string ToolsDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON", "tools");
+    static string ToolsDir => Path.Combine(AppPaths.LocalAppData, "VYRON", "tools");
     static string BundledPath => Path.Combine(ToolsDir, "ffmpeg.exe");
 
     readonly Action<object> _post;

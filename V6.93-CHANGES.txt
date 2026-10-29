@@ -1,0 +1,30 @@
+VYRON 6.93 — Versão para a Microsoft Store (MSIX)
+
+O mesmo app, agora também como pacote MSIX para a Microsoft Store. O Setup.exe continua igual.
+Passo a passo do Partner Center e do envio: MICROSOFT-STORE.md.
+
+Gerar
+-----
+• .\publish-release.ps1 -Version 6.93.0 -NoObfuscate -Msix         → publish\store\VYRON-6.93.0.0-x64.msix (para a Store)
+• .\publish-release.ps1 -Version 6.93.0 -NoObfuscate -MsixTestSign → o mesmo, assinado com certificado de TESTE (instalar no PC)
+• Usa a MESMA compilação do Setup.exe (o Estúdio dessa versão baixa do servidor: publique o servidor antes de enviar).
+• Novo make-msix.ps1 (precisa do Windows SDK: makeappx/signtool — vem com o Visual Studio).
+• msix\AppxManifest.xml (manifesto), msix\Assets (ícones gerados do app.ico por tools\msix\make_assets.py) e
+  msix\store.json (nome do pacote e editor — copie do Partner Center; enquanto for "Teste", a Store recusa).
+
+No app, quando roda pelo pacote
+-------------------------------
+• Atualização: a Store atualiza; o Velopack não roda. "Procurar atualizações" avisa e abre a Store.
+• Arquivos: o Windows desvia em segredo o que um app empacotado grava no AppData. O VYRON agora grava direto na pasta
+  do pacote (%LocalAppData%\Packages\<pacote>\LocalCache\Local\VYRON) — assim o Explorador ("Abrir a pasta dos
+  registros"), o ffmpeg, o Piper e o navegador interno acham os arquivos. Fora do pacote nada muda
+  (%LocalAppData%\VYRON). Novo AppPaths.cs (todas as 25 pastas/arquivos passaram por ele).
+• Firewall: a regra (voz e tela chegando direto, UDP/TCP de entrada) vem no próprio pacote, sem pedir administrador.
+• Microfone e câmera declarados no pacote (aparecem nas configurações de privacidade do Windows).
+• Windows 10 versão 2004 ou mais novo.
+
+CI
+--
+• Novo job "msix": publica, gera o .msix pelo make-msix.ps1 no PowerShell do Windows, instala com certificado de
+  teste, abre o VYRON pelo pacote e confere que ele fica aberto e grava só na pasta do pacote; depois roda o Kit de
+  Certificação de Apps do Windows (o teste da Store) e mostra os avisos.

@@ -22,7 +22,7 @@ internal static class StudioGiftIcons
     static readonly SemaphoreSlim Gate = new(4);
     static readonly object Lock = new();
     static readonly Queue<long> Recent = new();
-    static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON", "gift-icons");
+    static string Dir => Path.Combine(AppPaths.LocalAppData, "VYRON", "gift-icons");
 
     /// <summary>O endereço pode ser baixado? (https, porta padrão, servidor de imagem do TikTok, sem usuário/senha.)</summary>
     public static bool Allowed(string? url)

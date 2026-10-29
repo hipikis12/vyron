@@ -912,7 +912,7 @@ internal sealed class StudioForm : Form
 /// <summary>v6.26 — Configurações do Estúdio (layout, câmera, áudio, qualidade) e a pasta dos vídeos.</summary>
 internal static class StudioSettings
 {
-    static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON");
+    static string Dir => Path.Combine(AppPaths.LocalAppData, "VYRON");
     static string CfgPath => Path.Combine(Dir, "studio.json");
     static string FolderPath => Path.Combine(Dir, "studio-folder.txt");
 

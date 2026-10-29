@@ -12,7 +12,7 @@ namespace Vyron;
 /// </summary>
 internal static partial class StudioPack
 {
-    static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON", "studio");
+    static string Root => Path.Combine(AppPaths.LocalAppData, "VYRON", "studio");
     public static string Id => StudioPackCore.Id(Sha256);
     public static string Dir => Path.Combine(Root, Id);
     public static string Url => ServerConfig.UpdatesUrl + "/studio/studio-" + Id + ".zip";

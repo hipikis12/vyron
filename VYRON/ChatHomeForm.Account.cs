@@ -15,7 +15,7 @@ public sealed partial class ChatHomeForm
             {
                 await Task.Delay(6000);
                 if (IsDisposed || _appClosing) return;
-                var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VYRON", $"email-lembrete-{ClientSession.UserId}.txt");
+                var file = Path.Combine(AppPaths.LocalAppData, "VYRON", $"email-lembrete-{ClientSession.UserId}.txt");
                 if (File.Exists(file) && DateTime.UtcNow - File.GetLastWriteTimeUtc(file) < TimeSpan.FromDays(7)) return;
                 var acc = await _api.Account();
                 if (!string.IsNullOrWhiteSpace(acc.Email) || IsDisposed) return;

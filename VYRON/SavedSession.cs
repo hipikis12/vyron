@@ -17,7 +17,7 @@ internal static class SavedSession
 
     static readonly byte[] Entropy = Encoding.UTF8.GetBytes("VYRON.session.v1");
 
-    static string FilePath => Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "VYRON", "session.dat");
+    static string FilePath => Path.Combine(AppPaths.LocalAppData, "VYRON", "session.dat");
 
     /// <summary>Existe uma sessão salva para o servidor atual? Se sim, já preenche o ClientSession.</summary>
     public static bool TryRestore()
