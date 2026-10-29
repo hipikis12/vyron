@@ -4,7 +4,7 @@ using System.Text;
 using System.Security.Cryptography;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using Ionic.Zlib;
+using System.IO.Compression;   // v6.98: zlib do próprio .NET (o DotNetZip tinha falha grave e não é mais mantido)
 
 
 namespace tencentyun
@@ -30,7 +30,7 @@ namespace tencentyun
         {
             using (MemoryStream streamOut = new MemoryStream())
             {
-                using (ZlibStream streamZOut = new ZlibStream(streamOut, CompressionMode.Compress, CompressionLevel.Default))
+                using (ZLibStream streamZOut = new ZLibStream(streamOut, CompressionLevel.Optimal, leaveOpen: true))
                 {
                     CopyStream(sourceStream, streamZOut);
                 }
