@@ -383,7 +383,7 @@ jobs:
           export EnableWindowsTargeting=true
           for p in VYRON.Server/VYRON.Server.csproj VYRON/VYRON.csproj; do
             dotnet build "$p" -c Release -nologo -v:q > "$RUNNER_TEMP/b.txt" 2>&1 && continue
-            grep -E ' error ' "$RUNNER_TEMP/b.txt" | sed -E 's#^.*/(VYRON[^/]*/)#\1#' | sort -u | head -8 | while read -r l; do echo "::error title=Não compilou ($p)::$l"; done
+            grep -E ' error ' "$RUNNER_TEMP/b.txt" | sed -E 's# \[[^]]*\]$##; s#^.*/work/[^/]*/[^/]*/##' | sort -u | head -8 | while read -r l; do echo "::error title=Não compilou ($p)::$l"; done
             exit 1
           done
       - name: Dependências com falha conhecida (NuGet)
