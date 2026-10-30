@@ -395,7 +395,10 @@ jobs:
           export EnableWindowsTargeting=true   # o app do Windows (WinForms) também restaura aqui no Linux
           for p in VYRON.Server/VYRON.Server.csproj VYRON/VYRON.csproj; do
             dotnet restore "$p" -nologo -v:q > "$RUNNER_TEMP/restore.txt" 2>&1 || { echo "::error title=Não restaurou $p::$(grep -E 'error' "$RUNNER_TEMP/restore.txt" | head -3 | paste -sd'|')"; exit 1; }
-            dotnet list "$p" package --vulnerable --include-transitive 2>&1 | tee "$RUNNER_TEMP/vuln.txt"
+            if ! dotnet list "$p" package --vulnerable --include-transitive > "$RUNNER_TEMP/vuln.txt" 2>&1; then
+              echo "::error title=Não listou as dependências ($p)::$(tail -5 "$RUNNER_TEMP/vuln.txt" | paste -sd'|')"; bad=1; continue
+            fi
+            cat "$RUNNER_TEMP/vuln.txt"
             # linhas "> Pacote  versão  Gravidade  link" → um aviso por pacote (nome, versão e gravidade no resumo)
             # (o bash do GitHub usa pipefail: grep sem resultado não pode derrubar o passo)
             G=$( { grep -E '^\s*>' "$RUNNER_TEMP/vuln.txt" || true; } | { grep -E '\b(High|Critical)\b' || true; } | awk '{print $2" "$3" "$(NF-1)}' | sort -u | paste -sd'|' | sed 's/|/ | /g')
