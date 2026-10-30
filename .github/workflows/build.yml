@@ -410,7 +410,7 @@ jobs:
             O=$( { grep -E '^\s*>' "$RUNNER_TEMP/out.txt" || true; } | awk '{print $2" "$(NF-1)"→"$NF}' | sort -u | paste -sd'|' | sed 's/|/ | /g')
             if [ -n "$O" ]; then echo "::notice title=Correções da mesma versão ($p)::$O"; fi
             dotnet list "$p" package --outdated --include-transitive --highest-minor > "$RUNNER_TEMP/out2.txt" 2>&1 || true
-            O=$( { grep -E '^\s*>' "$RUNNER_TEMP/out2.txt" || true; } | grep -E 'SQLitePCL|ImageSharp|SignalR|DotNetZip' | awk '{print $2" "$(NF-1)"→"$NF}' | sort -u | paste -sd'|' | sed 's/|/ | /g')
+            O=$( { grep -E '^\s*>' "$RUNNER_TEMP/out2.txt" || true; } | { grep -E 'SQLitePCL|Skia|SignalR' || true; } | awk '{print $2" "$(NF-1)"→"$NF}' | sort -u | paste -sd'|' | sed 's/|/ | /g')
             if [ -n "$O" ]; then echo "::notice title=Versões menores ($p)::$O"; fi
             if [ -n "$M" ]; then echo "::warning title=Dependência com falha média/baixa ($p)::$M"; fi
           done
