@@ -190,6 +190,32 @@ check(any("style-src-elem: inline em " + BASE + "/app/" == m.replace("CSP ", "",
 check(any("https://mal.example/x.js em" in m and "?t=" not in m for m in msgs), "relatório CSP: script de fora barrado, sem a consulta do endereço")
 check(not any("segredo" in m for m in msgs), "relatório CSP não guarda ?consulta nem #fragmento")
 
+# v6.98: miniatura das imagens (SkiaSharp no lugar do ImageSharp): WebP de até 720 px, girada pelo EXIF, sem dados da câmera
+try:
+    from PIL import Image as PILImage
+    import io, os as _os, uuid
+    w0, h0 = 1600, 1200
+    pic = PILImage.frombytes("RGB", (w0, h0), _os.urandom(w0 * h0 * 3))
+    ex = PILImage.Exif(); ex[0x0112] = 6; ex[0x010F] = "CameraTeste"   # orientação 6 = celular em pé; fabricante (não pode vazar)
+    buf = io.BytesIO(); pic.save(buf, "JPEG", quality=92, exif=ex.tobytes()); jpg = buf.getvalue()
+    _, chans0 = call("GET", f"/api/servers/{sid}/channels", token=T("alice"), expect=200)
+    tch = next(c for c in chans0 if c["type"] == "Text")
+    bnd = uuid.uuid4().hex
+    body = (f"--{bnd}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"foto.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n").encode() + jpg + f"\r\n--{bnd}--\r\n".encode()
+    req = urllib.request.Request(BASE + f"/api/channels/{tch['id']}/files", data=body, method="POST")
+    req.add_header("Content-Type", "multipart/form-data; boundary=" + bnd); req.add_header("X-Vyron-Version", "6.98.0"); req.add_header("Authorization", "Bearer " + T("alice"))
+    with urllib.request.urlopen(req, timeout=30) as r: up = json.loads(r.read().decode())
+    att = (up.get("attachment") or (up.get("attachments") or [{}])[0] or {}) if isinstance(up, dict) else {}
+    aid = att.get("id")
+    req = urllib.request.Request(BASE + f"/api/files/{aid}/thumb"); req.add_header("Authorization", "Bearer " + T("alice"))
+    with urllib.request.urlopen(req, timeout=30) as r: th, ctype = r.read(), r.headers.get("Content-Type")
+    im = PILImage.open(io.BytesIO(th))
+    check(ctype == "image/webp" and im.format == "WEBP", f"miniatura em WebP ({ctype}, {im.format}, {len(th)} bytes de {len(jpg)})")
+    check(im.size == (540, 720), f"miniatura em pé (girada pelo EXIF) e no máximo 720 px: {im.size}")
+    check(b"CameraTeste" not in th and not im.getexif(), "miniatura sem os dados da câmera (EXIF)")
+except ImportError:
+    print("::warning::sem Pillow: teste da miniatura pulado")
+
 # v6.97: Início — as últimas mensagens dos servidores (só de quem pode ver; nada de quem você bloqueou)
 _, chans = call("GET", f"/api/servers/{sid}/channels", token=T("alice"), expect=200)
 txt = next(c for c in chans if c["type"] == "Text")

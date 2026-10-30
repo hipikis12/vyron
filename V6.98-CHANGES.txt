@@ -16,7 +16,8 @@ Novo
   app Android só https (19).
 • Histórico do git inteiro conferido: nenhum segredo versionado (item 2).
 • O scan achou 4 dependências com falha GRAVE e elas foram corrigidas:
-  - servidor: SQLite nativo (SQLitePCLRaw 2.1.6 → 2.1.14), ImageSharp (miniaturas, 3.1.12 → 3.2.0) e as correções do
+  - servidor: SQLite nativo (SQLitePCLRaw 2.1.6 → 2.1.14), miniaturas das imagens trocaram o ImageSharp (3.1 com falha
+    grave; a 3.2 exige licença paga) pelo SkiaSharp (MIT) — WebP até 720 px, girada pelo EXIF, sem dados da câmera — e as correções do
     .NET 8 (EF Core e JWT 8.0.10 → 8.0.33, PostgreSQL 8.0.11);
   - app do Windows: cliente do tempo real (SignalR 8.0.10 → 8.0.33) e o DotNetZip saiu (falha grave, sem correção e
     abandonado) — a compressão da assinatura do Tencent agora usa a do próprio .NET.

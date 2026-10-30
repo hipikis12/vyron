@@ -353,6 +353,7 @@ jobs:
           export Jwt__Key="$(head -c 48 /dev/urandom | base64 -w0)"
           export Security__RequireEmail=false Security__RequireTerms=false Security__RequireBirthDate=false Security__RegistrationsPerIpPerDay=100
           export Diagnostics__DumpRoutes=true   # v6.98: lista das rotas (quem pode chamar) em Data/routes.txt
+          pip3 install --break-system-packages -q pillow || echo "::warning::Pillow não instalou (teste da miniatura pulado)"
           dotnet "$RUNNER_TEMP/srv/VYRON.Server.dll" > "$W/server.log" 2>&1 &
           PID=$!
           python3 "$GITHUB_WORKSPACE/tools/servercheck/test_friends.py" http://127.0.0.1:5199 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; kill -0 $PID 2>/dev/null || echo "::error::o processo do servidor terminou"; grep -vE "^\s*$|Database.Command|ALTER TABLE|CREATE |Failed executing|SQLite Error 1: 'duplicate" "$W/server.log" | grep -iE "exception|error|fail|unhandled|listening|now listening" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
