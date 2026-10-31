@@ -98,8 +98,8 @@ try:
         pg.evaluate("VyAudio.renderSettings(document.getElementById('box'), { toast: () => {} })"); pg.wait_for_timeout(300)
         check(pg.locator("#audMic").count() == 1 and pg.locator("#audAi").count() == 1 and pg.locator("#audKey").count() == 1, "Configurações › Voz e áudio abre com microfone, IA e tecla")
         pg.evaluate("VyAudio.set({ ai: false, gate: true, gateAuto: true })"); pg.wait_for_timeout(1500)   # o bipe do microfone falso não é voz: a IA o apaga
-        w = pg.evaluate("document.getElementById('audLvl').style.width")
-        check(w not in ("", "0%"), f"o medidor mostra o som do microfone ({w})")
+        w = pg.evaluate("""async () => { let m = 0; for (let i = 0; i < 40; i++) { m = Math.max(m, parseFloat(document.getElementById('audLvl').style.width) || 0); await new Promise(r => setTimeout(r, 60)); } return m; }""")
+        check(w > 30, f"o medidor mostra o som do microfone (até {w:.0f}%)")   # o microfone falso bipa e fica em silêncio: o maior em ~2,5 s
         pg.check("input[name=audMode][value=ptt]"); pg.click("#audKey"); pg.keyboard.press("KeyB"); pg.wait_for_timeout(100)
         check(pg.evaluate("VyAudio.prefs.pttKey") == "KeyB" and "B" in pg.inner_text("#audKey"), "escolher a tecla do aperte para falar")
         pg.evaluate("() => { VyAudio.release(window.t1); }")
