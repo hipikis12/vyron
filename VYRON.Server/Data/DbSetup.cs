@@ -57,9 +57,15 @@ public static class DbSetup
                 if (b.SslMode is Npgsql.SslMode.Disable or Npgsql.SslMode.Allow or Npgsql.SslMode.Prefer) b.SslMode = Npgsql.SslMode.Require;
                 var max = cfg?.GetValue<int?>("Database:MaxPool") ?? 10;
                 b.MaxPoolSize = Math.Clamp(max, 2, 200);
+                // v7.02: conexão nova até o pooler (TLS + senha, outra empresa) pode levar alguns segundos — 8 s para abrir, e
+                // 2 conexões sempre abertas e prontas (o normal é reaproveitar, sem abrir conexão nova a cada pedido)
+                if (b.Timeout < 8) b.Timeout = 8;
+                if (b.MinPoolSize == 0) b.MinPoolSize = Math.Min(2, b.MaxPoolSize);
                 if (b.MinPoolSize > b.MaxPoolSize) b.MinPoolSize = 0;
             }
             else if (cfg?.GetValue<int?>("Database:MaxPool") is int mp && mp > 0) b.MaxPoolSize = Math.Clamp(mp, 2, 500);
+            // v7.02: só conta como "banco travado" a conexão que passar do tempo de abrir (antes: 2 s fixos)
+            Vyron.Server.Services.DbGate.SlowOpen = TimeSpan.FromSeconds(cfg?.GetValue<int?>("Database:SlowOpenSeconds") is int so && so > 0 ? so : b.Timeout + 1);
             return b.ConnectionString;
         }
         catch { return cs; }

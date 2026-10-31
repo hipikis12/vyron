@@ -62,7 +62,7 @@ warn() { echo -e "\n!!! ATENÇÃO: $*" >&2; }
 die()  { echo -e "\nERRO: $*" >&2; exit 1; }
 [ "$(id -u)" -eq 0 ] || die "rode com sudo."
 CMD="${1:-}"; shift || true
-[ -n "$CMD" ] && echo "(cluster.sh 6.99.0)"   # versão do script — se não aparecer, a VPS está com o arquivo antigo
+[ -n "$CMD" ] && echo "(cluster.sh 7.02.0)"   # versão do script — se não aparecer, a VPS está com o arquivo antigo
 
 load() {
   # o arquivo recém-copiado (/root) sempre vale mais que o já instalado (/etc)
@@ -537,6 +537,10 @@ keys:
 room:
   empty_timeout: 120
   max_participants: 100
+# v7.02: aviso de "quem está falando" mais rápido (padrão: a cada 500 ms com média de 2) — os apps também medem sozinhos
+audio:
+  update_interval: 200
+  smooth_intervals: 1
 logging:
   level: info
 LK

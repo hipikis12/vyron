@@ -29,10 +29,10 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
 .tile.hot::before{content:"⚠ PC no limite";position:absolute;left:8px;top:8px;z-index:3;background:rgba(240,178,50,.92);color:#111;font-size:11px;font-weight:700;padding:2px 7px;border-radius:5px;pointer-events:none}
 #gameHint{display:none;font-size:12px;color:#f0b232;margin:8px 0 2px;line-height:1.4}
 .tile{position:relative;width:clamp(180px,24vw,300px);aspect-ratio:16/10;background:var(--panel);border-radius:10px;
-  display:flex;align-items:center;justify-content:center;outline:3px solid transparent;outline-offset:-3px;transition:outline-color .12s;cursor:default}
+  display:flex;align-items:center;justify-content:center;outline:3px solid transparent;outline-offset:-3px;transition:outline-color .05s;cursor:default}
 .tile.speaking{outline-color:var(--accent)}
 .av{width:38%;max-width:96px;aspect-ratio:1;border-radius:50%;display:flex;align-items:center;justify-content:center;
-  font-size:30px;font-weight:600;color:#fff;background:var(--accent);overflow:hidden;transition:box-shadow .12s}
+  font-size:30px;font-weight:600;color:#fff;background:var(--accent);overflow:hidden;transition:box-shadow .05s}
 .av img{width:100%;height:100%;object-fit:cover}
 .tile.speaking .av{box-shadow:0 0 0 4px var(--accent)}
 .name{position:absolute;left:10px;bottom:10px;display:flex;align-items:center;gap:6px;padding:3px 8px;border-radius:6px;
@@ -384,6 +384,52 @@ async function doPublishMic() {
     voiceFirst(micPub.track && micPub.track.sender, "high");   // v6.38
     await applyMute();
   } catch (e) { toast("Não foi possível enviar seu microfone: " + e.message); }
+}
+
+// ── v7.02: quem está falando, NA HORA ──────────────────────────
+// Antes o anel esperava o aviso do servidor de voz (LiveKit: meio segundo a um segundo de atraso). Agora o som de cada
+// pessoa (o que chega) e o seu (o que você envia, já com o corte de fundo e o mudo) é medido aqui, 16 vezes por segundo.
+// O aviso do servidor só vale para quem não dá para medir. A lista ao lado (app) recebe a mesma lista na hora.
+const TALK = { ctx: null, an: new Map(), last: new Map(), server: new Set(), cur: new Set(), timer: 0 };
+function talkCtx() {
+  if (!TALK.ctx) { try { TALK.ctx = new AudioContext(); } catch (e) { return null; } }
+  if (TALK.ctx.state === "suspended") TALK.ctx.resume().catch(() => {});
+  return TALK.ctx;
+}
+function talkWatch(id, mst) {
+  talkUnwatch(id);
+  if (!id || !mst || mst.readyState === "ended") return;
+  const ctx = talkCtx(); if (!ctx) return;
+  try {
+    const src = ctx.createMediaStreamSource(new MediaStream([mst]));
+    const an = ctx.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = 0;
+    src.connect(an);   // só mede: quem toca o som é o elemento de áudio de sempre
+    TALK.an.set(id, { src, an, buf: new Float32Array(an.fftSize), alive: false });
+  } catch (e) { return; }
+  if (!TALK.timer) TALK.timer = setInterval(talkTick, 60);
+}
+function talkUnwatch(id) { const a = TALK.an.get(id); if (a) { try { a.src.disconnect(); } catch (e) {} TALK.an.delete(id); } TALK.last.delete(id); }
+function talkReset() { for (const id of [...TALK.an.keys()]) talkUnwatch(id); TALK.server = new Set(); TALK.last.clear(); clearInterval(TALK.timer); TALK.timer = 0; }
+function talkTick() {
+  const now = performance.now();
+  for (const [id, a] of TALK.an) {
+    a.an.getFloatTimeDomainData(a.buf);
+    let sum = 0; for (let i = 0; i < a.buf.length; i++) sum += a.buf[i] * a.buf[i];
+    const rms = Math.sqrt(sum / a.buf.length);
+    if (rms > 0.0005) a.alive = true;
+    if (rms > 0.012) TALK.last.set(id, now);   // ~ -38 dB: voz (o fundo já chega cortado pela IA e pelo corte de quem fala)
+  }
+  const next = new Set();
+  for (const [id, t] of TALK.last) if (now - t < 300) next.add(id);
+  for (const id of TALK.server) { const a = TALK.an.get(id); if (!a || !a.alive) next.add(id); }
+  const myself = room && room.localParticipant ? room.localParticipant.identity : "";
+  if (!transmitting()) next.delete(myself);
+  for (const id of mutedForMe) next.delete(id);
+  if (next.size === TALK.cur.size && [...next].every(x => TALK.cur.has(x))) return;
+  TALK.cur = next;
+  const ids = [...next];
+  document.querySelectorAll(".tile").forEach(t => t.classList.toggle("speaking", next.has(t.dataset.id)));
+  post({ type: "speaking", ids });
 }
 
 // ── participantes e blocos ──────────────────────────────────
@@ -1272,6 +1318,7 @@ async function connect(url, token) {
         const el = track.attach();
         el.autoplay = true;
         $("audios").appendChild(el);
+        if (pub.source === LK.Track.Source.Microphone) talkWatch(p.identity, track.mediaStreamTrack);   // v7.02: anel de fala na hora
         const old = audioEls.get(p.identity); if (old && old !== el) old.remove();
         audioEls.set(p.identity, el);
         applyPlayback(); setSinks();
@@ -1280,15 +1327,13 @@ async function connect(url, token) {
       .on(E.TrackUnsubscribed, (track, pub, p) => {
         if (track.kind === "video") { track.detach().forEach(x => x.remove()); if (pub.source !== LK.Track.Source.ScreenShare) setTileVideo(tileOf(p.identity), null); else { const t = screenTileOf(baseOf(p.identity)); if (t && !t.querySelector("video")) t.classList.remove("has-video"); } return; }   // v6.58: trocou de camada: o vídeo novo já está lá
         if (pub.source === LK.Track.Source.ScreenShareAudio) { track.detach().forEach(x => x.remove()); screenAudioTracks.delete(p.identity); paintScreenCtl(p.identity); return; }
-        if (track.kind === "audio") { track.detach().forEach(x => x.remove()); audioEls.delete(p.identity); }
+        if (track.kind === "audio") { track.detach().forEach(x => x.remove()); audioEls.delete(p.identity); if (pub.source === LK.Track.Source.Microphone) talkUnwatch(p.identity); }
       })
+      .on(E.LocalTrackPublished, pub => { if (pub.source === LK.Track.Source.Microphone && pub.track) talkWatch(room.localParticipant.identity, pub.track.mediaStreamTrack); })   // v7.02
+      .on(E.LocalTrackUnpublished, pub => { if (pub.source === LK.Track.Source.Microphone) talkUnwatch(room.localParticipant.identity); })
       .on(E.TrackMuted, (pub, p) => { if (p !== room.localParticipant) { if (pub.source === LK.Track.Source.ScreenShare) paintPaused(screenTileOf(baseOf(p.identity)), true, pausedText(p)); refreshMuteIcon(p); participantsChanged(); } })
       .on(E.TrackUnmuted, (pub, p) => { if (p !== room.localParticipant) { if (pub.source === LK.Track.Source.ScreenShare) paintPaused(screenTileOf(baseOf(p.identity)), false); refreshMuteIcon(p); participantsChanged(); } })
-      .on(E.ActiveSpeakersChanged, speakers => {
-        const ids = speakers.map(s => s.identity);
-        document.querySelectorAll(".tile").forEach(t => t.classList.toggle("speaking", ids.includes(t.dataset.id)));
-        post({ type: "speaking", ids });
-      })
+      .on(E.ActiveSpeakersChanged, speakers => { TALK.server = new Set(speakers.map(s => s.identity)); talkTick(); })   // v7.02: só vale para quem não dá para medir aqui
       .on(E.ConnectionQualityChanged, (q, p) => {
         if (p === room.localParticipant && (q === LK.ConnectionQuality.Poor || q === LK.ConnectionQuality.Lost)) logHost("minha conexão: " + q);
         const t = tileOf(p.identity); if (!t) return;
@@ -1343,6 +1388,7 @@ async function connect(url, token) {
 
 function leave() {
   leaving = true;
+  talkReset();   // v7.02
   try { if (screenPub && screenPub.track) screenPub.track.stop(); if (camPub && camPub.track) camPub.track.stop(); } catch (e) {}   // v5.10
   try { if (room) room.disconnect(); } catch (e) {}
   if (rawMic) rawMic.getTracks().forEach(t => t.stop());

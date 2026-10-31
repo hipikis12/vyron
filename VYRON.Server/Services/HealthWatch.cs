@@ -44,10 +44,8 @@ public sealed class HealthWatch(IServiceProvider services, IConfiguration cfg, L
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
         // ── banco ──
-        bool dbOk;
-        try { using var t = CancellationTokenSource.CreateLinkedTokenSource(ct); t.CancelAfter(TimeSpan.FromSeconds(5)); dbOk = await db.Database.CanConnectAsync(t.Token); }
-        catch { dbOk = false; }
-        if (!dbOk) found.Add(("db", "bad", "O banco de dados não responde."));
+        var (dbOk, dbErr) = await Ping(db, TimeSpan.FromSeconds(10), ct);
+        if (!dbOk) found.Add(("db", "bad", "O banco de dados não responde." + (dbErr != null ? " (" + dbErr + ")" : "")));
         bool postgres = (db.Database.ProviderName ?? "").Contains("Npgsql", StringComparison.OrdinalIgnoreCase);
         bool production = OperatingSystem.IsLinux() && File.Exists("/etc/vyron.env");
 
@@ -148,17 +146,34 @@ public sealed class HealthWatch(IServiceProvider services, IConfiguration cfg, L
     /// <summary>Resposta curta para /api/health (sem detalhes internos): banco e voz.</summary>
     public static async Task<(bool Ok, object Body)> Probe(AppDbContext db, LiveKitService livekit, CancellationToken ct)
     {
-        bool dbOk;
-        try { using var t = CancellationTokenSource.CreateLinkedTokenSource(ct); t.CancelAfter(TimeSpan.FromSeconds(4)); dbOk = await db.Database.CanConnectAsync(t.Token); }
-        catch { dbOk = false; }
+        var (dbOk, _) = await Ping(db, TimeSpan.FromSeconds(6), ct);
         var nodes = livekit.Nodes.Where(n => n.Valid).ToList();
         int up = nodes.Count(n => n.Healthy);
         string status = !dbOk ? "down" : nodes.Count > 0 && up < nodes.Count ? "degraded" : "ok";
         return (dbOk, new { status, database = dbOk ? "ok" : "down", voice = nodes.Count == 0 ? "off" : $"{up}/{nodes.Count}", alerts = _alerts.Count(a => a.Level == "bad") });
     }
 
+    /// <summary>
+    /// v7.02 — O banco responde? "SELECT 1" pela conexão de sempre (reaproveitada) e em modo silencioso: se falhar, só o
+    /// monitoramento fica sabendo — não derruba o servidor nem recusa os pedidos das pessoas. Antes: o CanConnect abria uma
+    /// conexão NOVA a cada 5 min e, se ela demorasse, o servidor inteiro recusava pedidos por alguns segundos.
+    /// </summary>
+    static async Task<(bool Ok, string? Error)> Ping(AppDbContext db, TimeSpan limit, CancellationToken ct)
+    {
+        using var quiet = DbGate.Quiet();
+        try
+        {
+            using var t = CancellationTokenSource.CreateLinkedTokenSource(ct); t.CancelAfter(limit);
+            await db.Database.ExecuteSqlRawAsync("SELECT 1", t.Token);
+            return (true, null);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return (false, $"não respondeu em {limit.TotalSeconds:0} s"); }
+        catch (Exception ex) { var d = DbGate.Describe(ex); return (false, d.Length > 200 ? d[..200] + "…" : d); }
+    }
+
     static async Task<(string? Comment, long? Size)> DbInfo(AppDbContext db, CancellationToken ct)
     {
+        using var quiet = DbGate.Quiet();   // v7.02
         var conn = db.Database.GetDbConnection();
         bool opened = false;
         try

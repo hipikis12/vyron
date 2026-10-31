@@ -134,9 +134,20 @@ try:
             bob.wait_for_timeout(3000)
             e1 = bob.evaluate(ENERGY); bob.wait_for_timeout(2500); e2 = bob.evaluate(ENERGY)
             check(e2 - e1 > 3, f"LiveKit: o Bruno recebe o som tratado da Ana ({e1:.1f} → {e2:.1f} kB)")
+            # v7.02: o anel de fala mede o som recebido aqui mesmo (como voice.js/room.html: AnalyserNode na trilha remota)
+            RMS = """async () => { if (!window.rt) return -1; const ctx = window.tctx = window.tctx || new AudioContext(); await ctx.resume().catch(() => {});
+              const src = ctx.createMediaStreamSource(new MediaStream([window.rt.mediaStreamTrack])); const an = ctx.createAnalyser(); an.fftSize = 1024; src.connect(an);
+              const buf = new Float32Array(1024); let m = 0;
+              for (let i = 0; i < 40; i++) { an.getFloatTimeDomainData(buf); let s = 0; for (const v of buf) s += v * v; m = Math.max(m, Math.sqrt(s / buf.length)); await new Promise(r => setTimeout(r, 60)); }
+              src.disconnect(); return m; }"""
+            r1 = bob.evaluate(RMS)
+            check(r1 > 0.0005, f"anel de fala: o som que chega pelo LiveKit é medido no navegador (maior nível {r1:.4f}; voz conta acima de 0.012)")
+            print(f"     (nível do bipe do microfone falso recebido: {r1:.4f})")
             ana.evaluate("async () => { VyAudio.setTransmit(false); await window.pub.mute(); }"); bob.wait_for_timeout(1500)
             e3 = bob.evaluate(ENERGY); bob.wait_for_timeout(2500); e4 = bob.evaluate(ENERGY)
             check(e4 - e3 < max(0.5, (e2 - e1) * 0.15), f"LiveKit: microfone fechado = quase nada chega ({e3:.1f} → {e4:.1f} kB)")
+            r2 = bob.evaluate(RMS)
+            check(0 <= r2 < 0.012, f"anel de fala: microfone fechado não acende o anel (nível {r2:.4f})")
         b.close()
 finally:
     if lk: lk.terminate()

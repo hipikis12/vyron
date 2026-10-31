@@ -1,0 +1,39 @@
+VYRON 7.02 — Fim das "piscadas" causadas pelo monitoramento e anel de fala instantâneo
+
+Banco de dados (as instabilidades de 5 em 5 minutos)
+----------------------------------------------------
+O que acontecia: a cada 5 min o monitoramento testava o banco abrindo uma conexão NOVA (fora do grupo de conexões).
+Até o pooler da Supabase (TLS + senha) uma conexão nova às vezes leva 2–3 s, e o servidor considerava "conexão
+abrindo há mais de 2 s = banco travado" → recusava os pedidos de todo mundo por alguns segundos ("instabilidade de
+conexão", sala/AFK/sessões falhando). E o erro de verdade nunca aparecia no log.
+• O monitoramento e o /api/health testam com "SELECT 1" pela conexão de sempre e em modo silencioso: se o teste
+  falhar, só o painel fica sabendo — não derruba o servidor nem recusa pedidos das pessoas.
+• Uma falha sozinha não derruba mais: só conta como queda se outra falhar em até 5 s.
+• "Banco travado" só depois do tempo de abrir a conexão + 1 s (antes 2 s fixos). Supabase: 8 s para abrir e 2 conexões
+  sempre abertas e prontas (o normal é reaproveitar). Database:SlowOpenSeconds muda, se precisar.
+• O motivo real vai para o log (journalctl -u vyron | grep DbGate) e para o relatório "O banco ficou sem responder…
+  Motivo: …" no painel: tipo do erro, código do PostgreSQL e mensagem.
+
+Anel de quem está falando, na hora (app para Windows, web e app Android)
+-----------------------------------------------------------------------
+• Antes o anel esperava o aviso do servidor de voz (LiveKit), com meio segundo a um segundo de atraso.
+• Agora o som de cada pessoa (o que chega) e o seu (o que você envia, já com o corte de fundo e o mudo) é medido no
+  próprio app, 16 vezes por segundo: acende assim que a pessoa começa a falar e apaga 0,3 s depois que para.
+• Vale para os blocos da sala e para a lista de canais ao lado (na web a lista ganhou o anel verde).
+• Quem você silenciou só para você não acende; o seu anel não acende com o microfone fechado.
+• O aviso do servidor continua valendo para quem não dá para medir (ex.: voz nativa do app Android) e ficou mais rápido:
+  cluster.sh 7.02 configura o LiveKit para avisar a cada 200 ms (antes 500 ms com média de 2).
+
+Testes (CI)
+-----------
+• test_audio_web.py: o som recebido pelo LiveKit de verdade é medido no navegador (o que o anel usa) e o microfone
+  fechado não acende o anel.
+
+Publicar
+--------
+• Servidor: .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases
+• App para Windows 7.2.0 (anel instantâneo no app): .\publish-release.ps1 -Version 7.2.0 -NoObfuscate -Msix
+• Opcional (aviso do servidor de voz mais rápido) — na VPS de voz:
+    sudo bash /root/cluster.sh media   (ou acrescente no /etc/livekit.yaml: audio: / update_interval: 200 / smooth_intervals: 1
+    e rode systemctl restart livekit)
+Web: ?v=7020.

@@ -109,6 +109,7 @@
           }
           const el = track.attach(); el.autoplay = true; el.dataset.id = p.identity;
           document.body.appendChild(el);
+          if (pub.source === S.Microphone) talkWatch(p.identity, track.mediaStreamTrack);   // v7.02: anel de fala na hora
           const old = V.audios.get(p.identity); if (old && old !== el) old.remove();
           V.audios.set(p.identity, el); applyPlayback(); render();
         })
@@ -116,10 +117,13 @@
           const S = LK.Track.Source;
           if (track.kind === "video") { track.detach().forEach(x => x.remove()); if (pub.source === S.ScreenShare) { const sid = baseOf(p.identity); if (V.screens.get(sid) === track) V.screens.set(sid, null); } else V.cams.delete(p.identity); render(); return; }
           if (pub.source === S.ScreenShareAudio) { track.detach().forEach(x => x.remove()); V.screenAudios.delete(p.identity); return; }
-          if (track.kind === "audio") { track.detach().forEach(x => x.remove()); V.audios.delete(p.identity); }
+          if (track.kind === "audio") { track.detach().forEach(x => x.remove()); V.audios.delete(p.identity); if (pub.source === S.Microphone) talkUnwatch(p.identity); }
         })
+        // v7.02: o seu próprio anel também sai do som que você envia (já com o corte de fundo e o mudo)
+        .on(E.LocalTrackPublished, pub => { if (pub.source === LK.Track.Source.Microphone && pub.track) talkWatch(myId(), pub.track.mediaStreamTrack); })
+        .on(E.LocalTrackUnpublished, pub => { if (pub.source === LK.Track.Source.Microphone) talkUnwatch(myId()); })
         .on(E.TrackMuted, () => render()).on(E.TrackUnmuted, () => render())
-        .on(E.ActiveSpeakersChanged, sp => { V.speaking = new Set(sp.map(x => x.identity)); paintSpeaking(); })
+        .on(E.ActiveSpeakersChanged, sp => { TALK.server = new Set(sp.map(x => x.identity)); talkTick(); })   // v7.02: o do servidor só vale para quem não dá para medir aqui
         .on(E.Reconnecting, () => status("Reconectando..."))
         .on(E.Reconnected, () => { status(""); render(); })
         .on(E.Disconnected, async reason => {
@@ -395,7 +399,7 @@
     V.camPub = V.screenPub = V.screenAudioPub = null; V.cams.clear(); V.screens.clear(); V.screenAudios.clear(); V.watching.clear(); V.focus = null; V.video = false;
     try { if (V.room) V.room.disconnect(); } catch (e) {}
     for (const el of V.audios.values()) el.remove();
-    V.audios.clear(); V.room = null; V.speaking.clear();
+    V.audios.clear(); V.room = null; V.speaking.clear(); talkReset(); paintSidebarTalk();
     if (V.micTrack && window.VyAudio) VyAudio.release(V.micTrack);   // v7.0
     V.micTrack = null; V.micPub = null;
     if (notifyServer && wasIn && A().rt) { try { await A().rt.invoke("VoiceLeave"); } catch (e) {} }
@@ -1343,7 +1347,57 @@
     try { if (t) t.detach(el); } catch (e) {}
     el.remove();
   }
-  function paintSpeaking() { document.querySelectorAll(".vtile").forEach(t => t.classList.toggle("speaking", V.speaking.has(t.dataset.id))); }
+  function paintSpeaking() { document.querySelectorAll(".vtile").forEach(t => t.classList.toggle("speaking", V.speaking.has(t.dataset.id))); paintSidebarTalk(); }
+  /** v7.02: o anel verde também na lista de canais (quem está na sua sala) */
+  function paintSidebarTalk() {
+    const uids = new Set();
+    for (const id of V.speaking) { const m = /^u(\d+)_/.exec(id); if (m) uids.add(m[1]); }
+    const ch = V.channel ? String(V.channel.id) : "";
+    document.querySelectorAll(".voice-user[data-uid]").forEach(el => el.classList.toggle("speaking", !!ch && el.dataset.from === ch && uids.has(el.dataset.uid)));
+  }
+
+  // ── v7.02: quem está falando, NA HORA ─────────────────────────
+  // Antes o anel esperava o aviso do servidor de voz (LiveKit), que chega com meio segundo a um segundo de atraso.
+  // Agora o som de cada pessoa (o que você recebe) e o seu (o que você envia) é medido aqui mesmo, 16 vezes por segundo.
+  // O aviso do servidor continua valendo só para quem não dá para medir (ex.: voz nativa do app Android).
+  const TALK = { ctx: null, an: new Map(), last: new Map(), server: new Set(), timer: 0, tick: 0 };
+  function talkCtx() {
+    if (!TALK.ctx) { try { TALK.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } }
+    if (TALK.ctx.state === "suspended") TALK.ctx.resume().catch(() => {});
+    return TALK.ctx;
+  }
+  function talkWatch(id, mst) {
+    talkUnwatch(id);
+    if (!id || !mst || mst.readyState === "ended") return;
+    const ctx = talkCtx(); if (!ctx) return;
+    try {
+      const src = ctx.createMediaStreamSource(new MediaStream([mst]));
+      const an = ctx.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = 0;
+      src.connect(an);   // só mede: não vai para a saída de som (quem toca é o elemento de áudio de sempre)
+      TALK.an.set(id, { src, an, buf: new Float32Array(an.fftSize), alive: false });
+    } catch (e) { return; }
+    if (!TALK.timer) TALK.timer = setInterval(talkTick, 60);
+  }
+  function talkUnwatch(id) { const a = TALK.an.get(id); if (a) { try { a.src.disconnect(); } catch (e) {} TALK.an.delete(id); } TALK.last.delete(id); }
+  function talkReset() { for (const id of [...TALK.an.keys()]) talkUnwatch(id); TALK.server = new Set(); TALK.last.clear(); clearInterval(TALK.timer); TALK.timer = 0; }
+  function talkTick() {
+    if (V.trtc) return;   // sala do Tencent: o volume vem dele (já é rápido)
+    const now = performance.now();
+    for (const [id, a] of TALK.an) {
+      a.an.getFloatTimeDomainData(a.buf);
+      let sum = 0; for (let i = 0; i < a.buf.length; i++) sum += a.buf[i] * a.buf[i];
+      const rms = Math.sqrt(sum / a.buf.length);
+      if (rms > 0.0005) a.alive = true;
+      if (rms > 0.012) TALK.last.set(id, now);   // ~ -38 dB: voz; o fundo já chega cortado (IA + corte de fundo de quem fala)
+    }
+    const next = new Set();
+    for (const [id, t] of TALK.last) if (now - t < 300) next.add(id);
+    for (const id of TALK.server) { const a = TALK.an.get(id); if (!a || !a.alive) next.add(id); }
+    if (V.muted || V.deaf) next.delete(myId());
+    const changed = next.size !== V.speaking.size || [...next].some(x => !V.speaking.has(x));
+    if (changed) { V.speaking = next; paintSpeaking(); }
+    else if (++TALK.tick % 8 === 0) paintSidebarTalk();   // a lista de canais é redesenhada às vezes: repinta
+  }
 
   // painel "Voz conectada" acima do usuário
   function dock() {
