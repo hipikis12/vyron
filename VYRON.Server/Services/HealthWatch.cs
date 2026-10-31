@@ -57,6 +57,13 @@ public sealed class HealthWatch(IServiceProvider services, IConfiguration cfg, L
             var (comment, size) = await DbInfo(db, ct);
             DatabaseBytes = size;
             var b = Parse(comment);
+            // v6.99: banco fora (Supabase): a cópia é feita pela VPS do servidor e a situação fica em Data/db-backup-status.txt
+            var extFile = Path.Combine("Data", "db-backup-status.txt");
+            if (File.Exists(extFile))
+            {
+                var e = Parse(await File.ReadAllTextAsync(extFile, ct));
+                if (e != null && (b == null || e.Value.At > b.Value.At)) b = e;
+            }
             if (b == null) { BackupDb = "sem registro"; if (production) found.Add(("bk-db", "warn", "O banco ainda não registrou nenhuma cópia de segurança. Rode a versão nova do cluster.sh na VPS do banco: sudo bash cluster.sh db")); }
             else
             {

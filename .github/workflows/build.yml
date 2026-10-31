@@ -470,6 +470,82 @@ jobs:
           if grep -q "PRIVATE KEY" "$W/server.log"; then echo "::error::a chave privada apareceu no log"; kill $PID; exit 1; fi
           kill $PID
 
+  # v6.99: banco do VYRON no PostgreSQL de verdade e a mudança para a Supabase (deploy/db-move.sh): o servidor cria o banco,
+  # o test_friends.py enche, a cópia vai para um "Supabase" de mentira (papéis anon/authenticated com direitos como lá),
+  # o servidor liga no banco novo com tudo, a API da Supabase fica sem acesso e a volta para o banco próprio funciona.
+  supabase:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      pgown:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: pg }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+      pgsupa:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: pg }
+        ports: ["5433:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - name: Banco próprio → Supabase → de volta
+        shell: bash
+        run: |
+          set -e
+          sudo apt-get install -y -qq postgresql-common >/dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq postgresql-client-17 >/dev/null
+          export PATH=/usr/lib/postgresql/17/bin:$PATH
+          OWN=postgresql://postgres:pg@127.0.0.1:5432; SUPA=postgresql://postgres:pg@127.0.0.1:5433
+          # banco próprio como o cluster.sh cria (usuário vyron dono do banco vyron) e a "Supabase" com os papéis e direitos dela
+          psql "$OWN/postgres" -qX -c "CREATE ROLE vyron LOGIN PASSWORD 'pw'" -c "CREATE DATABASE vyron OWNER vyron" -c "CREATE DATABASE vyron2 OWNER vyron"
+          psql "$SUPA/postgres" -qX -c "CREATE ROLE anon NOLOGIN" -c "CREATE ROLE authenticated NOLOGIN" \
+               -c "GRANT USAGE ON SCHEMA public TO anon, authenticated" -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated"
+          dotnet build VYRON.Server/VYRON.Server.csproj -c Release -nologo -v:minimal -o "$RUNNER_TEMP/srv"
+          W=$(mktemp -d); mkdir -p "$W/Data"; cp "$RUNNER_TEMP/srv/appsettings.json" "$W/"; cd "$W"
+          export ASPNETCORE_URLS=http://127.0.0.1:5199 ASPNETCORE_ENVIRONMENT=Production Database__Provider=postgres
+          export Jwt__Key="$(head -c 48 /dev/urandom | base64 -w0)"
+          export Security__RequireEmail=false Security__RequireTerms=false Security__RequireBirthDate=false Security__RegistrationsPerIpPerDay=100
+          run_srv() { ConnectionStrings__Default="$1" dotnet "$RUNNER_TEMP/srv/VYRON.Server.dll" > "$W/server-$2.log" 2>&1 & PID=$!; }
+          fail_srv() { echo "---- log ($1) ----"; tail -n 80 "$W/server-$1.log"; grep -iE "exception|error|fail" "$W/server-$1.log" | grep -v "Database.Command" | head -n 6 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
+          # 1) banco próprio: o servidor cria as tabelas e o test_friends enche
+          run_srv "Host=127.0.0.1;Port=5432;Database=vyron;Username=vyron;Password=pw" proprio
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_friends.py" http://127.0.0.1:5199 > "$W/friends.txt" 2>&1 || { cat "$W/friends.txt"; fail_srv proprio; }
+          kill $PID; wait $PID 2>/dev/null || true
+          # 2) cópia para a "Supabase"
+          bash "$GITHUB_WORKSPACE/deploy/db-move.sh" "postgresql://vyron:pw@127.0.0.1:5432/vyron" "$SUPA/postgres"
+          psql "$SUPA/postgres" -XtAc "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND NOT c.relrowsecurity" | grep -qx 0 || { echo "::error::ficou tabela sem RLS depois da cópia"; exit 1; }
+          if psql "$SUPA/postgres" -XtAc 'SET ROLE anon; SELECT count(*) FROM "Users"' 2>/dev/null; then echo "::error::o papel anon (API da Supabase) conseguiu ler Users"; exit 1; fi
+          if bash "$GITHUB_WORKSPACE/deploy/db-move.sh" "postgresql://vyron:pw@127.0.0.1:5432/vyron" "$SUPA/postgres" 2>/dev/null; then echo "::error::copiou por cima de um destino que já tinha dados"; exit 1; fi
+          # 3) o servidor no banco novo; tira o RLS de uma tabela para ver o servidor fechar de novo ao ligar
+          psql "$SUPA/postgres" -qXc 'ALTER TABLE "Messages" DISABLE ROW LEVEL SECURITY' -c 'GRANT SELECT ON "Messages" TO anon'
+          run_srv "Host=127.0.0.1;Port=5433;Database=postgres;Username=postgres;Password=pg" supabase
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_dbmove.py" http://127.0.0.1:5199 || fail_srv supabase
+          psql "$SUPA/postgres" -XtAc "SELECT relrowsecurity FROM pg_class WHERE relname='Messages'" | grep -qx t || { echo "::error::o servidor não religou o RLS ao ligar"; fail_srv supabase; }
+          if psql "$SUPA/postgres" -XtAc 'SET ROLE anon; SELECT count(*) FROM "Messages"' 2>/dev/null; then echo "::error::o servidor não tirou o direito do anon"; fail_srv supabase; fi
+          grep -q "fechadas para a API da Supabase" "$W/server-supabase.log" || echo "::warning::o registro do servidor não mostrou o fechamento"
+          kill $PID; wait $PID 2>/dev/null || true
+          # 4) a volta para o banco próprio (outro banco, com as tabelas antigas apagadas pelo --wipe-dest)
+          psql "postgresql://vyron:pw@127.0.0.1:5432/vyron2" -qXc 'CREATE TABLE velho(a int)'
+          bash "$GITHUB_WORKSPACE/deploy/db-move.sh" "$SUPA/postgres" "postgresql://vyron:pw@127.0.0.1:5432/vyron2" --wipe-dest
+          run_srv "Host=127.0.0.1;Port=5432;Database=vyron2;Username=vyron;Password=pw" volta
+          python3 - <<'PY' || fail_srv volta
+          import json, time, urllib.request
+          for _ in range(60):
+              try: urllib.request.urlopen("http://127.0.0.1:5199/api/config", timeout=3); break
+              except Exception: time.sleep(1)
+          req = urllib.request.Request("http://127.0.0.1:5199/api/auth/login", data=json.dumps({"username": "talice", "password": "Senha-Forte-Teste-123!"}).encode(), method="POST")
+          req.add_header("Content-Type", "application/json"); req.add_header("X-Vyron-Version", "6.99.0")
+          assert urllib.request.urlopen(req, timeout=20).status == 200
+          print("ok   de volta ao banco próprio: login funciona")
+          PY
+          kill $PID
+          echo "::notice::Banco próprio → Supabase → de volta: tudo certo"
+
   # v6.22: a criptografia do push (feita só com o .NET) conferida pela biblioteca de referência do Web Push
   push:
     runs-on: ubuntu-24.04

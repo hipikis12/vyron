@@ -25,7 +25,7 @@ public static class DbSetup
             // v6.17: falhar rápido — antes: 10 s para abrir × 4 tentativas com espera crescente (~40 s por pedido) quando a rede
             // entre as VPS piscava. Agora: até 4 s para abrir, 2 novas tentativas rápidas e o DbGate recusa na hora enquanto o banco
             // estiver fora (1 teste por segundo libera tudo quando voltar).
-            o.UseNpgsql(Tune(cs), x => x.EnableRetryOnFailure(2, TimeSpan.FromSeconds(1), null));
+            o.UseNpgsql(Tune(cs, cfg), x => x.EnableRetryOnFailure(2, TimeSpan.FromSeconds(1), null));
             o.AddInterceptors(Vyron.Server.Services.DbGateInterceptor.Instance);
         }
         else o.UseSqlite(cs);
@@ -34,13 +34,32 @@ public static class DbSetup
     }
 
     /// <summary>v6.17: tempo para abrir a conexão no máximo 4 s e "keepalive" (conexão parada que morreu é descoberta logo).</summary>
-    public static string Tune(string cs)
+    public static string Tune(string cs) => Tune(cs, null);
+
+    /// <summary>v6.99: banco na Supabase (*.supabase.com / *.supabase.co).</summary>
+    public static bool IsSupabaseHost(string? host) =>
+        !string.IsNullOrEmpty(host) && (host.EndsWith(".supabase.com", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".supabase.co", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// v6.99 — Supabase (banco gerenciado): conexão sempre criptografada (SSL obrigatório, nunca cai para sem SSL) e
+    /// poucas conexões ao mesmo tempo (o "pooler" da Supabase tem limite por projeto: Database__MaxPool, padrão 10).
+    /// Use o pooler em modo SESSÃO (porta 5432); o modo transação (6543) não serve para um servidor sempre ligado.
+    /// </summary>
+    public static string Tune(string cs, IConfiguration? cfg)
     {
         try
         {
             var b = new Npgsql.NpgsqlConnectionStringBuilder(cs);
             if (b.Timeout <= 0 || b.Timeout > 4) b.Timeout = 4;
             if (b.KeepAlive <= 0) b.KeepAlive = 15;
+            if (IsSupabaseHost(b.Host))
+            {
+                if (b.SslMode is Npgsql.SslMode.Disable or Npgsql.SslMode.Allow or Npgsql.SslMode.Prefer) b.SslMode = Npgsql.SslMode.Require;
+                var max = cfg?.GetValue<int?>("Database:MaxPool") ?? 10;
+                b.MaxPoolSize = Math.Clamp(max, 2, 200);
+                if (b.MinPoolSize > b.MaxPoolSize) b.MinPoolSize = 0;
+            }
+            else if (cfg?.GetValue<int?>("Database:MaxPool") is int mp && mp > 0) b.MaxPoolSize = Math.Clamp(mp, 2, 500);
             return b.ConnectionString;
         }
         catch { return cs; }
@@ -56,7 +75,48 @@ public static class DbSetup
         }
         await db.Database.EnsureCreatedAsync();
         await PostgresUpgrade(db, log);
+        await LockdownDataApi(db, log);
     }
+
+    /// <summary>
+    /// v6.99 — Banco na Supabase: ela publica as tabelas do esquema "public" numa API própria (Data API) para os papéis
+    /// "anon" e "authenticated". O VYRON não usa essa API (só o servidor fala com o banco), então: RLS ligado em todas as
+    /// tabelas (sem nenhuma regra = ninguém lê pela API) e nenhum direito para esses papéis, inclusive nas tabelas que
+    /// as próximas versões criarem. O servidor conecta como dono das tabelas (o RLS não vale para o dono), nada muda para ele.
+    /// Só roda quando o banco tem o papel "anon" (marca da Supabase). Recomenda-se também desligar a Data API no painel.
+    /// </summary>
+    public static async Task LockdownDataApi(AppDbContext db, ILogger? log = null)
+    {
+        try
+        {
+            var roles = await Names(db, "SELECT rolname AS \"Value\" FROM pg_roles WHERE rolname IN ('anon', 'authenticated')");
+            if (roles.Count == 0) return;
+            await db.Database.ExecuteSqlRawAsync(LockdownSql);
+            log?.LogInformation("Banco: tabelas fechadas para a API da Supabase (RLS ligado, sem direitos para anon/authenticated)");
+        }
+        catch (Exception ex) { log?.LogWarning("Banco: não deu para fechar as tabelas para a API da Supabase ({Erro}). Desligue a Data API no painel da Supabase.", ex.Message); }
+    }
+
+    /// <summary>O mesmo SQL que o deploy/db-move.sh roda depois de copiar os dados.</summary>
+    public const string LockdownSql = """
+        DO $vy$
+        DECLARE r record; ro text;
+        BEGIN
+          FOR r IN SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                   WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relrowsecurity
+                     AND pg_has_role(c.relowner, 'USAGE') LOOP
+            EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', r.relname);
+          END LOOP;
+          FOREACH ro IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ro) THEN
+              EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA public FROM %I', ro);
+              EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', ro);
+              EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM %I', ro);
+              EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM %I', ro);
+            END IF;
+          END LOOP;
+        END $vy$;
+        """;
 
     /// <summary>Índices que o SQLite ganhava pelo SchemaUpgrade (mesmos nomes), no formato do PostgreSQL.</summary>
     static readonly string[] PgIndexes =

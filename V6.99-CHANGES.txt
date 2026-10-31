@@ -1,0 +1,52 @@
+VYRON 6.99 — Banco na Supabase (e volta para o banco próprio quando quiser)
+
+O que é
+-------
+• O banco do VYRON pode ficar na Supabase (PostgreSQL gerenciado: eles cuidam da máquina, do disco e das cópias).
+  Continua sendo PostgreSQL: o VYRON muda só o endereço. Os apps NÃO falam direto com a Supabase — só o servidor
+  (as regras de permissão, moderação, planos e LGPD continuam no servidor).
+• Dá para voltar ao banco próprio a qualquer momento, com os dados de agora (cluster.sh db-back).
+
+Como fazer (na VPS do SERVIDOR) — passo a passo completo em INFRA-3VPS.md, seção "Banco na Supabase"
+------------------------------------------------------------------------------------------------------
+1. Supabase: projeto NOVO na região São Paulo (sa-east-1), senha do banco só com letras e números.
+   Connect › "Session pooler" → copie o endereço (porta 5432).
+2. Copie para a VPS do servidor: scp deploy/cluster.sh deploy/db-move.sh root@IP_SERVIDOR:/root/
+3. sudo bash /root/cluster.sh supabase 'postgresql://postgres.REF:SENHA@aws-0-sa-east-1.pooler.supabase.com:5432/postgres'
+   → para o VYRON (~1–3 min), copia tudo, confere tabela por tabela, troca e liga. Se algo falhar, volta sozinho
+     para o banco próprio (nada se perde). O banco próprio não é tocado.
+4. Na Supabase: Integrations › Data API → desligar.
+
+Segurança
+---------
+• Conexão sempre criptografada (SSL obrigatório, nunca cai para sem SSL).
+• A Supabase publica as tabelas numa API própria (Data API). O VYRON não usa: todas as tabelas ficam com RLS ligado e
+  sem nenhum direito para os papéis da API (anon/authenticated) — na cópia E toda vez que o servidor liga (tabelas de
+  versões futuras também). O servidor conecta como dono das tabelas, então nada muda para ele.
+• Senha do banco só no /etc/vyron.env e /etc/vyron-db-external (só o root lê). Senha com ; " ' $ ` \ ou espaço é
+  recusada (o arquivo é lido pelo systemd) — troque por uma só com letras e números.
+
+Cópias de segurança
+-------------------
+• A cópia diária do banco passa a ser feita na VPS do servidor (03:30, guarda 14; R2 se configurado). O painel /admin
+  continua avisando se atrasar (Data/db-backup-status.txt).
+• Supabase grátis: 500 MB, sem cópia diária deles, pausa após 7 dias parado e cota de tráfego — por isso a nossa cópia.
+  O plano Pro (US$ 25/mês) tem cópia diária e não pausa.
+
+Outros comandos
+---------------
+• cluster.sh db-status      onde está o banco, tamanho, tabelas abertas para a API (tem que ser 0) e a última cópia
+• cluster.sh supabase-off   volta ao banco próprio COMO ESTAVA (o que mudou na Supabase não volta)
+• cluster.sh db-back        volta COM os dados de agora (guarda uma cópia do banco próprio antigo antes)
+• Rodar "cluster.sh app" de novo (ex.: depois de media-add para a VPS de voz nova) mantém a Supabase.
+
+Servidor
+--------
+• Supabase detectada pelo endereço: SSL obrigatório e até 10 conexões (Database__MaxPool) — o pooler da Supabase
+  tem limite por projeto.
+
+Teste novo no CI (job "supabase"): banco próprio de verdade → test_friends enche → cópia para um "Supabase" de
+mentira (com os papéis e direitos de lá) → servidor liga nele com os dados (login, amizades, gravação) → API sem
+acesso (inclusive depois de o servidor religar) → recusa copiar por cima → volta para o banco próprio.
+
+Publicar: servidor (deploy-server.ps1) e os scripts (scp do cluster.sh e do db-move.sh). O app não mudou.

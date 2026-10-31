@@ -35,6 +35,16 @@
 #   Na VPS do BANCO:    sudo bash cluster.sh slow-queries [--reset]   (as consultas que mais gastam tempo do banco;
 #                       ligado pelo "cluster.sh db" desta versão — o banco reinicia em ~2 s uma vez)
 #
+# v6.99 — BANCO NA SUPABASE (banco gerenciado; dá para voltar ao banco próprio depois). Na VPS do SERVIDOR, com o
+#   cluster.sh e o db-move.sh na mesma pasta:
+#   sudo bash cluster.sh supabase 'postgresql://postgres.REF:SENHA@aws-0-sa-east-1.pooler.supabase.com:5432/postgres'
+#        (o endereço do "Session pooler" em Connect › Session pooler; projeto NOVO e vazio. Para o VYRON ~1–3 min,
+#         copia tudo, confere tabela por tabela e só então troca. O banco antigo não é tocado.)
+#   sudo bash cluster.sh db-status          (onde está o banco agora e a última cópia)
+#   sudo bash cluster.sh supabase-off       (volta a usar o banco próprio como estava — o que mudou na Supabase NÃO volta)
+#   sudo bash cluster.sh db-back            (volta COM os dados de agora: copia da Supabase para o banco próprio e troca)
+#   A cópia de segurança do banco passa a ser feita na VPS do servidor (todo dia às 03:30, R2 se configurado).
+#
 # Em TODAS: firewall (ufw) só com o necessário, rede privada WireGuard entre as 3 (banco e API da mídia só por ela),
 # SSH endurecido (só chave quando houver chave instalada; nunca te tranca para fora), fail2ban, atualizações de segurança
 # automáticas, ajustes do kernel contra inundação (SYN cookies, anti-spoofing), agente de uso para o painel e backups.
@@ -52,7 +62,7 @@ warn() { echo -e "\n!!! ATENÇÃO: $*" >&2; }
 die()  { echo -e "\nERRO: $*" >&2; exit 1; }
 [ "$(id -u)" -eq 0 ] || die "rode com sudo."
 CMD="${1:-}"; shift || true
-[ -n "$CMD" ] && echo "(cluster.sh 6.18.0)"   # versão do script — se não aparecer, a VPS está com o arquivo antigo
+[ -n "$CMD" ] && echo "(cluster.sh 6.99.0)"   # versão do script — se não aparecer, a VPS está com o arquivo antigo
 
 load() {
   # o arquivo recém-copiado (/root) sempre vale mais que o já instalado (/etc)
@@ -665,7 +675,12 @@ cmd_app() {
   say "[servidor] Parando o VYRON para trocar a configuração"
   systemctl stop vyron 2>/dev/null || true
   set_env $ENVF Database__Provider postgres
-  set_env $ENVF ConnectionStrings__Default "Host=$WG.2;Port=5432;Database=vyron;Username=vyron;Password=$DB_PASS;SSL Mode=Prefer;Timeout=10;Maximum Pool Size=60"
+  if [ -s "$EXT_DB" ]; then   # v6.99: banco na Supabase — rodar o "app" de novo (media-add...) não volta para o banco antigo
+    set_env $ENVF ConnectionStrings__Default "$(cat "$EXT_DB")"
+    echo "    banco: Supabase ($(ext_host)) — para voltar: cluster.sh supabase-off ou db-back"
+  else
+    set_env $ENVF ConnectionStrings__Default "$(OWN_DB_CS_FN)"
+  fi
   set_env $ENVF LiveKit__InternalUrl "http://$WG.3:7880"
   set_env $ENVF LiveKit__PublicUrl "wss://$MEDIA_DOMAIN"
   set_env $ENVF LiveKit__ApiKey "$LK_KEY"
@@ -774,10 +789,15 @@ U
   systemctl daemon-reload; systemctl enable --now vyron-app-backup.timer >/dev/null
   # v6.12: primeira cópia agora (o painel deixa de avisar sem esperar as 04:00)
   /usr/local/bin/vyron-app-backup && echo "    primeira cópia das chaves feita agora" || warn "a primeira cópia das chaves falhou (rode: sudo /usr/local/bin/vyron-app-backup)"
+  [ -s "$EXT_DB" ] && ext_backup_install
   ufw_on
 
   say "[servidor] Conferindo a rede privada"
-  timeout 5 bash -c "</dev/tcp/$WG.2/5432" 2>/dev/null && echo "    banco OK ($WG.2:5432)" || warn "não alcancei o banco em $WG.2:5432 — rode 'cluster.sh db' na VPS do banco antes."
+  if [ -s "$EXT_DB" ]; then
+    timeout 5 bash -c "</dev/tcp/$(ext_host)/$(ext_port)" 2>/dev/null && echo "    banco Supabase OK ($(ext_host))" || warn "não alcancei a Supabase em $(ext_host):$(ext_port)."
+  else
+    timeout 5 bash -c "</dev/tcp/$WG.2/5432" 2>/dev/null && echo "    banco OK ($WG.2:5432)" || warn "não alcancei o banco em $WG.2:5432 — rode 'cluster.sh db' na VPS do banco antes."
+  fi
   timeout 5 bash -c "</dev/tcp/$WG.3/7880" 2>/dev/null && echo "    mídia OK ($WG.3:7880)" || warn "não alcancei a mídia em $WG.3:7880 — rode 'cluster.sh media' na VPS de mídia antes."
   for n in ${MEDIA_EXTRA:-}; do
     timeout 5 bash -c "</dev/tcp/$WG.$n/7880" 2>/dev/null && echo "    $(val "MEDIA${n}_NAME") OK ($WG.$n:7880)" || warn "não alcancei $(val "MEDIA${n}_NAME") em $WG.$n:7880 — rode 'cluster.sh media $n' nela (o VYRON só manda salas para ela quando responder)."
@@ -1086,11 +1106,208 @@ cmd_slow_queries() {
 
 cmd_status() {
   echo "Papel: $(cat /etc/vyron-role 2>/dev/null || echo '(banco ou mídia)')"
+  [ -s "$EXT_DB" ] && echo "Banco: Supabase ($(ext_host)) — detalhes: cluster.sh db-status"
   wg show 2>/dev/null | sed 's/^/    /' || true
   for s in vyron postgresql livekit coturn caddy cloudflared postfix opendkim fail2ban wg-quick@wg0; do
     systemctl list-unit-files "$s.service" >/dev/null 2>&1 && printf "    %-16s %s\n" "$s" "$(systemctl is-active "$s" 2>/dev/null)"
   done
   ufw status | sed 's/^/    /'
+}
+
+# ── v6.99: banco na Supabase (gerenciado) e a volta para o banco próprio ─────────────────────────────────────
+EXT_DB=/etc/vyron-db-external          # conexão do banco de fora (só root lê); existe = o VYRON usa a Supabase
+OWN_DB_CS_FN() { echo "Host=$WG.2;Port=5432;Database=vyron;Username=vyron;Password=$DB_PASS;SSL Mode=Prefer;Timeout=10;Maximum Pool Size=60"; }
+ext_field() { sed -n "s/.*$1=\([^;]*\).*/\1/p" "$EXT_DB" 2>/dev/null | head -1; }
+ext_host() { ext_field Host; }
+ext_port() { local p; p=$(ext_field Port); echo "${p:-5432}"; }
+
+need_app_role() {
+  [ "$(cat /etc/vyron-role 2>/dev/null)" = app ] || die "rode na VPS do SERVIDOR (onde o VYRON roda)."
+  [ -x /opt/vyron/VYRON.Server ] || die "o VYRON não está instalado em /opt/vyron."
+}
+
+# ferramentas do PostgreSQL da versão pedida (repositório oficial do PostgreSQL para versões mais novas que a do Ubuntu)
+pg_tools() {   # pg_tools MAJOR → imprime a pasta bin
+  local m="$1" d="/usr/lib/postgresql/$1/bin"
+  if [ ! -x "$d/pg_dump" ]; then
+    apt-get install -y -qq "postgresql-client-$m" >/dev/null 2>&1 || {
+      apt-get install -y -qq postgresql-common >/dev/null 2>&1 || true
+      [ -x /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh ] && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null 2>&1 || true
+      apt-get update -qq >/dev/null 2>&1 || true
+      apt-get install -y -qq "postgresql-client-$m" >/dev/null 2>&1 || die "não consegui instalar o postgresql-client-$m."
+    }
+  fi
+  echo "$d"
+}
+
+# endereço postgresql:// → conexão do .NET (Npgsql), com SSL obrigatório
+uri_to_npgsql() {   # uri_to_npgsql URI POOL
+  python3 - "$1" "$2" <<'PY'
+import sys, urllib.parse as u
+p = u.urlsplit(sys.argv[1]); pool = sys.argv[2]
+if p.scheme not in ("postgres", "postgresql") or not p.hostname or not p.username: sys.exit("endereço inválido")
+# o /etc/vyron.env é lido pelo systemd: nada de aspas, ponto e vírgula, espaço, $ ou \ (use senha só com letras e números)
+def esc(v):
+    if any(c in v for c in ';"\'\\$` \t'): sys.exit("a senha (ou o usuário) tem caractere especial (; \" ' \\ $ ` ou espaço). No painel da Supabase › Database › Settings, troque a senha por uma só com letras e números e use o endereço novo.")
+    return v
+print(";".join([f"Host={p.hostname}", f"Port={p.port or 5432}", f"Database={esc(u.unquote(p.path.lstrip('/')) or 'postgres')}",
+                f"Username={esc(u.unquote(p.username))}", f"Password={esc(u.unquote(p.password or ''))}",
+                "SSL Mode=Require", "Timeout=10", f"Maximum Pool Size={pool}", "Keepalive=15"]))
+PY
+}
+with_ssl() { case "$1" in *sslmode=*) echo "$1";; *\?*) echo "$1&sslmode=require";; *) echo "$1?sslmode=require";; esac; }
+own_uri() { echo "postgresql://vyron:$(python3 -c 'import sys,urllib.parse as u;print(u.quote(sys.argv[1],safe=""))' "$DB_PASS")@$WG.2:5432/vyron?sslmode=prefer"; }
+
+wait_vyron() {   # espera o VYRON responder (401 = no ar e falando com o banco)
+  local code="" i
+  for i in $(seq 1 40); do sleep 2; code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:5080/api/servers || true); [ "$code" = "401" ] && return 0; done
+  return 1
+}
+
+# cópia diária do banco de fora, feita aqui (situação em Data/db-backup-status.txt — o painel lê e avisa)
+ext_backup_install() {
+  local uri; uri=$(cat /etc/vyron-db-external.uri 2>/dev/null) || { warn "sem o endereço do banco de fora para a cópia."; return 0; }
+  local m; m=$(psql "$uri" -XtAqc "SHOW server_version_num" 2>/dev/null | awk '{print int($1/10000)}')
+  [ -n "$m" ] && [ "$m" -gt 0 ] || { warn "não conectei no banco de fora para preparar a cópia."; return 0; }
+  local bin; bin=$(pg_tools "$m"); [ -x "$bin/pg_dump" ] || { warn "faltam as ferramentas do PostgreSQL $m."; return 0; }
+  mkdir -p /var/backups/vyron && chmod 700 /var/backups/vyron
+  cat > /usr/local/bin/vyron-db-backup-ext <<BK
+#!/usr/bin/env bash
+# VYRON v6.99 — cópia do banco de fora (Supabase), feita na VPS do servidor
+set -uo pipefail
+D=/var/backups/vyron; F="\$D/vyron-ext-\$(date +%Y%m%d-%H%M).dump"; S=/opt/vyron/Data/db-backup-status.txt
+U="\$(cat /etc/vyron-db-external.uri)"
+LOCAL=ok; REMOTE=off
+if ! $bin/pg_dump "\$U" -Fc -Z 6 -n public --no-owner --no-acl -f "\$F.tmp"; then rm -f "\$F.tmp"; LOCAL=fail
+else mv "\$F.tmp" "\$F"; $bin/pg_restore -l "\$F" >/dev/null 2>&1 || LOCAL=fail; fi
+find "\$D" -name 'vyron-ext-*.dump' -mtime +14 -delete
+RC=(rclone); [ -f /etc/vyron-rclone.conf ] && RC=(rclone --config /etc/vyron-rclone.conf)
+if [ "\$LOCAL" = ok ] && [ -s /etc/vyron-backup-remote ] && command -v rclone >/dev/null; then
+  R="\$(cat /etc/vyron-backup-remote)"
+  if "\${RC[@]}" copy "\$F" "\$R/db" --quiet; then REMOTE=ok; "\${RC[@]}" delete --min-age 30d "\$R/db" --quiet || true; else REMOTE=fail; fi
+fi
+echo "vyron-backup \$(date -u +%Y-%m-%dT%H:%M:%SZ) local=\$LOCAL remote=\$REMOTE size=\$(stat -c%s "\$F" 2>/dev/null || echo 0)" > "\$S"
+chown vyron:vyron "\$S" 2>/dev/null || true
+[ "\$LOCAL" = ok ] && [ "\$REMOTE" != fail ]
+BK
+  chmod 750 /usr/local/bin/vyron-db-backup-ext
+  cat > /etc/systemd/system/vyron-db-backup-ext.service <<'U'
+[Unit]
+Description=VYRON - copia do banco de fora (Supabase)
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/vyron-db-backup-ext
+U
+  cat > /etc/systemd/system/vyron-db-backup-ext.timer <<'U'
+[Unit]
+Description=VYRON - copia diaria do banco de fora
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=10m
+Persistent=true
+[Install]
+WantedBy=timers.target
+U
+  systemctl daemon-reload; systemctl enable --now vyron-db-backup-ext.timer >/dev/null
+  /usr/local/bin/vyron-db-backup-ext && echo "    cópia do banco (Supabase) feita agora: $(ls -t /var/backups/vyron/vyron-ext-*.dump | head -1)" || warn "a primeira cópia do banco de fora falhou (rode: sudo /usr/local/bin/vyron-db-backup-ext)"
+}
+
+# troca a conexão do VYRON e liga; se não subir, volta para a conexão anterior
+switch_db() {   # switch_db CONEXAO_NOVA DESCRICAO
+  local ENVF=/etc/vyron.env old; old=$(sed -n 's/^ConnectionStrings__Default=//p' $ENVF)
+  set_env $ENVF Database__Provider postgres
+  set_env $ENVF ConnectionStrings__Default "$1"
+  systemctl start vyron
+  if wait_vyron; then say "VYRON ligado no $2."; return 0; fi
+  warn "o VYRON não respondeu no $2 — voltando para a conexão anterior (journalctl -u vyron -n 60 --no-pager)"
+  systemctl stop vyron; set_env $ENVF ConnectionStrings__Default "$old"; systemctl start vyron
+  return 1
+}
+
+cmd_supabase() {
+  load; need_app_role
+  local uri="" pool=10 a
+  for a in "$@"; do case "$a" in --pool=*) pool="${a#--pool=}";; postgres://*|postgresql://*) uri="$a";; *) die "opção desconhecida: $a";; esac; done
+  [ -n "$uri" ] || die "falta o endereço: cluster.sh supabase 'postgresql://postgres.REF:SENHA@aws-0-...pooler.supabase.com:5432/postgres'"
+  [[ "$pool" =~ ^[0-9]+$ ]] && [ "$pool" -ge 2 ] && [ "$pool" -le 200 ] || die "--pool precisa ser um número de 2 a 200."
+  [[ "$uri" =~ :6543(/|$|\?) ]] && die "esse é o pooler em modo TRANSAÇÃO (6543). Use o 'Session pooler' (porta 5432)."
+  [ -s "$EXT_DB" ] && die "o VYRON já usa um banco de fora ($(ext_host)). Para trocar: cluster.sh supabase-off primeiro."
+  [ -n "${DB_PASS:-}" ] || die "não achei a senha do banco próprio (DB_PASS) em $CONF."
+  [ -x "$HERE/db-move.sh" ] || [ -f "$HERE/db-move.sh" ] || die "copie também o db-move.sh para $HERE (junto do cluster.sh)."
+  command -v psql >/dev/null || apt-get install -y -qq postgresql-client >/dev/null 2>&1 || true
+  command -v python3 >/dev/null || apt-get install -y -qq python3 >/dev/null
+  local dst; dst=$(with_ssl "$uri")
+  say "Conferindo a Supabase"
+  local dm; dm=$(psql "$dst" -XtAqc "SHOW server_version_num" | awk '{print int($1/10000)}') || die "não conectei na Supabase. Confira o endereço (Session pooler), a senha e se o projeto está ligado."
+  local sm; sm=$(psql "$(own_uri)" -XtAqc "SHOW server_version_num" | awk '{print int($1/10000)}') || die "não conectei no banco próprio ($WG.2)."
+  echo "    banco próprio: PostgreSQL $sm • Supabase: PostgreSQL $dm"
+  local bin; bin=$(pg_tools "$dm"); [ -x "$bin/pg_dump" ] || die "faltam as ferramentas do PostgreSQL $dm."
+  local cs; cs=$(uri_to_npgsql "$uri" "$pool") || die "não entendi o endereço."
+  say "Parando o VYRON (alguns minutos fora do ar) e copiando os dados"
+  systemctl stop vyron
+  if ! bash "$HERE/db-move.sh" "$(own_uri)" "$dst" --pgbin "$bin"; then
+    systemctl start vyron; die "a cópia falhou — o VYRON voltou no banco próprio, nada mudou."
+  fi
+  install -m 600 /dev/null "$EXT_DB"; printf '%s\n' "$cs" > "$EXT_DB"
+  install -m 600 /dev/null /etc/vyron-db-external.uri; printf '%s\n' "$dst" > /etc/vyron-db-external.uri
+  set_env /etc/vyron.env Database__MaxPool "$pool"
+  if ! switch_db "$cs" "banco da Supabase"; then
+    rm -f "$EXT_DB" /etc/vyron-db-external.uri
+    die "voltei para o banco próprio (nada se perdeu). Mande o journalctl para conferir."
+  fi
+  date -Iseconds > /opt/vyron/Data/db-moved-to-supabase; chown vyron:vyron /opt/vyron/Data/db-moved-to-supabase
+  say "Cópia de segurança do banco agora nesta VPS"
+  ext_backup_install
+  cat <<TXT
+
+Pronto: o VYRON está usando a Supabase ($(ext_host)).
+  • No painel da Supabase: Integrations › Data API → DESLIGUE (o VYRON não usa; as tabelas já estão fechadas para ela).
+  • O banco próprio ficou como estava (parado no tempo). Deixe a VPS do banco ligada uns dias; depois pode desligar.
+  • Voltar SEM os dados novos: cluster.sh supabase-off   •   voltar COM os dados: cluster.sh db-back
+TXT
+}
+
+cmd_supabase_off() {
+  load; need_app_role
+  [ -s "$EXT_DB" ] || die "o VYRON já está no banco próprio."
+  warn "isto volta para o banco próprio COMO ESTAVA quando foi para a Supabase — mensagens e contas de depois NÃO voltam.
+Para voltar com tudo: cluster.sh db-back. Continuar? (digite SIM)"
+  local r; read -r r; [ "$r" = "SIM" ] || die "cancelado."
+  systemctl stop vyron
+  switch_db "$(OWN_DB_CS_FN)" "banco próprio" || die "não voltou — o VYRON ficou na conexão anterior."
+  rm -f "$EXT_DB"; sed -i '/^Database__MaxPool=/d' /etc/vyron.env; systemctl disable --now vyron-db-backup-ext.timer >/dev/null 2>&1 || true
+  echo "    (o endereço da Supabase ficou em /etc/vyron-db-external.uri para consulta)"
+}
+
+cmd_db_back() {
+  load; need_app_role
+  [ -s "$EXT_DB" ] || die "o VYRON já está no banco próprio."
+  local src; src=$(cat /etc/vyron-db-external.uri) || die "não achei o endereço da Supabase."
+  local dm; dm=$(psql "$src" -XtAqc "SHOW server_version_num" | awk '{print int($1/10000)}') || die "não conectei na Supabase."
+  local om; om=$(psql "$(own_uri)" -XtAqc "SHOW server_version_num" | awk '{print int($1/10000)}') || die "não conectei no banco próprio ($WG.2) — ligue a VPS do banco e rode 'cluster.sh db' nela."
+  [ "$om" -ge "$dm" ] || die "o banco próprio (PostgreSQL $om) é mais velho que a Supabase ($dm). Atualize o PostgreSQL da VPS do banco antes."
+  warn "isto APAGA as tabelas antigas do banco próprio e copia tudo da Supabase para ele (uma cópia do banco próprio é guardada antes). Continuar? (digite SIM)"
+  local r; read -r r; [ "$r" = "SIM" ] || die "cancelado."
+  local bin; bin=$(pg_tools "$dm"); [ -x "$bin/pg_dump" ] || die "faltam as ferramentas do PostgreSQL $dm."
+  mkdir -p /var/backups/vyron && chmod 700 /var/backups/vyron
+  local keep="/var/backups/vyron/proprio-antes-da-volta-$(date +%Y%m%d-%H%M).dump"
+  "$bin/pg_dump" "$(own_uri)" -Fc -Z 6 -f "$keep" || die "não consegui guardar a cópia do banco próprio antes."
+  echo "    cópia do banco próprio antigo: $keep"
+  systemctl stop vyron
+  if ! bash "$HERE/db-move.sh" "$src" "$(own_uri)" --wipe-dest --pgbin "$bin"; then systemctl start vyron; die "a cópia falhou — o VYRON continua na Supabase."; fi
+  if switch_db "$(OWN_DB_CS_FN)" "banco próprio"; then
+    rm -f "$EXT_DB"; sed -i '/^Database__MaxPool=/d' /etc/vyron.env; systemctl disable --now vyron-db-backup-ext.timer >/dev/null 2>&1 || true
+    say "Pronto: de volta ao banco próprio, com os dados de agora. (A Supabase ficou como estava; pode pausar o projeto lá.)"
+  else die "não ligou no banco próprio — o VYRON continua na Supabase."; fi
+}
+
+cmd_db_status() {
+  if [ -s "$EXT_DB" ]; then
+    echo "Banco: Supabase ($(ext_host):$(ext_port))"
+    local u; u=$(cat /etc/vyron-db-external.uri 2>/dev/null || true)
+    [ -n "$u" ] && psql "$u" -XtAqc "SELECT 'PostgreSQL ' || current_setting('server_version') || ' • ' || pg_size_pretty(pg_database_size(current_database())) || ' • tabelas abertas para a API: ' || (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND NOT c.relrowsecurity)" 2>/dev/null | sed 's/^/    /' || warn "não conectei na Supabase agora"
+  else echo "Banco: próprio ($WG.2)"; fi
+  echo "Última cópia: $(cat /opt/vyron/Data/db-backup-status.txt 2>/dev/null || echo '(feita na VPS do banco — painel /admin)')"
 }
 
 case "$CMD" in
@@ -1110,5 +1327,9 @@ case "$CMD" in
   backup-test) cmd_backup_test "$@";;
   tunnel) cmd_tunnel "$@";;
   slow-queries) cmd_slow_queries "$@";;
-  *) sed -n '2,30p' "$0"; exit 1;;
+  supabase) cmd_supabase "$@";;
+  supabase-off) cmd_supabase_off;;
+  db-back) cmd_db_back;;
+  db-status) cmd_db_status;;
+  *) sed -n '2,50p' "$0"; exit 1;;
 esac
