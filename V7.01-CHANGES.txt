@@ -1,0 +1,55 @@
+VYRON 7.01 — Prévia de links nos chats (como no Discord), servidor mais leve e o selo da Microsoft Store
+
+Prévia de links (canais de texto e mensagens diretas — web, app Android e app para Windows)
+------------------------------------------------------------------------------------------
+• Link colado na conversa vira um cartão: nome do site, título (clicável), descrição e imagem — grande embaixo
+  (notícias, vídeos, "summary_large_image") ou miniatura do lado (os outros), com a cor do site na borda.
+• Link direto de imagem (.png, .jpg, .webp, .gif…) aparece como imagem. Vídeos ganham o botão ▶ por cima.
+• Até 3 prévias por mensagem. Como no Discord: link entre < > (ex.: <https://site.com>) e link dentro de `código`
+  não ganham prévia.
+• No app para Windows o YouTube continua com o player próprio e os convites com o cartão de convite.
+• Na web: Configurações › Mensagens › "Mostrar a prévia dos links" (liga/desliga, vale neste navegador).
+• Quem envia a mensagem já "esquenta" a prévia: quem recebe vê o cartão pronto.
+
+Segurança da prévia
+-------------------
+• Quem busca a página é o servidor — o IP de quem lê nunca vai para o site do link.
+• Anti-SSRF: só http/https nas portas 80/443, sem usuário/senha na URL, só IP público conferido NA HORA DE CONECTAR
+  (um DNS que troca para 127.0.0.1/10.x depois não passa), cada redirecionamento conferido de novo (até 4), nomes
+  da rede interna (localhost, *.local, *.internal, "intranet") recusados; IPv6 com IPv4 dentro (NAT64, 6to4,
+  ::ffff:) vale o IPv4 de dentro (a mesma regra ficou mais rígida também para os bots).
+• Limites: 6–10 s por busca, lê só o <head> da página (até 768 KB), imagem até 10 MB.
+• A imagem é sempre decodificada e regravada pelo servidor como WebP (até 800 px): nunca repassa o arquivo original
+  (sem SVG/HTML disfarçado, sem EXIF/GPS). Ela só sai por /api/embeds/img com a assinatura do servidor — não dá para
+  usar o VYRON como "proxy" de qualquer URL.
+• Só com login; limite de 90 prévias e 180 imagens por minuto por pessoa. Cache: prévia 6 h em memória, imagens
+  3 dias em Data/embeds (até 300 MB, limpa sozinho).
+
+Servidor mais leve (mesmo comportamento)
+----------------------------------------
+• Índices novos no banco (SQLite e PostgreSQL/Supabase, criados sozinhos ao iniciar): membros por pessoa, canais por
+  servidor, amizades e bloqueios recebidos, conversas diretas — "meus servidores", não lidas, perfil, amigos e DMs
+  deixam de ler a tabela inteira.
+• Não lidas (abrir o app): os canais de todos os servidores numa consulta só (antes 1–2 por servidor).
+• Autor das mensagens: usuário + perfil numa consulta só (histórico, fixadas, busca, tópicos, toda mensagem nova).
+• Histórico, tópicos e lista de servidores sem rastrear entidades (menos memória e CPU por pedido).
+• Mensagem nova sem "@" não carrega mais os nomes de todo o público do canal (servidor grande = milhares de nomes
+  a cada mensagem); com "@", um filtro rápido antes da conferência exata.
+• "Digitando…" e entrar na DM: quem é da conversa fica guardado (antes: uma consulta ao banco a cada tecla).
+
+Site
+----
+• /baixar: selo oficial "Baixe na Microsoft Store" (abre a instalação pela loja), além do instalador de sempre.
+  A CSP das páginas libera só imagens de https://get.microsoft.com (o selo). Central de ajuda cita a Store.
+
+Testes (CI)
+-----------
+• test_embeds.py (job friends, servidor de verdade): título/descrição/site/cor/imagem, entidades HTML, comentário
+  ignorado, cache, redirecionamento, imagem direta, iso-8859-1, WebP regravado, assinatura errada/de outra imagem = 404,
+  sem login = 401, SVG nunca vira imagem, e recusa de 15 endereços internos (outra porta local, localhost, [::1],
+  10.x, 169.254.169.254, 192.168.x, 0.0.0.0, 2130706433, ::ffff:127.0.0.1, NAT64, file:, ftp:, usuário:senha@,
+  "intranet", redirecionamento para dentro). E as consultas otimizadas: envio, histórico, não lidas com menção, servidores.
+• LinkPreview__AllowLoopbackPort só existe para esse teste (libera SÓ 127.0.0.1 naquela porta) — não use em produção.
+
+Publicar: servidor (deploy-server.ps1) e app para Windows 7.1.0 (o chat do app mostra as prévias; Setup e MSIX).
+Web: ?v=7010.

@@ -5,6 +5,10 @@
 .dl .lead{max-width:620px;margin:0 auto 22px;color:var(--int);font-size:16px;line-height:1.5}
 .dl .dl-btn{display:inline-flex;align-items:center;justify-content:center;font-size:17px;height:52px;padding:0 30px;border-radius:12px;text-decoration:none}
 .dl .dl-btn.off{opacity:.5;pointer-events:none}
+.dl .store{display:flex;flex-direction:column;align-items:center;gap:6px;margin:16px 0 4px}
+.dl .store a{display:inline-block;line-height:0;border-radius:8px;transition:transform .12s}
+.dl .store a:hover{transform:translateY(-1px)}
+.dl .store img{width:200px;height:auto;min-height:58px}
 .dl .meta{margin:12px 0 4px;color:var(--text)}
 .dl .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:12px 0 16px}
 .dl .card{background:var(--bg-2,#16171b);border:1px solid var(--sep);border-radius:14px;padding:18px 20px}

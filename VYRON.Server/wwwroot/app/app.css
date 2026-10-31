@@ -122,6 +122,25 @@
 .file-card .fm{flex:1;min-width:0}
 .file-card a{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .file-card small{color:var(--muted)}
+/* v7.01: prévia de links (como no Discord) */
+.lps{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.lp:not(.on){display:none}
+.lp.card{display:flex;gap:14px;width:432px;max-width:100%;box-sizing:border-box;background:var(--panel);border:1px solid var(--sep);border-left:4px solid var(--sep);border-radius:6px;padding:10px 14px 14px 12px}
+.lp-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.lp-site{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lp-title{font-weight:600;font-size:15px;line-height:1.3;color:var(--link);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.lp-title:hover{text-decoration:underline}
+.lp-desc{font-size:13.5px;line-height:1.4;color:var(--text-normal);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.lp-media{position:relative;display:block;width:fit-content;max-width:100%;margin-top:4px;border-radius:6px;overflow:hidden;line-height:0}
+.lp-media img{display:block;max-width:100%;width:auto;height:auto;max-height:300px;border-radius:6px;background:var(--bg)}
+.lp.img .lp-media{margin-top:0}
+.lp.img .lp-media img{max-width:min(400px,100%);max-height:min(320px,50vh);cursor:pointer}
+.lp-thumb{flex:none;width:80px;height:80px;border-radius:6px;overflow:hidden;line-height:0}
+.lp-thumb img{width:80px;height:80px;object-fit:cover;display:block;background:var(--bg)}
+.lp-play{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;background:rgba(0,0,0,.62);pointer-events:none}
+.lp-play::after{content:"";position:absolute;left:21px;top:17px;border-style:solid;border-width:11px 0 11px 18px;border-color:transparent transparent transparent #fff}
+.thread .lp.card{width:100%}
+@media (max-width:640px){.lp.card{width:100%}.lp-thumb,.lp-thumb img{width:64px;height:64px}}
 .rxs{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 2px}
 .rx{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 7px;border-radius:8px;background:var(--panel);border:1px solid transparent;color:var(--int);font-size:13px;font-weight:600;cursor:pointer}
 .rx:hover{border-color:var(--secondary-hover)}

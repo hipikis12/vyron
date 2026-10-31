@@ -203,5 +203,10 @@ public static class SchemaUpgrade
   // v6.82: avisos do app Android presos à sessão de login
   try{await db.Database.ExecuteSqlRawAsync("ALTER TABLE PushSubs ADD COLUMN SessionId TEXT NOT NULL DEFAULT ''");}catch{ /* coluna já existe */ }
   try{await db.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS IX_PushSubs_SessionId ON PushSubs (SessionId)");}catch{ /* banco antigo sem a tabela */ }
+  // v7.01: índices das buscas "por pessoa"
+  foreach(var ix in new[]{"CREATE INDEX IF NOT EXISTS IX_ServerMembers_UserId ON ServerMembers (UserId)","CREATE INDEX IF NOT EXISTS IX_Channels_ServerId ON Channels (ServerId)",
+   "CREATE INDEX IF NOT EXISTS IX_Friendships_AddresseeUserId ON Friendships (AddresseeUserId)","CREATE INDEX IF NOT EXISTS IX_UserBlocks_BlockedUserId ON UserBlocks (BlockedUserId)",
+   "CREATE INDEX IF NOT EXISTS IX_DirectConversations_User2Id ON DirectConversations (User2Id)"})
+   try{await db.Database.ExecuteSqlRawAsync(ix);}catch{ /* tabela ainda não existe */ }
  }
 }

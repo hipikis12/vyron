@@ -27,9 +27,20 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
         VoiceRooms.ScheduleLeave(Context.ConnectionId);VoiceSeats.Forget(Context.ConnectionId);if(PresenceTracker.Disconnected(Uid)){var aud=await PresenceAudience.For(db,Uid);await Clients.Users(aud).SendAsync("PresenceChanged",Uid,"Offline");if(ActivityTracker.Clear(Uid))await Clients.Users(aud).SendAsync("ActivityChanged",Uid,null,null);}else if(ActivityTracker.DropConnection(Uid,Context.ConnectionId))await Clients.Users(await PresenceAudience.For(db,Uid)).SendAsync("ActivityChanged",Uid,null,null);await base.OnDisconnectedAsync(ex);}
     public async Task JoinChannel(int channelId){if(!await perms.CanAccessChannel(channelId,Uid))throw new HubException("Sem acesso ao canal.");await Groups.AddToGroupAsync(Context.ConnectionId,$"channel:{channelId}");}
     public Task LeaveChannel(int channelId)=>Groups.RemoveFromGroupAsync(Context.ConnectionId,$"channel:{channelId}");
-    public async Task JoinDirect(long conversationId){if(!await db.DirectConversations.AnyAsync(x=>x.Id==conversationId&&(x.User1Id==Uid||x.User2Id==Uid)))throw new HubException("Sem acesso à conversa.");await Groups.AddToGroupAsync(Context.ConnectionId,$"dm:{conversationId}");}
+    // v7.01: quem é da conversa não muda (a conversa é sempre das mesmas duas pessoas) — guardado 10 min, sem ir ao banco a cada "digitando"
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<(long,int),DateTime> DmMembers=new();
+    async Task<bool> DmMember(long conversationId)
+    {
+        var now=DateTime.UtcNow;
+        if(DmMembers.TryGetValue((conversationId,Uid),out var until)&&until>now)return true;
+        if(!await db.DirectConversations.AsNoTracking().AnyAsync(x=>x.Id==conversationId&&(x.User1Id==Uid||x.User2Id==Uid)))return false;
+        if(DmMembers.Count>20000)DmMembers.Clear();
+        DmMembers[(conversationId,Uid)]=now.AddMinutes(10);
+        return true;
+    }
+    public async Task JoinDirect(long conversationId){if(!await DmMember(conversationId))throw new HubException("Sem acesso à conversa.");await Groups.AddToGroupAsync(Context.ConnectionId,$"dm:{conversationId}");}
     public Task LeaveDirect(long conversationId)=>Groups.RemoveFromGroupAsync(Context.ConnectionId,$"dm:{conversationId}");
-    public async Task TypingDirect(long conversationId,bool typing){var c=await db.DirectConversations.SingleOrDefaultAsync(x=>x.Id==conversationId&&(x.User1Id==Uid||x.User2Id==Uid));if(c==null)throw new HubException("Sem acesso à conversa.");await Clients.OthersInGroup($"dm:{conversationId}").SendAsync("DirectTyping",conversationId,Uid,typing);}
+    public async Task TypingDirect(long conversationId,bool typing){if(!await DmMember(conversationId))throw new HubException("Sem acesso à conversa.");await Clients.OthersInGroup($"dm:{conversationId}").SendAsync("DirectTyping",conversationId,Uid,typing);}
     // ── v3.0: presença em salas de voz ──────────────────────────
     // v3.8: só quem tem acesso ao canal fica sabendo quem está nele (salas privadas não aparecem para os outros)
     async Task<IReadOnlyList<string>> ChannelAudience(int channelId)=>(await perms.ChannelAudience(channelId)).Select(x=>x.ToString()).ToList();

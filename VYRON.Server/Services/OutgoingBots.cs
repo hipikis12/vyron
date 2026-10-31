@@ -75,7 +75,14 @@ public sealed class OutgoingBots(IServiceProvider services, ILogger<OutgoingBots
         if (ip.AddressFamily == AddressFamily.InterNetworkV6)
         {
             var b = ip.GetAddressBytes();
-            return ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6Multicast || ip.Equals(IPAddress.IPv6Any) || (b[0] & 0xFE) == 0xFC;
+            if (ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6Multicast || ip.Equals(IPAddress.IPv6Any) || (b[0] & 0xFE) == 0xFC) return true;
+            // v7.01: IPv6 que carrega um IPv4 dentro (NAT64 64:ff9b::/96, 6to4 2002::/16, "compatível" ::a.b.c.d) vale o IPv4 de dentro;
+            // Teredo (2001::/32) e documentação (2001:db8::/32) nunca
+            if (b[0] == 0x20 && b[1] == 0x01 && ((b[2] == 0 && b[3] == 0) || (b[2] == 0x0d && b[3] == 0xb8))) return true;
+            if (b[0] == 0 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b && b.Skip(4).Take(8).All(x => x == 0)) return IsPrivate(new IPAddress(b[12..16]));
+            if (b[0] == 0x20 && b[1] == 0x02) return IsPrivate(new IPAddress(b[2..6]));
+            if (b.Take(12).All(x => x == 0)) return true;   // ::a.b.c.d (obsoleto) e ::1
+            return false;
         }
         return true;
     }

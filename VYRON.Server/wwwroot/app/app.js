@@ -1436,7 +1436,56 @@
     if (isFile) return '<div class="body">📎 ' + esc(m.content) + "</div>";
     const usernames = S.members.map(x => x.username);
     const emojis = m.dm ? null : S.emojis;
-    return '<div class="body' + (window.VyMd.jumbo(m.content, emojis) ? " jumbo" : "") + '">' + window.VyMd.markdown(m.content, { usernames, emojis }) + (m.edited ? '<span class="edited">(editado)</span>' : "") + "</div>";
+    return '<div class="body' + (window.VyMd.jumbo(m.content, emojis) ? " jumbo" : "") + '">' + window.VyMd.markdown(m.content, { usernames, emojis }) + (m.edited ? '<span class="edited">(editado)</span>' : "") + "</div>" + embedSlots(m);
+  }
+
+  // ── v7.01: prévia de links (como no Discord) — o servidor busca a página com segurança; a imagem vem regravada por ele ──
+  const LP_RE = /(?<![<\w])https?:\/\/[^\s<>]+[^\s<>.,:;"')\]!?]/gi;   // "<link>" não ganha prévia (como no Discord)
+  function linkUrls(text) {
+    const t = String(text || "").replace(/```[\s\S]*?```|`[^`\n]+`/g, " ");
+    const out = [];
+    for (const x of t.matchAll(LP_RE)) { if (!out.includes(x[0])) out.push(x[0]); if (out.length >= 3) break; }
+    return out;
+  }
+  function embedSlots(m) {
+    if (prefs.noEmbeds) return "";
+    const us = linkUrls(m.content);
+    return us.length ? '<div class="lps">' + us.map(u => '<div class="lp" data-url="' + esc(u) + '"></div>').join("") + "</div>" : "";
+  }
+  const lpCache = new Map(), lpImgs = new Map();
+  function lpGet(u) {
+    if (!lpCache.has(u)) { if (lpCache.size > 600) lpCache.clear(); lpCache.set(u, Api.get("/api/embeds?url=" + encodeURIComponent(u)).catch(() => null)); }
+    return lpCache.get(u);
+  }
+  function lpImg(src) {
+    if (!lpImgs.has(src)) lpImgs.set(src, Api.blob(src).then(b => URL.createObjectURL(b)).catch(() => null));
+    return lpImgs.get(src);
+  }
+  function lpHtml(p, url) {
+    const a = (cls, inner) => '<a class="' + cls + '" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer nofollow">' + inner + "</a>";
+    const im = p.image;
+    const media = im ? '<img alt="" data-src="' + esc(im.src) + '" width="' + (im.w | 0) + '" height="' + (im.h | 0) + '">' + (p.video ? '<span class="lp-play"></span>' : "") : "";
+    if (p.kind === "image") return im ? a("lp-media", media) : "";
+    return '<div class="lp-body">' + (p.site ? '<div class="lp-site">' + esc(p.site) + "</div>" : "") + (p.title ? a("lp-title", esc(p.title)) : "") +
+      (p.description ? '<div class="lp-desc">' + esc(p.description) + "</div>" : "") + (im && p.large ? a("lp-media", media) : "") + "</div>" + (im && !p.large ? a("lp-thumb", media) : "");
+  }
+  function hydrateLinks(rootEl) {
+    for (const box of $$(".lp:not([data-state])", rootEl)) {
+      box.dataset.state = "1";
+      lpGet(box.dataset.url).then(p => {
+        if (!box.isConnected) return;
+        const html = p ? lpHtml(p, box.dataset.url) : "";
+        if (!html) { box.remove(); return; }
+        box.innerHTML = html; box.classList.add("on", p.kind === "image" ? "img" : "card");
+        if (p.color && /^#[0-9a-f]{3,6}$/i.test(p.color)) box.style.borderLeftColor = p.color;
+        const img = box.querySelector("img[data-src]");
+        if (img) lpImg(img.dataset.src).then(u => {
+          if (u) { img.addEventListener("load", () => keepBottom(img), { once: true }); img.src = u; }
+          else { const w = img.closest(".lp-media,.lp-thumb"); if (w) w.remove(); if (!box.querySelector(".lp-body")) box.remove(); }
+        });
+        keepBottom(box);
+      });
+    }
   }
   function fileCard(m, a) {
     return '<div class="file-card"><span class="fi">📄</span><div class="fm"><a data-act="download" data-att="' + a.id + '" data-scope="' + (m.dm ? "d" : "c") + '" data-name="' + esc(a.originalName) + '">' + esc(a.originalName) + "</a><small>" + fmtBytes(a.size) + "</small></div></div>";
@@ -1558,6 +1607,7 @@
       v.addEventListener("play", () => { if (!v.src) attUrl(v.dataset.att, v.dataset.scope).then(u => { v.src = u; v.play().catch(() => {}); }).catch(() => toast("Vídeo indisponível.")); }, { once: true });
       v.addEventListener("click", () => { if (!v.src) v.play().catch(() => {}); }, { once: true });
     }
+    hydrateLinks(rootEl);   // v7.01
   }
   /** imagem terminou de carregar: se a lista estava no fim, continua no fim (a altura mudou) */
   function keepBottom(el) {
@@ -2108,9 +2158,11 @@
         const opts = [[0, "Nunca (ficam até alguém apagar)"], [60, "1 hora"], [1440, "1 dia"], [10080, "1 semana"]];
         const sel = (id, v) => '<select class="input" id="' + id + '">' + opts.map(([m, t]) => '<option value="' + m + '"' + (+v === m ? " selected" : "") + ">" + t + "</option>").join("") + "</select>";
         box.innerHTML = '<h3>Mensagens temporárias</h3><div class="card"><p style="margin-top:0">As mensagens que <b>você</b> enviar a partir de agora somem sozinhas depois do tempo escolhido (para todo mundo). Vale neste navegador.</p>' +
-          '<div class="field"><label>Em canais de servidores</label>' + sel("exC", prefs.expireChannel) + '</div><div class="field"><label>Em mensagens diretas</label>' + sel("exD", prefs.expireDm) + "</div></div>";
+          '<div class="field"><label>Em canais de servidores</label>' + sel("exC", prefs.expireChannel) + '</div><div class="field"><label>Em mensagens diretas</label>' + sel("exD", prefs.expireDm) + "</div></div>" +
+          '<h3>Prévia de links</h3><div class="card"><label class="check"><input type="checkbox" id="lpOn"' + (prefs.noEmbeds ? "" : " checked") + '> Mostrar a prévia (título, descrição e imagem) dos links nas conversas</label></div>';   // v7.01
         const upd = () => { prefs.expireChannel = +$("#exC", back).value; prefs.expireDm = +$("#exD", back).value; savePrefs(); toast("Preferência salva.", true); };
         $("#exC", back).onchange = upd; $("#exD", back).onchange = upd;
+        $("#lpOn", back).onchange = e => { prefs.noEmbeds = !e.target.checked; savePrefs(); renderMessages(true); toast("Preferência salva.", true); };
         return;
       }
       if (s === "help") {

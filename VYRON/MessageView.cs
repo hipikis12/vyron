@@ -330,6 +330,12 @@ internal sealed class MessageView : UserControl
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ClientSession.Token);
                 once = true;
             }
+            else if (uri.AbsolutePath.Equals("/embed", StringComparison.OrdinalIgnoreCase))
+            {
+                // v7.01: imagem da prévia de link — regravada e assinada pelo servidor (só serve o que a prévia trouxe)
+                req = new HttpRequestMessage(HttpMethod.Get, ClientSession.ServerUrl.TrimEnd('/') + "/api/embeds/img" + uri.Query);
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ClientSession.Token);
+            }
             else if (uri.AbsolutePath.Equals("/proxy", StringComparison.OrdinalIgnoreCase))
             {
                 var target = System.Web.HttpUtility.ParseQueryString(uri.Query)["url"];
@@ -396,6 +402,7 @@ internal sealed class MessageView : UserControl
                 case "openCode": if (_attachments.TryGetValue(d.GetProperty("attachmentId").GetInt64(), out var a2)) OpenCodeRequested?.Invoke(a2); break;
                 case "codePreview": await SendCodePreview(d.GetProperty("attachmentId").GetInt64()); break;
                 case "invitePreview": await SendInvitePreview(d.GetProperty("code").GetString() ?? ""); break;
+                case "linkPreview": await SendLinkPreview(d.GetProperty("url").GetString() ?? ""); break;   // v7.01
                 case "joinInvite": JoinInviteRequested?.Invoke(d.GetProperty("code").GetString() ?? ""); break;
                 case "openUrl": OpenExternal(d.GetProperty("url").GetString() ?? ""); break;
                 case "user": UserClicked?.Invoke(d.GetProperty("userId").GetInt32()); break;
@@ -528,6 +535,20 @@ internal sealed class MessageView : UserControl
             _inviteCache[code] = p;
         }
         Post(new { type = "invite", code, data = p });
+    }
+
+    // v7.01: prévia de links (o servidor busca a página; aqui só guardamos para não pedir de novo a cada mensagem)
+    readonly Dictionary<string, JsonElement?> _linkCache = new();
+    async Task SendLinkPreview(string url)
+    {
+        if (url.Length is < 10 or > 2048 || !(url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))) return;
+        if (!_linkCache.TryGetValue(url, out var p))
+        {
+            try { p = await _api.LinkPreview(url); } catch { p = null; }
+            if (_linkCache.Count > 600) _linkCache.Clear();
+            _linkCache[url] = p;
+        }
+        Post(new { type = "linkPreview", url, data = p });
     }
 
     /// <summary>Esquece a prévia de um convite (ex.: depois de entrar, para o botão virar "Abrir").</summary>

@@ -120,6 +120,22 @@ video.media{cursor:default;background:#000}
 .embed.yt{border-left-color:#ff0000}
 .embed .provider{font-size:12px;color:var(--int);margin-top:8px}
 .embed .etitle{color:var(--link);font-weight:600;margin-top:8px;font-size:15px;display:block}
+/* v7.01: prévia de links (título, descrição, imagem) */
+.lp:not(.on){display:none}
+.lp.card{display:flex;gap:16px;margin-top:4px;width:432px;max-width:100%;box-sizing:border-box;background:var(--panel);border-left:4px solid var(--rail);border-radius:4px;padding:8px 16px 16px 12px}
+.lp .lpb{flex:1;min-width:0}
+.lp .lsite{font-size:12px;color:var(--muted);margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lp .ltitle{color:var(--link);font-weight:600;margin-top:8px;font-size:15px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.lp .ltitle:hover{text-decoration:underline}
+.lp .ldesc{margin-top:8px;font-size:14px;line-height:1.35;color:var(--text);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.lp .lmedia{position:relative;display:block;width:fit-content;max-width:100%;margin-top:16px;border-radius:4px;overflow:hidden;line-height:0;cursor:pointer}
+.lp .lmedia img{display:block;max-width:100%;width:auto;height:auto;max-height:300px;border-radius:4px}
+.lp.img .lmedia{margin-top:4px}
+.lp.img .lmedia img{max-width:min(400px,100%);max-height:300px}
+.lp .lthumb{flex:none;width:80px;height:80px;margin-top:8px;border-radius:4px;overflow:hidden;line-height:0;cursor:pointer}
+.lp .lthumb img{width:80px;height:80px;object-fit:cover;display:block}
+.lp .lmedia .play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:56px;height:56px;border-radius:50%;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center}
+.lp .lmedia .play::after{content:"";border-style:solid;border-width:11px 0 11px 18px;border-color:transparent transparent transparent #fff;margin-left:4px}
 .yt-thumb{position:relative;margin-top:16px;width:100%;aspect-ratio:16/9;border-radius:4px;overflow:hidden;cursor:pointer;background:#000}
 .yt-thumb img{width:100%;height:100%;object-fit:cover;display:block}
 .yt-thumb .play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:56px;height:56px;border-radius:50%;
@@ -335,7 +351,7 @@ const I = { reply:"\uE97A", copy:"\uE8C8", more:"\uE712", react:"\uE76E", edit:"
 
 const S = {
   me: { id: 0, username: "" }, kind: "text", channel: "", lastRead: 0, hasMore: false, loadingOlder: false,
-  messages: [], byId: new Map(), usernames: [], newMarked: false, editing: null, replying: null, invites: new Map(), codes: new Map(), dmPeer: null,
+  messages: [], byId: new Map(), usernames: [], newMarked: false, editing: null, replying: null, invites: new Map(), previews: new Map(), codes: new Map(), dmPeer: null,
   detached: false, canUpload: false, target: "", results: null, rById: new Map(),
   thread: null, emojis: new Map()   // v5.7: tópico aberto { root, messages, byId, hasMore, replying } e emojis do servidor (nome → url)
 };
@@ -521,7 +537,32 @@ function embedsHtml(m) {
     const code = x[1].toLowerCase(); if (seenInv.has(code)) continue; seenInv.add(code);
     html += inviteHtml(code);
   }
+  // v7.01: os outros links ganham a prévia (o YouTube já tem o player acima)
+  for (const u of linkUrls(text)) if (!YT_ONE.test(u)) html += previewHtml(u);
   return html;
+}
+
+/* v7.01: prévia de links — o app pede ao servidor (que busca a página com segurança); a imagem vem pelo proxy local */
+const LP_RE = /(?<![<\w])https?:\/\/[^\s<>]+[^\s<>.,:;"')\]!?]/gi;   // "<link>" não ganha prévia (como no Discord)
+const YT_ONE = new RegExp(YT_RE.source, "i");
+function linkUrls(text) {
+  const t = String(text || "").replace(/```[\s\S]*?```|`[^`\n]+`/g, " ");
+  const out = [];
+  for (const x of t.matchAll(LP_RE)) { if (!out.includes(x[0])) out.push(x[0]); if (out.length >= 3) break; }
+  return out;
+}
+function previewHtml(url) {
+  if (!S.previews.has(url)) { if (S.previews.size > 600) S.previews.clear(); S.previews.set(url, undefined); post({ type: "linkPreview", url }); }
+  const p = S.previews.get(url);
+  if (!p) return '<div class="lp" data-lp="' + esc(url) + '"></div>';   // ainda carregando (ou sem prévia): não ocupa espaço
+  const im = p.image && typeof p.image.src === "string" && p.image.src.startsWith("/api/embeds/img?") ? p.image : null;
+  const media = im ? '<img alt="" src="' + esc(MEDIA + "/embed?" + im.src.slice(im.src.indexOf("?") + 1)) + '" width="' + (im.w | 0) + '" height="' + (im.h | 0) + '" onerror="this.parentNode.remove()">' + (p.video ? '<div class="play"></div>' : "") : "";
+  if (p.kind === "image") return im ? '<div class="lp on img" data-lp="' + esc(url) + '"><a class="lmedia" data-url="' + esc(url) + '">' + media + "</a></div>" : "";
+  const color = /^#[0-9a-f]{3,6}$/i.test(p.color || "") ? ' style="border-left-color:' + p.color + '"' : "";
+  return '<div class="lp on card" data-lp="' + esc(url) + '"' + color + '><div class="lpb">' +
+    (p.site ? '<div class="lsite">' + esc(p.site) + "</div>" : "") + (p.title ? '<a class="ltitle" data-url="' + esc(url) + '">' + esc(p.title) + "</a>" : "") +
+    (p.description ? '<div class="ldesc">' + esc(p.description) + "</div>" : "") + (im && p.large ? '<a class="lmedia" data-url="' + esc(url) + '">' + media + "</a>" : "") + "</div>" +
+    (im && !p.large ? '<a class="lthumb" data-url="' + esc(url) + '">' + media + "</a>" : "") + "</div>";
 }
 
 function inviteHtml(code) {
@@ -801,7 +842,7 @@ function startEdit(m, inThread) {
   const content = node.querySelector(".content"); if (!content) return;
   const box = el("div", "editbox", '<textarea spellcheck="true"></textarea><div class="hint">esc para <a data-act="cancelEdit">cancelar</a> • enter para <a data-act="saveEdit">salvar</a></div>');
   content.replaceWith(box);
-  node.querySelectorAll(".embed,.invite").forEach(e => e.style.display = "none");
+  node.querySelectorAll(".embed,.invite,.lp").forEach(e => e.style.display = "none");
   const ta = box.querySelector("textarea");
   ta.value = m.content;
   const fit = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 400) + "px"; };
@@ -1065,6 +1106,15 @@ function handle(d) {
       S.codes.set(d.attachmentId, d.text || "");
       for (const c of document.querySelectorAll('.codecard[data-code="' + d.attachmentId + '"] pre')) c.innerHTML = highlight(d.text || "", d.ext || "");
       break;
+    case "linkPreview": {   // v7.01
+      if (typeof d.url !== "string") break;
+      S.previews.set(d.url, d.data || null);
+      if (!d.data) break;
+      const wasBottom = nearBottom();
+      for (const c of document.querySelectorAll('.lp[data-lp="' + CSS.escape(d.url) + '"]')) c.outerHTML = previewHtml(d.url);
+      if (wasBottom) toBottom();
+      break;
+    }
     case "invite":
       S.invites.set(d.code, d.data || null);
       for (const c of document.querySelectorAll('.invite[data-invite="' + d.code + '"]')) {
