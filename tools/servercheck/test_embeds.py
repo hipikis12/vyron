@@ -88,6 +88,7 @@ def solve_pow():
 
 for _ in range(60):
     try: urllib.request.urlopen(BASE + "/api/config", timeout=3); break
+    except urllib.error.HTTPError: break   # respondeu (mesmo 401): está no ar
     except Exception: time.sleep(1)
 else: raise SystemExit("::error::o servidor não subiu")
 
