@@ -165,7 +165,7 @@ try:   # aqui o servidor roda sem a pasta wwwroot (404) — os cabeçalhos das p
     with urllib.request.urlopen(BASE + "/app/", timeout=10) as r: hdr = r.headers
 except urllib.error.HTTPError as e: hdr = e.headers
 csp, ro = hdr.get("Content-Security-Policy") or "", hdr.get("Content-Security-Policy-Report-Only") or ""
-check("report-uri /api/diagnostics/csp" in csp and "script-src 'self' blob:" in csp, "CSP da página manda os bloqueios para /api/diagnostics/csp")
+check("report-uri /api/diagnostics/csp" in csp and "script-src 'self' blob: 'wasm-unsafe-eval';" in csp and "'unsafe-eval'" not in csp.replace("'wasm-unsafe-eval'", ""), "CSP da página manda os bloqueios para /api/diagnostics/csp")
 check("style-src-elem 'self'" in ro and "report-uri" in ro, "CSP só avisando: nenhum <style> embutido (style-src-elem 'self')")
 def post_raw(ctype, body):
     req = urllib.request.Request(BASE + "/api/diagnostics/csp", data=body.encode(), method="POST")

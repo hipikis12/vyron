@@ -37,7 +37,7 @@ API = {
 }
 
 # v6.95: as páginas com a regra de estilo que vai entrar na CSP (nenhum <style> embutido — só os .css do VYRON)
-CSP = ("default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; style-src-elem 'self'; style-src-attr 'unsafe-inline'; "
+CSP = ("default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; style-src-elem 'self'; style-src-attr 'unsafe-inline'; "
        "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'")
 class H(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass

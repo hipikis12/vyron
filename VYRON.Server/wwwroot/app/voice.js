@@ -143,8 +143,18 @@
       try { await room.startAudio(); } catch (e) {}
       if (V.video || V.nv) for (const p of room.remoteParticipants.values()) for (const pub of p.trackPublications.values()) onRemotePub(pub, p);
       if (!V.nv) {
-        try { await room.localParticipant.setMicrophoneEnabled(!V.muted && !V.deaf); }
-        catch (e) { V.muted = true; A().toast("Não foi possível usar o microfone: " + (e.message || e) + ". Você entrou só ouvindo."); }
+        // v7.0: microfone com o tratamento do VYRON (IA de ruído, sensibilidade, volume, aperte para falar — Configurações › Voz e áudio)
+        if (window.VyAudio && VyAudio.supported) {
+          try {
+            V.micTrack = await VyAudio.acquire();
+            V.micPub = await room.localParticipant.publishTrack(V.micTrack, { source: LK.Track.Source.Microphone, name: "microphone", dtx: true, red: true, audioPreset: { maxBitrate: 40000 } });
+            await syncVyMic();
+          } catch (e) { if (V.micTrack) { VyAudio.release(V.micTrack); V.micTrack = null; } V.micPub = null; }
+        }
+        if (!V.micPub) {
+          try { await room.localParticipant.setMicrophoneEnabled(!V.muted && !V.deaf); }
+          catch (e) { V.muted = true; A().toast("Não foi possível usar o microfone: " + (e.message || e) + ". Você entrou só ouvindo."); }
+        }
       }
       await pushState();
       V.joining = false;
@@ -296,7 +306,20 @@
     if (e.plansOn && !V.afk && A().openPremium) setTimeout(() => A().openPremium(), 600);
     return false;
   }
-  function setMic(on) { return V.trtc ? V.trtc.setMic(on) : V.nv ? VyNative.nativeVoice.mic(on) : V.room.localParticipant.setMicrophoneEnabled(on); }   // v6.96
+  function setMic(on) { return V.trtc ? V.trtc.setMic(on) : V.nv ? VyNative.nativeVoice.mic(on) : V.micPub ? syncVyMic() : V.room.localParticipant.setMicrophoneEnabled(on); }   // v6.96
+  /** v7.0: o microfone tratado (VyAudio): fala = não está mudo/surdo e (sem "aperte para falar" ou com a tecla segurada) */
+  async function syncVyMic() {
+    const want = !V.muted && !V.deaf;
+    if (window.VyAudio) VyAudio.setTransmit(want);
+    const pub = V.micPub; if (!pub) return;
+    const send = want && (!window.VyAudio || VyAudio.sending());
+    try { if (send && pub.isMuted) await pub.unmute(); else if (!send && !pub.isMuted) await pub.mute(); } catch (e) {}
+    const b = document.getElementById("vPtt"); if (b) b.classList.toggle("on", send);
+  }
+  if (window.VyAudio) {
+    VyAudio.on("send", () => { if (V.micPub || V.trtc) syncVyMic(); });
+    VyAudio.on("out", () => applyPlayback());
+  }
   /** v6.96: quem é você na sala — com a voz nativa, o app (a página é a espectadora escondida "….app") */
   const myId = () => V.nv ? V.nv.identity : V.room ? V.room.localParticipant.identity : "";
   /**
@@ -373,6 +396,8 @@
     try { if (V.room) V.room.disconnect(); } catch (e) {}
     for (const el of V.audios.values()) el.remove();
     V.audios.clear(); V.room = null; V.speaking.clear();
+    if (V.micTrack && window.VyAudio) VyAudio.release(V.micTrack);   // v7.0
+    V.micTrack = null; V.micPub = null;
     if (notifyServer && wasIn && A().rt) { try { await A().rt.invoke("VoiceLeave"); } catch (e) {} }
     V.channel = null; V.joining = false;
     dock();
@@ -406,8 +431,9 @@
   function applyPlayback() {
     if (V.nv) { VyNative.nativeVoice.deaf(V.deaf); for (const [id, v] of V.volumes) VyNative.nativeVoice.volume(id, v); }   // v6.96: o som está no app
     if (V.trtc) for (const id of V.trtc.users.keys()) V.trtc.setVolume(id, V.deaf ? 0 : (V.volumes.get(id) ?? 100));   // v6.16
-    for (const [id, el] of V.audios) { el.muted = V.deaf; el.volume = Math.max(0, Math.min(1, (V.volumes.get(id) ?? 100) / 100)); }
-    for (const [id, sa] of V.screenAudios) { const s = V.screenVol.get(id) || { muted: false, v: 100 }; sa.el.muted = V.deaf || s.muted; sa.el.volume = Math.max(0, Math.min(1, s.v / 100)); }   // v5.11
+    const out = (el, v) => { if (window.VyAudio) VyAudio.applyOut(el, v); else el.volume = Math.max(0, Math.min(1, v)); };   // v7.0: saída e volume do som escolhidos
+    for (const [id, el] of V.audios) { el.muted = V.deaf; out(el, (V.volumes.get(id) ?? 100) / 100); }
+    for (const [id, sa] of V.screenAudios) { const s = V.screenVol.get(id) || { muted: false, v: 100 }; sa.el.muted = V.deaf || s.muted; out(sa.el, s.v / 100); }   // v5.11
   }
 
   // ── v6.55: tela nativa do app ("u12_ana.tela" = a tela da Ana, transmitida pela placa de vídeo) ──
@@ -1083,6 +1109,7 @@
     main.innerHTML = '<div class="main-head"><button class="icon-btn menu-toggle" data-act="toggleSide">☰</button><span class="ico">🔊</span><span class="t">' + esc(V.channel.name) + '</span><span class="sp"></span><span class="muted small">' + (V.trtc ? "Voz e vídeo (Tencent)" : vid ? "Voz e vídeo" : "Sala só de áudio") + '</span></div>' +
       '<div class="voice-view" id="vView"><div class="voice-status" id="vStatus">' + esc(msg || "") + '</div><div class="voice-grid" id="vGrid"></div><div class="voice-bar">' +
       '<button class="vbtn" id="vMic" title="Silenciar">🎙️</button><button class="vbtn" id="vDeaf" title="Ensurdecer">🎧</button>' +
+      (window.VyAudio && VyAudio.prefs.ptt ? '<button class="vbtn ptt" id="vPtt" title="Segure para falar (ou a tecla ' + esc(VyAudio.keyName(VyAudio.prefs.pttKey)) + ')">🗣️</button>' : "") +   // v7.0
       (vid ? '<button class="vbtn" id="vCam" title="Ligar câmera"' + (V.ent && V.ent.camera === false ? ' disabled title="Câmera no Premium 💎"' : "") + '>📷</button>' +
              (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && (!VyMedia.touch() || (window.VyNative && VyNative.canShareScreen)) ? '<button class="vbtn" id="vScr" title="Compartilhar tela"' + (V.ent && V.ent.screen === false ? ' disabled title="Tela no Premium 💎"' : "") + '>🖥️</button>' : "")   // v6.8: celular não transmite a tela
            : '<button class="vbtn" disabled title="Câmera e tela: use o app para Windows">📷</button><button class="vbtn" disabled title="Câmera e tela: use o app para Windows">🖥️</button>') +
@@ -1092,6 +1119,11 @@
       (VyMedia.canFullscreen() ? '<button class="vbtn" id="vFull" title="Tela cheia">⛶</button>' : "") +
       '<button class="vbtn hang" id="vLeave" title="Sair da sala">📞</button></div></div>';
     $("#vMic").onclick = toggleMute; $("#vDeaf").onclick = toggleDeaf; $("#vLeave").onclick = () => leave(false);
+    { const b = $("#vPtt"); if (b) {   // v7.0: aperte para falar segurando o botão (celular ou sem teclado)
+      const down = e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (x) {} VyAudio.ptt(true); };
+      const up = () => VyAudio.ptt(false);
+      b.onpointerdown = down; b.onpointerup = up; b.onpointercancel = up; b.onlostpointercapture = up; b.oncontextmenu = e => e.preventDefault();
+    } }
     if ($("#vCam")) $("#vCam").onclick = toggleCamera;
     if ($("#vScr")) $("#vScr").onclick = toggleScreen;
     if ($("#vOut")) $("#vOut").onclick = () => VyMedia.audioOutDialog();   // v6.94

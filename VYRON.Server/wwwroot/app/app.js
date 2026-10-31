@@ -2011,7 +2011,7 @@
 
   // ── configurações ──────────────────────────────────────────
   function openSettings(sec) {
-    const back = modal("Configurações", '<div class="settings"><nav><button data-sec="account">Minha conta</button><button data-sec="profile">Perfil</button><button data-sec="messages">Mensagens</button><button data-sec="notify">Notificações</button>' +
+    const back = modal("Configurações", '<div class="settings"><nav><button data-sec="account">Minha conta</button><button data-sec="profile">Perfil</button><button data-sec="messages">Mensagens</button><button data-sec="voice">🎙️ Voz e áudio</button><button data-sec="notify">Notificações</button>' +
       '<button data-sec="look">💎 Visual</button>' + (window.VyNative && VyNative.canLock ? '<button data-sec="security">🔒 Segurança</button>' : "") + '<button data-sec="help">Ajuda e termos</button>' +
       '<hr style="border:0;border-top:1px solid var(--sep)"><button data-sec="logout" style="color:var(--red)">Sair</button></nav><button class="set-back" type="button">‹ Configurações</button><section id="setSec"></section></div>', [], { wide: true, cls: "settings-modal" });
     const show = s => {
@@ -2142,6 +2142,10 @@
         }
         const ib = $("#pwaInstall", back);
         if (ib) ib.onclick = async () => { const p = installPrompt; installPrompt = null; try { p.prompt(); const r = await p.userChoice; if (r && r.outcome === "accepted") toast("VYRON instalado!", true); } catch (e) {} show("help"); };
+        return;
+      }
+      if (s === "voice") {   // v7.0: microfone, saída, sensibilidade, IA de ruído, eco e aperte para falar (audiokit.js)
+        if (window.VyAudio) VyAudio.renderSettings(box, { toast }); else box.innerHTML = "<h3>Voz e áudio</h3><p class='muted'>Recarregue a página.</p>";
         return;
       }
       if (s === "notify") {

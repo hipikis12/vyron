@@ -107,7 +107,15 @@
     /** Microfone: na primeira vez liga a captura; depois só tira/põe no mudo (o processamento continua pronto). */
     S.setMic = async function (on) {
       if (on && !S.micOn) {
-        await trtc.startLocalAudio({ mute: false, option: { profile: TRTC.TYPE && TRTC.TYPE.AUDIO_PROFILE_STANDARD || "standard" } });
+        const opt = { profile: TRTC.TYPE && TRTC.TYPE.AUDIO_PROFILE_STANDARD || "standard" };
+        // v7.0: o microfone já tratado pelo VYRON (IA de ruído, sensibilidade, volume, aperte para falar); sem ele, o do Tencent
+        if (window.VyAudio && VyAudio.supported) { try { S.vyTrack = await VyAudio.acquire(); opt.audioTrack = S.vyTrack; } catch (e) { S.vyTrack = null; } }
+        try { await trtc.startLocalAudio({ mute: false, option: opt }); }
+        catch (e) {
+          if (!S.vyTrack) throw e;
+          VyAudio.release(S.vyTrack); S.vyTrack = null; delete opt.audioTrack;
+          await trtc.startLocalAudio({ mute: false, option: opt });
+        }
         S.micOn = true; S.micMuted = false; return;
       }
       if (!S.micOn) return;
@@ -188,6 +196,7 @@
       try { if (S.cam) S.cam.mediaStreamTrack.stop(); if (S.screen) S.screen.mediaStreamTrack.stop(); } catch (e) {}
       try { await trtc.exitRoom(); } catch (e) {}
       try { await trtc.stopLocalAudio(); } catch (e) {}
+      if (S.vyTrack && window.VyAudio) { VyAudio.release(S.vyTrack); S.vyTrack = null; }   // v7.0
       try { await trtc.stopLocalVideo(); } catch (e) {}
       try { trtc.destroy(); } catch (e) {}
       for (const h of S.hosts.values()) h.remove();

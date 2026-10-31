@@ -427,10 +427,11 @@ app.Run();
 // v6.2: CSP das páginas (web, painel, termos, ajuda, 404): tempo real só no mesmo endereço; em HTTPS, nada carrega por http
 // v6.16: + endereços do Tencent (salas no modo vídeo pela web: sinalização, agendamento e relatórios do SDK);
 // scripts blob: = processadores de áudio que o SDK cria na hora (só quem já roda script no site cria um blob)
+// v7.0: 'wasm-unsafe-eval' = só compilar WebAssembly (a supressão de ruído com IA do microfone); continua sem eval de JavaScript
 static string TencentOrigins() => " https://*.rtc-web.com wss://*.rtc-web.com https://*.rtc-web.io wss://*.rtc-web.io https://*.tencentcloud.com wss://*.tencentcloud.com" +
     " https://*.tencent-cloud.com wss://*.tencent-cloud.com https://*.qcloud.com wss://*.qcloud.com https://*.qq.com wss://*.qq.com https://*.my-imcloud.com wss://*.my-imcloud.com https://*.trtc.io wss://*.trtc.io";
 static string PageCsp(bool https, string mediaOrigins) =>
-    "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'" + mediaOrigins + TencentOrigins() + "; " +
+    "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'" + mediaOrigins + TencentOrigins() + "; " +
     "font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; worker-src 'self' blob:" + (https ? "; upgrade-insecure-requests" : "") +
     "; report-uri /api/diagnostics/csp";   // v6.95: o que a CSP barrar (ex.: script injetado) chega aos relatórios de erro do painel
 // v6.95: a próxima regra, por enquanto só avisando (Report-Only): nenhum <style> embutido na página — só os arquivos .css do

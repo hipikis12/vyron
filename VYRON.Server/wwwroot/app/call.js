@@ -53,7 +53,10 @@
     if (!hide) { try { const fr = await Api.get("/api/social/friends"); hide = !fr.some(f => f.id === peer.id); } catch (e) { hide = true; } }
     C.relayOnly = hide && C.ice.some(s => [].concat(s.urls || []).some(u => /^turns?:/i.test(u)));
     try {
-      C.mic = (await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })).getAudioTracks()[0];
+      // v7.0: o microfone tratado pelo VYRON (Configurações › Voz e áudio); sem ele, o do navegador
+      C.vyMic = false;
+      if (window.VyAudio && VyAudio.supported) { try { C.mic = await VyAudio.acquire(); C.vyMic = true; } catch (e) { C.mic = null; } }
+      if (!C.mic) C.mic = (await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })).getAudioTracks()[0];
     } catch (e) { C.mic = null; C.muted = true; A().toast("Sem acesso ao microfone: você entra só ouvindo."); }
     if (video) await setCamera(true, true);
     newPc();
@@ -85,6 +88,7 @@
     try { signal("bye", {}); } catch (e) {}
     stopRinging();
     closePc();
+    if (C.mic && C.vyMic && window.VyAudio) { VyAudio.release(C.mic); C.mic = null; }   // v7.0
     [C.mic, C.cam, C.screen, C.screenAudio].forEach(t => { try { t && t.stop(); } catch (e) {} });
     C.mic = C.cam = C.screen = C.screenAudio = null;
     C.remoteCam = C.remoteScreen = C.remoteAudio = C.remoteScreenAudio = null;
@@ -172,7 +176,7 @@
   function onRemoteTrack(e) {
     const i = C.pc.getTransceivers().indexOf(e.transceiver);
     const stream = new MediaStream([e.track]);
-    if (i === 0) { C.remoteAudio = stream; const a = $("#cAudio"); if (a) { a.srcObject = stream; a.play().catch(() => {}); } }
+    if (i === 0) { C.remoteAudio = stream; const a = $("#cAudio"); if (a) { if (window.VyAudio) VyAudio.applyOut(a, 1); a.srcObject = stream; a.play().catch(() => {}); } }   // v7.0: saída escolhida
     else if (i === 1) C.remoteCam = stream;
     else if (i === 2) C.remoteScreen = stream;
     else if (i === 3) { C.remoteScreenAudio = stream; const a = $("#cScreenAudio"); if (a) { a.srcObject = stream; a.muted = C.screenMuted; a.play().catch(() => {}); } }
@@ -220,7 +224,7 @@
   }
 
   // ── mídia local ─────────────────────────────────────────────
-  function applyMute() { if (C.mic) C.mic.enabled = !C.muted; }
+  function applyMute() { if (C.mic) C.mic.enabled = !C.muted; if (C.vyMic && window.VyAudio) VyAudio.setTransmit(!C.muted); }   // v7.0: microfone fechado = a IA de ruído descansa
 
   async function setCamera(on, quiet) {
     if (on) {

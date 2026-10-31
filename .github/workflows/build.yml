@@ -329,6 +329,9 @@ jobs:
           tar xzf "$LKT/lk.tgz" -C "$LKT"
           (cd "$LKT" && npm pack livekit-client@2.22.3 --silent >/dev/null && tar xzf livekit-client-2.22.3.tgz)
           python3 tools/page-tests/test_hidden_viewer.py "$LKT/livekit-server" "$LKT/package/dist/livekit-client.umd.js"
+          # v7.0: microfone da web (audiokit.js): corte de fundo, aperte para falar, IA de ruído (RNNoise) sob a CSP e o LiveKit de verdade
+          WNS=$(mktemp -d); (cd "$WNS" && npm pack @sapphi-red/web-noise-suppressor@0.4.1 --silent >/dev/null && tar xzf sapphi-red-web-noise-suppressor-0.4.1.tgz)
+          python3 tools/page-tests/test_audio_web.py VYRON.Server/wwwroot/app "$WNS/package/dist" "$LKT/livekit-server" "$LKT/package/dist/livekit-client.umd.js"
           # v6.87: os scripts da web abrem sem travar a página (defer) e com a mesma versão
           grep -E '<script src=' VYRON.Server/wwwroot/app/index.html && { echo "::error::script sem defer no app/index.html"; exit 1; } || true
           [ "$(grep -oE '\?v=[0-9]+' VYRON.Server/wwwroot/app/index.html | sort -u | wc -l)" = "1" ] || { echo "::error::app/index.html com versões diferentes nos ?v="; exit 1; }
