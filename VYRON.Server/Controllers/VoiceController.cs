@@ -85,7 +85,7 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
                 {
                     mode, channelId, channelName = channel.Name, identity,
                     url = place.Node.PublicUrl, node = place.Node.Name,
-                    token = livekit.JoinToken(place.Node, channelId, identity, name, p?.AvatarUrl ?? "", mod.Mute || isAfk, mod.Deaf, camOk, screenOk),   // v5.2: na Ausente ninguém fala
+                    token = livekit.JoinToken(place.Node, channelId, identity, name, p?.AvatarUrl ?? "", mod.Mute || isAfk, mod.Deaf, camOk, screenOk, DecoMeta(p)),   // v5.2: na Ausente ninguém fala
                     // v6.96: voz nativa (app Android, ?native=1): o app usa o "token" acima; a página assiste escondida com este
                     viewer = native ? new { identity = identity + LiveKitService.NativeViewerSuffix, token = livekit.ViewerToken(place.Node, channelId, identity, name, mod.Deaf) } : null,
                     vendor = VendorVersion(),
@@ -230,5 +230,11 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
         var type = Path.GetExtension(file) switch { ".js" => "text/javascript", ".wasm" => "application/wasm", ".tflite" or ".binarypb" or ".data" => "application/octet-stream", _ => "text/plain" };
         Response.Headers.CacheControl = "no-cache";
         return PhysicalFile(path, type);
+    }
+    /// <summary>v7.04: moldura e efeito de entrada na sala (vão no passe do LiveKit — a página da sala desenha para todos).</summary>
+    static object? DecoMeta(Vyron.Server.Models.UserProfile? p)
+    {
+        var d = Vyron.Server.Services.ItemCatalog.DecoOf(p);
+        return d == null || (d.Frame == null && d.Entry == null) ? null : new { frame = d.Frame, entry = d.Entry };
     }
 }

@@ -761,3 +761,82 @@ table.pays{width:100%;border-collapse:collapse;font-size:13px}table.pays td{padd
 .base-card small{color:var(--muted);font-size:12px}
 .base-sw{display:flex;width:100%;height:42px;border-radius:9px;overflow:hidden;margin-bottom:4px}
 .base-sw i{flex:1}
+
+/* ── v7.04: itens no chat, na lista e no perfil ── */
+.msg>.vyf{position:absolute;left:16px;top:4px;cursor:pointer}
+.msg>.vyf>.av{position:static}
+.msg .hdr .vyb{margin-left:6px}
+.member .vyf{--vyf:32px}
+.member .vyp{margin-left:auto;flex:none}
+.member .nm.vyn-mare{color:transparent}
+.pf-banner{height:110px;margin:-16px -16px 0;overflow:hidden;border-bottom:1px solid var(--sep)}
+.modal.has-banner .pf-head{margin-top:-30px}
+.pf-head .vyf{margin:8px}
+.pf-badges{margin-top:6px;display:flex;gap:4px;flex-wrap:wrap}
+.pf-show h4{margin:6px 0;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.pf-show>div{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.pf-item{display:inline-flex;align-items:center;justify-content:center;min-width:64px;height:64px;padding:4px;border-radius:12px;background:var(--panel);overflow:hidden}
+.pf-item .vyart-banner{width:90px;height:40px}
+.pf-uniq{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+
+/* ── v7.04: Arsenal Abissal ── */
+.pearl{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;background:radial-gradient(circle at 35% 30%,#fff 0 18%,#d9f7ff 30%,#9ad7ee 62%,#6aa8c9 100%);box-shadow:0 0 6px rgba(154,215,238,.6)}
+.ars-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--accent-soft);color:var(--text);font-weight:700}
+.arsenal{flex:1;overflow:auto;padding:16px 20px 40px}
+.ars-earn{display:flex;gap:18px;flex-wrap:wrap;align-items:center;padding:16px;border-radius:16px;background:radial-gradient(circle at 0 0,rgba(34,228,214,.14),transparent 60%),radial-gradient(circle at 100% 100%,rgba(124,92,246,.18),transparent 55%),var(--panel);border:1px solid rgba(34,228,214,.2)}
+.ars-earn-main{flex:1;min-width:220px}
+.ars-big{font-family:var(--display,inherit);font-size:24px;color:var(--text)}
+.ars-big .pearl{width:22px;height:22px;margin-right:6px;vertical-align:-3px}
+.ars-today{display:flex;flex-direction:column;gap:8px;min-width:230px}
+.ars-prog{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--int)}
+.ars-prog>span:first-child{width:96px}
+.ars-bar{flex:1;height:6px;border-radius:3px;background:var(--sep);overflow:hidden}
+.ars-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),#7c5cf6)}
+.ars-packs{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.ars-tabs,.ars-slots{display:flex;gap:6px;flex-wrap:wrap;margin:16px 0 10px}
+.ars-tab,.ars-slot{border:1px solid transparent;background:var(--panel);color:var(--int);padding:7px 14px;border-radius:999px;cursor:pointer;font:inherit;font-weight:600}
+.ars-slot{padding:5px 12px;font-size:13px}
+.ars-tab.on,.ars-slot.on{background:var(--accent-soft);color:var(--text);border-color:var(--accent)}
+.ars-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
+.ars-card{position:relative;display:flex;flex-direction:column;padding:14px;border-radius:16px;background:var(--panel);border:1px solid color-mix(in srgb,var(--rc) 35%,transparent)}
+.ars-card.r-lendario,.ars-card.r-unico{box-shadow:0 0 0 1px color-mix(in srgb,var(--rc) 40%,transparent),0 8px 28px color-mix(in srgb,var(--rc) 18%,transparent)}
+.ars-art{height:110px;display:flex;align-items:center;justify-content:center}
+.ars-name{font-weight:700;color:var(--text);margin-top:6px}
+.ars-rar{font-size:11px;font-weight:800;letter-spacing:.08em;color:var(--rc)}
+.ars-desc{font-size:13px;color:var(--muted);margin:6px 0 10px;flex:1}
+.ars-foot{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ars-price{font-weight:800;color:var(--text)}
+.ars-own{color:var(--accent);font-weight:700;font-size:13px}
+.ars-inv{display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:18px;align-items:start}
+@media (max-width:760px){.ars-inv{grid-template-columns:1fr}}
+.ars-preview{border-radius:16px;overflow:hidden;background:var(--panel);border:1px solid var(--sep)}
+.ars-pv-banner{height:90px}
+.ars-pv-banner.none{background:linear-gradient(135deg,#0e3a5c,#061a33)}
+.ars-pv-row{display:flex;align-items:center;gap:14px;padding:0 16px;margin-top:-26px}
+.ars-pv-row .vyf{margin:10px}
+.ars-pv-av{width:64px;height:64px;font-size:22px}
+.ars-pv-who{flex:1;min-width:0;padding-top:26px}
+.ars-pv-who b{color:var(--text);font-size:16px}
+.ars-pv-msg{padding:12px 16px 16px;color:var(--text-normal)}
+.ars-show{display:flex;flex-direction:column;gap:4px}
+.ars-inv-left h4,.ars-inv-slot b{color:var(--text)}
+.ars-inv-slot{padding:10px 0;border-bottom:1px solid var(--sep)}
+.ars-inv-h{display:flex;align-items:center;justify-content:space-between}
+.ars-inv-items{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.ars-pick{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:96px;min-height:96px;padding:8px 4px;border-radius:12px;border:1px solid transparent;background:var(--panel);color:var(--int);cursor:pointer;font:inherit}
+.ars-pick small{font-size:11px;text-align:center;line-height:1.2}
+.ars-pick .vyart-banner{width:80px;height:34px}
+.ars-pick .vyart-name{font-size:20px}
+.ars-pick.on{border-color:var(--rc);background:color-mix(in srgb,var(--rc) 14%,transparent);color:var(--text)}
+.ars-ledger td.pos{color:#5eead4;font-weight:700}
+.ars-ledger td.neg{color:#ff8a8a;font-weight:700}
+.ars-cert{display:flex;gap:18px;flex-wrap:wrap;padding:16px;border-radius:16px;border:1px solid color-mix(in srgb,var(--rc) 50%,transparent);background:radial-gradient(circle at 0 0,color-mix(in srgb,var(--rc) 16%,transparent),transparent 60%)}
+.ars-cert-art{width:150px;display:flex;align-items:center;justify-content:center}
+.ars-cert-main{flex:1;min-width:200px}
+.ars-cert-main h3{font-family:var(--display,inherit);margin:4px 0;color:var(--text)}
+.ars-hist{padding-left:20px}
+.ars-hist li{margin:6px 0}
+.rail-item.arsenal{font-size:20px}
+.vdeco{display:inline-flex;line-height:0}
+.vtile.has-video .vdeco{visibility:hidden}
+.voice-view.focus .vstrip .vtile .vyf{--vyf:36px!important}

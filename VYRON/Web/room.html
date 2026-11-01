@@ -34,6 +34,11 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
 .av{width:38%;max-width:96px;aspect-ratio:1;border-radius:50%;display:flex;align-items:center;justify-content:center;
   font-size:30px;font-weight:600;color:var(--onacc);background:var(--accent);overflow:hidden;transition:box-shadow .05s}
 .av img{width:100%;height:100%;object-fit:cover}
+/* v7.04: moldura do Arsenal em volta do avatar e efeito de entrada */
+.avbox{position:relative;width:38%;max-width:96px;aspect-ratio:1;display:flex}
+.avbox>.av{width:100%;max-width:none}
+.avbox>.vyf-svg{position:absolute;left:-25%;top:-25%;width:150%;height:150%;pointer-events:none;overflow:visible}
+.tile.has-video .avbox{display:none}
 .tile.speaking .av{box-shadow:0 0 0 4px var(--accent)}
 .name{position:absolute;left:10px;bottom:10px;display:flex;align-items:center;gap:6px;padding:3px 8px;border-radius:6px;
   background:rgba(0,0,0,.6);color:#fff;font-size:13px;font-weight:600;max-width:85%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -175,6 +180,7 @@ body.full #grid .tile.focused video{border-radius:0}
     send({ kind: "promise", message: String((r && r.message) || r || "promessa rejeitada"), stack: r && r.stack ? String(r.stack).slice(0, 4000) : "" }); });
 })();
 </script>
+<script>/*VYITEMS*/</script>
 <script>/*VYPHONECAM*/</script>
 <script>/*VYRELIEF*/</script>
 <script src="vendor/livekit-client.umd.js"></script>
@@ -186,7 +192,7 @@ const LK = window.LivekitClient;
 const logHost = text => post({ type: "log", text: String(text) });   // v5.6: rastro para os relatórios de erro
 
 // ── estado ──────────────────────────────────────────────────
-let me = null, room = null, micPub = null, connected = false, leaving = false;
+let me = null, room = null, micPub = null, connected = false, leaving = false, joinedAt = 0;
 let iceServers = [];   // v5.6: TURN do servidor VYRON (quem tem UDP bloqueado passa por ele)
 let settings = { micName: "", speakerName: "", ns: true, aec: true, agc: true, ai: true, inVol: 100, outVol: 100, ptt: false,
                  gate: true, gateAuto: true, gateDb: -50 };
@@ -463,9 +469,16 @@ function ensureTile(identity, name, metadata) {
     t.addEventListener("contextmenu", ev => { ev.preventDefault(); post({ type: "tileMenu", identity, x: ev.screenX, y: ev.screenY }); });
     $("grid").appendChild(t);
     updateSharing();   // v6.56
+    let meta = {};
+    try { meta = JSON.parse(metadata || "{}") || {}; } catch (e) {}
+    const deco = meta.deco || (me && identity === me.identity ? me.deco : null) || {};   // v7.04: moldura e entrada (vêm no passe da sala)
+    if (window.VyItems && deco.frame && VyItems.hasFrame(deco.frame)) {
+      const av = t.querySelector(".av"), box = document.createElement("div"); box.className = "avbox";
+      av.replaceWith(box); box.appendChild(av); box.insertAdjacentHTML("beforeend", VyItems.frameSvg(deco.frame));
+    }
+    if (window.VyItems && deco.entry && joinedAt && Date.now() - joinedAt > 2500) VyItems.entry(t, deco.entry);   // quem chega depois de você
     if (!avatars.has(identity)) {
-      let url = "";
-      try { url = JSON.parse(metadata || "{}").avatarUrl || ""; } catch (e) {}
+      let url = meta.avatarUrl || "";
       post({ type: "needAvatar", identity, avatarUrl: url });
     }
   }
@@ -1439,10 +1452,10 @@ async function connect(url, token) {
   const opts = { autoSubscribe: !videoMode, peerConnectionTimeout: 20000, websocketTimeout: 20000 };   // v5.10: com vídeo, tela só para quem assiste
   if (iceServers.length) opts.rtcConfig = { iceServers };
   await room.connect(url, token, opts);
-  connected = true;
+  connected = true; joinedAt = Date.now();   // v7.04
   logHost("conectado em " + Math.round(performance.now() - t0) + " ms");
   try { await room.startAudio(); } catch (e) {}
-  ensureTile(me.identity, me.name, "");
+  ensureTile(me.identity, me.name, (room.localParticipant && room.localParticipant.metadata) || "");
   { const nm = tileOf(me.identity).querySelector(".nm"); nm.textContent = me.name + " (você)"; }
   for (const p of room.remoteParticipants.values()) {
     if (!isNativeScreen(p.identity)) { ensureTile(p.identity, p.name, p.metadata); refreshMuteIcon(p); }

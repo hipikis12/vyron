@@ -194,7 +194,7 @@ public sealed class LiveKitService
 
     // ── passes de entrada ──────────────────────────────────────
     /// <summary>Passe para entrar na sala (1 h para entrar; conectado, o LiveKit renova): "silenciado/ensurdecido no servidor" já entra sem permissão.</summary>
-    public string JoinToken(MediaNode node, int channelId, string identity, string name, string avatarUrl, bool serverMuted, bool serverDeafened, bool allowCamera = false, bool allowScreen = false)
+    public string JoinToken(MediaNode node, int channelId, string identity, string name, string avatarUrl, bool serverMuted, bool serverDeafened, bool allowCamera = false, bool allowScreen = false, object? deco = null)
     {
         // v6.0: só as fontes que o plano libera (o LiveKit recusa publicar o resto)
         var sources = new List<string> { "microphone" };
@@ -210,7 +210,7 @@ public sealed class LiveKitService
             ["canPublishSources"] = sources.ToArray(),
             ["canUpdateOwnMetadata"] = false,
         };
-        var metadata = JsonSerializer.Serialize(new { avatarUrl });
+        var metadata = deco == null ? JsonSerializer.Serialize(new { avatarUrl }) : JsonSerializer.Serialize(new { avatarUrl, deco });   // v7.04: moldura/entrada na sala
         return Sign(node, identity, name, grant, TimeSpan.FromHours(1), metadata);
     }
 

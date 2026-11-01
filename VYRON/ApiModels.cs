@@ -17,7 +17,7 @@ public record UnreadItem(int ServerId,int ChannelId,int Mentions);
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record ChatMessage(long Id,int ChannelId,int UserId,string Type,string Content,DateTime CreatedAt,string Username="",string DisplayName="",string AvatarUrl="",
     long? ReplyToId=null,ReplyItem? Reply=null,DateTime? EditedAt=null,List<ReactionItem>? Reactions=null,DateTime? PinnedAt=null,DateTime? ExpiresAt=null,
-    long? ThreadId=null,int ThreadCount=0,DateTime? ThreadLastAt=null,bool Bot=false)   // v5.7: tópicos e bots
+    long? ThreadId=null,int ThreadCount=0,DateTime? ThreadLastAt=null,bool Bot=false,ItemDeco? Deco=null)   // v5.7: tópicos e bots (v7.04: itens)
 {
     public string AuthorName => !string.IsNullOrWhiteSpace(DisplayName) ? DisplayName : !string.IsNullOrWhiteSpace(Username) ? Username : $"Usuário {UserId}";
 }
@@ -51,9 +51,11 @@ public record FileDownloadedEvent(string Scope,long RoomId,long MessageId,long A
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record VoiceHeardEvent(string Scope,long RoomId,long MessageId,long AttachmentId,int UserId,bool Gone);
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record ItemDeco(string? Frame=null,string? Name=null,string? Badge=null,string? Bubble=null,string? Pet=null,string? Entry=null);   // v7.04: itens equipados (Arsenal Abissal)
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record RichMessage(long Id,int ChannelId,int UserId,string Type,string Content,DateTime CreatedAt,AttachmentItem? Attachment,string Username="",string DisplayName="",string AvatarUrl="",
     long? ReplyToId=null,ReplyItem? Reply=null,DateTime? EditedAt=null,List<ReactionItem>? Reactions=null,DateTime? PinnedAt=null,DateTime? ExpiresAt=null,
-    long? ThreadId=null,int ThreadCount=0,DateTime? ThreadLastAt=null,bool Bot=false);   // v5.7
+    long? ThreadId=null,int ThreadCount=0,DateTime? ThreadLastAt=null,bool Bot=false,ItemDeco? Deco=null);   // v5.7 (v7.04: itens)
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record MemberItem(int UserId,string Username,string Role,string DisplayName="",string AvatarUrl="",string Status="Offline",List<int>? RoleIds=null,long Permissions=0)
 {

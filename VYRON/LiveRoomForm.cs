@@ -154,7 +154,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("room.html")
             ?? throw new InvalidOperationException("Recurso room.html não encontrado no executável.");
         using var r = new StreamReader(s, Encoding.UTF8);
-        var html = MessageView.Themed(MessageView.WithPhoneCam(r.ReadToEnd()));
+        var html = MessageView.Themed(MessageView.WithItems(MessageView.WithPhoneCam(r.ReadToEnd())));   // v7.04: itens
         var path = Path.Combine(dir, "room.html");
         try { if (!File.Exists(path) || File.ReadAllText(path, Encoding.UTF8) != html) File.WriteAllText(path, html, Encoding.UTF8); }
         catch (IOException) { }

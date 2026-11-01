@@ -203,6 +203,24 @@ public static class SchemaUpgrade
   // v6.82: avisos do app Android presos à sessão de login
   try{await db.Database.ExecuteSqlRawAsync("ALTER TABLE PushSubs ADD COLUMN SessionId TEXT NOT NULL DEFAULT ''");}catch{ /* coluna já existe */ }
   try{await db.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS IX_PushSubs_SessionId ON PushSubs (SessionId)");}catch{ /* banco antigo sem a tabela */ }
+  // v7.04: itens e pérolas
+  foreach(var sql2 in new[]{
+   "CREATE TABLE IF NOT EXISTS UserItems (Id INTEGER NOT NULL CONSTRAINT PK_UserItems PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, ItemId TEXT NOT NULL DEFAULT '', Serial INTEGER NOT NULL DEFAULT 0, Source TEXT NOT NULL DEFAULT '', Note TEXT NOT NULL DEFAULT '', AcquiredAt TEXT NOT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_UserItems_UserId_ItemId ON UserItems (UserId, ItemId)",
+   "CREATE INDEX IF NOT EXISTS IX_UserItems_ItemId_Serial ON UserItems (ItemId, Serial)",
+   "CREATE TABLE IF NOT EXISTS PearlEntries (Id INTEGER NOT NULL CONSTRAINT PK_PearlEntries PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, Delta INTEGER NOT NULL DEFAULT 0, Balance INTEGER NOT NULL DEFAULT 0, Reason TEXT NOT NULL DEFAULT '', Ref TEXT NOT NULL DEFAULT '', At TEXT NOT NULL)",
+   "CREATE INDEX IF NOT EXISTS IX_PearlEntries_UserId_Id ON PearlEntries (UserId, Id)",
+   "CREATE INDEX IF NOT EXISTS IX_PearlEntries_Ref ON PearlEntries (Ref)",
+   "CREATE TABLE IF NOT EXISTS PearlDays (Id INTEGER NOT NULL CONSTRAINT PK_PearlDays PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, Day TEXT NOT NULL DEFAULT '', Login INTEGER NOT NULL DEFAULT 0, Voice INTEGER NOT NULL DEFAULT 0, Msgs INTEGER NOT NULL DEFAULT 0)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_PearlDays_UserId_Day ON PearlDays (UserId, Day)",
+   "CREATE TABLE IF NOT EXISTS ItemEvents (Id INTEGER NOT NULL CONSTRAINT PK_ItemEvents PRIMARY KEY AUTOINCREMENT, ItemId TEXT NOT NULL DEFAULT '', Serial INTEGER NOT NULL DEFAULT 0, UserId INTEGER NOT NULL, FromUserId INTEGER NULL, Kind TEXT NOT NULL DEFAULT '', Note TEXT NOT NULL DEFAULT '', At TEXT NOT NULL)",
+   "CREATE INDEX IF NOT EXISTS IX_ItemEvents_ItemId_Serial ON ItemEvents (ItemId, Serial)"})
+   await db.Database.ExecuteSqlRawAsync(sql2);
+  foreach(var alter in new[]{"ALTER TABLE UserProfiles ADD COLUMN Pearls INTEGER NOT NULL DEFAULT 0","ALTER TABLE UserProfiles ADD COLUMN EquipFrame TEXT NOT NULL DEFAULT ''","ALTER TABLE UserProfiles ADD COLUMN EquipBanner TEXT NOT NULL DEFAULT ''",
+   "ALTER TABLE UserProfiles ADD COLUMN EquipName TEXT NOT NULL DEFAULT ''","ALTER TABLE UserProfiles ADD COLUMN EquipPet TEXT NOT NULL DEFAULT ''","ALTER TABLE UserProfiles ADD COLUMN EquipBadge TEXT NOT NULL DEFAULT ''",
+   "ALTER TABLE UserProfiles ADD COLUMN EquipEntry TEXT NOT NULL DEFAULT ''","ALTER TABLE UserProfiles ADD COLUMN EquipBubble TEXT NOT NULL DEFAULT ''","ALTER TABLE UserProfiles ADD COLUMN Showcase TEXT NOT NULL DEFAULT ''",
+   "ALTER TABLE Payments ADD COLUMN Pearls INTEGER NOT NULL DEFAULT 0"})
+   try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ }
   // v7.01: índices das buscas "por pessoa"
   foreach(var ix in new[]{"CREATE INDEX IF NOT EXISTS IX_ServerMembers_UserId ON ServerMembers (UserId)","CREATE INDEX IF NOT EXISTS IX_Channels_ServerId ON Channels (ServerId)",
    "CREATE INDEX IF NOT EXISTS IX_Friendships_AddresseeUserId ON Friendships (AddresseeUserId)","CREATE INDEX IF NOT EXISTS IX_UserBlocks_BlockedUserId ON UserBlocks (BlockedUserId)",

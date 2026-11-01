@@ -55,7 +55,7 @@ public class ChatServer { public int Id {get;set;} public string Name {get;set;}
 /// <summary>v6.0: pagamento do Premium pelo Mercado Pago (um por compra; aprovado = dias somados ao Premium).</summary>
 public class Payment { public int Id {get;set;} public int UserId {get;set;} public string Plan {get;set;}="monthly"; public decimal Amount {get;set;} public int Days {get;set;}
  public string Status {get;set;}="pending"; public string ExternalRef {get;set;}=""; public string? PreferenceId {get;set;} public string? ProviderPaymentId {get;set;} public string? Method {get;set;}
- public DateTime CreatedAt {get;set;}=DateTime.UtcNow; public DateTime? ApprovedAt {get;set;} public DateTime? UpdatedAt {get;set;} public int? GrantedByAdmin {get;set;} }
+ public DateTime CreatedAt {get;set;}=DateTime.UtcNow; public DateTime? ApprovedAt {get;set;} public DateTime? UpdatedAt {get;set;} public int? GrantedByAdmin {get;set;} /* v7.04: pacote de pérolas (Plan "pearls-…") */ public int Pearls {get;set;} }
 /// <summary>v6.0: minutos usados no Tencent por dia, contados pelo próprio servidor (Scope "vyron" ou "server:{id}").</summary>
 public class TrtcUsageDay { public int Id {get;set;} public string Day {get;set;}=""; public string Scope {get;set;}="vyron"; public double AudioMinutes {get;set;} public double VideoMinutes {get;set;} }
 public class ServerMember { public int Id {get;set;} public int ServerId {get;set;} public int UserId {get;set;} public string Role {get;set;}="Member"; }
@@ -76,7 +76,17 @@ public class FileDownload { public long Id {get;set;} public long AttachmentId {
 public class TvConfig { public int Id {get;set;} public int ChannelId {get;set;} public string Lists {get;set;}="[]"; public bool HideAdult {get;set;}=true; public DateTime UpdatedAt {get;set;}=DateTime.UtcNow; }
 public class VoiceListen { public long Id {get;set;} public string Scope {get;set;}="c"; public long MessageId {get;set;} public int UserId {get;set;} public DateTime At {get;set;}=DateTime.UtcNow; }
 
-public class UserProfile { public int Id {get;set;} public int UserId {get;set;} public string DisplayName {get;set;}=""; public string Bio {get;set;}=""; public string AvatarUrl {get;set;}=""; public string Status {get;set;}="Online"; public DateTime UpdatedAt {get;set;}=DateTime.UtcNow; public string FriendRequests {get;set;}=""; /* v6.78: all (vazio) | mutual | none */ }
+public class UserProfile { public int Id {get;set;} public int UserId {get;set;} public string DisplayName {get;set;}=""; public string Bio {get;set;}=""; public string AvatarUrl {get;set;}=""; public string Status {get;set;}="Online"; public DateTime UpdatedAt {get;set;}=DateTime.UtcNow; public string FriendRequests {get;set;}=""; /* v6.78: all (vazio) | mutual | none */
+ /* v7.04: itens — saldo de pérolas e o que está equipado em cada espaço (id do catálogo; vazio = nada) e a vitrine (até 3 ids) */
+ public int Pearls {get;set;} public string EquipFrame {get;set;}=""; public string EquipBanner {get;set;}=""; public string EquipName {get;set;}=""; public string EquipPet {get;set;}=""; public string EquipBadge {get;set;}=""; public string EquipEntry {get;set;}=""; public string EquipBubble {get;set;}=""; public string Showcase {get;set;}=""; }
+/// <summary>v7.04: item que a pessoa tem (um de cada; Serial > 0 = item único Nº serial).</summary>
+public class UserItem { public long Id {get;set;} public int UserId {get;set;} public string ItemId {get;set;}=""; public int Serial {get;set;} public string Source {get;set;}="loja"; public string Note {get;set;}=""; public DateTime AcquiredAt {get;set;}=DateTime.UtcNow; }
+/// <summary>v7.04: extrato de pérolas (toda entrada e saída, com o saldo depois).</summary>
+public class PearlEntry { public long Id {get;set;} public int UserId {get;set;} public int Delta {get;set;} public int Balance {get;set;} public string Reason {get;set;}=""; public string Ref {get;set;}=""; public DateTime At {get;set;}=DateTime.UtcNow; }
+/// <summary>v7.04: o que a pessoa já ganhou por atividade num dia (limites diários).</summary>
+public class PearlDay { public long Id {get;set;} public int UserId {get;set;} public string Day {get;set;}=""; public bool Login {get;set;} public int Voice {get;set;} public int Msgs {get;set;} }
+/// <summary>v7.04: história de um item único (forjado, entregue, presenteado).</summary>
+public class ItemEvent { public long Id {get;set;} public string ItemId {get;set;}=""; public int Serial {get;set;} public int UserId {get;set;} public int? FromUserId {get;set;} public string Kind {get;set;}=""; public string Note {get;set;}=""; public DateTime At {get;set;}=DateTime.UtcNow; }
 public class Friendship { public long Id {get;set;} public int RequesterUserId {get;set;} public int AddresseeUserId {get;set;} public string Status {get;set;}="Pending"; public DateTime CreatedAt {get;set;}=DateTime.UtcNow; public DateTime UpdatedAt {get;set;}=DateTime.UtcNow; }
 public class UserBlock { public long Id {get;set;} public int BlockerUserId {get;set;} public int BlockedUserId {get;set;} public DateTime CreatedAt {get;set;}=DateTime.UtcNow; }
 public class DirectConversation { public long Id {get;set;} public int User1Id {get;set;} public int User2Id {get;set;} public DateTime CreatedAt {get;set;}=DateTime.UtcNow; }

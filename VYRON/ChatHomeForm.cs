@@ -480,7 +480,7 @@ public sealed partial class ChatHomeForm : Form
 
     ViewMessage ToView(RichMessage m) =>
         ToView(new ChatMessage(m.Id, m.ChannelId, m.UserId, m.Type, m.Content, m.CreatedAt, m.Username, m.DisplayName, m.AvatarUrl, m.ReplyToId, m.Reply, m.EditedAt, m.Reactions, m.PinnedAt, m.ExpiresAt,
-            m.ThreadId, m.ThreadCount, m.ThreadLastAt, m.Bot), m.Attachment);
+            m.ThreadId, m.ThreadCount, m.ThreadLastAt, m.Bot, m.Deco), m.Attachment);   // v7.04: itens
 
     ViewMessage ToView(ChatMessage m, AttachmentItem? a)
     {
@@ -496,7 +496,7 @@ public sealed partial class ChatHomeForm : Form
         return new ViewMessage(m.Id, m.UserId, m.AuthorName, username, avatar, ColorTranslator.ToHtml(Color.FromArgb(color.R, color.G, color.B)), m.Type, m.Content, m.CreatedAt, a,
             m.Reply, m.EditedAt != null, m.Reactions, CanEdit: mine && !isFile && !system, CanDelete: CanDeleteChannelMessage(m.UserId), ReplyColor: reply.Item1, ReplyAvatar: reply.Item2,
             Pinned: m.PinnedAt != null, CanPin: canPin && m.ThreadId == null, ChannelId: m.ChannelId, ExpiresAt: m.ExpiresAt,
-            ThreadId: m.ThreadId, ThreadCount: m.ThreadCount, ThreadLastAt: m.ThreadLastAt, Bot: m.Bot);
+            ThreadId: m.ThreadId, ThreadCount: m.ThreadCount, ThreadLastAt: m.ThreadLastAt, Bot: m.Bot, Deco: m.Deco);   // v7.04
     }
 
     void AddMessage(ChatMessage m, AttachmentItem? a = null)
@@ -900,6 +900,12 @@ public sealed partial class ChatHomeForm : Form
         return m;
     }
 
+    /// <summary>v7.04: o Arsenal (loja de itens, inventário, certificado) fica na versão web, no navegador já logado ou não.</summary>
+    static void OpenArsenal()
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ServerConfig.Url.TrimEnd('/') + "/app/#/arsenal") { UseShellExecute = true }); } catch { }
+    }
+
     ContextMenuStrip StatusMenu()
     {
         var m = ModernTheme.Menu(); m.ShowImageMargin = true; m.MinimumSize = new Size(220, 0);
@@ -911,6 +917,7 @@ public sealed partial class ChatHomeForm : Form
         m.Items.Add(new ToolStripSeparator());
         ModernTheme.Item(m, "Editar perfil", async (_, __) => await OpenProfileSettings());
         ModernTheme.Item(m, "Configurações de usuário", (_, __) => OpenSettings());
+        ModernTheme.Item(m, "🔱 Arsenal Abissal (itens e pérolas)", (_, __) => OpenArsenal());   // v7.04: abre a loja/inventário na versão web
         ModernTheme.Item(m, "Estúdio (gravar tela e câmera)", (_, __) => OpenStudio());   // v6.26
         if (_voice is IPhoneCamTarget) ModernTheme.Item(m, "Usar o celular como câmera na chamada", (_, __) => OpenPhoneCam());   // v6.31
         if (_reliefLevel > 0 && _voice is IVoiceRelief rv) ModernTheme.Item(m, "Voltar à qualidade anterior da transmissão", (_, __) => rv.RestoreQuality());   // v6.39

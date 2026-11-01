@@ -81,9 +81,9 @@ namespace Vyron.Server.Controllers;
   var threads=await ThreadStats(rows.Where(m=>m.ThreadId==null).Select(m=>m.Id));   // v5.7
   return rows.Select(m=>{var a=AuthorOf(authors,m);atts.TryGetValue(m.Id,out var at);threads.TryGetValue(m.Id,out var th);return (object)new{m.Id,m.ChannelId,m.UserId,m.Type,m.Content,m.CreatedAt,a.Username,a.DisplayName,a.AvatarUrl,Attachment=at,
    m.ReplyToId,Reply=m.ReplyToId is long rid&&replies.TryGetValue(rid,out var rp)?rp:null,m.EditedAt,Reactions=reactions.TryGetValue(m.Id,out var rs)?rs:new List<ReactionDto>(),m.PinnedAt,m.ExpiresAt,
-   m.ThreadId,ThreadCount=th.Count,ThreadLastAt=th.Count>0?th.Last:(DateTime?)null,Bot=m.WebhookId!=null};}).ToList();
+   m.ThreadId,ThreadCount=th.Count,ThreadLastAt=th.Count>0?th.Last:(DateTime?)null,Bot=m.WebhookId!=null,a.Deco};}).ToList();
  }
- [HttpPost("channels/{channelId:int}/messages"),EnableRateLimiting("write")] public async Task<IActionResult> Send(int channelId,SendMessageRequest r){if(!await perms.CanAccessChannel(channelId,Uid))return Forbid();if(string.IsNullOrWhiteSpace(r.Content))return BadRequest("Mensagem vazia.");if(r.Content.Length>SecurityPolicy.MaxMessageLength)return BadRequest($"A mensagem pode ter no máximo {SecurityPolicy.MaxMessageLength} caracteres.");var sid0=await ServerOf(channelId);if(await Discipline.WriteBlock(db,Uid,sid0) is string wb)return StatusCode(403,wb);var fr=await this.Filter().Check(r.Content,sid0);await this.Disc().FromFilter(fr,Uid,sid0);if(fr.Blocked)return BadRequest(fr.BlockMessage);   /* v6.3: filtro de palavras (global + do servidor) */long? reply=r.ReplyToId is long rid&&await db.Messages.AnyAsync(x=>x.Id==rid&&x.ChannelId==channelId)?rid:null;var m=new Message{ChannelId=channelId,UserId=Uid,Type=MessageExtras.TextType(r.Type),Content=fr.Text,ReplyToId=reply,ExpiresAt=MessageExtras.ExpiryFrom(r.ExpiresInMinutes)};db.Messages.Add(m);await db.SaveChangesAsync();await this.Mod().AutoReport(fr,"message",m.Id,Uid);await this.Care().After(fr,"message",m.Id,Uid,sid0);var dto=await Dto(m);await hub.Clients.Group($"channel:{channelId}").SendAsync("MessageCreated",dto);await NotifyActivity(channelId,m);bots.MaybeDispatch(channelId,m.Id,Uid,m.Content);HttpContext.RequestServices.GetRequiredService<LinkPreviews>().Warm(m.Content);return Ok(dto);}   // v5.7: comandos para bots; v7.01: prévia dos links já fica pronta
+ [HttpPost("channels/{channelId:int}/messages"),EnableRateLimiting("write")] public async Task<IActionResult> Send(int channelId,SendMessageRequest r){if(!await perms.CanAccessChannel(channelId,Uid))return Forbid();if(string.IsNullOrWhiteSpace(r.Content))return BadRequest("Mensagem vazia.");if(r.Content.Length>SecurityPolicy.MaxMessageLength)return BadRequest($"A mensagem pode ter no máximo {SecurityPolicy.MaxMessageLength} caracteres.");var sid0=await ServerOf(channelId);if(await Discipline.WriteBlock(db,Uid,sid0) is string wb)return StatusCode(403,wb);var fr=await this.Filter().Check(r.Content,sid0);await this.Disc().FromFilter(fr,Uid,sid0);if(fr.Blocked)return BadRequest(fr.BlockMessage);   /* v6.3: filtro de palavras (global + do servidor) */long? reply=r.ReplyToId is long rid&&await db.Messages.AnyAsync(x=>x.Id==rid&&x.ChannelId==channelId)?rid:null;var m=new Message{ChannelId=channelId,UserId=Uid,Type=MessageExtras.TextType(r.Type),Content=fr.Text,ReplyToId=reply,ExpiresAt=MessageExtras.ExpiryFrom(r.ExpiresInMinutes)};db.Messages.Add(m);await db.SaveChangesAsync();await this.Mod().AutoReport(fr,"message",m.Id,Uid);await this.Care().After(fr,"message",m.Id,Uid,sid0);var dto=await Dto(m);await hub.Clients.Group($"channel:{channelId}").SendAsync("MessageCreated",dto);await NotifyActivity(channelId,m);bots.MaybeDispatch(channelId,m.Id,Uid,m.Content);HttpContext.RequestServices.GetRequiredService<LinkPreviews>().Warm(m.Content);ItemRewards.MessageSent(Uid);return Ok(dto);}   // v5.7: comandos para bots; v7.01: prévia dos links já fica pronta
  [HttpPost("channels/{channelId:int}/files"),EnableRateLimiting("upload")] [RequestSizeLimit(2100L*1024*1024)] [RequestFormLimits(MultipartBodyLengthLimit=2100L*1024*1024)] public async Task<IActionResult> Upload(int channelId,IFormFile? file,[FromForm] string? comment=null,[FromForm] int expiresInMinutes=0,[FromForm] string? staged=null,[FromForm] int voiceMs=0,[FromForm] string? waveform=null,[FromForm] bool once=false,[FromForm] string? deleteAfter=null)
  {
   if(!await perms.CanAccessChannel(channelId,Uid))return Forbid();
@@ -209,17 +209,17 @@ namespace Vyron.Server.Controllers;
  }
  async Task<bool> Member(int sid)=>await db.ServerMembers.AnyAsync(x=>x.ServerId==sid&&x.UserId==Uid); async Task<bool> ChannelMember(int cid)=>await perms.CanAccessChannel(cid,Uid);
  // v2.8: toda mensagem carrega o autor (username, nome de exibição e avatar) para o cliente não mostrar "Usuário 12".
- public sealed record AuthorInfo(string Username,string DisplayName,string AvatarUrl);
+ public sealed record AuthorInfo(string Username,string DisplayName,string AvatarUrl,ItemCatalog.Deco? Deco=null);   // v7.04: itens equipados
  public sealed record MessageDto(long Id,int ChannelId,int UserId,string Type,string Content,DateTime CreatedAt,string Username,string DisplayName,string AvatarUrl,
   long? ReplyToId=null,ReplyDto? Reply=null,DateTime? EditedAt=null,List<ReactionDto>? Reactions=null,DateTime? PinnedAt=null,DateTime? ExpiresAt=null,
-  long? ThreadId=null,int ThreadCount=0,DateTime? ThreadLastAt=null,bool Bot=false);   // v5.7: tópicos e bots
+  long? ThreadId=null,int ThreadCount=0,DateTime? ThreadLastAt=null,bool Bot=false,ItemCatalog.Deco? Deco=null);   // v5.7: tópicos e bots • v7.04: itens
  async Task<Dictionary<int,AuthorInfo>> Authors(IEnumerable<int> userIds)
  {
   var ids=userIds.Distinct().ToList();var map=new Dictionary<int,AuthorInfo>();if(ids.Count==0)return map;
   // v7.01: uma consulta só (usuário + perfil juntos) e sem rastrear as entidades
   var rows=await (from u in db.Users.AsNoTracking() where ids.Contains(u.Id) join p in db.UserProfiles.AsNoTracking() on u.Id equals p.UserId into pp from p in pp.DefaultIfEmpty()
-   select new{u.Id,u.Username,Display=p==null?null:p.DisplayName,Avatar=p==null?null:p.AvatarUrl}).ToListAsync();
-  foreach(var r in rows)map[r.Id]=new AuthorInfo(r.Username,string.IsNullOrWhiteSpace(r.Display)?r.Username:r.Display,r.Avatar??"");
+   select new{u.Id,u.Username,Display=p==null?null:p.DisplayName,Avatar=p==null?null:p.AvatarUrl,F=p==null?null:p.EquipFrame,N=p==null?null:p.EquipName,B=p==null?null:p.EquipBadge,Bu=p==null?null:p.EquipBubble}).ToListAsync();
+  foreach(var r in rows)map[r.Id]=new AuthorInfo(r.Username,string.IsNullOrWhiteSpace(r.Display)?r.Username:r.Display,r.Avatar??"",ItemCatalog.DecoOf(r.F,r.N,r.B,r.Bu,null,null));
   return map;
  }
  static AuthorInfo Author(Dictionary<int,AuthorInfo> map,int uid)=>map.TryGetValue(uid,out var a)?a:new AuthorInfo($"usuario{uid}",$"Usuário {uid}","");
@@ -238,7 +238,7 @@ namespace Vyron.Server.Controllers;
   ReplyDto? reply=m.ReplyToId is long rid&&(await extras.ChannelReplies([rid])).TryGetValue(rid,out var rp)?rp:null;
   var th=m.ThreadId==null&&m.Id>0&&m.Type!="Pin"?(await ThreadStats([m.Id])).GetValueOrDefault(m.Id):default;
   return new MessageDto(m.Id,m.ChannelId,m.UserId,m.Type,m.Content,m.CreatedAt,a.Username,a.DisplayName,a.AvatarUrl,m.ReplyToId,reply,m.EditedAt,await extras.ReactionsOf("c",m.Id),m.PinnedAt,m.ExpiresAt,
-   m.ThreadId,th.Count,th.Count>0?th.Last:null,m.WebhookId!=null);
+   m.ThreadId,th.Count,th.Count>0?th.Last:null,m.WebhookId!=null,a.Deco);
  }
 
  /// <summary>v7.01: lista vazia do mesmo tipo da consulta (sem ir ao banco).</summary>

@@ -61,6 +61,10 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);overflow:h
 .avatar{position:absolute;left:16px;top:4px;width:40px;height:40px;border-radius:50%;cursor:pointer;display:flex;align-items:center;
   justify-content:center;color:#fff;font-weight:600;font-size:15px;overflow:hidden;user-select:none}
 .avatar img{width:100%;height:100%;object-fit:cover}
+/* v7.04: moldura do Arsenal (items.js) */
+.msg>.vyf{position:absolute;left:16px;top:4px}
+.msg>.vyf>.avatar{position:static}
+.header .vyb{margin-left:6px}
 .avatar:active{transform:translateY(1px)}
 .header{display:flex;align-items:baseline;gap:8px;line-height:22px}
 .name{font-weight:500;color:var(--head);cursor:pointer;white-space:nowrap}
@@ -329,6 +333,7 @@ body.thread-open #jump{right:calc(min(420px,60%) + 32px)}
 <div id="lightbox"><img alt=""><a>Abrir original</a></div>
 <div id="picker"><div class="title">Reagir</div><div class="grid"></div></div>
 <div id="drop"><div class="box"><div class="inner"><div class="ico">&#xE898;</div><h3></h3><p>Você pode adicionar comentários antes de enviar. Segure Shift para enviar direto.</p></div></div></div>
+<script>/*VYITEMS*/</script>
 <script>/*VYVOICE*/</script>
 <script>
 // v5.6: erros desta página vão para os relatórios de erro do app (no máximo 20 por abertura)
@@ -486,8 +491,9 @@ function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.
 function avatarHtml(m) {
   if (m.bot) return '<div class="avatar bot" style="background:var(--accent)">' + I.bot + "</div>";   // v5.7: bot/webhook
   const src = proxied(m.avatarUrl);
-  return '<div class="avatar" data-act="user" style="background:' + avatarColor(m.userId) + '">' +
+  const html = '<div class="avatar" data-act="user" style="background:' + avatarColor(m.userId) + '">' +
     (src ? '<img src="' + esc(src) + '" alt="" onerror="this.remove()">' : "") + esc(initials(m.authorName)) + "</div>";
+  return m.deco && m.deco.frame && window.VyItems ? VyItems.wrap(html, m.deco.frame, 40) : html;   // v7.04
 }
 
 function attachmentHtml(m) {
@@ -668,12 +674,14 @@ function msgInner(m, head, inThread) {
   m._head = head;
   const name = m.bot
     ? '<span class="name bot" style="color:#f2f3f5">' + esc(m.authorName) + '</span><span class="bot-tag" title="Mensagem automática (webhook ou bot)">Bot</span>'
-    : '<span class="name" data-act="user" style="color:' + esc(m.color || "#f2f3f5") + '">' + esc(m.authorName) + "</span>";
+    : '<span class="name' + (m.deco && m.deco.name && window.VyItems ? " " + VyItems.nameClass(m.deco.name) : "") + '" data-act="user" style="color:' + esc(m.color || "#f2f3f5") + '">' + esc(m.authorName) + "</span>" +
+      (m.deco && m.deco.badge && window.VyItems ? " " + VyItems.badgeHtml(m.deco.badge) : "");   // v7.04
+  const bub = !m.bot && m.deco && m.deco.bubble && window.VyItems && !m.attachment && (m.type || "Text") === "Text" ? VyItems.bubbleClass(m.deco.bubble) : "";
   return replyHtml(m) + (head
       ? avatarHtml(m) + '<div class="header">' + name +
         '<span class="time" title="' + esc(m._date.toLocaleString("pt-BR")) + '">' + esc(fmtStamp(m._date)) + "</span>" + expiryHtml(m) + "</div>"
       : '<span class="gutter">' + hhmm(m._date) + "</span>") +
-    bodyHtml(m) + reactionsHtml(m) + (inThread ? "" : threadBarHtml(m)) + toolbarHtml(m, inThread);
+    (bub ? '<div class="' + bub + '">' + bodyHtml(m) + "</div>" : bodyHtml(m)) + reactionsHtml(m) + (inThread ? "" : threadBarHtml(m)) + toolbarHtml(m, inThread);
 }
 
 /* ── v5.7: tópicos ─────────────────────────────────────────────── */

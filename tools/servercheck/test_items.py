@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""v7.04 — Arsenal Abissal (pérolas e itens), testado no servidor de verdade (SQLite).
+Uso: python3 test_items.py http://127.0.0.1:5199   (roda depois do test_friends.py: a conta nº 1, "talice", é a administradora)
+Confere: pérolas do dia uma vez só, compra sem saldo / com saldo / repetida, item único e item de evento fora da loja,
+equipar só o que é seu e no espaço certo, a moldura/nome aparecendo nas mensagens, na lista de membros e no perfil,
+entrega pela equipe (número de série, sem segunda cópia do único), certificado, presente com espera de 7 dias,
+recompensa por mensagem com limite, vitrine, extrato, pacotes de pérolas desligados e a exportação dos dados."""
+import hashlib, json, sys, time, urllib.error, urllib.request
+
+BASE = sys.argv[1].rstrip("/")
+PW = "Senha-Forte-Teste-123!"
+fails = []
+
+def call(method, path, body=None, token=None):
+    if method != "GET": time.sleep(0.6)   # o limite de escrita é 20 a cada 10 s por pessoa
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(BASE + path, data=data, method=method)
+    req.add_header("Content-Type", "application/json"); req.add_header("X-Vyron-Version", "7.4.0")
+    if token: req.add_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r: code, txt = r.status, r.read().decode()
+    except urllib.error.HTTPError as e: code, txt = e.code, e.read().decode()
+    try: return code, (json.loads(txt) if txt else None)
+    except ValueError: return code, txt
+
+def must(method, path, body=None, token=None, expect=200):
+    code, r = call(method, path, body, token)
+    if code != expect: raise SystemExit(f"::error::{method} {path} → {code} (esperado {expect}): {str(r)[:300]}")
+    return r
+
+def check(cond, msg):
+    print(("ok   " if cond else "::error::FAIL ") + msg)
+    if not cond: fails.append(msg)
+
+def solve_pow():
+    c = must("GET", "/api/auth/challenge")
+    if not c.get("bits"): return None
+    ch, bits, n = c["challenge"], c["bits"], 0
+    while True:
+        h = hashlib.sha256((ch + ":" + str(n)).encode()).digest(); z = 0
+        for byte in h:
+            if byte == 0: z += 8; continue
+            z += 8 - byte.bit_length(); break
+        if z >= bits: return ch + ":" + str(n)
+        n += 1
+
+for _ in range(60):
+    try: urllib.request.urlopen(BASE + "/api/config", timeout=3); break
+    except urllib.error.HTTPError: break
+    except Exception: time.sleep(1)
+else: raise SystemExit("::error::o servidor não subiu")
+
+U = {}
+for n in ["itens1", "itens2"]:
+    r = must("POST", "/api/auth/register", {"username": "t" + n, "password": PW, "acceptTerms": True, "pow": solve_pow()})
+    U[n] = {"id": r["userId"], "t": r["token"]}
+A, B = U["itens1"]["t"], U["itens2"]["t"]
+adm = must("POST", "/api/auth/login", {"username": "talice", "password": PW})["token"]
+code, r = call("POST", "/api/admin/unlock", {"password": PW}, token=adm)
+check(code == 200, f"administradora desbloqueia o painel ({code} {str(r)[:120]})")
+
+# catálogo
+cat = must("GET", "/api/items/catalog", token=A)
+ids = {i["id"]: i for i in cat["items"]}
+check(len(cat["slots"]) == 7 and len(ids) >= 20, f"catálogo com 7 espaços e os itens ({len(cat['slots'])}, {len(ids)})")
+check(ids.get("frame.tritao", {}).get("unique") is True and ids["frame.tritao"]["shop"] is False, "Coroa de Tritão é única e não está à venda")
+
+me = must("GET", "/api/items/me", token=A)
+check(me["pearls"] == 0 and me["enabled"] is True and me["shop"] is None, f"começa com 0 pérolas, Arsenal ligado, sem pacotes à venda ({me['pearls']}, {me['shop']})")
+
+# pérolas do dia: uma vez só
+d1 = must("POST", "/api/items/daily", token=A)
+d2 = must("POST", "/api/items/daily", token=A)
+check(d1["got"] == 20 and d2["got"] == 0 and d2["pearls"] == 20, f"pérolas do dia: 20 e depois 0 ({d1}, {d2})")
+
+# compras recusadas
+code, r = call("POST", "/api/items/buy", {"itemId": "frame.saturno"}, token=A)
+check(code == 400 and "insuficientes" in str(r), f"sem saldo não compra ({code} {r})")
+code, r = call("POST", "/api/items/buy", {"itemId": "frame.tritao"}, token=A)
+check(code == 400 and "único" in str(r), f"item único não se compra ({code} {r})")
+code, r = call("POST", "/api/items/buy", {"itemId": "badge.fundador"}, token=A)
+check(code == 400, f"item de evento não se compra ({code})")
+code, r = call("POST", "/api/items/buy", {"itemId": "frame.nao-existe"}, token=A)
+check(code == 404, f"item inexistente ({code})")
+
+# só a equipe entrega
+code, _ = call("POST", "/api/admin/items/award", {"username": "titens1", "pearls": 5000}, token=B)
+check(code == 403, f"quem não é da equipe não entrega pérolas ({code})")
+r = must("POST", "/api/admin/items/award", {"username": "titens1", "pearls": 1000, "note": "teste"}, token=adm)
+check(r["pearls"] == 1020, f"equipe entrega 1000 pérolas ({r})")
+
+# compra
+r = must("POST", "/api/items/buy", {"itemId": "frame.saturno"}, token=A)
+check(r["pearls"] == 420, f"comprou o Anel de Saturno (600) → 420 ({r})")
+code, _ = call("POST", "/api/items/buy", {"itemId": "frame.saturno"}, token=A)
+check(code == 409, f"não compra o mesmo item duas vezes ({code})")
+must("POST", "/api/items/buy", {"itemId": "name.coral"}, token=A)
+check(must("GET", "/api/items/me", token=A)["pearls"] == 170, "comprou o Coral (250) → 170")
+
+# equipar
+code, _ = call("POST", "/api/items/equip", {"slot": "frame", "itemId": "frame.bolhas"}, token=A)
+check(code == 403, f"não equipa item que não é seu ({code})")
+code, _ = call("POST", "/api/items/equip", {"slot": "banner", "itemId": "frame.saturno"}, token=A)
+check(code == 400, f"não equipa no espaço errado ({code})")
+code, _ = call("POST", "/api/items/equip", {"slot": "cabeca", "itemId": ""}, token=A)
+check(code == 400, f"espaço inválido ({code})")
+r = must("POST", "/api/items/equip", {"slot": "frame", "itemId": "frame.saturno"}, token=A)
+must("POST", "/api/items/equip", {"slot": "name", "itemId": "name.coral"}, token=A)
+check(r["equipped"]["frame"] == "frame.saturno", f"equipou a moldura ({r['equipped']})")
+
+# aparece no chat, na lista de membros e no perfil
+srv = must("POST", "/api/servers", {"name": "Arsenal"}, token=A)
+sid = srv["id"]
+chans = must("GET", f"/api/servers/{sid}/channels", token=A)
+ch = [c for c in chans if c["type"] == "Text"][0]["id"]
+inv = must("POST", f"/api/servers/{sid}/invites", {"expiresInHours": 24, "maxUses": 0}, token=A)
+must("POST", "/api/invites/join", {"code": inv["code"]}, token=B)
+m = must("POST", f"/api/channels/{ch}/messages", {"content": "oi tripulação", "type": "Text"}, token=A)
+check((m.get("deco") or {}).get("frame") == "frame.saturno", f"mensagem enviada leva a moldura ({m.get('deco')})")
+hist = must("GET", f"/api/channels/{ch}/messages", token=B)
+mine = [x for x in hist if x["userId"] == U["itens1"]["id"]]
+check(mine and (mine[-1].get("deco") or {}).get("name") == "name.coral", f"histórico leva o efeito no nome ({mine[-1].get('deco') if mine else None})")
+mem = must("GET", f"/api/servers/{sid}/members", token=B)
+me1 = [x for x in mem if x["userId"] == U["itens1"]["id"]][0]
+check((me1.get("deco") or {}).get("frame") == "frame.saturno", f"lista de membros leva a moldura ({me1.get('deco')})")
+me2 = [x for x in mem if x["userId"] == U["itens2"]["id"]][0]
+check(me2.get("deco") is None, "quem não equipou nada vem sem deco")
+card = must("GET", f"/api/social/users/{U['itens1']['id']}/profile", token=B)
+check(((card.get("items") or {}).get("deco") or {}).get("frame") == "frame.saturno", f"perfil mostra a moldura ({card.get('items')})")
+
+# recompensa por mensagem: 1 por minuto (a segunda logo em seguida não conta)
+must("POST", f"/api/channels/{ch}/messages", {"content": "mais uma", "type": "Text"}, token=A)
+msgs = 0
+for _ in range(20):
+    msgs = must("GET", "/api/items/me", token=A)["today"]["msgs"]
+    if msgs: break
+    time.sleep(0.5)
+time.sleep(1.5)
+msgs = must("GET", "/api/items/me", token=A)["today"]["msgs"]
+check(msgs == 1, f"mensagens rendem no máximo 1 pérola por minuto ({msgs})")
+
+# vitrine: só itens seus, até 3
+r = must("POST", "/api/items/showcase", {"ids": ["frame.saturno", "frame.tritao", "nada.disso"]}, token=A)
+check(r["showcase"] == ["frame.saturno"], f"vitrine aceita só itens seus ({r})")
+
+# item único: entrega com número de série, sem segunda cópia
+r = must("POST", "/api/admin/items/award", {"username": "titens1", "itemId": "frame.tritao", "note": "campeã do evento"}, token=adm)
+check("001" in (r.get("item") or ""), f"Coroa de Tritão entregue com Nº 001 ({r})")
+code, r = call("POST", "/api/admin/items/award", {"username": "titens2", "itemId": "frame.tritao"}, token=adm)
+check(code == 409, f"o único não ganha segunda cópia ({code} {r})")
+must("POST", "/api/items/equip", {"slot": "frame", "itemId": "frame.tritao"}, token=A)
+cert = must("GET", "/api/items/unique/frame.tritao?serial=1", token=B)
+check(cert["owner"]["username"] == "titens1" and cert["mine"] is False and cert["copies"] == 1, f"certificado mostra a dona ({cert.get('owner')})")
+check(any(e["kind"] == "entregue" for e in cert["events"]) and any(e["kind"] == "forjado" for e in cert["events"]), f"história do item ({[e['kind'] for e in cert['events']]})")
+cat2 = must("GET", "/api/items/catalog", token=B)
+own = [i for i in cat2["items"] if i["id"] == "frame.tritao"][0]["owners"]
+check(len(own) == 1 and own[0]["username"] == "titens1", f"loja mostra quem tem o único ({own})")
+
+# presente (só o dono; depois espera 7 dias)
+code, _ = call("POST", "/api/items/gift", {"itemId": "frame.tritao", "toUsername": "titens1"}, token=B)
+check(code == 403, f"quem não tem não presenteia ({code})")
+code, _ = call("POST", "/api/items/gift", {"itemId": "frame.saturno", "toUsername": "titens2"}, token=A)
+check(code == 400, f"item comum não se presenteia ({code})")
+must("POST", "/api/items/gift", {"itemId": "frame.tritao", "toUsername": "@titens2", "note": "pra você"}, token=A)
+cert = must("GET", "/api/items/unique/frame.tritao?serial=1", token=B)
+check(cert["owner"]["username"] == "titens2" and cert["mine"] is True, f"presente passou o item ({cert.get('owner')})")
+check(must("GET", "/api/items/me", token=A)["equipped"]["frame"] == "", "quem deu o presente fica sem a moldura equipada")
+code, r = call("POST", "/api/items/gift", {"itemId": "frame.tritao", "toUsername": "titens1"}, token=B)
+check(code == 400 and "7 dias" in str(r), f"presente de novo antes de 7 dias é recusado ({code} {r})")
+
+# extrato, pacotes desligados, configuração e exportação
+led = must("GET", "/api/items/ledger", token=A)
+check(len(led) >= 4 and led[0]["balance"] == must("GET", "/api/items/me", token=A)["pearls"], f"extrato com o saldo ({len(led)})")
+code, r = call("POST", "/api/billing/pearls/p500", token=A)
+check(code == 400, f"pacotes de pérolas desligados por padrão ({code} {r})")
+cfg = must("GET", "/api/admin/pearls", token=adm)
+check(cfg["settings"]["dailyLogin"] == 20 and cfg["totalPearls"] >= 170, f"painel vê a configuração ({cfg['settings']['dailyLogin']}, {cfg['totalPearls']})")
+s = dict(cfg["settings"]); s["dailyLogin"] = 30
+r = must("PUT", "/api/admin/pearls", s, token=adm)
+check(r["dailyLogin"] == 30, f"painel muda as pérolas do dia ({r.get('dailyLogin')})")
+d = must("POST", "/api/items/daily", token=B)
+check(d["got"] == 30, f"vale na hora ({d})")
+code, _ = call("PUT", "/api/admin/pearls", s, token=A)
+check(code == 403, f"quem não é da equipe não muda a configuração ({code})")
+code, exp = call("GET", "/api/auth/my-data", token=A)
+if code == 200 and isinstance(exp, dict):
+    check("itens" in exp and "perolas" in exp, "exportação dos dados (LGPD) inclui itens e pérolas")
+
+print(f"\n{len(fails)} falha(s)")
+sys.exit(1 if fails else 0)

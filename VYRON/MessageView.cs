@@ -21,7 +21,9 @@ internal sealed record ViewMessage(long Id, int UserId, string AuthorName, strin
     // v5.5: mensagem temporária
     DateTime? ExpiresAt = null,
     // v5.7: tópicos (ThreadId = resposta dentro do tópico da mensagem informada) e mensagens de bots/webhooks
-    long? ThreadId = null, int ThreadCount = 0, DateTime? ThreadLastAt = null, bool Bot = false);
+    long? ThreadId = null, int ThreadCount = 0, DateTime? ThreadLastAt = null, bool Bot = false,
+    // v7.04: itens do Arsenal (moldura, efeito no nome, selo, bolha)
+    ItemDeco? Deco = null);
 
 /// <summary>Ajudantes de arquivos de código / tipos de mídia (compartilhados entre canal e DM).</summary>
 internal static class CodeFiles
@@ -165,11 +167,22 @@ internal sealed class MessageView : UserControl
         // v6.21: mensagem de áudio — o mesmo voicemsg.js da versão web, dentro da página (o CSP dela só aceita script embutido)
         using (var vs = Assembly.GetExecutingAssembly().GetManifestResourceStream("voicemsg.js"))
             if (vs != null) { using var vr = new StreamReader(vs, Encoding.UTF8); raw = raw.Replace("<script>/*VYVOICE*/</script>", "<script>\n" + vr.ReadToEnd().Replace("</script", "<\\/script") + "\n</script>"); }
-        var html = Themed(raw);
+        var html = Themed(WithItems(raw));
         var path = Path.Combine(dir, "chat.html");
         try { if (!File.Exists(path) || File.ReadAllText(path, Encoding.UTF8) != html) File.WriteAllText(path, html, Encoding.UTF8); }
         catch (IOException) { /* outra janela acabou de gravar o mesmo arquivo */ }
         return _webDir = dir;
+    }
+
+    /// <summary>v7.04: itens (molduras, efeitos no nome, selos, bolhas, entrada) — o mesmo items.js da versão web, embutido.</summary>
+    internal static string WithItems(string html)
+    {
+        const string slot = "<script>/*VYITEMS*/</script>";
+        if (!html.Contains(slot)) return html;
+        using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("items.js");
+        if (s == null) return html.Replace(slot, "");
+        using var r = new StreamReader(s, Encoding.UTF8);
+        return html.Replace(slot, "<script>\n" + r.ReadToEnd().Replace("</script", "<\\/script") + "\n</script>");
     }
 
     /// <summary>
@@ -645,7 +658,8 @@ internal sealed class MessageView : UserControl
             edited = m.Edited, canEdit = m.CanEdit, canDelete = m.CanDelete, reactions = ReactionsDto(m.Reactions),
             pinned = m.Pinned, canPin = m.CanPin, channelId = m.ChannelId,
             expiresAt = m.ExpiresAt is DateTime ex ? Utc(ex).ToString("o") : null,
-            threadId = m.ThreadId, threadCount = m.ThreadCount, threadLastAt = m.ThreadLastAt is DateTime tl ? Utc(tl).ToString("o") : null, bot = m.Bot };
+            threadId = m.ThreadId, threadCount = m.ThreadCount, threadLastAt = m.ThreadLastAt is DateTime tl ? Utc(tl).ToString("o") : null, bot = m.Bot,
+            deco = m.Deco is ItemDeco d ? new { frame = d.Frame, name = d.Name, badge = d.Badge, bubble = d.Bubble } : null };
     }
 
     static DateTime Utc(DateTime d) => d.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(d, DateTimeKind.Utc) : d.ToUniversalTime();

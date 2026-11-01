@@ -12,7 +12,7 @@
   const ROLE_LABEL = { owner: "Dono", mod: "Moderação de conteúdo", sales: "Planos e promoções", tech: "Suporte técnico" };
   const can = (...a) => roles.has("owner") || a.some(x => roles.has(x));
   const PAGES = [["overview", "📊 Visão geral", []], ["users", "👤 Usuários", []], ["servers", "🗂️ Servidores", []], ["moderation", "🛡️ Moderação", ["mod"]], ["feedback", "💬 Opiniões", []],
-    ["plans", "💎 Planos", ["sales"]], ["messages", "📣 Mensagens e avisos", ["sales", "tech"]], ["errors", "⚠️ Erros", ["tech"]], ["usage", "📈 Uso das VPS", ["tech"]],
+    ["plans", "💎 Planos", ["sales"]], ["pearls", "🔱 Pérolas e itens", ["sales"]], ["messages", "📣 Mensagens e avisos", ["sales", "tech"]], ["errors", "⚠️ Erros", ["tech"]], ["usage", "📈 Uso das VPS", ["tech"]],
     ["settings", "⚙️ Configurações", ["tech"]], ["sounds", "🔔 Sons", ["tech"]], ["maintenance", "🛠️ Manutenção", ["tech"]], ["security", "🔐 Segurança", []], ["audit", "📜 Registro", ["owner"]]];
   const st = { users: { q: "", filter: "", skip: 0 }, servers: { q: "", skip: 0 }, errors: { days: 7, source: "", q: "" } };
 
@@ -423,7 +423,7 @@
     $$("[data-page]").forEach(b => b.classList.toggle("active", b.dataset.page === p));
     clearTimeout(usageTimer);
     clearTimeout(fbTimer);
-    ({ overview, users, servers, errors, plans, usage, settings, moderation, security, audit, messages, maintenance, feedback, sounds })[p]();
+    ({ overview, users, servers, errors, plans, pearls, usage, settings, moderation, security, audit, messages, maintenance, feedback, sounds })[p]();
   }
 
   // ── v6.22: sons do VYRON (app e web) ─────────────────────
@@ -468,6 +468,51 @@
 
   // ── v6.0: planos ───────────────────────────────────────────
   const brl = v => (+v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+  // ── v7.04: pérolas (ganhos por atividade, pacotes à venda) e entrega de itens (inclusive os únicos) ──
+  async function pearls() {
+    const pg = $("#pg");
+    const head = "<h1>Pérolas e itens</h1><p class='lead'>Arsenal Abissal: as pessoas ganham pérolas usando o VYRON e trocam por molduras, banners, efeitos no nome, mascotes e mais. Itens únicos (1 de 1) só a equipe entrega — não se compram.</p>";
+    pg.innerHTML = head + "<p class='muted'>Carregando...</p>";
+    let d;
+    try { d = await Api.get("/api/admin/pearls"); } catch (e) { pg.innerHTML += '<p class="error-text">' + esc(e.message) + "</p>"; return; }
+    if (page !== "pearls") return;
+    const s = d.settings, cnt = new Map((d.owned || []).map(x => [x.itemId, x.n]));
+    const ck = (name, v, txt) => '<label class="check"><input type="checkbox" name="' + name + '"' + (v ? " checked" : "") + "> " + esc(txt) + "</label>";
+    const nf = (name, v, label, unit) => '<div class="field"><label>' + esc(label) + '</label><div class="unit"><input class="input" type="number" min="0" step="1" name="' + name + '" value="' + (+v || 0) + '">' + (unit ? "<span>" + esc(unit) + "</span>" : "") + "</div></div>";
+    const packs = (s.packs || []).map((p, i) => '<tr><td><input class="input" name="pk' + i + '.id" value="' + esc(p.id) + '" maxlength="20"></td><td><input class="input" type="number" min="1" name="pk' + i + '.pearls" value="' + p.pearls + '"></td><td><input class="input" type="number" min="0.5" step="0.01" name="pk' + i + '.price" value="' + p.price + '"></td></tr>').join("");
+    pg.innerHTML = head +
+      '<div class="cards"><div class="stat"><div class="k">Pérolas com as pessoas</div><div class="v">' + num(d.totalPearls) + '</div></div><div class="stat"><div class="k">Itens entregues/comprados</div><div class="v">' + num([...cnt.values()].reduce((a, b) => a + b, 0)) + "</div></div>" +
+      '<div class="stat ' + (d.mercadoPago ? "good" : "bad") + '"><div class="k">Mercado Pago</div><div class="v">' + (d.mercadoPago ? "Ligado" : "Falta") + "</div></div></div>" +
+      '<form id="pef"><div class="panel"><h2>Ganhar pérolas</h2>' + ck("enabled", s.enabled, "Pérolas e Arsenal ligados") +
+      '<div class="form-grid" style="margin-top:12px">' + nf("dailyLogin", s.dailyLogin, "Entrada do dia", "pérolas") + nf("voicePer10Min", s.voicePer10Min, "A cada 10 min em sala de voz (com 2+ pessoas, sem ensurdecer)", "pérolas") +
+      nf("voiceDailyCap", s.voiceDailyCap, "Limite por dia (voz)", "pérolas") + nf("messageReward", s.messageReward, "Por mensagem (no máximo 1 por minuto)", "pérolas") + nf("messageDailyCap", s.messageDailyCap, "Limite por dia (mensagens)", "pérolas") + "</div></div>" +
+      '<div class="panel"><h2>Vender pérolas (Mercado Pago)</h2>' + ck("shopEnabled", s.shopEnabled, "Pacotes de pérolas à venda") +
+      '<div class="form-grid" style="margin-top:12px">' + nf("buyMinAge", s.buyMinAge, "Idade mínima para comprar", "anos") + "</div>" +
+      '<table class="grid"><tr><th>Pacote</th><th>Pérolas</th><th>Preço (R$)</th></tr>' + packs + "</table>" +
+      '<p class="muted small">Sem caixas de prêmio pagas: quem compra sabe exatamente o que leva. A pessoa precisa ter a data de nascimento na conta e a idade mínima. Estorno no Mercado Pago tira as pérolas de volta.</p></div>' +
+      '<div class="error-text" id="peErr"></div><button class="btn primary" type="submit">Salvar</button></form>' +
+      '<div class="panel" style="margin-top:16px"><h2>Entregar item ou pérolas</h2><form id="paw"><div class="form-grid">' +
+      '<div class="field"><label>Usuário</label><input class="input" name="username" maxlength="40" placeholder="@usuario" required></div>' +
+      '<div class="field"><label>Item (opcional)</label><select class="input" name="itemId"><option value="">— nenhum —</option>' +
+      d.items.map(i => '<option value="' + esc(i.id) + '">' + esc(i.name) + " · " + esc(i.rarity) + (i.unique ? " · ÚNICO" : "") + (!i.shop ? " · só evento" : "") + " (" + (cnt.get(i.id) || 0) + ")</option>").join("") + "</select></div>" +
+      '<div class="field"><label>Pérolas (pode ser negativo)</label><input class="input" type="number" name="pearls" value="0" step="1"></div>' +
+      '<div class="field"><label>Motivo / recado</label><input class="input" name="note" maxlength="120" placeholder="Campeão do torneio de outubro"></div></div>' +
+      '<div class="error-text" id="pawErr"></div><button class="btn primary" type="submit">Entregar</button></form></div>';
+    $("#pef").onsubmit = async e => {
+      e.preventDefault(); const f = e.target, g = n => f.elements[n];
+      const body = { enabled: g("enabled").checked, shopEnabled: g("shopEnabled").checked };
+      for (const k of ["dailyLogin", "voicePer10Min", "voiceDailyCap", "messageReward", "messageDailyCap", "buyMinAge"]) body[k] = +g(k).value || 0;
+      body.packs = (s.packs || []).map((p, i) => ({ id: g("pk" + i + ".id").value.trim(), pearls: +g("pk" + i + ".pearls").value || 0, price: +g("pk" + i + ".price").value || 0 })).filter(p => p.id && p.pearls > 0 && p.price > 0);
+      try { await Api.put("/api/admin/pearls", body); toast("Pérolas salvas.", true); pearls(); } catch (ex) { $("#peErr").textContent = ex.message; }
+    };
+    $("#paw").onsubmit = async e => {
+      e.preventDefault(); const f = e.target;
+      const body = { username: f.elements.username.value.trim(), itemId: f.elements.itemId.value || null, pearls: +f.elements.pearls.value || 0, note: f.elements.note.value.trim() };
+      if (!body.itemId && !body.pearls) { $("#pawErr").textContent = "Escolha um item ou um número de pérolas."; return; }
+      try { const r = await Api.post("/api/admin/items/award", body); toast("Entregue para @" + r.user + (r.item ? ": " + r.item : "") + (r.pearls != null ? " · saldo " + num(r.pearls) : ""), true); pearls(); } catch (ex) { $("#pawErr").textContent = ex.message; }
+    };
+  }
   async function plans() {
     const pg = $("#pg");
     pg.innerHTML = "<h1>Planos</h1><p class='lead'>Grátis, Premium (Mercado Pago) e servidores com Tencent próprio. O que cada plano pode fazer vale no app, na web e no servidor.</p><p class='muted'>Carregando...</p>";

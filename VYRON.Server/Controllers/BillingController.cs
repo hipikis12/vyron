@@ -25,7 +25,7 @@ namespace Vyron.Server.Controllers;
 /// </summary>
 [ApiController]
 public sealed class BillingController(AppDbContext db, IConfiguration cfg, PlanConfig plans, Entitlements ents, IHttpClientFactory http,
-    IHubContext<ChatHub> hub, ILogger<BillingController> log) : ControllerBase
+    IHubContext<ChatHub> hub, ILogger<BillingController> log, PearlConfig pearlCfg, Pearls pearls) : ControllerBase
 {
     int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     string Token => (cfg["MercadoPago:AccessToken"] ?? "").Trim();
@@ -63,6 +63,23 @@ public sealed class BillingController(AppDbContext db, IConfiguration cfg, PlanC
     /// <summary>Data no formato que o Mercado Pago aceita: 2026-10-15T21:10:19.000-03:00.</summary>
     static string MpDate(DateTimeOffset t) => t.ToOffset(TimeSpan.FromHours(-3)).ToString("yyyy-MM-dd'T'HH:mm:ss.fff", CultureInfo.InvariantCulture) + "-03:00";
 
+    // ── v7.04: pacote de pérolas ───────────────────────────────
+    [Authorize, HttpPost("api/billing/pearls/{packId}"), EnableRateLimiting("upload")]
+    public async Task<IActionResult> PearlCheckout(string packId)
+    {
+        var c = pearlCfg.Current;
+        if (!c.Enabled || !c.ShopEnabled) return BadRequest("A venda de pérolas está desligada no momento.");
+        if (!Configured) return StatusCode(503, "Pagamentos ainda não configurados no servidor (falta o token do Mercado Pago).");
+        var pack = c.Packs!.FirstOrDefault(x => x.Id == packId);
+        if (pack == null) return BadRequest("Pacote indisponível.");
+        var user = await db.Users.FindAsync(Uid);
+        if (user == null) return Unauthorized();
+        // menor de idade não compra (pela data de nascimento da conta)
+        if (c.BuyMinAge > 0 && (user.BirthDate is not DateTime bd || bd.Date.AddYears(c.BuyMinAge) > DateTime.UtcNow.Date))
+            return StatusCode(403, user.BirthDate == null ? "Para comprar pérolas, informe a sua data de nascimento em Configurações › Minha conta." : $"Comprar pérolas é só para maiores de {c.BuyMinAge} anos. Você continua ganhando pérolas usando o VYRON.");
+        return await CreatePreference(user, "pearls-" + pack.Id, pack.Price, 0, $"VYRON — {pack.Pearls} pérolas", pack.Pearls);
+    }
+
     // ── comprar ────────────────────────────────────────────────
     [Authorize, HttpPost("api/billing/checkout"), EnableRateLimiting("upload")]
     public async Task<IActionResult> Checkout([FromBody] CheckoutRequest req)
@@ -73,27 +90,33 @@ public sealed class BillingController(AppDbContext db, IConfiguration cfg, PlanC
         if (Offer(p, req.Plan) is not { } o) return BadRequest("Plano indisponível.");
         var user = await db.Users.FindAsync(Uid);
         if (user == null) return Unauthorized();
+        return await CreatePreference(user, req.Plan, o.Price, o.Days, o.Title, 0);
+    }
+
+    async Task<IActionResult> CreatePreference(Vyron.Server.Models.User user, string plan, decimal price, int days, string title, int pearlCount)
+    {
         // no máximo 5 pagamentos abertos por pessoa (evita lixo)
         var open = await db.Payments.CountAsync(x => x.UserId == Uid && x.Status == "pending" && x.CreatedAt > DateTime.UtcNow.AddDays(-2));
         if (open >= 5) return BadRequest("Você já tem pagamentos em aberto. Termine um deles ou espere alguns minutos.");
 
-        var pay = new Payment { UserId = Uid, Plan = req.Plan, Amount = o.Price, Days = o.Days, ExternalRef = "vy-" + Guid.NewGuid().ToString("N") };
+        var pay = new Payment { UserId = Uid, Plan = plan, Amount = price, Days = days, Pearls = pearlCount, ExternalRef = "vy-" + Guid.NewGuid().ToString("N") };
         db.Payments.Add(pay);
         await db.SaveChangesAsync();
 
         var pref = new Dictionary<string, object?>
         {
-            ["items"] = new[] { new { id = "vyron-premium-" + req.Plan, title = o.Title, quantity = 1, unit_price = o.Price, currency_id = "BRL" } },
+            ["items"] = new[] { new { id = pearlCount > 0 ? "vyron-" + plan : "vyron-premium-" + plan, title, quantity = 1, unit_price = price, currency_id = "BRL" } },
             ["external_reference"] = pay.ExternalRef,
             ["notification_url"] = PublicUrl + "/api/billing/mercadopago/webhook?source_news=webhooks",
-            ["back_urls"] = new { success = PublicUrl + "/app/#premium-ok", pending = PublicUrl + "/app/#premium-pending", failure = PublicUrl + "/app/#premium-fail" },
+            ["back_urls"] = pearlCount > 0 ? new { success = PublicUrl + "/app/#arsenal-ok", pending = PublicUrl + "/app/#arsenal", failure = PublicUrl + "/app/#arsenal" }
+                                           : new { success = PublicUrl + "/app/#premium-ok", pending = PublicUrl + "/app/#premium-pending", failure = PublicUrl + "/app/#premium-fail" },
             ["auto_return"] = "approved",
             ["statement_descriptor"] = "VYRON",
             ["expires"] = true,
             // v6.7.1: o Mercado Pago recusava "+00:00" (error_parsing_date) — datas no horário de Brasília (-03:00), início e fim
             ["expiration_date_from"] = MpDate(DateTimeOffset.UtcNow.AddMinutes(-5)),
             ["expiration_date_to"] = MpDate(DateTimeOffset.UtcNow.AddDays(2)),
-            ["metadata"] = new { user_id = Uid, plan = req.Plan, payment_row = pay.Id },
+            ["metadata"] = new { user_id = Uid, plan, payment_row = pay.Id },
         };
         if (!string.IsNullOrWhiteSpace(user.Email)) pref["payer"] = new { email = user.Email };
         try
@@ -219,15 +242,31 @@ public sealed class BillingController(AppDbContext db, IConfiguration cfg, PlanC
                 ErrorSink.CaptureMessage("Pagamento", "billing:valor", $"Pagamento {refId} aprovado com valor diferente: {amount} {currency} (esperado {pay.Amount} BRL)");
                 return;
             }
+            pay.Status = "approved"; pay.ApprovedAt = DateTime.UtcNow; pay.ProviderPaymentId = mpId; pay.Method = method; pay.UpdatedAt = DateTime.UtcNow;
+            if (pay.Pearls > 0)   // v7.04: pacote de pérolas
+            {
+                await db.SaveChangesAsync();
+                if (!await db.PearlEntries.AnyAsync(x => x.Ref == "pay:" + pay.Id && x.Delta > 0)) await pearls.Add(user.Id, pay.Pearls, $"comprou {pay.Pearls} pérolas", "pay:" + pay.Id);
+                log.LogInformation("Pérolas: usuário {Uid} comprou {Pearls} ({Amount} BRL)", user.Id, pay.Pearls, pay.Amount);
+                try { await hub.Clients.User(user.Id.ToString()).SendAsync("PearlsChanged", await pearls.Balance(user.Id)); } catch { }
+                return;
+            }
             var start = Entitlements.IsPremium(user.PremiumUntil) ? user.PremiumUntil!.Value : DateTime.UtcNow;
             user.PremiumUntil = start.AddDays(pay.Days); user.PremiumPlan = pay.Plan;
-            pay.Status = "approved"; pay.ApprovedAt = DateTime.UtcNow; pay.ProviderPaymentId = mpId; pay.Method = method; pay.UpdatedAt = DateTime.UtcNow;
             await db.SaveChangesAsync();
             log.LogInformation("Premium: usuário {Uid} pagou {Plan} ({Amount} BRL) — vale até {Until}", user.Id, pay.Plan, pay.Amount, user.PremiumUntil);
             await Notify(user.Id);
         }
         else if (status is "refunded" or "charged_back" or "cancelled" && pay.Status == "approved")
         {
+            if (pay.Pearls > 0)   // v7.04: estorno de pérolas: tira as pérolas (o saldo pode ficar negativo até ganhar de novo)
+            {
+                pay.Status = status; pay.UpdatedAt = DateTime.UtcNow;
+                await db.SaveChangesAsync();
+                if (!await db.PearlEntries.AnyAsync(x => x.Ref == "pay:" + pay.Id && x.Delta < 0)) await pearls.Add(user.Id, -pay.Pearls, "estorno de compra de pérolas", "pay:" + pay.Id, allowNegative: true);
+                ErrorSink.CaptureMessage("Pagamento", "billing:estorno", $"Pagamento {refId} ({status}) — {pay.Pearls} pérolas retiradas do usuário {user.Id}");
+                return;
+            }
             // estorno de algo que já tinha dado dias: tira os dias
             user.PremiumUntil = (user.PremiumUntil ?? DateTime.UtcNow).AddDays(-pay.Days);
             if (user.PremiumUntil < DateTime.UtcNow) user.PremiumUntil = null;

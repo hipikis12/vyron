@@ -72,6 +72,9 @@ b.Services.AddSingleton<VoiceAlerts>();   // v6.22: aviso "alguém entrou numa s
 b.Services.AddSingleton<SoundLibrary>();  // v6.22: sons escolhidos no painel
 // v5.6: relatórios de erro (apps, páginas e o próprio servidor) gravados na tabela ErrorReports
 b.Services.AddScoped<WebhookPoster>();   // v5.7: avisos de outros sistemas e respostas de bots no canal
+b.Services.AddSingleton<PearlConfig>();   // v7.04: pérolas (Data/pearls.json)
+b.Services.AddScoped<Pearls>();
+b.Services.AddHostedService<ItemRewards>();   // v7.04: pérolas por tempo em voz e mensagens
 b.Services.AddSingleton<LinkPreviews>();   // v7.01: prévia de links nos canais e DMs (busca segura feita pelo servidor)
 b.Services.AddSingleton<OutgoingBots>();   // v5.7: comandos (!algo) enviados para bots externos
 b.Services.AddHostedService(sp => sp.GetRequiredService<OutgoingBots>());

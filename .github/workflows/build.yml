@@ -283,6 +283,7 @@ jobs:
           echo "scripts ok"
           # v6.21: o áudio do chat é o mesmo arquivo na web e no app para Windows
           cmp VYRON.Server/wwwroot/shared/voicemsg.js VYRON/Web/voicemsg.js || { echo "::error::VYRON/Web/voicemsg.js ficou diferente de VYRON.Server/wwwroot/shared/voicemsg.js (copie um sobre o outro)"; exit 1; }
+          cmp VYRON.Server/wwwroot/shared/items.js VYRON/Web/items.js || { echo "::error::VYRON/Web/items.js ficou diferente de VYRON.Server/wwwroot/shared/items.js (copie um sobre o outro)"; exit 1; }   # v7.04
       - name: Scripts de instalação (bash)
         shell: bash
         run: for f in $(git ls-files 'deploy/*.sh' 'VYRON.Server/deploy/*.sh' '*.sh'); do bash -n "$f"; done
@@ -345,7 +346,7 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "8.0.x"
-      - name: Busca de pessoas, sugestões, privacidade, aceite automático e prévia de links
+      - name: Busca de pessoas, sugestões, privacidade, aceite automático, prévia de links e Arsenal (itens)
         shell: bash
         run: |
           set -e
@@ -363,6 +364,8 @@ jobs:
           python3 "$GITHUB_WORKSPACE/tools/servercheck/test_friends.py" http://127.0.0.1:5199 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; kill -0 $PID 2>/dev/null || echo "::error::o processo do servidor terminou"; grep -vE "^\s*$|Database.Command|ALTER TABLE|CREATE |Failed executing|SQLite Error 1: 'duplicate" "$W/server.log" | grep -iE "exception|error|fail|unhandled|listening|now listening" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
           # v7.01: prévia de links (anti-SSRF, imagem regravada) e as consultas otimizadas (histórico, não lidas, servidores)
           python3 "$GITHUB_WORKSPACE/tools/servercheck/test_embeds.py" http://127.0.0.1:5199 5301 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; grep -iE "exception|unhandled" "$W/server.log" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
+          # v7.04: Arsenal Abissal — pérolas, loja, equipar, itens únicos (certificado e presente), moldura no chat/lista/perfil
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_items.py" http://127.0.0.1:5199 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; grep -iE "exception|unhandled" "$W/server.log" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
           kill $PID
           # v6.98: nenhuma rota nova SEM login sem estar na lista conferida (tools/security/anonymous-routes.txt)
           test -s "$W/Data/routes.txt" || { echo "::error::o servidor não gravou a lista de rotas"; exit 1; }

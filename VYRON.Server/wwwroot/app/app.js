@@ -62,6 +62,19 @@
     const inner = '<div class="av ' + (cls || "") + '" style="background:' + color(id) + '">' + (src ? '<img src="' + esc(src) + '" alt="">' : esc(initials(name))) + "</div>";
     return status ? '<div class="av-wrap">' + inner + '<i class="status-dot ' + esc(status) + '"></i></div>' : inner;
   }
+  // ── v7.04: itens equipados (moldura, efeito no nome, selo, bolha, mascote) ──
+  const decoLive = new Map();   // quem trocou de item depois que a página carregou (DecoChanged)
+  const decoOf = (uid, d) => decoLive.has(uid) ? decoLive.get(uid) : (d || null);
+  const IT = () => window.VyItems;
+  function decoAv(html, d, size) { return d && d.frame && IT() ? IT().wrap(html, d.frame, size) : html; }
+  function decoName(d) { return d && d.name && IT() ? " " + IT().nameClass(d.name) : ""; }
+  function decoBadge(d) { return d && d.badge && IT() ? " " + IT().badgeHtml(d.badge) : ""; }
+  function decoChanged(uid, d) {
+    decoLive.set(uid, d || null);
+    const m = S.members.find(x => x.userId === uid); if (m) { m.deco = d || null; renderMembers(); }
+    if (S.messages && S.messages.some(x => x.userId === uid)) renderMessages(true);
+    if (window.VyVoice && VyVoice.decoChanged) VyVoice.decoChanged(uid, d);
+  }
   const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
   const hhmm = d => pad(d.getHours()) + ":" + pad(d.getMinutes());
   function stamp(d) { const t = new Date(), y = new Date(); y.setDate(t.getDate() - 1); return sameDay(d, t) ? "Hoje às " + hhmm(d) : sameDay(d, y) ? "Ontem às " + hhmm(d) : fmtDate(d); }
@@ -237,6 +250,7 @@
     else if (h && h[4]) { const d = S.dms.find(x => x.id === +h[4]); if (d) await openDm(d); else openHome(); }
     else if (location.hash === "#/vyron") openInbox();   // v6.3
     else if (location.hash === "#/atividade") openActivity();   // v6.89
+    else if (/^#\/?arsenal/.test(location.hash)) openArsenal();   // v7.04 (também a volta do Mercado Pago: #arsenal-ok)
     else if (location.hash === "#/friends") openFriends();   // v6.97: Amigos tem endereço próprio; o resto abre o Início
     else openHome();
     if (window.VyVoice && window.VyVoice.offerResume) window.VyVoice.offerResume();   // v6.14: estava numa sala → oferece voltar
@@ -429,6 +443,9 @@
     on("PlansChanged", () => { loadBilling(); loadTheme(); if (window.VyVoice && window.VyVoice.planChanged) window.VyVoice.planChanged(); });   // v6.0 (v6.1: o visual depende do plano)
     on("ThemeChanged", () => { if (!themePreviewing) loadTheme(); });   // v6.1: trocou o visual no app ou em outra aba
     on("PremiumChanged", e => { loadBilling(); loadTheme(); if (window.VyVoice && window.VyVoice.planChanged) window.VyVoice.planChanged(); if (e && e.premium) toast("💎 Premium ativo" + (e.premiumUntil ? " até " + fmtDate(e.premiumUntil, false) : "") + ". Obrigado!", true); });
+    on("DecoChanged", (uid, d) => decoChanged(uid, d));   // v7.04: alguém trocou de moldura/nome/selo
+    on("PearlsChanged", n => { if (window.VyArsenal) VyArsenal.pearlsChanged(n); toast("🫧 Suas pérolas: " + (+n).toLocaleString("pt-BR"), true); });
+    on("ItemReceived", x => { if (window.VyArsenal) VyArsenal.itemReceived(x); });
     on("VoiceMediaDenied", (cid, why) => toast(why || "Câmera/tela não liberadas no seu plano."));
     // v6.3: moderação — nova denúncia na fila (para quem modera), resposta a quem denunciou e aviso da moderação
     on("ReportsChanged", e => { if (!e || e.ai) return;   /* v6.3 passo 5: só o parecer da IA chegou — sem aviso */ S.reportCounts = S.reportCounts || {}; S.reportCounts[e.serverId == null ? "site" : e.serverId] = e.open;
@@ -763,6 +780,7 @@
     h += '<div class="rail-slot"><button class="rail-item add" data-act="addServer" title="Criar ou entrar num servidor">+</button></div>';
     // v6.0: planos (Premium)
     if (S.billing && S.billing.plansOn) h += '<div class="rail-slot"><button class="rail-item premium' + (S.billing.me && S.billing.me.premium ? " on" : "") + '" data-act="premium" title="' + (S.billing.me && S.billing.me.premium ? "Seu Premium" : "Planos — Premium") + '">💎</button></div>';
+    h += '<div class="rail-slot' + (S.view === "arsenal" ? " active" : "") + '"><i class="rail-pill"></i><button class="rail-item arsenal' + (S.view === "arsenal" ? " active" : "") + '" data-act="arsenal" title="Arsenal Abissal — itens e pérolas">🔱</button></div>';   // v7.04
     // v6.3.1: novidades e promoções do VYRON no fim da barra
     h += '<div class="rail-slot rail-bottom' + (S.serverId === INBOX ? " active" : "") + (S.inbox.unread ? " unread" : "") + '"><i class="rail-pill"></i><button class="rail-item vyron' + (S.serverId === INBOX ? " active" : "") + '" data-act="inbox" title="VYRON — novidades e promoções">📣</button>' +
       (S.inbox.unread ? '<span class="rail-badge">' + Math.min(S.inbox.unread, 99) + "</span>" : "") + "</div>";
@@ -987,8 +1005,9 @@
   function renderMembers() {
     const el = $("#members"); if (!el) return;
     const on = S.members.filter(m => m.status && m.status !== "Offline"), off = S.members.filter(m => !m.status || m.status === "Offline");
-    const row = m => '<div class="member' + (m.status === "Offline" ? " off" : "") + '" data-act="user" data-uid="' + m.userId + '">' + avatar(m.userId, m.displayName, m.avatarUrl, "", m.status || "Offline") +
-      '<span class="nm">' + esc(m.displayName) + "</span></div>";
+    const row = m => { const d = decoOf(m.userId, m.deco);
+      return '<div class="member' + (m.status === "Offline" ? " off" : "") + '" data-act="user" data-uid="' + m.userId + '">' + decoAv(avatar(m.userId, m.displayName, m.avatarUrl, "", m.status || "Offline"), d, 32) +
+      '<span class="nm' + decoName(d) + '">' + esc(m.displayName) + "</span>" + (d && d.pet && IT() ? IT().petSvg(d.pet, 22) : "") + "</div>"; };   // v7.04
     el.innerHTML = (on.length ? "<h4>Online — " + on.length + "</h4>" + on.map(row).join("") : "") + (off.length ? "<h4>Offline — " + off.length + "</h4>" + off.map(row).join("") : "");
   }
 
@@ -1194,6 +1213,17 @@
     catch (e) { S.pendingList = S.pendingList || []; }
     renderTabbar();
   }
+  /** v7.04: Arsenal Abissal (loja de itens, inventário, extrato de pérolas) */
+  function openArsenal(tab) {
+    const back = /^#arsenal-ok/.test(location.hash);
+    leaveCurrent();
+    S.serverId = null; S.view = "arsenal"; S.dmId = null; S.dm = null; S.thread = null; S.members = []; S.emojis = new Map();
+    $("#sideHead").innerHTML = "<span>Mensagens diretas</span>";
+    renderRail(); renderDmList();
+    location.hash = "#/arsenal";
+    if (back) setTimeout(() => toast("Pagamento recebido! As pérolas entram assim que o Mercado Pago aprovar.", true), 800);
+    if (window.VyArsenal) VyArsenal.open($("#main"), tab); else $("#main").innerHTML = '<div class="empty">Carregando…</div>';
+  }
   function openActivity() {
     leaveCurrent();
     S.serverId = null; S.view = "activity"; S.dmId = null; S.dm = null; S.thread = null; S.members = []; S.emojis = new Map();
@@ -1366,7 +1396,7 @@
       authorName: m.displayName || m.username || ("Usuário " + m.userId), username: m.username || "", avatarUrl: m.avatarUrl || "",
       reply: m.reply || null, edited: !!m.editedAt, reactions: m.reactions || [], attachment: att || m.attachment || null,
       threadId: m.threadId || null, threadCount: m.threadCount || 0, threadLastAt: m.threadLastAt || null, bot: !!m.bot, dm: false, expiresAt: m.expiresAt || null,
-      pinned: !!m.pinnedAt
+      pinned: !!m.pinnedAt, deco: m.deco || null   // v7.04: itens (moldura, nome, selo, bolha)
     };
   }
   function normDm(m) {
@@ -1377,7 +1407,7 @@
       authorName: mine ? S.me.displayName : (peer.displayName || peer.username || "Usuário"), username: mine ? S.me.username : (peer.username || ""),
       avatarUrl: mine ? S.me.avatarUrl : (peer.avatarUrl || ""), reply: m.reply || null, edited: !!m.editedAt, reactions: m.reactions || [],
       attachment: m.attachment || null, threadId: null, threadCount: 0, bot: false, dm: true, expiresAt: m.expiresAt || null,
-      pinned: !!m.pinnedAt
+      pinned: !!m.pinnedAt, deco: m.deco || null   // v7.04: itens (moldura, nome, selo, bolha)
     };
   }
   const isPin = m => (m.type || "").toLowerCase() === "pin";
@@ -1510,17 +1540,19 @@
     const canEdit = mine && !m.attachment && (m.type || "Text") === "Text";
     const canDel = mine || (!m.dm && can(PERM.ManageMessages));
     const reply = m.reply ? '<div class="reply" data-act="jump" data-target="' + m.reply.id + '"><b>@' + esc(m.reply.authorName || "") + "</b><span>" + esc(m.reply.content || "Mensagem original excluída") + "</span></div>" : "";
-    const name = m.bot ? '<span class="name" style="cursor:default">' + esc(m.authorName) + '</span><span class="bot">Bot</span>' : '<span class="name" data-act="user" data-uid="' + m.userId + '">' + esc(m.authorName) + "</span>";
+    const deco = m.bot ? null : decoOf(m.userId, m.deco);   // v7.04
+    const name = m.bot ? '<span class="name" style="cursor:default">' + esc(m.authorName) + '</span><span class="bot">Bot</span>' : '<span class="name' + decoName(deco) + '" data-act="user" data-uid="' + m.userId + '">' + esc(m.authorName) + "</span>" + decoBadge(deco);
+    const bub = deco && deco.bubble && IT() && (m.type || "Text") === "Text" && !m.attachment ? IT().bubbleClass(deco.bubble) : "";
     const thread = !inThread && !m.dm && m.threadCount ? '<div class="threadbar" data-act="thread">💬 ' + m.threadCount + (m.threadCount === 1 ? " resposta" : " respostas") + (m.threadLastAt ? " <small>última " + esc(stamp(new Date(m.threadLastAt)).replace(/^Hoje/, "hoje").replace(/^Ontem/, "ontem")) + "</small>" : "") + "</div>" : "";
     const tools = '<div class="tools"><button data-act="pick" title="Reagir">😊</button><button data-act="reply" title="Responder">↩️</button>' +
       (!inThread && !m.dm && !m.threadId ? '<button data-act="thread" title="Abrir tópico">💬</button>' : "") +
       (canEdit ? '<button data-act="edit" title="Editar">✏️</button>' : "") + (canDel ? '<button data-act="delete" title="Excluir">🗑️</button>' : "") +
       '<button data-act="msgMenu" title="Mais">⋯</button></div>';
     return '<div class="msg' + (head ? " head" : "") + (mentionsMe(m) ? " mention" : "") + (m.pending ? " pending" : "") + '" data-id="' + m.id + '">' + reply +
-      (head ? (m.bot ? '<div class="av" style="background:var(--accent)">🤖</div>' : avatar(m.userId, m.authorName, m.avatarUrl).replace('class="av ', 'data-act="user" data-uid="' + m.userId + '" class="av ')) +
+      (head ? (m.bot ? '<div class="av" style="background:var(--accent)">🤖</div>' : decoAv(avatar(m.userId, m.authorName, m.avatarUrl).replace('class="av ', 'data-act="user" data-uid="' + m.userId + '" class="av '), deco, 40)) +
         '<div class="hdr">' + name + '<span class="time" title="' + esc(d.toLocaleString("pt-BR")) + '">' + esc(stamp(d)) + "</span>" + (m.expiresAt ? '<span class="time" title="Mensagem temporária">⌛</span>' : "") + "</div>"
         : '<span class="gut">' + hhmm(d) + "</span>") +
-      bodyHtml(m) + reactionsHtml(m) + thread + tools + "</div>";
+      (bub ? '<div class="' + bub + '">' + bodyHtml(m) + "</div>" : bodyHtml(m)) + reactionsHtml(m) + thread + tools + "</div>";
   }
 
   function renderMessages(keep) {
@@ -1886,10 +1918,16 @@
     try {
       const p = await Api.get("/api/social/users/" + uid + "/profile");
       const name = p.displayName || p.username;
-      const back = modal(name, '<div style="display:flex;gap:16px;align-items:center;margin-bottom:12px">' + avatar(uid, name, p.avatarUrl).replace('class="av ', 'style="width:72px;height:72px;font-size:26px;background:' + color(uid) + '" class="av ') +
-        '<div><div style="font-size:18px;color:var(--text);font-weight:700">' + esc(name) + '</div><div class="muted">@' + esc(p.username) + "</div></div></div>" +
+      // v7.04: itens — banner no topo, moldura, efeito no nome, selo, mascote, vitrine e os itens únicos (com certificado)
+      const it = p.items || {}, d = decoOf(uid, it.deco), I = IT();
+      const ban = I && it.banner ? '<div class="pf-banner">' + I.bannerSvg(it.banner) + "</div>" : "";
+      const show = I && (it.showcase || []).length ? '<div class="pf-show"><h4>Vitrine</h4><div>' + it.showcase.map(x => '<span class="pf-item" title="' + esc(x) + '">' + I.art(x, 44) + "</span>").join("") + "</div></div>" : "";
+      const uniq = I && (it.uniques || []).length ? '<div class="pf-uniq">' + it.uniques.map(u => '<button class="btn small" data-cert="' + esc(u.itemId) + '" data-serial="' + u.serial + '">📜 ' + esc(u.itemId.replace(/^\w+\./, "")) + " Nº " + String(u.serial).padStart(3, "0") + "</button>").join("") + "</div>" : "";
+      const badges = I && (it.badges || []).length ? '<div class="pf-badges">' + it.badges.map(x => I.badgeHtml(x)).join(" ") + "</div>" : "";
+      const back = modal(name, ban + '<div class="pf-head" style="display:flex;gap:16px;align-items:center;margin-bottom:12px">' + decoAv(avatar(uid, name, p.avatarUrl).replace('class="av ', 'style="width:72px;height:72px;font-size:26px;background:' + color(uid) + '" class="av '), d, 72) +
+        '<div style="flex:1;min-width:0"><div class="' + decoName(d).trim() + '" style="font-size:18px;color:var(--text);font-weight:700">' + esc(name) + '</div><div class="muted">@' + esc(p.username) + "</div>" + badges + "</div>" + (d && d.pet && I ? I.petSvg(d.pet, 56) : "") + "</div>" + show + uniq +
         (p.bio ? '<div class="card" style="white-space:pre-wrap">' + esc(p.bio) + "</div>" : "") + (p.memberSince || p.createdAt ? '<p class="muted small">Membro desde ' + esc(fmtDate(p.memberSince || p.createdAt, false)) + "</p>" : ""),
-        uid === S.me.id ? [{ text: "Editar perfil", cls: "primary", onClick: () => { openSettings("profile"); } }]
+        uid === S.me.id ? [{ text: "🔱 Meus itens", onClick: () => { openArsenal("inventario"); } }, { text: "Editar perfil", cls: "primary", onClick: () => { openSettings("profile"); } }]
           : (p.relationship === "Blocked"
               ? [{ text: "Desbloquear", onClick: async () => { await Api.del("/api/social/blocks/" + uid); toast("Desbloqueado.", true); } }]
               : [{ text: "Bloquear", cls: "danger", onClick: async () => { if (!await confirmBox("Bloquear " + name, "Essa pessoa não vai mais conseguir te mandar mensagens diretas nem pedidos de amizade.", "Bloquear", true)) return false; await Api.post("/api/social/blocks", { userId: uid }); toast("Bloqueado.", true); } }]
@@ -1897,7 +1935,8 @@
                   : p.relationship === "None" ? [{ text: "Adicionar amigo", onClick: async () => { await Api.post("/api/social/friends/request", { userId: uid }); toast("Pedido de amizade enviado.", true); } }] : [])
                 .concat([{ text: "💛 Estou preocupado", cls: "link", onClick: () => { concern(uid, name); } }])   // v6.3 passo 4
                 .concat([{ text: "⚑ Denunciar", cls: "link", onClick: () => { openReport({ scope: "profile", userId: uid, who: name }); } }])   // v6.3
-                .concat([{ text: "Enviar mensagem", cls: "primary", onClick: async () => { await dmWith(uid); } }])));
+                .concat([{ text: "Enviar mensagem", cls: "primary", onClick: async () => { await dmWith(uid); } }])), { cls: ban ? "has-banner" : "" });
+      $$("[data-cert]", back).forEach(btn => btn.onclick = () => { if (window.VyArsenal) VyArsenal.certificate(btn.dataset.cert, +btn.dataset.serial); });
       return back;
     } catch (e) { toast(e.message); }
   }
@@ -2381,6 +2420,7 @@
       }
       case "addServer": addServer(); break;
       case "premium": openPremium(); break;   // v6.0
+      case "arsenal": openArsenal(); break;   // v7.04
       case "serverMenu": serverMenu(a); break;
       case "channel": openChannel(+a.dataset.id); break;
       case "feedback": openFeedback(); break;   // v6.18
@@ -2567,6 +2607,7 @@
   window.VyApp = {
     S, openPremium, loadBilling, PERM, can, toast, modal, confirmBox, avatar, color, openCtx, closeCtx, initials, skel, skelBlock, sectionNav,
     get rt() { return rt; },
+    decoChanged, decoOf, openArsenal,
     loadChannels, loadMembers, loadServers, loadEmojis, loadVoice, openServer, openChannel, openHome, showProfile, dmWith, renderSidebar, renderMembers
   };
   boot();

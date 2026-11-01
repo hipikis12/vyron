@@ -1144,6 +1144,16 @@
     render();
   }
   function status(t) { const el = $("#vStatus"); if (el) el.textContent = t || ""; }
+  // v7.04: itens de cada pessoa na sala (moldura no bloco e efeito de entrada). Guarda o último visto: a lista de membros
+  // some quando você sai do servidor, mas a sala continua.
+  const decoCache = new Map();
+  function decoFor(uid) {
+    const a = A(); if (!uid || !a || !a.decoOf) return null;
+    const mem = a.S.members.find(x => x.userId === uid);
+    if (mem) decoCache.set(uid, mem.deco || null);
+    return a.decoOf(uid, decoCache.get(uid));
+  }
+  const seen = { room: null, ids: new Set() };
   function people() {
     const list = [];
     const me = A().S.me;
@@ -1169,6 +1179,7 @@
     }
     return list;
   }
+  function decoAv(html, d) { return d && d.frame && window.VyItems ? '<span class="vdeco">' + VyItems.wrap(html, d.frame, 72) + "</span>" : html; }   // v7.04
   function render() {
     const grid = $("#vGrid");
     const mic = $("#vMic"), deaf = $("#vDeaf");
@@ -1209,7 +1220,7 @@
     for (const p of list) {
       if ((p.local ? !!V.screenPub : V.screens.has(p.id)) && V.focus !== "p:" + p.id) continue;
       const hasVid = p.local ? !!(V.camPub && V.camPub.track) || !!(V.nv && V.cams.get(p.id)) : !!V.cams.get(p.id);   // v6.96
-      tiles.push({ key: "p:" + p.id, video: hasVid, remote: !p.local, html: '<div class="vtile' + (V.speaking.has(p.id) ? " speaking" : "") + '" data-id="' + esc(p.id) + '">' + A().avatar(p.uid, p.name, p.avatar) +
+      tiles.push({ key: "p:" + p.id, video: hasVid, remote: !p.local, html: '<div class="vtile' + (V.speaking.has(p.id) ? " speaking" : "") + '" data-id="' + esc(p.id) + '">' + decoAv(A().avatar(p.uid, p.name, p.avatar), decoFor(p.uid)) +
         '<span class="vn">' + esc(p.name) + '</span>' + (p.muted ? '<span class="vm" title="Microfone desligado">🔇</span>' : "") +
         (p.local ? "" : '<input type="range" min="0" max="100" value="' + (V.volumes.get(p.id) ?? 100) + '" title="Volume de ' + esc(p.name) + '">') + "</div>" });
     }
@@ -1233,6 +1244,14 @@
       vv.classList.toggle("solo", V.solo && !!fk);   // v7.03
     }
     syncVideoQuality(fk);   // v6.9
+    // v7.04: quem acabou de entrar na sala ganha o efeito de entrada (se tiver um equipado); na primeira vez, ninguém
+    const roomKey = V.channel ? V.channel.id : null;
+    if (seen.room !== roomKey) { seen.room = roomKey; seen.ids = new Set(list.map(p => p.id)); }
+    else for (const p of list) if (!seen.ids.has(p.id)) {
+      seen.ids.add(p.id);
+      const d = decoFor(p.uid), t = grid.querySelector('.vtile[data-id="' + CSS.escape(p.id) + '"]');
+      if (d && d.entry && t && window.VyItems) VyItems.entry(t, d.entry);
+    }
     const flip = $("#vFlip"); if (flip) flip.hidden = !(V.camPub && (V.camCount > 1 || VyMedia.touch()));
     const gb = $("#vGridBtn"); if (gb) gb.hidden = !fk;
     const putVideo = (tile, track, mirror) => { if (!tile || !track) return; const el = track.attach(); el.muted = true; el.playsInline = true; el.autoplay = true; if (mirror) el.style.transform = "scaleX(-1)"; tile.insertBefore(el, tile.firstChild); tile.classList.add("has-video"); };
@@ -1562,5 +1581,5 @@
 
   // v6.79: o que sai e o que chega não aparece mais na web; para o suporte: VyVoice.diag() no console (F12)
   const diag = () => ({ saindo: V.outDiag || "", agora: V.liveQ || "", teto: V.screenPub ? V.quality : "", chegando: Object.fromEntries([...V.inq].map(([k, v]) => [k, v.text + (v.tip ? " | " + v.tip.replace(/\n/g, " | ") : "")])) });
-  window.VyVoice = { diag, open, leave, offerResume, hubEvent, onReconnected, planChanged, show: () => { if (V.channel) show(); }, get channelId() { return V.channel ? V.channel.id : 0; }, get serverId() { return V.channel ? V.serverId : 0; } };
+  window.VyVoice = { diag, open, leave, offerResume, hubEvent, onReconnected, planChanged, decoChanged: (uid, d) => { decoCache.set(uid, d || null); if (V.channel && $("#vGrid")) render(); }, show: () => { if (V.channel) show(); }, get channelId() { return V.channel ? V.channel.id : 0; }, get serverId() { return V.channel ? V.serverId : 0; } };
 })();
