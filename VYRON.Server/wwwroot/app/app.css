@@ -840,3 +840,7 @@ table.pays{width:100%;border-collapse:collapse;font-size:13px}table.pays td{padd
 .vdeco{display:inline-flex;line-height:0}
 .vtile.has-video .vdeco{visibility:hidden}
 .voice-view.focus .vstrip .vtile .vyf{--vyf:36px!important}
+
+/* v7.06: Arsenal dentro do app para Windows (?embed=arsenal) — só a loja, sem a barra de servidores */
+.embed-arsenal{position:fixed;inset:0;display:flex}
+.embed-arsenal .menu-toggle{display:none!important}

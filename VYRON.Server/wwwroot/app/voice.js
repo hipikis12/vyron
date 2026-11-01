@@ -1296,11 +1296,11 @@
     try { if (el.requestVideoFrameCallback) { el.requestVideoFrameCallback(go); return; } } catch (e) {}
     el.addEventListener("loadeddata", go, { once: true }); el.addEventListener("playing", go, { once: true });
   }
-  /** A tela assistida sozinha, por cima de tudo na página (v7.05: não toma o monitor), com "Voltar" à vista. */
+  /** A tela assistida sozinha, em tela cheia (o monitor todo; sem permissão do navegador, cobre a página), com "Voltar" à vista. */
   async function setSolo(id, quiet) {
     if (id) {
       V.focus = "s:" + id; V.solo = true; render();
-      // v7.05: fica DENTRO da janela (por cima das outras telas e da lista), sem tomar o monitor inteiro
+      if (VyMedia.canFullscreen() && !VyMedia.isFullscreen() && $("#vView")) await VyMedia.toggleFullscreen($("#vView"));   // v7.06: tela cheia de verdade (o monitor todo)
     } else {
       V.solo = false;
       if (VyMedia.isFullscreen()) { try { await (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} }

@@ -82,6 +82,7 @@ public sealed partial class ChatHomeForm : Form
         _rail.ServerContextRequested += (s, p) => ServerMenu(s).Show(p);
         _rail.AddClicked += async () => await CreateServer();
         // v6.0: planos (💎 na barra de servidores)
+        _rail.ArsenalClicked += () => OpenArsenal();   // v7.06: Arsenal Abissal dentro do app
         _rail.PremiumClicked += () => { using var d = new PremiumDialog(_api); d.ShowModal(this); _ = PlanState.RefreshAsync(_api); };
         PlanState.Changed += () => { try { BeginInvoke(() => _rail.SetPremium(PlanState.PlansOn, PlanState.PlansOn && PlanState.Current.Premium)); } catch { } };
         _rail.JoinClicked += async () => await JoinInvite();
@@ -900,11 +901,8 @@ public sealed partial class ChatHomeForm : Form
         return m;
     }
 
-    /// <summary>v7.04: o Arsenal (loja de itens, inventário, certificado) fica na versão web, no navegador já logado ou não.</summary>
-    static void OpenArsenal()
-    {
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ServerConfig.Url.TrimEnd('/') + "/app/#/arsenal") { UseShellExecute = true }); } catch { }
-    }
+    /// <summary>v7.06: o Arsenal (loja de itens, inventário, certificado) abre numa janela do próprio app.</summary>
+    void OpenArsenal(string tab = "loja") => ArsenalForm.Open(this, tab);
 
     ContextMenuStrip StatusMenu()
     {
@@ -917,7 +915,8 @@ public sealed partial class ChatHomeForm : Form
         m.Items.Add(new ToolStripSeparator());
         ModernTheme.Item(m, "Editar perfil", async (_, __) => await OpenProfileSettings());
         ModernTheme.Item(m, "Configurações de usuário", (_, __) => OpenSettings());
-        ModernTheme.Item(m, "🔱 Arsenal Abissal (itens e pérolas)", (_, __) => OpenArsenal());   // v7.04: abre a loja/inventário na versão web
+        ModernTheme.Item(m, "🔱 Arsenal Abissal (loja de itens e pérolas)", (_, __) => OpenArsenal());   // v7.06: dentro do app
+        ModernTheme.Item(m, "🎒 Meus itens (equipar)", (_, __) => OpenArsenal("inventario"));
         ModernTheme.Item(m, "Estúdio (gravar tela e câmera)", (_, __) => OpenStudio());   // v6.26
         if (_voice is IPhoneCamTarget) ModernTheme.Item(m, "Usar o celular como câmera na chamada", (_, __) => OpenPhoneCam());   // v6.31
         if (_reliefLevel > 0 && _voice is IVoiceRelief rv) ModernTheme.Item(m, "Voltar à qualidade anterior da transmissão", (_, __) => rv.RestoreQuality());   // v6.39

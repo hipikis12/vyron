@@ -238,6 +238,13 @@
       $("#retry").onclick = boot; return;
     }
     secure(false, "auth");   // v6.90: entrou — telas de login fora
+    if (/[?&]embed=arsenal\b/.test(location.search)) {   // v7.06: janela do Arsenal dentro do app para Windows (só o Arsenal)
+      document.body.classList.add("embed");
+      root.innerHTML = '<div id="app" class="embed-arsenal"><main class="main" id="main"></main></div>';
+      const tab = (location.hash.match(/arsenal\/(loja|inventario|extrato)/) || [])[1];
+      if (window.VyArsenal) VyArsenal.open($("#main"), tab); else $("#main").innerHTML = '<div class="empty">Não carregou. Feche e abra de novo.</div>';
+      return;
+    }
     renderShell();
     connectRealtime();
     loadSiteStatus();   // v6.3: avisos gerais (faixa no topo)

@@ -628,12 +628,17 @@ function ensureScreenTile(identity, name, mine) {
   if (!t) {
     t = document.createElement("div");
     t.className = "tile screen" + (mine ? " mine" : ""); t.dataset.sid = identity;
-    t.innerHTML = '<span class="live">AO VIVO</span>' + (mine ? '<span class="outq"></span>' : '<span class="inq"></span>') + '<div class="paused"><b>⏸ Tela pausada</b><small></small></div><div class="loadingx"><span class="spin"></span><span class="lt"></span></div><button class="stopx"></button><div class="name"><span class="nm"></span></div><span class="hint">2 cliques: tela grande</span>' +
+    t.innerHTML = '<span class="live">AO VIVO</span>' + (mine ? '<span class="outq"></span>' : '<span class="inq"></span>') + '<div class="paused"><b>⏸ Tela pausada</b><small></small></div><div class="loadingx"><span class="spin"></span><span class="lt"></span></div><button class="stopx"></button><div class="name"><span class="nm"></span></div><span class="hint">' + (mine ? "2 cliques: tela grande" : "2 cliques: tela cheia") + '</span>' +
       (mine ? "" : '<div class="watch"><span class="wt"></span><button>Assistir</button></div>');
     t.querySelector(".stopx").textContent = mine ? "Parar transmissão" : "Parar de assistir";
     t.querySelector(".stopx").onclick = ev => { ev.stopPropagation(); if (mine) { if (nativeOn && !screenPub) post({ type: "stopNative" }); else stopScreen(); } else setWatching(identity, false); };
     if (!mine) t.querySelector(".watch button").onclick = ev => { ev.stopPropagation(); setWatching(identity, true); };
-    t.addEventListener("dblclick", ev => { if (pipOn) { post({ type: "pipReturn" }); return; } if (!ev.target.closest(".ctl")) toggleFocus(t); });
+    t.addEventListener("dblclick", ev => {
+      if (pipOn) { post({ type: "pipReturn" }); return; }
+      if (ev.target.closest(".ctl")) return;
+      if (!mine && t.classList.contains("has-video")) { setFull(t, !fullTile); return; }   // v7.06: 2 cliques na tela assistida = tela cheia (o monitor todo)
+      toggleFocus(t);
+    });
     // v5.11: controles do som e da qualidade sobre a tela
     const ctl = document.createElement("div"); ctl.className = "ctl";
     if (mine) ctl.innerHTML = '<button data-a="aud"></button><span style="position:relative"><button data-a="q">Qualidade</button><div class="qmenu"></div></span>';

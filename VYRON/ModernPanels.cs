@@ -8,7 +8,7 @@ namespace Vyron;
 // ════════════════════════════════════════════════════════════════════
 internal sealed class ServerRail : ScrollCanvas, ITooltipText
 {
-    enum Kind { Home, Inbox, Server, Add, Join, Premium }   // v6.3: Inbox = mensagens do VYRON
+    enum Kind { Home, Inbox, Server, Add, Join, Premium, Arsenal }   // v7.06: Arsenal Abissal (loja de itens)   // v6.3: Inbox = mensagens do VYRON
     sealed record Slot(Kind Kind, ServerItem? Server, Rectangle Rect, string Key, string Tooltip);
 
     readonly List<Slot> _slots = new();
@@ -22,7 +22,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
 
     public event Action<ServerItem>? ServerSelected;
     public event Action<ServerItem, Point>? ServerContextRequested;
-    public event Action? HomeClicked, AddClicked, JoinClicked, PremiumClicked, InboxClicked;
+    public event Action? HomeClicked, AddClicked, JoinClicked, PremiumClicked, InboxClicked, ArsenalClicked;
     int _inboxBadge; bool _inboxSelected;
     /// <summary>v6.3: mensagens do VYRON não lidas (contador vermelho no item 📣).</summary>
     public int InboxBadge { get => _inboxBadge; set { if (_inboxBadge == value) return; _inboxBadge = value; Invalidate(); } }
@@ -81,6 +81,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
         }
         _slots.Add(new Slot(Kind.Add, null, new Rectangle(x, y, S, S), "add", "Adicionar um servidor")); y += step;
         _slots.Add(new Slot(Kind.Join, null, new Rectangle(x, y, S, S), "join", "Entrar com convite")); y += step;
+        _slots.Add(new Slot(Kind.Arsenal, null, new Rectangle(x, y, S, S), "arsenal", "Arsenal Abissal — itens e pérolas")); y += step;   // v7.06
         if (_showPremium) { _slots.Add(new Slot(Kind.Premium, null, new Rectangle(x, y, S, S), "premium", _premiumActive ? "Seu Premium" : "Planos — Premium")); y += step; }   // v6.0
         // v6.3.1: novidades e promoções do VYRON no fim da barra (encostado embaixo quando sobra espaço)
         y = Math.Max(y + 4, Height - 12 - S);
@@ -99,7 +100,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
         if (ModernTheme.Cosmic)   // v7.05: sempre redondo (o Início é um quadrado arredondado); o aberto ganha um anel em vez da pílula
             return (s.Kind == Kind.Home ? 16f : Sz / 2f, sel ? 0f : unread ? 8f : 0f);
         float radius = sel || hov ? 16f : 24f;
-        float pill = s.Kind is Kind.Add or Kind.Join or Kind.Premium ? 0 : sel ? 40f : hov ? 20f : unread ? 8f : 0f;
+        float pill = s.Kind is Kind.Add or Kind.Join or Kind.Premium or Kind.Arsenal ? 0 : sel ? 40f : hov ? 20f : unread ? 8f : 0f;
         return (radius, pill);
     }
 
@@ -166,6 +167,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
             case Kind.Add: AddClicked?.Invoke(); break;
             case Kind.Join: JoinClicked?.Invoke(); break;
             case Kind.Premium: PremiumClicked?.Invoke(); break;
+            case Kind.Arsenal: ArsenalClicked?.Invoke(); break;
         }
         base.OnMouseClick(e);
     }
@@ -209,6 +211,21 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
         g.FillRectangle(b, x + 3 * s, y + 5 * s, 4 * s, 7 * s);                       // cabo
         using var pen = new Pen(c, 2f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round };
         g.DrawArc(pen, x + 18 * s, y - 7 * s, 10 * s, 14 * s, -50, 100);               // som
+    }
+
+    /// <summary>v7.06: tridente do Arsenal Abissal desenhado.</summary>
+    static void DrawTrident(Graphics g, Rectangle r, Color c)
+    {
+        float s = r.Width / 50f, cx = r.X + r.Width / 2f, top = r.Y + 12 * s, bot = r.Y + 39 * s, mid = r.Y + 22 * s;
+        using var pen = new Pen(c, 2.6f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        g.DrawLine(pen, cx, top - 1 * s, cx, bot);                              // cabo
+        using var arc = new GraphicsPath();
+        arc.AddBezier(cx - 9 * s, top + 2 * s, cx - 9 * s, mid + 2 * s, cx - 4 * s, mid + 4 * s, cx, mid + 4 * s);
+        arc.AddBezier(cx, mid + 4 * s, cx + 4 * s, mid + 4 * s, cx + 9 * s, mid + 2 * s, cx + 9 * s, top + 2 * s);
+        g.DrawPath(pen, arc);                                                   // garfo
+        using var b = new SolidBrush(c);
+        foreach (var px in new[] { cx - 9 * s, cx, cx + 9 * s })               // pontas
+            g.FillPolygon(b, new[] { new PointF(px, top - 4 * s), new PointF(px - 3 * s, top + 2 * s), new PointF(px + 3 * s, top + 2 * s) });
     }
 
     /// <summary>v6.0: diamante do Premium desenhado (sem depender de fonte de emoji).</summary>
@@ -259,6 +276,8 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
                     bg = hov ? ModernTheme.Green : ModernTheme.Bg; fg = hov ? Color.White : ModernTheme.Green; break;
                 case Kind.Premium:   // v6.0
                     bg = hov ? Color.FromArgb(123, 77, 255) : Color.FromArgb(38, 30, 62); fg = Color.White; break;
+                case Kind.Arsenal:   // v7.06
+                    bg = hov ? ModernTheme.Accent : ModernTheme.Bg; fg = hov ? ModernTheme.AccentText : ModernTheme.Accent; break;
                 case Kind.Inbox:     // v6.3
                     bg = sel || hov ? ModernTheme.Accent : ModernTheme.Bg; fg = sel || hov ? Color.White : ModernTheme.TextNormal; break;
                 default:
@@ -273,6 +292,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
                 {
                     case Kind.Home: bg = hov && !sel ? ModernTheme.AccentHover : ModernTheme.Accent; fg = ModernTheme.AccentText; break;
                     case Kind.Add: case Kind.Join: bg = hov ? ModernTheme.Ring : ModernTheme.Rail; fg = ModernTheme.Accent; break;
+                    case Kind.Arsenal: bg = hov ? ModernTheme.Accent : ModernTheme.Input; fg = hov ? ModernTheme.AccentText : ModernTheme.Accent; break;
                     case Kind.Inbox: bg = sel ? ModernTheme.Accent : hov ? ModernTheme.Selected : ModernTheme.Input; fg = sel ? ModernTheme.AccentText : ModernTheme.Text; break;
                     case Kind.Server:
                         bg = sel || hov ? ModernTheme.Selected : ModernTheme.Input; fg = ModernTheme.Text;
@@ -314,6 +334,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
                 case Kind.Add: ModernTheme.DrawCenter(g, ModernTheme.Glyph.Add, ModernTheme.Icon(15f), r, fg); break;
                 case Kind.Join: ModernTheme.DrawCenter(g, ModernTheme.Glyph.Compass, ModernTheme.Icon(17f), r, fg); break;
                 case Kind.Premium: DrawGem(g, r, hov, _premiumActive); break;
+                case Kind.Arsenal: DrawTrident(g, r, fg); break;
                 case Kind.Inbox:   // v6.3: megafone desenhado + contador de não lidas
                     DrawMegaphone(g, r, fg);
                     if (_inboxBadge > 0)
