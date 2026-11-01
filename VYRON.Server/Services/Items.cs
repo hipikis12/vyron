@@ -21,10 +21,13 @@ public static class ItemCatalog
     };
 
     /// <param name="Price">pérolas (0 = não está à venda)</param>
-    /// <param name="MaxCopies">0 = sem limite; 1 = item único (1 de 1)</param>
-    public sealed record Item(string Id, string Slot, string Name, string Rarity, int Price, string Desc, bool Shop = true, int MaxCopies = 0)
+    /// <param name="MaxCopies">0 = sem limite; 1 = item único (1 de 1); 2+ = edição limitada numerada (v7.07: à venda na loja)</param>
+    /// <param name="Tag">v7.07: de onde vem (região do Brasil ou "Mergulho Cósmico")</param>
+    public sealed record Item(string Id, string Slot, string Name, string Rarity, int Price, string Desc, bool Shop = true, int MaxCopies = 0, string Tag = "")
     {
         public bool Unique => MaxCopies == 1;
+        /// <summary>v7.07: edição limitada vendida na loja (numerada, acaba quando vender todas).</summary>
+        public bool Limited => MaxCopies > 1;
     }
 
     public static readonly Item[] All =
@@ -58,6 +61,50 @@ public static class ItemCatalog
         // bolha de chat
         new("bubble.aquario", "bubble", "Vidro de Aquário", "raro", 300, "Suas mensagens num vidro de aquário."),
         new("bubble.nebulosa", "bubble", "Nebulosa", "epico", 500, "Suas mensagens com um fundo de nebulosa."),
+
+        // ── v7.07: Brasil — itens regionais (Norte, Nordeste, Centro-Oeste, Sudeste e Sul) e mascotes do tema ──
+        // molduras
+        new("frame.vitoriaregia", "frame", "Vitória-régia", "epico", 1400, "A folha gigante dos rios da Amazônia, com a flor abrindo ao lado.", Tag: "Norte"),
+        new("frame.fitinhas", "frame", "Fitinhas do Bonfim", "raro", 650, "As fitinhas coloridas da Bahia amarradas em volta do avatar. Faça três pedidos.", Tag: "Nordeste"),
+        new("frame.renda", "frame", "Renda de Bilro", "raro", 700, "A renda feita à mão das rendeiras do Ceará.", Tag: "Nordeste"),
+        new("frame.ipe", "frame", "Ipê-amarelo", "raro", 600, "As flores do ipê que pintam o cerrado de amarelo.", Tag: "Centro-Oeste"),
+        new("frame.carnaval", "frame", "Confete de Carnaval", "lendario", 2400, "Confete e serpentina do Carnaval. Edição limitada e numerada: só na loja.", MaxCopies: 300, Tag: "Brasil"),
+        new("frame.cuia", "frame", "Cuia de Chimarrão", "raro", 650, "A cuia e a bomba do chimarrão, bah!", Tag: "Sul"),
+        // banners
+        new("banner.encontro", "banner", "Encontro das Águas", "epico", 900, "O Rio Negro e o Solimões lado a lado sem se misturar, em Manaus.", Tag: "Norte"),
+        new("banner.lencois", "banner", "Lençóis Maranhenses", "epico", 900, "Dunas brancas com lagoas azuis no meio.", Tag: "Nordeste"),
+        new("banner.paodeacucar", "banner", "Pão de Açúcar", "raro", 700, "O bondinho no entardecer do Rio de Janeiro.", Tag: "Sudeste"),
+        new("banner.pantanal", "banner", "Pantanal", "raro", 700, "O pôr do sol no Pantanal com tuiuiús voando.", Tag: "Centro-Oeste"),
+        new("banner.noronha", "banner", "Fernando de Noronha", "lendario", 2600, "O Morro Dois Irmãos e o mar mais azul do Brasil. Edição limitada e numerada: só na loja.", MaxCopies: 200, Tag: "Nordeste"),
+        new("banner.parintins", "banner", "Festival de Parintins", "lendario", 2800, "A arena do boi-bumbá, metade vermelha e metade azul. Edição limitada e numerada: só na loja.", MaxCopies: 150, Tag: "Norte"),
+        new("banner.araucarias", "banner", "Mata de Araucárias", "raro", 700, "Os pinheiros-do-paraná na serra gelada do Sul.", Tag: "Sul"),
+        // efeitos no nome
+        new("name.canarinho", "name", "Canarinho", "raro", 500, "Verde e amarelo, como a camisa da Seleção.", Tag: "Brasil"),
+        new("name.frevo", "name", "Frevo", "epico", 800, "As cores da sombrinha do frevo girando no seu nome.", Tag: "Nordeste"),
+        new("name.boto", "name", "Rio Negro", "epico", 750, "Nome com o brilho rosado do boto no rio escuro.", Tag: "Norte"),
+        // mascotes (Brasil e do tema)
+        new("pet.boto", "pet", "Boto-cor-de-rosa", "epico", 1200, "O boto dos rios da Amazônia, que dizem virar gente nas festas.", Tag: "Norte"),
+        new("pet.tartaruga", "pet", "Tartaruga-marinha", "raro", 700, "A tartaruga que volta para a praia onde nasceu.", Tag: "Nordeste"),
+        new("pet.peixeboi", "pet", "Peixe-boi", "epico", 1100, "O gigante calmo dos rios e do litoral.", Tag: "Norte"),
+        new("pet.capivara", "pet", "Capivara Zen", "raro", 650, "Nada tira a paz dela. Nem um jogo perdido.", Tag: "Brasil"),
+        new("pet.tucano", "pet", "Tucano", "raro", 700, "Bico colorido e cara de quem sabe das coisas.", Tag: "Centro-Oeste"),
+        new("pet.arara", "pet", "Arara-azul", "lendario", 2600, "A arara-azul do Pantanal. Edição limitada e numerada: só na loja.", MaxCopies: 250, Tag: "Centro-Oeste"),
+        new("pet.mico", "pet", "Mico-leão-dourado", "lendario", 3200, "O mico da Mata Atlântica, juba de fogo. Edição limitada e numerada: só na loja.", MaxCopies: 100, Tag: "Sudeste"),
+        new("pet.vyzinho", "pet", "Vyzinho Mergulhador", "epico", 1300, "O mascote do VYRON: meio astronauta, meio mergulhador, sempre de capacete.", Tag: "Mergulho Cósmico"),
+        new("pet.cavalomarinho", "pet", "Cavalo-marinho Estelar", "epico", 1000, "Um cavalo-marinho com estrelas na crina.", Tag: "Mergulho Cósmico"),
+        // selos (gírias de cada região)
+        new("badge.arretado", "badge", "Arretado", "comum", 200, "Do Nordeste: quem é bom demais.", Tag: "Nordeste"),
+        new("badge.egua", "badge", "Égua!", "comum", 200, "Do Norte: pra tudo, do susto à alegria.", Tag: "Norte"),
+        new("badge.bah", "badge", "Bah, tchê", "comum", 200, "Do Sul: o jeito gaúcho de concordar (ou não).", Tag: "Sul"),
+        new("badge.uai", "badge", "Uai, sô", "comum", 200, "Do Sudeste: mineirice pura.", Tag: "Sudeste"),
+        new("badge.pequi", "badge", "Pequi", "comum", 200, "Do Centro-Oeste: ama ou odeia, não tem meio-termo.", Tag: "Centro-Oeste"),
+        // entrada na sala de voz
+        new("entry.fogos", "entry", "Réveillon", "epico", 900, "Fogos de fim de ano quando você chega na cápsula.", Tag: "Sudeste"),
+        new("entry.bandeirinhas", "entry", "Arraiá", "raro", 600, "Bandeirinhas de São João descendo quando você chega.", Tag: "Nordeste"),
+        // bolhas de chat
+        new("bubble.chita", "bubble", "Chita Florida", "raro", 600, "O tecido florido das festas juninas.", Tag: "Nordeste"),
+        new("bubble.azulejo", "bubble", "Azulejo de São Luís", "epico", 800, "Os azulejos portugueses do centro histórico de São Luís.", Tag: "Nordeste"),
+        new("bubble.marajoara", "bubble", "Marajoara", "epico", 800, "Os traços da cerâmica da Ilha de Marajó.", Tag: "Norte"),
     };
 
     public static readonly Dictionary<string, Item> ById = All.ToDictionary(i => i.Id);

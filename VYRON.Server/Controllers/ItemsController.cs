@@ -24,13 +24,17 @@ public sealed class ItemsController(AppDbContext db, Pearls pearls, PearlConfig 
     public sealed record ShowcaseRequest(List<string>? Ids);
     public sealed record GiftRequest(string ItemId, string ToUsername, string? Note);
 
-    static object ItemView(ItemCatalog.Item i) => new { i.Id, i.Slot, i.Name, i.Rarity, i.Price, i.Desc, i.Shop, i.Unique, i.MaxCopies };
+    static object ItemView(ItemCatalog.Item i) => new { i.Id, i.Slot, i.Name, i.Rarity, i.Price, i.Desc, i.Shop, i.Unique, i.MaxCopies, i.Limited, i.Tag };
+    /// <summary>v7.07: compras de edição limitada uma de cada vez (o número de série não repete e não passa do total).</summary>
+    static readonly SemaphoreSlim LimitedGate = new(1, 1);
 
     [HttpGet("api/items/catalog")]
     public async Task<IActionResult> Catalog()
     {
         // quem tem cada item único (o nome aparece na loja e no certificado)
-        var uniques = ItemCatalog.All.Where(i => i.MaxCopies > 0).Select(i => i.Id).ToList();
+        var uniques = ItemCatalog.All.Where(i => i.Unique).Select(i => i.Id).ToList();
+        var limited = ItemCatalog.All.Where(i => i.Limited).Select(i => i.Id).ToList();   // v7.07: quantas já foram vendidas
+        var sold = await db.UserItems.AsNoTracking().Where(x => limited.Contains(x.ItemId)).GroupBy(x => x.ItemId).Select(g => new { g.Key, n = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.n);
         var owners = await (from ui in db.UserItems.AsNoTracking() where uniques.Contains(ui.ItemId) join u in db.Users.AsNoTracking() on ui.UserId equals u.Id
                             join p in db.UserProfiles.AsNoTracking() on u.Id equals p.UserId into pp from p in pp.DefaultIfEmpty()
                             select new { ui.ItemId, ui.Serial, u.Username, Display = p == null ? null : p.DisplayName }).ToListAsync();
@@ -39,7 +43,8 @@ public sealed class ItemsController(AppDbContext db, Pearls pearls, PearlConfig 
             slots = ItemCatalog.Slots.Select(s => new { id = s, name = ItemCatalog.SlotNames[s] }),
             items = ItemCatalog.All.Select(i => new
             {
-                i.Id, i.Slot, i.Name, i.Rarity, i.Price, i.Desc, i.Shop, i.Unique, i.MaxCopies,
+                i.Id, i.Slot, i.Name, i.Rarity, i.Price, i.Desc, i.Shop, i.Unique, i.MaxCopies, i.Limited, i.Tag,
+                sold = i.Limited ? sold.GetValueOrDefault(i.Id) : 0,
                 owners = owners.Where(o => o.ItemId == i.Id).Select(o => new { o.Serial, name = string.IsNullOrWhiteSpace(o.Display) ? o.Username : o.Display, o.Username })
             })
         });
@@ -91,6 +96,7 @@ public sealed class ItemsController(AppDbContext db, Pearls pearls, PearlConfig 
         if (item == null) return NotFound("Item não encontrado.");
         if (!item.Shop || item.Price <= 0) return BadRequest(item.Unique ? "Este item é único: não se compra, só se conquista." : "Este item não está à venda.");
         if (await db.UserItems.AnyAsync(x => x.UserId == Uid && x.ItemId == item.Id)) return Conflict("Você já tem este item.");
+        if (item.Limited) return await BuyLimited(item);   // v7.07
         var bal = await pearls.Add(Uid, -item.Price, "comprou " + item.Name, "item:" + item.Id);
         if (bal == null) return BadRequest($"Pérolas insuficientes: este item custa {item.Price}.");
         db.UserItems.Add(new UserItem { UserId = Uid, ItemId = item.Id, Source = "loja" });
@@ -102,6 +108,31 @@ public sealed class ItemsController(AppDbContext db, Pearls pearls, PearlConfig 
             return Conflict("Você já tem este item.");
         }
         return Ok(new { pearls = bal, itemId = item.Id });
+    }
+
+    /// <summary>v7.07: edição limitada — pega o próximo número livre, cobra e registra no certificado ("comprado na loja").</summary>
+    async Task<IActionResult> BuyLimited(ItemCatalog.Item item)
+    {
+        await LimitedGate.WaitAsync();
+        try
+        {
+            var used = await db.UserItems.Where(x => x.ItemId == item.Id).Select(x => x.Serial).ToListAsync();
+            int serial = Enumerable.Range(1, item.MaxCopies).FirstOrDefault(n => !used.Contains(n));
+            if (serial == 0) return Conflict("Esgotado: todas as " + item.MaxCopies + " cópias já foram vendidas.");
+            var bal = await pearls.Add(Uid, -item.Price, $"comprou {item.Name} Nº {serial:000}", "item:" + item.Id);
+            if (bal == null) return BadRequest($"Pérolas insuficientes: este item custa {item.Price}.");
+            db.UserItems.Add(new UserItem { UserId = Uid, ItemId = item.Id, Serial = serial, Source = "loja", Note = "edição limitada" });
+            db.ItemEvents.Add(new ItemEvent { ItemId = item.Id, Serial = serial, UserId = Uid, Kind = "comprado", Note = $"Nº {serial:000} de {item.MaxCopies}" });
+            try { await db.SaveChangesAsync(); }
+            catch (DbUpdateException)
+            {
+                db.ChangeTracker.Clear();
+                await pearls.Add(Uid, item.Price, "devolução (" + item.Name + ")", "item:" + item.Id);
+                return Conflict("Você já tem este item.");
+            }
+            return Ok(new { pearls = bal, itemId = item.Id, serial });
+        }
+        finally { LimitedGate.Release(); }
     }
 
     [HttpPost("api/items/equip"), EnableRateLimiting("write")]
@@ -172,7 +203,7 @@ public sealed class ItemsController(AppDbContext db, Pearls pearls, PearlConfig 
     public async Task<IActionResult> Gift(GiftRequest r)
     {
         var item = ItemCatalog.Get(r.ItemId);
-        if (item == null || item.MaxCopies == 0) return BadRequest("Só itens únicos podem ser presenteados.");
+        if (item == null || item.MaxCopies == 0) return BadRequest("Só itens únicos e de edição limitada podem ser presenteados.");
         var mine = await db.UserItems.FirstOrDefaultAsync(x => x.UserId == Uid && x.ItemId == item.Id);
         if (mine == null) return StatusCode(403, "Você não tem este item.");
         var name = (r.ToUsername ?? "").Trim().TrimStart('@').ToLowerInvariant();

@@ -1,0 +1,36 @@
+VYRON 7.08 — Tela cheia de verdade no app e a coleção Brasil no Arsenal
+
+Tela cheia (app para Windows)
+-----------------------------
+• Agora é tela cheia DE VERDADE: a tela assistida vai para uma janela sem borda do tamanho do monitor inteiro, por
+  cima de tudo — some a barra de título do VYRON e a barra de tarefas do Windows. Só a transmissão e o "← Voltar".
+• Abre com 2 cliques na tela que você assiste (ou "⛶ Tela cheia"); sai com Esc, "← Voltar", 2 cliques ou Alt+F4.
+  O som e a imagem continuam sem piscar (é a mesma sala, só muda de janela).
+
+Arsenal Abissal — coleção Brasil (35 itens novos)
+-------------------------------------------------
+• Filtros por coleção na loja: Mergulho Cósmico, Brasil, Norte, Nordeste, Centro-Oeste, Sudeste, Sul e Edição limitada.
+• Edição limitada e numerada — só compra na loja (não vem de evento) e acaba quando vender todas:
+  - Mico-leão-dourado (100 cópias), Festival de Parintins (150), Fernando de Noronha (200), Arara-azul (250) e
+    Confete de Carnaval (300). Cada uma tem número (Nº 001…) e certificado com "Comprado na loja".
+  - A loja mostra quantas ainda restam; quem tem pode presentear (uma vez a cada 7 dias).
+• Mascotes: Boto-cor-de-rosa, Peixe-boi, Tartaruga-marinha, Capivara Zen (com a mexerica), Tucano, Arara-azul,
+  Mico-leão-dourado e os do tema: Vyzinho Mergulhador (o mascote do VYRON) e Cavalo-marinho Estelar.
+• Molduras: Vitória-régia, Fitinhas do Bonfim, Renda de Bilro, Ipê-amarelo, Cuia de Chimarrão, Confete de Carnaval.
+• Banners: Encontro das Águas, Lençóis Maranhenses, Pão de Açúcar, Pantanal, Mata de Araucárias, Fernando de Noronha,
+  Festival de Parintins.
+• Efeitos no nome: Canarinho (verde e amarelo), Frevo (cores girando) e Rio Negro (brilho do boto).
+• Selos com gírias de cada região: Arretado, Égua!, Bah tchê, Uai sô, Pequi.
+• Entradas na cápsula: Réveillon (fogos) e Arraiá (bandeirinhas). Bolhas: Chita Florida, Azulejo de São Luís, Marajoara.
+
+Testes (CI)
+-----------
+• test_items.py: edição limitada numerada na ordem, sem segunda compra, contagem de vendidas, certificado
+  "comprado", itens regionais no catálogo.
+
+Publicar
+--------
+• .\publish-release.ps1 -Version 7.8.0 -NoObfuscate -Msix   (gera as duas: VYRON-Setup.exe + Releases e o .msix)
+• .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases
+• O .msix vai pelo Partner Center.
+Web: ?v=7080.

@@ -10,7 +10,7 @@
   const brl = v => (+v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const PEARL = '<span class="pearl" aria-hidden="true"></span>';
   const REASON = { "login diário": "Entrada do dia", "voz": "Tempo em sala de voz", "mensagens": "Mensagens" };
-  const st = { tab: "loja", slot: "frame", cat: null, me: null, ledger: null, busy: false };
+  const st = { tab: "loja", slot: "frame", region: "", cat: null, me: null, ledger: null, busy: false };
 
   async function load() {
     const [cat, me] = await Promise.all([st.cat ? Promise.resolve(st.cat) : Api.get("/api/items/catalog"), Api.get("/api/items/me")]);
@@ -69,21 +69,32 @@
   }
 
   // ── loja ──
+  // v7.07: coleções (Mergulho Cósmico × Brasil, por região)
+  const REGIONS = [["", "Tudo"], ["cosmo", "🌊 Mergulho Cósmico"], ["Brasil", "🇧🇷 Brasil"], ["Norte", "Norte"], ["Nordeste", "Nordeste"], ["Centro-Oeste", "Centro-Oeste"], ["Sudeste", "Sudeste"], ["Sul", "Sul"], ["limited", "⏳ Edição limitada"]];
+  const inRegion = it => !st.region ? true : st.region === "cosmo" ? (!it.tag || it.tag === "Mergulho Cósmico") : st.region === "limited" ? it.limited : st.region === "Brasil" ? (it.tag && it.tag !== "Mergulho Cósmico") : it.tag === st.region;
+  function regionChips() {
+    return '<div class="ars-regions">' + REGIONS.map(r => '<button class="ars-region' + ((st.region || "") === r[0] ? " on" : "") + '" data-region="' + esc(r[0]) + '">' + esc(r[1]) + "</button>").join("") + "</div>";
+  }
+  const mySerial = id => { const o = st.me && st.me.owned.find(x => x.itemId === id); return o ? o.serial : 0; };
   function slotTabs() {
     return '<div class="ars-slots">' + st.cat.slots.map(s => '<button class="ars-slot' + (st.slot === s.id ? " on" : "") + '" data-slot="' + esc(s.id) + '">' + esc(s.name) + "</button>").join("") + "</div>";
   }
   function card(it, foot) {
     const r = rar(it.rarity);
     return '<div class="ars-card r-' + esc(it.rarity) + '" style="--rc:' + r.color + '"><div class="ars-art">' + I().art(it.id, 84) + "</div>" +
-      '<div class="ars-name">' + esc(it.name) + '</div><div class="ars-rar">' + r.label + (it.unique ? " · 1 DE 1" : it.maxCopies > 1 ? " · " + it.maxCopies + " cópias" : "") + "</div>" +
+      (it.tag ? '<span class="ars-tag">' + esc(it.tag) + "</span>" : "") + (it.limited ? '<span class="ars-lim">⏳ ' + Math.max(0, it.maxCopies - (it.sold || 0)) + " de " + it.maxCopies + "</span>" : "") +
+      '<div class="ars-name">' + esc(it.name) + '</div><div class="ars-rar">' + r.label + (it.unique ? " · 1 DE 1" : it.limited ? " · EDIÇÃO LIMITADA" : "") + "</div>" +
       '<p class="ars-desc">' + esc(it.desc) + "</p>" + foot + "</div>";
   }
   function renderShop() {
     const body = $("#arsBody");
-    const list = st.cat.items.filter(x => x.slot === st.slot);
-    body.innerHTML = slotTabs() + '<div class="ars-grid">' + list.map(it => {
+    // v7.07: escolhendo uma coleção, mostra todos os espaços dela juntos
+    const list = st.cat.items.filter(x => (st.region ? true : x.slot === st.slot) && inRegion(x));
+    body.innerHTML = regionChips() + (st.region ? "" : slotTabs()) + (list.length ? "" : '<div class="empty">Nada aqui ainda.</div>') + '<div class="ars-grid">' + list.map(it => {
       let foot;
-      if (owns(it.id)) foot = '<div class="ars-foot"><span class="ars-own">✓ Você tem</span><button class="btn small" data-equip="' + esc(it.id) + '">' + (st.me.equipped[it.slot] === it.id ? "Equipado" : "Equipar") + "</button></div>";
+      if (owns(it.id)) foot = '<div class="ars-foot"><span class="ars-own">✓ Você tem' + (mySerial(it.id) ? " Nº " + String(mySerial(it.id)).padStart(3, "0") : "") + '</span><span>' + (it.maxCopies ? '<button class="btn small link" data-cert="' + esc(it.id) + '" data-serial="' + mySerial(it.id) + '" title="Certificado">📜</button>' : "") + '<button class="btn small" data-equip="' + esc(it.id) + '">' + (st.me.equipped[it.slot] === it.id ? "Equipado" : "Equipar") + "</button></span></div>";
+      else if (it.limited && it.shop && (it.sold || 0) >= it.maxCopies) foot = '<div class="ars-foot"><span class="muted small">Esgotado</span></div>';
+      else if (it.limited && it.shop) foot = '<div class="ars-foot"><span class="ars-price">' + PEARL + " " + it.price.toLocaleString("pt-BR") + '</span><button class="btn primary small" data-buy="' + esc(it.id) + '"' + (st.me.pearls < it.price ? " disabled title=\"Pérolas insuficientes\"" : "") + ">Comprar</button></div>";
       else if (it.unique || it.maxCopies) {
         const o = it.owners && it.owners[0];
         foot = '<div class="ars-foot"><span class="muted small">' + (o ? "De " + esc(o.name) : "Ainda sem dono") + '</span><button class="btn small" data-cert="' + esc(it.id) + '">📜 Certificado</button></div>';
@@ -92,18 +103,20 @@
       return card(it, foot);
     }).join("") + "</div>";
     $$(".ars-slot", body).forEach(b => b.onclick = () => { st.slot = b.dataset.slot; renderShop(); });
+    $$(".ars-region", body).forEach(b => b.onclick = () => { st.region = b.dataset.region; renderShop(); });
     $$("[data-buy]", body).forEach(b => b.onclick = () => buy(b.dataset.buy, b));
     $$("[data-equip]", body).forEach(b => b.onclick = () => equip(item(b.dataset.equip).slot, st.me.equipped[item(b.dataset.equip).slot] === b.dataset.equip ? "" : b.dataset.equip));
-    $$("[data-cert]", body).forEach(b => b.onclick = () => certificate(b.dataset.cert, 1));
+    $$("[data-cert]", body).forEach(b => b.onclick = () => certificate(b.dataset.cert, +b.dataset.serial || 1));
   }
   async function buy(id, b) {
     const it = item(id); if (!it) return;
-    if (!await A().confirmBox("Comprar " + it.name, "Custa " + it.price.toLocaleString("pt-BR") + " pérolas. Você fica com " + (st.me.pearls - it.price).toLocaleString("pt-BR") + ".", "Comprar", false)) return;
+    if (!await A().confirmBox("Comprar " + it.name, "Custa " + it.price.toLocaleString("pt-BR") + " pérolas. Você fica com " + (st.me.pearls - it.price).toLocaleString("pt-BR") + "." + (it.limited ? " Edição limitada: você recebe o próximo número livre." : ""), "Comprar", false)) return;
     b.disabled = true;
     try {
       const r = await Api.post("/api/items/buy", { itemId: id });
-      st.me.pearls = r.pearls; st.me.owned.push({ itemId: id, serial: 0, source: "loja", acquiredAt: new Date().toISOString() });
-      A().toast("✨ " + it.name + " é seu! Equipe no Inventário.", true); render();
+      st.me.pearls = r.pearls; st.me.owned.push({ itemId: id, serial: r.serial || 0, source: "loja", acquiredAt: new Date().toISOString() });
+      if (r.serial) it.sold = (it.sold || 0) + 1;
+      A().toast("✨ " + it.name + (r.serial ? " Nº " + String(r.serial).padStart(3, "0") : "") + " é seu! Equipe no Inventário.", true); render();
     } catch (ex) { A().toast(ex.message); b.disabled = false; }
   }
   async function equip(slot, id) {
@@ -167,7 +180,7 @@
   }
 
   // ── certificado (itens únicos / tiragem limitada) ──
-  const KIND = { forjado: "🔨 Forjado e entregue", entregue: "🎖️ Entregue", presente: "🎁 Presenteado" };
+  const KIND = { forjado: "🔨 Forjado e entregue", entregue: "🎖️ Entregue", presente: "🎁 Presenteado", comprado: "🛒 Comprado na loja" };
   async function certificate(itemId, serial) {
     let c;
     try { c = await Api.get("/api/items/unique/" + encodeURIComponent(itemId) + "?serial=" + (+serial || 1)); } catch (ex) { A().toast(ex.message); return; }

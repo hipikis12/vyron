@@ -168,6 +168,23 @@ check(must("GET", "/api/items/me", token=A)["equipped"]["frame"] == "", "quem de
 code, r = call("POST", "/api/items/gift", {"itemId": "frame.tritao", "toUsername": "titens1"}, token=B)
 check(code == 400 and "7 dias" in str(r), f"presente de novo antes de 7 dias é recusado ({code} {r})")
 
+# v7.07: edição limitada (numerada, só na loja) e itens regionais
+check(ids.get("pet.mico", {}).get("limited") is True and ids["pet.mico"]["maxCopies"] == 100 and ids["pet.mico"]["tag"] == "Sudeste", f"Mico-leão-dourado é edição limitada ({ids.get('pet.mico')})")
+check(len([i for i in cat["items"] if i.get("tag") and i["tag"] != "Mergulho Cósmico"]) >= 30, "itens regionais do Brasil no catálogo")
+must("POST", "/api/admin/items/award", {"username": "titens2", "pearls": 7000}, token=adm)
+must("POST", "/api/admin/items/award", {"username": "titens1", "pearls": 3200}, token=adm)
+r1 = must("POST", "/api/items/buy", {"itemId": "pet.mico"}, token=B)
+r2 = must("POST", "/api/items/buy", {"itemId": "pet.mico"}, token=A)
+check(r1.get("serial") == 1 and r2.get("serial") == 2, f"edição limitada numerada na ordem ({r1.get('serial')}, {r2.get('serial')})")
+code, _ = call("POST", "/api/items/buy", {"itemId": "pet.mico"}, token=B)
+check(code == 409, f"não compra a mesma edição limitada duas vezes ({code})")
+mico = [i for i in must("GET", "/api/items/catalog", token=A)["items"] if i["id"] == "pet.mico"][0]
+check(mico["sold"] == 2, f"loja mostra quantas foram vendidas ({mico['sold']})")
+cert = must("GET", "/api/items/unique/pet.mico?serial=2", token=A)
+check(cert["owner"]["username"] == "titens1" and any(e["kind"] == "comprado" for e in cert["events"]), f"certificado da edição limitada ({cert.get('owner')})")
+r = must("POST", "/api/items/buy", {"itemId": "badge.arretado"}, token=B)
+check(r.get("serial") is None, "item regional comum não tem número")
+
 # extrato, pacotes desligados, configuração e exportação
 led = must("GET", "/api/items/ledger", token=A)
 check(len(led) >= 4 and led[0]["balance"] == must("GET", "/api/items/me", token=A)["pearls"], f"extrato com o saldo ({len(led)})")
