@@ -75,6 +75,13 @@ internal static class ModernTheme
     };
     public static ThemeInfo ThemeOf(string? id) => Themes.FirstOrDefault(t => t.Id == id) ?? Themes[0];
     public static string CurrentTheme { get; private set; } = "abismo";
+    /// <summary>v7.05: temas Mergulho Cósmico — desenho das telas igual ao da marca (servidores redondos com anel, cantos
+    /// arredondados, títulos em Unbounded, "cápsulas de voz"). Os temas clássicos continuam com o desenho de antes.</summary>
+    public static bool Cosmic => CurrentTheme is "abismo" or "recife" or "superficie";
+    /// <summary>v7.05: halo do destaque (o "anel de sonar" e a seleção).</summary>
+    public static Color Ring => Color.FromArgb(IsLight ? 32 : 46, Accent);
+    /// <summary>v7.05: fonte dos títulos (Unbounded Bold, da marca; sem ela, a fonte normal em negrito).</summary>
+    public static Font Display(float size) => Cosmic && _brandFamilies.Any(f => f.Name.Equals("Unbounded", StringComparison.OrdinalIgnoreCase)) ? Get("Unbounded", size, FontStyle.Bold) : Bold(size);
 
     /// <summary>Aplica o tema (chamar antes de criar as janelas; trocar de tema pede reiniciar o app).</summary>
     public static void ApplyTheme(string? id)
@@ -139,7 +146,7 @@ internal static class ModernTheme
         try
         {
             System.IO.Directory.CreateDirectory(BrandFontDir);
-            foreach (var name in new[] { "Outfit-Regular.ttf", "Outfit-SemiBold.ttf", "Outfit-Bold.ttf" })
+            foreach (var name in new[] { "Outfit-Regular.ttf", "Outfit-SemiBold.ttf", "Outfit-Bold.ttf", "Unbounded-Bold.ttf" })   // v7.05: Unbounded nos títulos
             {
                 var path = System.IO.Path.Combine(BrandFontDir, name);
                 using (var s = typeof(ModernTheme).Assembly.GetManifestResourceStream("fonts/" + name))

@@ -246,6 +246,11 @@ internal sealed class MessageView : UserControl
     internal static string Themed(string html)
     {
         html = WithTips(html);   // v6.42: dicas dentro da página (a nativa do navegador ficava presa no canto da tela)
+        if (ModernTheme.Cosmic)   // v7.05: desenho Mergulho Cósmico nas páginas (html[data-cosmic] no CSS de cada uma)
+        {
+            int hi = html.IndexOf("<html", StringComparison.OrdinalIgnoreCase);
+            if (hi >= 0) html = html.Insert(hi + 5, ModernTheme.IsLight ? " data-cosmic data-light" : " data-cosmic");
+        }
         if (ModernTheme.Family == "Outfit")   // v7.03: tema Mergulho Cósmico — a fonte vem junto com a página
         {
             int head = html.IndexOf("<head>", StringComparison.OrdinalIgnoreCase);

@@ -143,6 +143,27 @@ body.full #grid .tile.focused video{border-radius:0}
 #app.pip .tile .ctl,#app.pip .tile .stopx,#app.pip .tile .hint,#app.pip .tile .name{display:none!important}
 #pipWait{display:none;position:absolute;inset:30px 0 0 0;align-items:center;justify-content:center;color:var(--muted);font-size:13px}
 #app.pip.nopip #pipWait{display:flex}
+
+/* ── v7.05: "cápsula de voz" do Mergulho Cósmico (o app põe data-cosmic no <html> nos temas Abismo, Recife e Superfície) ── */
+html[data-cosmic] #app{background-color:#1e1f22;background-image:radial-gradient(ellipse at 50% 120%,rgba(88,101,242,.16),transparent 60%),radial-gradient(circle at 15% 20%,rgba(140,210,255,.3) 1.5px,transparent 2px),radial-gradient(circle at 70% 12%,rgba(140,210,255,.25) 1px,transparent 1.5px),radial-gradient(circle at 88% 55%,rgba(140,210,255,.28) 1.5px,transparent 2px),radial-gradient(circle at 35% 70%,rgba(140,210,255,.2) 1px,transparent 1.5px);background-size:100% 100%,520px 420px,520px 420px,520px 420px,520px 420px}
+html[data-cosmic][data-light] #app{background-image:radial-gradient(ellipse at 50% 120%,rgba(88,101,242,.14),transparent 60%)}
+html[data-cosmic] #status{height:44px;font-size:13px}
+html[data-cosmic] #grid{gap:20px;padding:18px 28px}
+html[data-cosmic] .tile{border-radius:22px;background:#313338;outline:2px solid #3f4147;outline-offset:-2px}
+html[data-cosmic] .tile.speaking{outline-color:var(--accent);box-shadow:0 0 0 6px rgba(88,101,242,.10)}
+html[data-cosmic] .tile.speaking .av{box-shadow:0 0 0 4px var(--accent),0 0 0 14px rgba(88,101,242,.22),0 0 0 28px rgba(88,101,242,.10),0 0 0 44px rgba(88,101,242,.05);transition:box-shadow .08s}
+html[data-cosmic] .av{font-weight:700}
+html[data-cosmic] .tile video,html[data-cosmic] .tile .watch,html[data-cosmic] .tile .loadingx{border-radius:20px}
+html[data-cosmic] .name{left:12px;bottom:12px;border-radius:10px;padding:4px 10px;background:rgba(5,11,26,.72);font-size:14px;font-weight:700}
+html[data-cosmic] .tile.speaking:not(.screen) .name::after{content:"FALANDO";margin-left:2px;font-size:10.5px;font-weight:800;letter-spacing:.04em;color:var(--onacc);background:var(--accent);border-radius:6px;padding:1px 6px}
+html[data-cosmic] .tile .live{border-radius:6px}
+html[data-cosmic] .tile .watch button,html[data-cosmic] .tile .stopx,html[data-cosmic] #fullBack{border-radius:10px}
+html[data-cosmic] #bar{height:96px}
+html[data-cosmic] .btn{width:56px;height:56px;background:#383a40;color:#f2f3f5}
+html[data-cosmic] .btn.hang{width:auto;padding:0 26px;border-radius:28px;background:var(--red);color:#fff}
+html[data-cosmic] .btn.on{background:var(--accent);color:var(--onacc)}
+html[data-cosmic] #shareDlg .box{border-radius:18px}
+html[data-cosmic] body.full #grid .tile.focused{border-radius:0;outline:0;box-shadow:none}
 </style>
 </head>
 <body>

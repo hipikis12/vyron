@@ -319,6 +319,43 @@ body.thread-open #jump{right:calc(min(420px,60%) + 32px)}
 #lightbox{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;flex-direction:column;z-index:10}
 #lightbox img{max-width:90vw;max-height:80vh;border-radius:4px}
 #lightbox a{margin-top:12px;font-size:14px;color:#fff;opacity:.8}
+
+/* ── v7.05: desenho Mergulho Cósmico (o app põe data-cosmic no <html> nos temas Abismo, Recife e Superfície) ── */
+html[data-cosmic] body{background-color:var(--bg);background-image:radial-gradient(circle at 12% 18%,rgba(140,210,255,.22) 1.5px,transparent 2px),radial-gradient(circle at 63% 9%,rgba(140,210,255,.2) 1px,transparent 1.5px),radial-gradient(circle at 82% 64%,rgba(140,210,255,.22) 1.5px,transparent 2px),radial-gradient(circle at 37% 78%,rgba(140,210,255,.16) 1px,transparent 1.5px),radial-gradient(circle at 92% 28%,rgba(140,210,255,.18) 1px,transparent 1.5px);background-size:420px 360px;background-attachment:fixed}
+html[data-cosmic][data-light] body{background-image:radial-gradient(circle at 12% 18%,rgba(10,122,143,.14) 1.5px,transparent 2px),radial-gradient(circle at 63% 9%,rgba(10,122,143,.12) 1px,transparent 1.5px),radial-gradient(circle at 82% 64%,rgba(10,122,143,.14) 1.5px,transparent 2px)}
+html[data-cosmic] #scroller::-webkit-scrollbar-track{background:transparent;border:0}
+html[data-cosmic] #scroller::-webkit-scrollbar-thumb{background:var(--sep);border-radius:8px}
+html[data-cosmic] .msg{padding:3px 48px 3px 80px}
+html[data-cosmic] .msg.head{margin-top:18px;min-height:46px}
+html[data-cosmic] .msg:hover,html[data-cosmic] .msg.menu-open{background:rgba(88,101,242,.05)}
+html[data-cosmic] .avatar{left:24px;width:42px;height:42px;font-size:15px;font-weight:700}
+html[data-cosmic] .msg>.vyf{left:24px}
+html[data-cosmic] .gutter{width:76px}
+html[data-cosmic] .name{font-weight:700}
+html[data-cosmic] .content{font-size:15px;line-height:1.5}
+html[data-cosmic] .divider{margin:26px 24px 10px;border-top-color:var(--sep)}
+html[data-cosmic] .divider span{text-transform:uppercase;letter-spacing:.08em;font-weight:600;padding:2px 12px}
+html[data-cosmic] .welcome{padding:16px 24px 4px}
+html[data-cosmic] .welcome h1{font-family:"Unbounded","Outfit",sans-serif;font-size:26px;letter-spacing:.01em}
+html[data-cosmic] .welcome .big{background:rgba(88,101,242,.18);color:var(--accent)}
+html[data-cosmic] .mention{background:rgba(88,101,242,.18);color:var(--accent);border-radius:4px;padding:1px 5px;font-weight:600}
+html[data-cosmic] .rx{height:28px;border-radius:14px;padding:0 10px;border:1px solid var(--sep);background:var(--panel);font-family:inherit;color:var(--head)}
+html[data-cosmic] .rx.me{background:rgba(88,101,242,.18);border-color:var(--accent);color:var(--head)}
+html[data-cosmic] .rx:hover{border-color:var(--accent)}
+html[data-cosmic] .embed,html[data-cosmic] .lp.card{background:var(--panel);border:1px solid var(--sep);border-left:4px solid var(--accent);border-radius:8px;padding:12px 14px 14px}
+html[data-cosmic] .embed.yt{border-left-color:#ff0000}
+html[data-cosmic] .lp .lsite{margin-top:0}
+html[data-cosmic] .lp .lmedia,html[data-cosmic] .lp .lmedia img{border-radius:6px}
+html[data-cosmic] .file,html[data-cosmic] .codecard{border-color:var(--sep);border-radius:10px}
+html[data-cosmic] .media{border-radius:10px}
+html[data-cosmic] .toolbar{border-radius:10px;background:var(--panel);box-shadow:0 0 0 1px var(--sep),0 4px 14px rgba(0,0,0,.25)}
+html[data-cosmic] .toolbar button{border-radius:8px}
+html[data-cosmic] #typing{padding-left:80px;color:var(--muted)}
+html[data-cosmic] #typing .dots i{background:var(--accent)}
+html[data-cosmic] #typing .dots i:nth-child(2){opacity:.6}html[data-cosmic] #typing .dots i:nth-child(3){opacity:.3}
+html[data-cosmic] .btn{border-radius:10px;font-family:inherit;font-weight:600}
+html[data-cosmic] blockquote{border-left-color:var(--accent)}
+html[data-cosmic] pre,html[data-cosmic] .content code{border-radius:8px}
 </style>
 </head>
 <body>

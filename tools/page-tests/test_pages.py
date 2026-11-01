@@ -153,7 +153,7 @@ with sync_playwright() as p:
     check(any(x.get("identity") == "u2_bia" and x.get("on") for x in posts(pg, "watch")), "room: o app é avisado de que você assiste a Bia")
     # v7.03: tela cheia para quem assiste (por cima das outras, com "Voltar")
     pg.evaluate("document.querySelector('.tile.screen[data-sid=\"u2_bia\"] [data-a=\"full\"]').click()"); pg.wait_for_timeout(50)
-    check(any(x.get("on") is True for x in posts(pg, "fullscreen")) and "full" in (pg.get_attribute("body", "class") or ""), "room (v7.03): 'Tela cheia' pede ao app para cobrir o monitor")
+    check(any(x.get("on") is True for x in posts(pg, "fullscreen")) and "full" in (pg.get_attribute("body", "class") or ""), "room (v7.03): 'Tela cheia' pede ao app para cobrir a janela")
     check(pg.locator("#fullBack").is_visible() and not pg.locator('.tile[data-id="u3_caio"]').is_visible(), "room (v7.03): em tela cheia só a tela assistida e o botão Voltar")
     pg.keyboard.press("Escape"); pg.wait_for_timeout(50)
     check(posts(pg, "fullscreen")[-1].get("on") is False and "full" not in (pg.get_attribute("body", "class") or "") and pg.locator('.tile[data-id="u3_caio"]').is_visible(), "room (v7.03): Esc volta para a sala com todos")

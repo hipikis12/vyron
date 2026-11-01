@@ -1,0 +1,35 @@
+VYRON 7.05 — App para Windows com o desenho do Mergulho Cósmico e tela cheia dentro da janela
+
+App para Windows: as telas como nas imagens do tema (Abismo, Recife e Superfície)
+---------------------------------------------------------------------------------
+• Barra de servidores: servidores sempre redondos (50 px), o aberto com um anel no destaque; Início num quadrado
+  arredondado no destaque; "+" e "entrar com convite" em círculo tracejado.
+• Canais: cantos arredondados, o aberto em destaque suave (sem a barrinha), títulos de categoria espaçados, contador
+  de menções no destaque; quem fala na sala de voz ganha o anel de sonar (destaque + halo).
+• Títulos em Unbounded (nome do servidor; agora dentro do app também) e cabeçalhos de 56 px.
+• Busca "Buscar no abismo" com cantos redondos; caixa de mensagem com cantos de 14, contorno fino, "+" redondo e
+  botão Enviar no destaque; o texto de exemplo vira "Mandar um sinal para #canal".
+• Membros: "EM ÓRBITA" e "NO FUNDO" (a cor do nome continua mostrando o cargo), "ausente" / "jogando …" embaixo do nome.
+• Painel do usuário de 60 px, com "em órbita" no lugar de "Disponível".
+• Mensagens: fundo com estrelas, avatar de 42, texto de 15, reações em pílula, prévias de link com a borda no
+  destaque, "digitando" com os pontos no destaque.
+• Sala de voz ("cápsula"): blocos com cantos de 22, anel de sonar no avatar de quem fala e a etiqueta FALANDO,
+  botões redondos de 56 e "Sair" em pílula.
+• Os temas clássicos (Vermelho, Azul, Roxo...) continuam com o desenho de antes.
+
+Tela cheia para quem assiste
+----------------------------
+• Não toma mais o monitor inteiro: a tela assistida cobre a JANELA do VYRON (por cima da lista de servidores, canais,
+  membros e das outras telas da sala), com "← Voltar" e Esc. A barra do Windows e os outros programas continuam
+  acessíveis; para ver maior, é só maximizar a janela.
+• Web: o mesmo — a tela cobre a página (sem a tela cheia do navegador).
+
+Publicar
+--------
+• Um comando gera as DUAS versões do app para Windows:
+    .\publish-release.ps1 -Version 7.5.0 -NoObfuscate -Msix
+  - fora da loja: VYRON-Setup.exe + a pasta Releases (atualização automática de quem já tem o app);
+  - Microsoft Store: o .msix em publish\store.
+• Depois o servidor levando a pasta Releases:  .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases
+• O .msix vai pelo Partner Center.
+Web: ?v=7050.
