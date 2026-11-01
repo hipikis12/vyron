@@ -429,7 +429,7 @@ internal sealed class SettingsDialog : ModernModal
     {
         var p = Page("Aparência");
         Cap(p, "Tema", 28, 56);
-        Note(p, "Escolha a cor da VYRON. Ela aparece nos botões, no canal selecionado, nas menções e no logo.", 28, 80, 560, 20);
+        Note(p, "Abismo, Recife e Superfície mudam o VYRON inteiro (cores e a fonte Outfit). Os clássicos mudam só a cor de destaque.", 28, 80, 560, 20);   // v7.03
         const int cw = 176, ch = 132, gap = 12;
         for (int i = 0; i < ModernTheme.Themes.Length; i++)
         {
@@ -438,7 +438,7 @@ internal sealed class SettingsDialog : ModernModal
             card.Click += (_, _) => SelectTheme(t.Id);
             _themeCards.Add(card); p.Controls.Add(card);
         }
-        int ny = 112 + 2 * (ch + gap) + 8;
+        int ny = 112 + (ModernTheme.Themes.Length + 2) / 3 * (ch + gap) + 8;   // v7.03: 3 linhas de temas
         Note(p, ModernTheme.PremiumActive ? "Seu visual personalizado (💎) está ativo e fica por cima destas cores. Para usá-las de novo, escolha \"Voltar ao padrão\" no editor abaixo."
             : "O novo tema é aplicado quando o VYRON reinicia (você escolhe reiniciar ao salvar).", 28, ny, 560, ModernTheme.PremiumActive ? 36 : 20);
         // v6.1: visual Premium — troca todas as cores e a fonte, no app e na web
@@ -596,7 +596,9 @@ internal sealed class ThemeCard : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(ModernTheme.BackOf(Parent));
         var r = new RectangleF(1, 1, Width - 3, Height - 3);
-        ModernTheme.FillRound(g, ModernTheme.Rail, r, 8);
+        var full = Theme.Full;   // v7.03: tema completo: o cartão mostra as cores dele
+        ModernTheme.FillRound(g, full?.Rail ?? ModernTheme.Rail, r, 8);
+        if (full != null) ModernTheme.FillRound(g, full.Panel, new RectangleF(10, Height - 58, Width - 21, 48), 6);
         // brilho suave da cor do tema
         using (var path = new GraphicsPath())
         {
@@ -606,8 +608,8 @@ internal sealed class ThemeCard : Control
         }
         VyronLogo.DrawMark(g, new RectangleF(Width / 2f - 30, 14, 60, 56), Theme.Accent);
         using (var dot = new SolidBrush(Theme.Accent)) g.FillEllipse(dot, 12, Height - 42, 14, 14);
-        ModernTheme.DrawText(g, Theme.Name, ModernTheme.Semibold(10f), new Rectangle(32, Height - 50, Width - 36, 18), ModernTheme.Text);
-        ModernTheme.DrawText(g, Theme.Subtitle, ModernTheme.F(8.75f), new Rectangle(32, Height - 31, Width - 36, 18), ModernTheme.Muted);
+        ModernTheme.DrawText(g, Theme.Name, ModernTheme.Semibold(10f), new Rectangle(32, Height - 50, Width - 36, 18), full?.Text ?? ModernTheme.Text);
+        ModernTheme.DrawText(g, Theme.Subtitle, ModernTheme.F(8.75f), new Rectangle(32, Height - 31, Width - 36, 18), full?.Muted ?? ModernTheme.Muted);
         if (_selected || _hover)
         {
             using var path = ModernTheme.RoundRect(r, 8);

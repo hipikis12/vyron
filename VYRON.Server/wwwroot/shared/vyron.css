@@ -1,16 +1,57 @@
 /* VYRON — tema da versão web e do painel (mesmas cores do app para Windows) */
+/* v7.03 — tema "Mergulho Cósmico": o fundo do mar e o espaço no mesmo abismo. Fontes livres (OFL) servidas pelo próprio
+   VYRON (/shared/fonts — a CSP não carrega fonte de fora): Outfit no texto e Unbounded nos títulos. */
+@font-face{font-family:"Outfit";src:url(/shared/fonts/outfit.woff2) format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Unbounded";src:url(/shared/fonts/unbounded.woff) format("woff");font-weight:400 800;font-style:normal;font-display:swap}
 :root{
+  /* Abismo (padrão) */
+  --bg:#0b1c33;--panel:#08162a;--rail:#040a17;--userbar:#061226;--input:#10264a;--input-dark:#061226;
+  --hover:#122a4c;--selected:#183459;--msg-hover:#0e2240;--menu:#061226;--sep:#1b3358;--divider:#030812;
+  --text:#e6f1ff;--text-normal:#c9d6e8;--int:#a9bbd3;--muted:#8fa6c4;--link:#5eead4;
+  --accent:#22e4d6;--accent-hover:#18c2b6;--accent-light:#99f6ec;--accent-soft:rgba(34,228,214,.14);
+  --accent2:#7c5cf6;
+  --green:#3dffa2;--yellow:#ffc857;--red:#ff5a5f;--offline:#6b7f99;
+  /* v6.1: tokens derivados (o visual Premium recalcula todos em app.js) */
+  --secondary:#163052;--secondary-hover:#1f3d66;--on-secondary:#e6f1ff;--accent-text:#04201e;
+  --radius:10px;
+  --icons:"Segoe Fluent Icons","Segoe MDL2 Assets";
+  --font:"Outfit","Segoe UI","Noto Sans",system-ui,-apple-system,Arial,sans-serif;
+  --display:"Unbounded","Outfit","Segoe UI",system-ui,sans-serif;
+  font-family:var(--font);
+  color-scheme:dark;
+}
+/* Recife: coral e turquesa */
+html[data-base="recife"]{
+  --bg:#18225a;--panel:#131b45;--rail:#0b1230;--userbar:#10173b;--input:#222d6e;--input-dark:#0f1640;
+  --hover:#1f2a68;--selected:#283477;--msg-hover:#1c2662;--menu:#0f1640;--sep:#33408a;--divider:#080d24;
+  --text:#fff5f0;--text-normal:#ece4f2;--int:#cfcdee;--muted:#bfc1ec;--link:#7ff5de;
+  --accent:#ff7a59;--accent-hover:#e8603f;--accent-light:#ffc2b2;--accent-soft:rgba(255,122,89,.16);--accent2:#14b8a6;
+  --secondary:#2a3680;--secondary-hover:#354394;--on-secondary:#fff5f0;--accent-text:#2a0f07;
+}
+/* Superfície: claro (azul-céu e areia) */
+html[data-base="superficie"]{
+  --bg:#f6fbff;--panel:#e4f2fb;--rail:#cfe6f5;--userbar:#d9ecf8;--input:#ffffff;--input-dark:#eef6fc;
+  --hover:#e9f3fa;--selected:#dbeaf5;--msg-hover:#eff7fd;--menu:#ffffff;--sep:#cfe0ee;--divider:#b8cfe2;
+  --text:#0b2540;--text-normal:#1d3a57;--int:#3b5875;--muted:#4f6b86;--link:#0b6f86;
+  --accent:#0a7a8f;--accent-hover:#076375;--accent-light:#4fb3c4;--accent-soft:rgba(10,122,143,.12);--accent2:#6d4ae0;
+  --green:#13a35b;--yellow:#c27c00;--red:#d93a3f;--offline:#7b8ea3;
+  --secondary:#dbe8f2;--secondary-hover:#cbdcea;--on-secondary:#0b2540;--accent-text:#ffffff;
+  color-scheme:light;
+}
+/* Clássico: o visual de antes da 7.03 */
+html[data-base="classico"]{
   --bg:#15161b;--panel:#111216;--rail:#0a0b0e;--userbar:#0e0f12;--input:#1e1f25;--input-dark:#0b0c0f;
   --hover:#1f2027;--selected:#282931;--msg-hover:#1a1b21;--menu:#0b0c0f;--sep:#26272e;--divider:#090a0c;
   --text:#f2f3f5;--text-normal:#dbdee1;--int:#b5bac1;--muted:#8e939e;--link:#00a8fc;
-  --accent:#e5222e;--accent-hover:#b81822;--accent-light:#ffa0a5;--accent-soft:rgba(229,34,46,.14);
+  --accent:#e5222e;--accent-hover:#b81822;--accent-light:#ffa0a5;--accent-soft:rgba(229,34,46,.14);--accent2:#e5222e;
   --green:#23a55a;--yellow:#f0b232;--red:#f23f43;--offline:#80848e;
-  /* v6.1: tokens derivados (o visual Premium recalcula todos em app.js) */
   --secondary:#282931;--secondary-hover:#353640;--on-secondary:#fff;--accent-text:#fff;
   --radius:8px;
-  --icons:"Segoe Fluent Icons","Segoe MDL2 Assets";
-  font-family:"gg sans","Segoe UI","Noto Sans",system-ui,-apple-system,Arial,sans-serif;
+  --font:"gg sans","Segoe UI","Noto Sans",system-ui,-apple-system,Arial,sans-serif;
+  --display:var(--font);
 }
+/* títulos com a fonte de display */
+h1,h2,.display{font-family:var(--display);letter-spacing:-.01em}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text-normal);font-size:15px;line-height:1.375;-webkit-font-smoothing:antialiased}
 button,input,textarea,select{font:inherit;color:inherit}

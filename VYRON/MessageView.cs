@@ -157,6 +157,7 @@ internal sealed class MessageView : UserControl
         if (_webDir != null) return _webDir;
         var dir = Path.Combine(AppPaths.LocalAppData, "VYRON", "web");
         Directory.CreateDirectory(dir);
+        CopyWebFonts(dir);   // v7.03: Outfit e Unbounded para as páginas do app (servidas pelo mesmo endereço local)
         using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("chat.html")
             ?? throw new InvalidOperationException("Recurso chat.html não encontrado no executável.");
         using var r = new StreamReader(s, Encoding.UTF8);
@@ -206,9 +207,37 @@ internal sealed class MessageView : UserControl
     /// v3.9: troca as cores originais da página (paleta do Discord) pelas do tema VYRON atual.
     /// Uma passada só (Regex), para uma cor trocada não ser trocada de novo.
     /// </summary>
+    /// <summary>v7.03: as fontes da marca ao lado das páginas (fonts/…), tiradas de dentro do VYRON.exe.</summary>
+    static void CopyWebFonts(string dir)
+    {
+        try
+        {
+            var fd = Path.Combine(dir, "fonts"); Directory.CreateDirectory(fd);
+            foreach (var name in new[] { "outfit.woff2", "unbounded.woff" })
+            {
+                using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("fonts/" + name);
+                if (s == null) continue;
+                var path = Path.Combine(fd, name);
+                if (File.Exists(path) && new FileInfo(path).Length == s.Length) continue;
+                var tmp = path + "." + Environment.ProcessId + ".tmp";
+                using (var f = File.Create(tmp)) s.CopyTo(f);
+                try { File.Move(tmp, path, true); } catch (IOException) { try { File.Delete(tmp); } catch { } }
+            }
+        }
+        catch { /* sem as fontes a página usa a do Windows */ }
+    }
+
+    const string BrandFontFaces = "<style>@font-face{font-family:\"Outfit\";src:url(fonts/outfit.woff2) format(\"woff2\");font-weight:100 900;font-display:swap}" +
+        "@font-face{font-family:\"Unbounded\";src:url(fonts/unbounded.woff) format(\"woff\");font-weight:400 800;font-display:swap}</style>";
+
     internal static string Themed(string html)
     {
         html = WithTips(html);   // v6.42: dicas dentro da página (a nativa do navegador ficava presa no canto da tela)
+        if (ModernTheme.Family == "Outfit")   // v7.03: tema Mergulho Cósmico — a fonte vem junto com a página
+        {
+            int head = html.IndexOf("<head>", StringComparison.OrdinalIgnoreCase);
+            if (head >= 0) html = html.Insert(head + 6, BrandFontFaces);
+        }
         static string Hex(Color c) => $"#{c.R:x2}{c.G:x2}{c.B:x2}";
         var t = ModernTheme.Accent;
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -227,8 +256,9 @@ internal sealed class MessageView : UserControl
             // v6.1: texto (o visual Premium troca também; nos temas padrão continua igual) e texto sobre os botões cinza
             ["#f2f3f5"] = Hex(ModernTheme.Text), ["#dbdee1"] = Hex(ModernTheme.TextNormal), ["#b5bac1"] = Hex(ModernTheme.Interactive),
             ["#fefefe"] = Hex(ModernTheme.OnSecondary),
+            ["--onacc:#fff"] = "--onacc:" + Hex(ModernTheme.AccentText),   // v7.03: texto sobre o destaque (escuro quando o destaque é claro)
         };
-        if (ModernTheme.PremiumActive && ModernTheme.Family is not ("gg sans" or "Segoe UI"))
+        if (ModernTheme.Family is not ("gg sans" or "Segoe UI"))   // v6.1: fonte do visual Premium • v7.03: ou a do tema (Outfit)
         {
             map["font-family:\"gg sans\""] = $"font-family:\"{ModernTheme.Family}\",\"gg sans\"";   // v6.1: fonte do visual Premium (chat)
             map["font-family:\"Segoe UI\",\"Noto Sans\""] = $"font-family:\"{ModernTheme.Family}\",\"Segoe UI\",\"Noto Sans\"";   // sala e chamada

@@ -15,7 +15,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
     <!-- v3.4: versão usada pelo instalador/atualizador (o script publish-release.ps1 troca na hora de publicar) -->
-    <Version>7.2.0</Version>
+    <Version>7.3.0</Version>
     <!-- v3.9: marca VYRON (nome no Gerenciador de Tarefas, propriedades do .exe e atalhos) -->
     <Product>VYRON</Product>
     <AssemblyTitle>VYRON</AssemblyTitle>
@@ -47,6 +47,14 @@
     <EmbeddedResource Include="Web\screenaudio.html" LogicalName="screenaudio.html" />
     <!-- v3.8: o mesmo ícone para as janelas e a bandeja -->
     <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
+    <!-- v7.03: fontes da marca (Outfit e Unbounded, licença SIL OFL 1.1 — os textos da licença vão junto do app) -->
+    <EmbeddedResource Include="Fonts\Outfit-Regular.ttf" LogicalName="fonts/Outfit-Regular.ttf" />
+    <EmbeddedResource Include="Fonts\Outfit-SemiBold.ttf" LogicalName="fonts/Outfit-SemiBold.ttf" />
+    <EmbeddedResource Include="Fonts\Outfit-Bold.ttf" LogicalName="fonts/Outfit-Bold.ttf" />
+    <EmbeddedResource Include="Fonts\outfit.woff2" LogicalName="fonts/outfit.woff2" />
+    <EmbeddedResource Include="Fonts\unbounded.woff" LogicalName="fonts/unbounded.woff" />
+    <None Update="Fonts\OFL-Outfit.txt" CopyToOutputDirectory="PreserveNewest" Link="licencas\OFL-Outfit.txt" />
+    <None Update="Fonts\OFL-Unbounded.txt" CopyToOutputDirectory="PreserveNewest" Link="licencas\OFL-Unbounded.txt" />
   </ItemGroup>
   <!--
     v6.72 — O Estúdio como complemento: studio.html, tiktokchat.js, vendor3d.js e city/ vão num .zip separado

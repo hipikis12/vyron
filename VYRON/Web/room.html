@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src blob: mediastream:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; connect-src 'self' wss: https:; worker-src 'self' blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src 'self'; img-src data:; media-src blob: mediastream:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; connect-src 'self' wss: https:; worker-src 'self' blob:">
 <title>VYRON - sala de voz</title>
 <!--
   v5.0 — Sala de voz "só áudio" no servidor de mídia próprio (LiveKit).
@@ -12,7 +12,7 @@
   As cores abaixo são trocadas pelas do tema VYRON quando o app grava a página.
 -->
 <style>
-:root{
+:root{--onacc:#fff;
   --bg:#313338;--panel:#2b2d31;--rail:#1e1f22;--hover:#35373c;--text:#dbdee1;--head:#f2f3f5;--muted:#949ba4;
   --accent:#5865f2;--accent2:#4752c4;--red:#f23f43;--green:#23a55a;--sec:#4e5058;
   --icons:"Segoe Fluent Icons","Segoe MDL2 Assets";
@@ -32,7 +32,7 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
   display:flex;align-items:center;justify-content:center;outline:3px solid transparent;outline-offset:-3px;transition:outline-color .05s;cursor:default}
 .tile.speaking{outline-color:var(--accent)}
 .av{width:38%;max-width:96px;aspect-ratio:1;border-radius:50%;display:flex;align-items:center;justify-content:center;
-  font-size:30px;font-weight:600;color:#fff;background:var(--accent);overflow:hidden;transition:box-shadow .05s}
+  font-size:30px;font-weight:600;color:var(--onacc);background:var(--accent);overflow:hidden;transition:box-shadow .05s}
 .av img{width:100%;height:100%;object-fit:cover}
 .tile.speaking .av{box-shadow:0 0 0 4px var(--accent)}
 .name{position:absolute;left:10px;bottom:10px;display:flex;align-items:center;gap:6px;padding:3px 8px;border-radius:6px;
@@ -62,7 +62,7 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
 .tile .inq{position:absolute;left:84px;top:10px;max-width:calc(100% - 260px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:2px 7px;border-radius:4px;pointer-events:auto}.tile .inq:empty{display:none}.tile .inq.bad{color:#faa81a}.tile:not(.has-video) .inq{display:none}   /* v6.20 */
 .tile .live{position:absolute;left:10px;top:10px;background:var(--red);color:#fff;font-size:11px;font-weight:700;padding:2px 7px;border-radius:4px;letter-spacing:.03em}
 .tile .watch{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(0,0,0,.6);border-radius:10px;color:#fff;font-size:14px}
-.tile .watch button,.tile .stopx{border:0;border-radius:6px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer;color:#fff;background:var(--accent);font-family:inherit}
+.tile .watch button,.tile .stopx{border:0;border-radius:6px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer;color:var(--onacc);background:var(--accent);font-family:inherit}
 .tile .watch button:hover,.tile .stopx:hover{filter:brightness(1.12)}
 .tile .stopx{position:absolute;right:10px;top:10px;padding:5px 10px;font-size:12px;background:rgba(0,0,0,.65);display:none}
 .tile.screen:hover .stopx{display:block}
@@ -73,6 +73,24 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
 .tile.screen .mynative{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#dbdee1;font-size:13px;text-align:center;padding:0 16px}
 .tile.screen.has-video .mynative{display:none}
 .tile.screen .mynative button{background:#4e5058;border:0;color:#fff;border-radius:6px;padding:7px 12px;font-size:12.5px;cursor:pointer}
+/* v7.03: vendo a própria tela ("como os outros veem"): o aviso vira uma etiqueta pequena com "Parar de ver" */
+.tile.screen.has-video.selfprev .mynative{display:flex;inset:auto;left:50%;top:10px;transform:translateX(-50%);flex-direction:row;gap:8px;padding:4px 6px 4px 10px;border-radius:8px;background:rgba(0,0,0,.7);z-index:3}
+.tile.screen.has-video.selfprev .mynative b,.tile.screen.has-video.selfprev .mynative span{display:none}
+.tile.screen.has-video.selfprev .mynative::before{content:"Prévia: como os outros veem";font-size:12px;color:#fff}
+/* v7.03: carregando a tela (escolheu a tela/janela, clicou em Assistir ou na prévia) até chegar a imagem de verdade */
+.tile .loadingx{display:none;position:absolute;inset:0;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#000;border-radius:10px;color:#dbdee1;font-size:13px;text-align:center;padding:0 16px;z-index:2}
+.tile.loading .loadingx{display:flex}
+.tile .loadingx .spin{width:38px;height:38px;border-radius:50%;border:4px solid rgba(255,255,255,.15);border-top-color:var(--accent);animation:vyspin .8s linear infinite}
+@keyframes vyspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.tile .loadingx .spin{animation-duration:2.4s}}
+/* v7.03: tela cheia para quem assiste: a tela fica sozinha por cima de tudo, com "Voltar" sempre à vista */
+#fullBack{display:none;position:fixed;top:14px;right:14px;z-index:60;align-items:center;gap:8px;border:0;border-radius:10px;padding:9px 14px;background:rgba(0,0,0,.72);color:#fff;font-size:13px;font-weight:600;font-family:inherit;cursor:pointer}
+#fullBack:hover{background:rgba(0,0,0,.9)}
+body.full #fullBack{display:flex}
+body.full #status,body.full #bar{display:none}
+body.full #grid{padding:0}
+body.full #grid .tile.focused{border-radius:0;outline:0}
+body.full #grid .tile.focused video{border-radius:0}
 #app.focus #grid{padding:6px}
 #app.focus #grid .tile{display:none}
 #app.focus #grid .tile.focused{display:flex;width:100%;height:100%;max-width:none;aspect-ratio:auto}
@@ -98,7 +116,7 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
 .tile .paused{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:rgba(0,0,0,.55);color:#fff;font-size:14px;text-align:center;padding:12px;pointer-events:none}
 .tile.screen.paused .paused{display:flex}.tile .paused small{color:#cfd3da;font-size:12px;max-width:340px}
 #notice{position:fixed;left:50%;bottom:78px;transform:translateX(-50%);background:var(--panel);color:var(--text);padding:10px 12px 10px 16px;border-radius:10px;display:none;align-items:center;gap:12px;z-index:15;box-shadow:0 8px 24px rgba(0,0,0,.45);font-size:13px;max-width:92vw}
-#notice button{border:0;border-radius:6px;padding:7px 14px;font-weight:600;cursor:pointer;color:#fff;background:var(--accent);font-family:inherit}#notice button.x{background:transparent;color:var(--muted);padding:4px 8px}
+#notice button{border:0;border-radius:6px;padding:7px 14px;font-weight:600;cursor:pointer;color:var(--onacc);background:var(--accent);font-family:inherit}#notice button.x{background:transparent;color:var(--muted);padding:4px 8px}
 #shareDlg .aud{display:flex;gap:10px;align-items:center;margin:14px 0 4px;color:var(--text)}
 #shareDlg .row{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
 #shareDlg .row button{border:0;border-radius:6px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;color:#fefefe;background:var(--sec)}
@@ -135,6 +153,7 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
     <button class="btn hang" id="bHang" data-tip="Desconectar">&#xE778;</button>
   </div>
 </div>
+<button id="fullBack" title="Sair da tela cheia (Esc)">&#8592; Voltar</button>
 <div id="audios"></div>
 <div id="shareDlg"><div class="box"><h3>Transmitir a tela</h3><p>Escolha a qualidade. Depois o Windows pergunta qual tela ou janela.</p>
   <div id="qList"></div>
@@ -531,16 +550,51 @@ function setTileVideo(tile, track, mirror) {
   const el = track.attach(); el.muted = true; el.playsInline = true; el.autoplay = true;
   tile.insertBefore(el, tile.firstChild);
   tile.classList.add("has-video");
+  if (tile.classList.contains("screen")) whenFirstFrame(el, () => setLoading(tile, false));   // v7.03: tira o "carregando" só com imagem de verdade
   watchNativePip(el);
   if (pipOn) pipRefresh();
 }
+
+// ── v7.03: "carregando" até a imagem de verdade aparecer ────────
+/** Chama done() no primeiro quadro desenhado (não basta o vídeo existir: sem quadro ele fica preto). */
+function whenFirstFrame(el, done) {
+  let fired = false; const go = () => { if (!fired) { fired = true; done(); } };
+  try { if (el.requestVideoFrameCallback) { el.requestVideoFrameCallback(go); return; } } catch (e) {}
+  el.addEventListener("loadeddata", go, { once: true }); el.addEventListener("playing", go, { once: true });
+}
+/** Liga/desliga o "carregando" de um bloco de tela; depois de 15 s sem imagem, explica o motivo provável. */
+function setLoading(t, on, text) {
+  if (!t) return;
+  clearTimeout(t._loadT);
+  t.classList.toggle("loading", !!on);
+  if (!on) return;
+  const lt = t.querySelector(".loadingx .lt"); if (lt) lt.textContent = text || "Carregando a tela…";
+  t._loadT = setTimeout(() => { if (t.classList.contains("loading") && lt) lt.textContent = "Ainda carregando… a internet de quem transmite (ou a sua) pode estar lenta."; }, 15000);
+}
+
+// ── v7.03: tela cheia para quem assiste ────────────────────────
+let fullTile = null;
+function setFull(t, on) {
+  if (on && t) {
+    if (!t.classList.contains("focused")) toggleFocus(t);
+    fullTile = t; document.body.classList.add("full");
+    post({ type: "fullscreen", on: true });
+  } else {
+    const was = fullTile; fullTile = null;
+    document.body.classList.remove("full");
+    if (was && was.classList.contains("focused")) toggleFocus(was);
+    post({ type: "fullscreen", on: false });
+  }
+  document.querySelectorAll('.tile [data-a="full"]').forEach(b => b.textContent = fullTile ? "Sair da tela cheia" : "⛶ Tela cheia");
+}
+$("fullBack").onclick = () => setFull(null, false);
 
 function ensureScreenTile(identity, name, mine) {
   let t = screenTileOf(identity);
   if (!t) {
     t = document.createElement("div");
     t.className = "tile screen" + (mine ? " mine" : ""); t.dataset.sid = identity;
-    t.innerHTML = '<span class="live">AO VIVO</span>' + (mine ? '<span class="outq"></span>' : '<span class="inq"></span>') + '<div class="paused"><b>⏸ Tela pausada</b><small></small></div><button class="stopx"></button><div class="name"><span class="nm"></span></div><span class="hint">2 cliques: tela grande</span>' +
+    t.innerHTML = '<span class="live">AO VIVO</span>' + (mine ? '<span class="outq"></span>' : '<span class="inq"></span>') + '<div class="paused"><b>⏸ Tela pausada</b><small></small></div><div class="loadingx"><span class="spin"></span><span class="lt"></span></div><button class="stopx"></button><div class="name"><span class="nm"></span></div><span class="hint">2 cliques: tela grande</span>' +
       (mine ? "" : '<div class="watch"><span class="wt"></span><button>Assistir</button></div>');
     t.querySelector(".stopx").textContent = mine ? "Parar transmissão" : "Parar de assistir";
     t.querySelector(".stopx").onclick = ev => { ev.stopPropagation(); if (mine) { if (nativeOn && !screenPub) post({ type: "stopNative" }); else stopScreen(); } else setWatching(identity, false); };
@@ -551,6 +605,7 @@ function ensureScreenTile(identity, name, mine) {
     if (mine) ctl.innerHTML = '<button data-a="aud"></button><span style="position:relative"><button data-a="q">Qualidade</button><div class="qmenu"></div></span>';
     else ctl.innerHTML = '<button data-a="sa"></button><input type="range" min="0" max="200" step="5" title="Volume do som da tela">' +
       '<button data-a="layer" style="display:none" title="Qualidade que você recebe"></button>' +   // v6.58
+      '<button data-a="full" title="Tela cheia (Esc volta)">⛶ Tela cheia</button>' +   // v7.03
       (nativePipOk() ? '<button data-a="pip" title="Janela flutuante: a tela fica por cima de tudo, até fora do VYRON">⧉ Janela flutuante</button>' : "");   // v6.6
     ctl.addEventListener("dblclick", ev => ev.stopPropagation());
     t.appendChild(ctl);
@@ -561,6 +616,7 @@ function ensureScreenTile(identity, name, mine) {
       ctl.querySelector('[data-a="sa"]').onclick = ev => { ev.stopPropagation(); const s = screenVol.get(identity) || { muted: false, v: 100 }; s.muted = !s.muted; screenVol.set(identity, s); saveScreenVol(); applyPlayback(); paintScreenCtl(identity); };
       const pb = ctl.querySelector('[data-a="pip"]'); if (pb) pb.onclick = ev => { ev.stopPropagation(); nativePip(t); };
       ctl.querySelector('[data-a="layer"]').onclick = ev => { ev.stopPropagation(); cycleLayerPref(identity); };   // v6.58
+      ctl.querySelector('[data-a="full"]').onclick = ev => { ev.stopPropagation(); setFull(t, !fullTile); };   // v7.03
       ctl.querySelector("input").oninput = ev => { const s = screenVol.get(identity) || { muted: false, v: 100 }; s.v = +ev.target.value; s.muted = false; screenVol.set(identity, s); saveScreenVol(); applyPlayback(); paintScreenCtl(identity); };
     }
     $("grid").insertBefore(t, $("grid").firstChild);
@@ -685,17 +741,26 @@ function paintMyNative(t) {
     t.insertBefore(box, t.querySelector(".stopx"));
   }
 }
-/** Recebe a própria tela nativa (só quando a pessoa pede) — mostra exatamente o que chega para quem assiste. */
+/**
+ * Recebe a própria tela nativa (só quando a pessoa pede) — mostra exatamente o que chega para quem assiste.
+ * v7.03: antes a imagem era desassinada logo em seguida (a regra da camada leve/normal só olhava quem você assiste) e a
+ * prévia ficava preta. Agora a prévia entra na mesma regra, com "carregando" até o primeiro quadro.
+ */
+let selfPreview = false;
 function previewMyNative(t) {
-  const p = room && me && room.remoteParticipants.get(me.identity + ".tela");
-  const pub = p && p.getTrackPublication ? p.getTrackPublication(LK.Track.Source.ScreenShare) : null;
-  if (!pub) { toast("A transmissão ainda está começando."); return; }
-  try { pub.setSubscribed(!pub.isSubscribed); } catch (e) {}
-  const b = t.querySelector(".mynative button"); if (b) b.textContent = pub.isSubscribed ? "Parar de ver" : "👁 Ver como os outros veem";
+  const L = me && nativeLayers(me.identity);
+  if (!L || (!L.main && !L.low)) { toast("A transmissão ainda está começando. Tente de novo em alguns segundos."); return; }
+  selfPreview = !selfPreview;
+  t.classList.toggle("selfprev", selfPreview);
+  if (selfPreview) setLoading(t, true, "Carregando a sua tela como os outros veem…");
+  else { setLoading(t, false); setTileVideo(t, null); }
+  applyLayer(me.identity);
+  const b = t.querySelector(".mynative button"); if (b) b.textContent = selfPreview ? "Parar de ver" : "👁 Ver como os outros veem";
 }
 
 function removeScreenTile(identity) {
   const t = screenTileOf(identity); if (!t) return;
+  if (fullTile === t) setFull(null, false);   // v7.03
   if (t.classList.contains("focused")) toggleFocus(t);
   t.remove();
   updateSharing();
@@ -746,7 +811,7 @@ function toggleFocus(tile) {
   $("app").classList.toggle("focus", on);
   syncVideoQuality();
 }
-document.addEventListener("keydown", e => { if (e.key === "Escape") { const f = document.querySelector(".tile.focused"); if (f) toggleFocus(f); } });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { if (fullTile) { setFull(null, false); return; } const f = document.querySelector(".tile.focused"); if (f) toggleFocus(f); } });
 
 /** Assistir (ou parar) a tela de alguém: só quem assiste recebe o vídeo e o som da tela. */
 // ── v6.58: camada leve da tela nativa ("tela-leve": 540p/360p, 30 quadros/s) para quem assiste com PC ou internet fraca.
@@ -768,7 +833,7 @@ function wantsLow(sid) { return layerPref === "low" || (layerPref === "auto" && 
 /** Assina só a camada escolhida (a outra sai depois que a nova chega, sem tela preta no meio). */
 function applyLayer(sid) {
   const L = nativeLayers(sid); if (!L) return;
-  const on = watching.has(sid);
+  const on = watching.has(sid) || (selfPreview && !!me && sid === me.identity);   // v7.03: antes a própria prévia era desassinada na hora (tela preta)
   const target = on ? (wantsLow(sid) && L.low ? L.low : L.main || L.low) : null;
   if (target && !target.isSubscribed) { try { target.setSubscribed(true); } catch (e) {} }
   const ready = !target || !!target.track;
@@ -826,6 +891,7 @@ setInterval(() => { if (!room || !watching.size) return; for (const id of watchi
 
 function setWatching(identity, on) {
   if (on) watching.add(identity); else watching.delete(identity);
+  { const tt = screenTileOf(identity); if (tt) { if (!on && fullTile === tt) setFull(null, false); setLoading(tt, on && !tt.classList.contains("has-video"), "Carregando a tela…"); } }   // v7.03
   {   // a tela do navegador e o som da tela vêm da própria pessoa
     const p = room && room.remoteParticipants.get(identity);
     if (p) for (const pub of p.trackPublications.values())
@@ -926,6 +992,7 @@ async function toggleScreen(quick) {
   try { media = await navigator.mediaDevices.getDisplayMedia(displayOptions()); }
   catch (e) { if (e && e.name !== "NotAllowedError") toast("Não foi possível compartilhar a tela: " + e.message); return; }
   const mt = media.getVideoTracks()[0];
+  if (me) setLoading(ensureScreenTile(me.identity, me.name, true), true, "Preparando a sua transmissão…");   // v7.03
   const game = shareMode === "game";   // v6.9: jogo = fluido (perde nitidez antes de perder quadros); texto = nítido
   const hint = "motion";   // v6.77: com "detail" o navegador segurava os quadros (VP9 caía para 5–16 por segundo); a nitidez vem de manter a resolução
   try { mt.contentHint = hint; } catch (e) {}
@@ -948,7 +1015,7 @@ async function toggleScreen(quick) {
     try { screenPub = await room.localParticipant.publishTrack(mt, o); screenCodec = o.videoCodec; screenHw = !!hwCaps[o.videoCodec]; voiceFirst(screenPub.track && screenPub.track.sender, "low"); break; }   // v6.38: tela atrás da voz
     catch (e) { err = e; logHost("tela: " + o.videoCodec + " indisponível (" + (e && e.message) + ")"); }
   }
-  if (!screenPub) { mt.stop(); toast("Não foi possível transmitir a tela: " + (err && err.message)); mediaChanged(); return; }
+  if (!screenPub) { mt.stop(); if (me && !nativeOn) removeScreenTile(me.identity); toast("Não foi possível transmitir a tela: " + (err && err.message)); mediaChanged(); return; }
   logHost("tela em " + screenCodec);
   try { mt.contentHint = hint; } catch (e) {}   // v6.77: continua "motion"
   const pub = screenPub;
@@ -1488,8 +1555,17 @@ chrome.webview.addEventListener("message", async ev => {
     case "stopScreen": if (screenPub) await stopScreen(); if (nativeOn) post({ type: "stopNative" }); break;   // v6.33
     case "toast": toast(m.text || ""); break;   // v6.55
     case "browserScreen": if (!screenPub) await toggleScreen(); break;   // v6.55: janela (ou a tela nativa não deu): pelo navegador interno
+    case "exitFull": if (fullTile) setFull(null, false); break;   // v7.03: o app saiu da tela cheia
+    case "nativeStarting":   // v7.03: escolheu a tela/janela: "carregando" até a transmissão entrar no ar
+      if (me) { const t = ensureScreenTile(me.identity, me.name, true); setLoading(t, true, "Preparando a sua transmissão…"); }
+      break;
+    case "nativeStartFailed":   // v7.03: a nativa não começou (o app tenta pelo navegador interno)
+      if (me && !screenPub && !nativeOn) removeScreenTile(me.identity);
+      break;
     case "nativeShare":   // v6.55: o app começou/parou a tela nativa
       nativeOn = !!m.on;
+      if (me) { const tt = screenTileOf(me.identity); if (tt) setLoading(tt, false); }   // v7.03
+      if (!nativeOn) { selfPreview = false; }
       if (nativeOn) {
         screenInfo = { surface: m.hwnd && m.hwnd !== "0" ? "window" : "monitor", hmon: String(m.hmon || ""), hwnd: String(m.hwnd || ""), label: "", width: 0, height: 0 };   // v6.57: janela
         if (m.audio && audioCapable && !screenAudioPub) await startScreenAudio();

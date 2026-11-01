@@ -57,7 +57,9 @@ internal sealed class AppSettings
 
     // ── v3.9: aparência ────────────────────────────────────────
     /// <summary>Tema VYRON: red (padrão), blue, purple, cyan, green, gold.</summary>
-    public string Theme { get; set; } = "red";
+    public string Theme { get; set; } = "abismo";   // v7.03: Mergulho Cósmico é o padrão
+    /// <summary>v7.03: 703 = já passou pela troca do padrão para o tema Abismo.</summary>
+    public int ThemeVersion { get; set; }
     /// <summary>v6.44: último codificador escolhido no laboratório da tela nativa.</summary>
     public string NativeLabEncoder { get; set; } = "";
     /// <summary>v6.55: como transmitir a tela na sala de voz: "" / "native" = tela nativa (placa de vídeo), "browser" = navegador interno.</summary>
@@ -105,6 +107,7 @@ internal sealed class AppSettings
     static AppSettings Normalize(AppSettings s)
     {
         s.MicDevice ??= ""; s.SpeakerDevice ??= "";
+        if (s.ThemeVersion < 703) { if (s.Theme is null or "" or "red") s.Theme = "abismo"; s.ThemeVersion = 703; }   // v7.03: o padrão antigo (vermelho) vira o Abismo; quem quiser escolhe "Clássico"
         s.Theme = ModernTheme.ThemeOf(s.Theme).Id;
         s.ScreenQuality = Vyron.ScreenQuality.Normalize(s.ScreenQuality);
         s.InputVolume = Math.Clamp(s.InputVolume, 0, 150);

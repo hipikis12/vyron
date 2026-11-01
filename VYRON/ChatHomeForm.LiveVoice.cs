@@ -135,6 +135,7 @@ public sealed partial class ChatHomeForm
             try { await _hub.InvokeAsync("WatchScreen", sharer, on); } catch { }
         }));
         WireLivePip(v);   // v6.6: miniatura da tela ao ir para o chat
+        WireRoomFullscreen(v);   // v7.03: tela cheia para quem assiste
         AttachCall(v, c, where, server, show);
     }
 

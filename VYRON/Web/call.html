@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src blob: mediastream:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; connect-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src 'self'; img-src data:; media-src blob: mediastream:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; connect-src 'self'">
 <title>VYRON - chamada</title>
 <!--
   v4.1 — Chamada de DM em P2P (WebRTC). O app (P2PCallForm) passa os sinais pelo SignalR do servidor;
@@ -11,7 +11,7 @@
   As cores abaixo são trocadas pelas do tema VYRON quando o app grava a página.
 -->
 <style>
-:root{
+:root{--onacc:#fff;
   --bg:#313338;--panel:#2b2d31;--rail:#1e1f22;--hover:#35373c;--text:#dbdee1;--head:#f2f3f5;--muted:#949ba4;
   --accent:#5865f2;--accent2:#4752c4;--red:#f23f43;--green:#23a55a;--sec:#4e5058;
   --icons:"Segoe Fluent Icons","Segoe MDL2 Assets";
@@ -39,7 +39,7 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
 .tile.has-video video{display:block}
 .tile.has-video .av{display:none}
 .av{width:30%;max-width:120px;aspect-ratio:1;border-radius:50%;display:flex;align-items:center;justify-content:center;
-  font-size:34px;font-weight:600;color:#fff;background:var(--accent);overflow:hidden;box-shadow:0 0 0 0 transparent;transition:box-shadow .12s}
+  font-size:34px;font-weight:600;color:var(--onacc);background:var(--accent);overflow:hidden;box-shadow:0 0 0 0 transparent;transition:box-shadow .12s}
 .av img{width:100%;height:100%;object-fit:cover}
 .tile.speaking .av{box-shadow:0 0 0 4px var(--accent)}
 .tile.waiting .av{opacity:.45}
@@ -69,7 +69,7 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
 #qmenu .ttl{color:var(--muted);font-size:11px;font-weight:700;padding:4px 10px 6px;text-transform:uppercase}
 #qmenu .qi{display:flex;flex-direction:column;padding:7px 10px;border-radius:5px;cursor:pointer;color:var(--text);font-size:13px}
 #qmenu .qi small{color:var(--muted);font-size:11px}
-#qmenu .qi:hover{background:var(--accent);color:#fff} #qmenu .qi:hover small{color:#eee}
+#qmenu .qi:hover{background:var(--accent);color:var(--onacc)} #qmenu .qi:hover small{color:#eee}
 #qmenu .qi.sel{outline:1px solid var(--accent)}
 .tip{position:fixed;padding:5px 9px;background:#111214;color:var(--text);border-radius:5px;font-size:12px;pointer-events:none;display:none;
   font-family:"Segoe UI",Arial,sans-serif;white-space:nowrap}

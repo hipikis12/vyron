@@ -54,11 +54,19 @@ internal static class ModernTheme
     public static Color OnSecondary = Color.White;
     public static readonly Color Offline = Color.FromArgb(128, 132, 142);    // #80848E
 
-    /// <summary>v3.9: temas da marca VYRON (id, nome, destaque, destaque escuro).</summary>
-    public sealed record ThemeInfo(string Id, string Name, string Subtitle, Color Accent, Color Hover);
+    /// <summary>v3.9: temas da marca VYRON (id, nome, destaque, destaque escuro). v7.03: Full = paleta inteira + fonte (Mergulho Cósmico).</summary>
+    public sealed record ThemeInfo(string Id, string Name, string Subtitle, Color Accent, Color Hover, PremiumPalette? Full = null);
+    static Color H(string hex) => PremiumPalette.ParseHex(hex) ?? Color.Black;
     public static readonly ThemeInfo[] Themes =
     {
-        new("red",    "Padrão",     "Vermelho (Gamer)",   Color.FromArgb(229, 34, 46),  Color.FromArgb(184, 24, 34)),
+        // v7.03 — "Mergulho Cósmico": o fundo do mar e o espaço no mesmo abismo (o mesmo da web: shared/vyron.css)
+        new("abismo", "Abismo", "Mergulho Cósmico (padrão)", H("#22e4d6"), H("#18c2b6"),
+            new PremiumPalette("abismo", H("#0b1c33"), H("#08162a"), H("#040a17"), H("#10264a"), H("#e6f1ff"), H("#c9d6e8"), H("#8fa6c4"), H("#22e4d6"), H("#5eead4"), "Outfit")),
+        new("recife", "Recife", "Coral e turquesa", H("#ff7a59"), H("#e8603f"),
+            new PremiumPalette("recife", H("#18225a"), H("#131b45"), H("#0b1230"), H("#222d6e"), H("#fff5f0"), H("#ece4f2"), H("#bfc1ec"), H("#ff7a59"), H("#7ff5de"), "Outfit")),
+        new("superficie", "Superfície", "Claro: céu e areia", H("#0a7a8f"), H("#076375"),
+            new PremiumPalette("superficie", H("#f6fbff"), H("#e4f2fb"), H("#cfe6f5"), H("#ffffff"), H("#0b2540"), H("#1d3a57"), H("#4f6b86"), H("#0a7a8f"), H("#0b6f86"), "Outfit")),
+        new("red",    "Clássico",   "Vermelho (o de antes)", Color.FromArgb(229, 34, 46),  Color.FromArgb(184, 24, 34)),
         new("blue",   "Azul",       "Tech",               Color.FromArgb(30, 123, 255), Color.FromArgb(22, 96, 206)),
         new("purple", "Roxo",       "Streamer",           Color.FromArgb(146, 64, 255), Color.FromArgb(116, 46, 214)),
         new("cyan",   "Ciano",      "Futurista",          Color.FromArgb(24, 206, 236), Color.FromArgb(16, 168, 196)),
@@ -66,13 +74,19 @@ internal static class ModernTheme
         new("gold",   "Dourado",    "Premium",            Color.FromArgb(242, 178, 48), Color.FromArgb(200, 142, 28)),
     };
     public static ThemeInfo ThemeOf(string? id) => Themes.FirstOrDefault(t => t.Id == id) ?? Themes[0];
-    public static string CurrentTheme { get; private set; } = "red";
+    public static string CurrentTheme { get; private set; } = "abismo";
 
     /// <summary>Aplica o tema (chamar antes de criar as janelas; trocar de tema pede reiniciar o app).</summary>
     public static void ApplyTheme(string? id)
     {
         var t = ThemeOf(id);
         CurrentTheme = t.Id;
+        if (t.Full is { } full)   // v7.03: tema com paleta inteira (fundo, colunas, texto) e a fonte Outfit
+        {
+            ApplyTokens(ThemeTokens.From(full));
+            if (full.Font.Length > 0 && LoadBrandFonts()) { _family = full.Font; _semibold = full.Font + " SemiBold"; }
+            return;
+        }
         Accent = t.Accent; AccentHover = t.Hover;
         bool bright = (t.Accent.R * 299 + t.Accent.G * 587 + t.Accent.B * 114) / 1000 > 150;
         AccentText = bright ? Color.FromArgb(12, 13, 16) : Color.White;
@@ -92,7 +106,13 @@ internal static class ModernTheme
     /// <summary>Aplica o visual Premium por cima do tema (chamar antes de criar as janelas).</summary>
     public static void ApplyPremium(PremiumPalette p)
     {
-        var t = ThemeTokens.From(p);
+        ApplyTokens(ThemeTokens.From(p));
+        if (p.Font.Length > 0 && (Installed(p.Font) || (p.Font == "Outfit" && LoadBrandFonts()))) { _family = p.Font; _semibold = null; }
+        PremiumActive = true; PremiumPreset = p.Preset;
+    }
+
+    static void ApplyTokens(ThemeTokens t)
+    {
         Bg = t.Bg; Panel = t.Panel; Rail = t.Rail; UserBar = t.UserBar; Input = t.Input; InputDark = t.InputDark;
         Hover = t.Hover; Selected = t.Selected; MessageHover = t.MessageHover; MenuBg = t.MenuBg; Divider = t.Divider; Separator = t.Separator;
         SelectedChannel = t.SelectedChannel;
@@ -101,8 +121,45 @@ internal static class ModernTheme
         Secondary = t.Secondary; SecondaryHover = t.SecondaryHover; OnSecondary = t.OnSecondary;
         AvatarColors[0] = t.Accent;
         IsLight = t.IsLight;
-        if (p.Font.Length > 0 && Installed(p.Font)) { _family = p.Font; _semibold = null; }
-        PremiumActive = true; PremiumPreset = p.Preset;
+    }
+
+    // ── v7.03: fontes da marca (Outfit, licença OFL) dentro do app — não precisa instalar nada no Windows ──
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern int AddFontResourceEx(string name, uint fl, IntPtr res);
+    const uint FR_PRIVATE = 0x10;
+    static readonly System.Drawing.Text.PrivateFontCollection BrandFonts = new();
+    static FontFamily[] _brandFamilies = Array.Empty<FontFamily>();
+    static bool? _brandLoaded;
+    /// <summary>Pasta com as fontes da marca (as páginas do app também usam: fonts/outfit.woff2 e fonts/unbounded.woff).</summary>
+    public static string BrandFontDir => System.IO.Path.Combine(AppPaths.LocalAppData, "VYRON", "fonts");
+
+    /// <summary>Tira as fontes de dentro do VYRON.exe e registra só para este programa (GDI e GDI+). false = fica a do Windows.</summary>
+    public static bool LoadBrandFonts()
+    {
+        if (_brandLoaded is bool done) return done;
+        try
+        {
+            System.IO.Directory.CreateDirectory(BrandFontDir);
+            foreach (var name in new[] { "Outfit-Regular.ttf", "Outfit-SemiBold.ttf", "Outfit-Bold.ttf" })
+            {
+                var path = System.IO.Path.Combine(BrandFontDir, name);
+                using (var s = typeof(ModernTheme).Assembly.GetManifestResourceStream("fonts/" + name))
+                {
+                    if (s == null) { _brandLoaded = false; return false; }
+                    if (!System.IO.File.Exists(path) || new System.IO.FileInfo(path).Length != s.Length)
+                    {
+                        var tmp = path + "." + Environment.ProcessId + ".tmp";
+                        using (var f = System.IO.File.Create(tmp)) s.CopyTo(f);
+                        try { System.IO.File.Move(tmp, path, true); } catch (System.IO.IOException) { try { System.IO.File.Delete(tmp); } catch { } }   // outro VYRON aberto já gravou
+                    }
+                }
+                AddFontResourceEx(path, FR_PRIVATE, IntPtr.Zero);   // para o GDI (TextRenderer) achar pelo nome
+                BrandFonts.AddFontFile(path);                       // para o GDI+ (Graphics.DrawString)
+            }
+            _brandFamilies = BrandFonts.Families;
+            _brandLoaded = _brandFamilies.Any(f => f.Name.Equals("Outfit", StringComparison.OrdinalIgnoreCase));
+        }
+        catch { _brandLoaded = false; }
+        return _brandLoaded == true;
     }
 
     static readonly Color[] AvatarColors =
@@ -161,7 +218,11 @@ internal static class ModernTheme
         var key = (family, size, style);
         if (!Fonts.TryGetValue(key, out var f))
         {
-            try { f = new Font(family, size, style, GraphicsUnit.Point); }
+            try
+            {
+                var bf = _brandFamilies.FirstOrDefault(x => x.Name.Equals(family, StringComparison.OrdinalIgnoreCase));   // v7.03: fonte da marca
+                f = bf != null ? new Font(bf, size, bf.IsStyleAvailable(style) ? style : FontStyle.Regular, GraphicsUnit.Point) : new Font(family, size, style, GraphicsUnit.Point);
+            }
             catch { f = new Font("Segoe UI", size, style, GraphicsUnit.Point); }
             Fonts[key] = f;
         }

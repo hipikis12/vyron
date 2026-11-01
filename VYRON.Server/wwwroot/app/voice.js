@@ -8,7 +8,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const A = () => window.VyApp;
   const V = { inq: new Map(), inPrev: new Map(), recvAdj: new Map(), channel: null, serverId: 0, room: null, LK: null, muted: false, deaf: false, joining: false, leaving: false, speaking: new Set(), audios: new Map(), volumes: new Map(), viewing: false,
-    video: false, camPub: null, screenPub: null, screenAudioPub: null, cams: new Map(), screens: new Map(), screenAudios: new Map(), watching: new Set(), focus: null,   // v5.10
+    video: false, camPub: null, screenPub: null, screenAudioPub: null, cams: new Map(), screens: new Map(), screenAudios: new Map(), watching: new Set(), focus: null, framed: new Set(), solo: false, screenStarting: false,   // v5.10 • v7.03: telas que já mostraram imagem, tela cheia de quem assiste, preparando a sua
     screenVol: new Map(), quality: "720p30", shareAudio: true,   // v5.11
     facing: "user", fill: false, camCount: 0,   // v6.8: câmera da frente/traseira, vídeo preenchendo a tela
     mode: "text", screenPaused: false };         // v6.9: tipo da transmissão (texto nítido / jogo fluido) e sua tela sem imagem nova
@@ -396,7 +396,7 @@
     if (V.screenPub && V.screenPub.native && window.VyNative && VyNative.liveScreen) VyNative.liveScreen.stop();   // v6.94: a tela nativa sai junto
     V.liveScreenOff = false;
     if (V.nv) { VyNative.nativeVoice.stop(); V.nv = null; }   // v6.96: o app sai da sala junto
-    V.camPub = V.screenPub = V.screenAudioPub = null; V.cams.clear(); V.screens.clear(); V.screenAudios.clear(); V.watching.clear(); V.focus = null; V.video = false;
+    V.camPub = V.screenPub = V.screenAudioPub = null; V.cams.clear(); V.screens.clear(); V.screenAudios.clear(); V.watching.clear(); V.focus = null; V.video = false; V.framed.clear(); V.screenStarting = false; if (V.solo) setSolo(null, true);
     try { if (V.room) V.room.disconnect(); } catch (e) {}
     for (const el of V.audios.values()) el.remove();
     V.audios.clear(); V.room = null; V.speaking.clear(); talkReset(); paintSidebarTalk();
@@ -531,7 +531,7 @@
     A().rt.invoke("WatchScreen", +m[1], on).catch(() => {});
   }
   function setWatching(identity, on) {
-    if (on) V.watching.add(identity); else { V.watching.delete(identity); if (V.focus === "s:" + identity) V.focus = null; }
+    if (on) V.watching.add(identity); else { V.watching.delete(identity); V.framed.delete(identity); if (V.focus === "s:" + identity) { V.focus = null; if (V.solo) setSolo(null, true); } }
     if (V.trtc) {   // v6.16: tela pelo Tencent; o som dela pela sala do som das telas
       if (V.sa) V.sa.watch(identity, on);
       if (on) watchTrtcScreen(identity);
@@ -666,6 +666,7 @@
     try { media = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: q.w, max: q.w }, height: { ideal: q.h, max: q.h }, frameRate: { ideal: q.fps, max: q.fps } }, audio: V.shareAudio, selfBrowserSurface: "exclude", surfaceSwitching: "include" }); }
     catch (e) { if (e && e.name !== "NotAllowedError") A().toast("Não foi possível compartilhar a tela: " + e.message); return; }
     const vt = media.getVideoTracks()[0], at = media.getAudioTracks()[0];
+    V.screenStarting = true; render();   // v7.03: "Preparando a sua transmissão…" até entrar no ar
     const game = V.mode === "game";   // v6.9: jogo = fluido; texto = nítido
     // v6.77: sempre "motion". Com "detail" o navegador entra no modo de tela e SEGURA os quadros (VP9 caía para 5–16 por
     // segundo mesmo com PC e internet sobrando — medido no Chromium); a nitidez do texto vem de "manter a resolução".
@@ -692,7 +693,8 @@
       try { vt.contentHint = hint; } catch (e) {}   // v6.77: continua "motion" (antes voltava para "detail" e os quadros caíam)
       // som da aba/janela/tela (o navegador pergunta "compartilhar áudio")
       if (at) V.screenAudioPub = await V.room.localParticipant.publishTrack(at, { source: LK.Track.Source.ScreenShareAudio, name: "screen-audio", dtx: false, red: false, forceStereo: true, audioPreset: { maxBitrate: 96000 } });
-    } catch (e) { media.getTracks().forEach(t => t.stop()); V.screenPub = null; A().toast("Não foi possível transmitir a tela: " + e.message); await pushState(); render(); return; }
+    } catch (e) { media.getTracks().forEach(t => t.stop()); V.screenPub = null; V.screenStarting = false; A().toast("Não foi possível transmitir a tela: " + e.message); await pushState(); render(); return; }
+    V.screenStarting = false;
     const pub = V.screenPub;
     V.screenPaused = false;
     // v6.9: a captura acabou sem você clicar em "Parar" (janela fechada, aba fechada...) → oferece transmitir de novo
@@ -1111,7 +1113,7 @@
     app.S.channelId = null; app.renderSidebar();
     const vid = V.video || A().S.limits.videoOnOwnServer;
     main.innerHTML = '<div class="main-head"><button class="icon-btn menu-toggle" data-act="toggleSide">☰</button><span class="ico">🔊</span><span class="t">' + esc(V.channel.name) + '</span><span class="sp"></span><span class="muted small">' + (V.trtc ? "Voz e vídeo (Tencent)" : vid ? "Voz e vídeo" : "Sala só de áudio") + '</span></div>' +
-      '<div class="voice-view" id="vView"><div class="voice-status" id="vStatus">' + esc(msg || "") + '</div><div class="voice-grid" id="vGrid"></div><div class="voice-bar">' +
+      '<div class="voice-view" id="vView"><div class="voice-status" id="vStatus">' + esc(msg || "") + '</div><div class="voice-grid" id="vGrid"></div><button class="vback" id="vBack" title="Sair da tela cheia (Esc)">&#8592; Voltar</button><div class="voice-bar">' +
       '<button class="vbtn" id="vMic" title="Silenciar">🎙️</button><button class="vbtn" id="vDeaf" title="Ensurdecer">🎧</button>' +
       (window.VyAudio && VyAudio.prefs.ptt ? '<button class="vbtn ptt" id="vPtt" title="Segure para falar (ou a tecla ' + esc(VyAudio.keyName(VyAudio.prefs.pttKey)) + ')">🗣️</button>' : "") +   // v7.0
       (vid ? '<button class="vbtn" id="vCam" title="Ligar câmera"' + (V.ent && V.ent.camera === false ? ' disabled title="Câmera no Premium 💎"' : "") + '>📷</button>' +
@@ -1134,6 +1136,7 @@
     // v6.8: trocar câmera, voltar à grade, tela cheia e controles que somem sozinhos no celular
     $("#vFlip").onclick = switchCamera;
     $("#vGridBtn").onclick = () => { V.focus = "grid"; V.fill = false; render(); };
+    if ($("#vBack")) $("#vBack").onclick = () => setSolo(null);   // v7.03
     if ($("#vFull")) $("#vFull").onclick = async () => { const on = await VyMedia.toggleFullscreen($("#vView")); $("#vFull").classList.toggle("on", on); };
     idle = VyMedia.autoHide($("#vView"), 3500);
     $("#vView").addEventListener("pointerdown", e => { if ($("#vView").classList.contains("immersive") && !e.target.closest(".vmain")) idle.poke(); });
@@ -1198,9 +1201,11 @@
       const spub = S ? screenPubOf(id) : null;   // v6.55
       const paused = w && spub && spub.isMuted ? '<div class="paused"><b>⏸ Tela pausada</b><small>' + esc(nameOf(id)) + ' minimizou a janela transmitida ou ela parou de desenhar. A imagem volta sozinha.</small></div>' : "";
       tiles.push({ key: "s:" + id, video: w && !!track, remote: true, screen: true, html: '<div class="vtile screen" data-screen="' + esc(id) + '"><span class="live">AO VIVO</span><span class="vn">Tela de ' + esc(nameOf(id)) + '</span>' +
-        (w ? paused + '<button class="vx" data-unwatch="' + esc(id) + '">Parar de assistir</button>' + screenCtl(id) : '<div class="watch"><span>' + esc(nameOf(id)) + ' está transmitindo</span><button class="btn primary" data-watch="' + esc(id) + '">Assistir</button></div>') + "</div>" });
+        (w ? paused + (V.framed.has(id) ? "" : '<div class="vload"><span class="spin"></span><span>' + (track ? "Recebendo a imagem…" : "Carregando a tela…") + "</span></div>") +   // v7.03
+             '<button class="vx" data-unwatch="' + esc(id) + '">Parar de assistir</button>' + screenCtl(id) : '<div class="watch"><span>' + esc(nameOf(id)) + ' está transmitindo</span><button class="btn primary" data-watch="' + esc(id) + '">Assistir</button></div>') + "</div>" });
     }
     // v6.56: quem está transmitindo: o bloco de voz dele dá lugar ao da transmissão (os outros continuam)
+    if (V.screenStarting && !V.screenPub) tiles.push({ key: "me", video: false, remote: false, html: '<div class="vtile screen" data-screen="me"><span class="live">AO VIVO</span><span class="vn">Sua tela</span><div class="vload"><span class="spin"></span><span>Preparando a sua transmissão…</span></div></div>' });   // v7.03
     for (const p of list) {
       if ((p.local ? !!V.screenPub : V.screens.has(p.id)) && V.focus !== "p:" + p.id) continue;
       const hasVid = p.local ? !!(V.camPub && V.camPub.track) || !!(V.nv && V.cams.get(p.id)) : !!V.cams.get(p.id);   // v6.96
@@ -1225,6 +1230,7 @@
       if (imm && !vv.classList.contains("immersive") && idle) idle.poke();
       if (!imm && idle) idle.stop();
       vv.classList.toggle("immersive", imm);
+      vv.classList.toggle("solo", V.solo && !!fk);   // v7.03
     }
     syncVideoQuality(fk);   // v6.9
     const flip = $("#vFlip"); if (flip) flip.hidden = !(V.camPub && (V.camCount > 1 || VyMedia.touch()));
@@ -1234,7 +1240,13 @@
     if (V.camPub && V.camPub.track) putVideo(grid.querySelector('.vtile[data-id="' + CSS.escape(me) + '"]'), V.camPub.track, V.facing !== "environment");   // v6.8: traseira não espelha
     for (const [id, t] of V.cams) putVideo(grid.querySelector('.vtile[data-id="' + CSS.escape(id) + '"]'), t);
     if (V.screenPub && V.screenPub.track) putVideo(grid.querySelector('.vtile[data-screen="me"]'), V.screenPub.track);
-    for (const [id, t] of V.screens) if (V.watching.has(id)) putVideo(grid.querySelector('.vtile[data-screen="' + CSS.escape(id) + '"]'), t);
+    for (const [id, t] of V.screens) if (V.watching.has(id)) {
+      const tile = grid.querySelector('.vtile[data-screen="' + CSS.escape(id) + '"]');
+      putVideo(tile, t);
+      const v = tile && tile.querySelector("video");
+      if (v && !V.framed.has(id)) firstFrame(v, () => { V.framed.add(id); const l = tile.querySelector(".vload"); if (l) l.remove(); });   // v7.03: só sai com imagem de verdade
+    }
+    grid.querySelectorAll("[data-full]").forEach(b => b.onclick = e => { e.stopPropagation(); setSolo(V.solo ? null : b.dataset.full); });   // v7.03
     grid.querySelectorAll("[data-watch]").forEach(b => b.onclick = e => { e.stopPropagation(); setWatching(b.dataset.watch, true); });
     grid.querySelectorAll("[data-npip]").forEach(b => b.onclick = e => { e.stopPropagation(); nativePip(b.dataset.npip); });   // v6.6
     grid.querySelectorAll("[data-layer]").forEach(b => b.onclick = e => { e.stopPropagation(); cycleLayerPref(); });   // v6.58
@@ -1259,11 +1271,34 @@
       try { localStorage.setItem("vyron.voiceVolumes", JSON.stringify(Object.fromEntries(V.volumes))); } catch (e) {}
     });
   }
+  // ── v7.03: "carregando" até o primeiro quadro e tela cheia para quem assiste ──
+  function firstFrame(el, done) {
+    let fired = false; const go = () => { if (!fired) { fired = true; done(); } };
+    try { if (el.requestVideoFrameCallback) { el.requestVideoFrameCallback(go); return; } } catch (e) {}
+    el.addEventListener("loadeddata", go, { once: true }); el.addEventListener("playing", go, { once: true });
+  }
+  /** A tela assistida sozinha, por cima de tudo (tela cheia do navegador quando ele deixa), com "Voltar" à vista. */
+  async function setSolo(id, quiet) {
+    if (id) {
+      V.focus = "s:" + id; V.solo = true; render();
+      if (VyMedia.canFullscreen() && !VyMedia.isFullscreen() && $("#vView")) await VyMedia.toggleFullscreen($("#vView"));
+    } else {
+      V.solo = false;
+      if (VyMedia.isFullscreen()) { try { await (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} }
+      if (!quiet) { V.focus = "grid"; render(); }
+    }
+    const fb = $("#vFull"); if (fb) fb.classList.toggle("on", VyMedia.isFullscreen());
+  }
+  document.addEventListener("fullscreenchange", () => { if (!VyMedia.isFullscreen() && V.solo) setSolo(null); });
+  document.addEventListener("webkitfullscreenchange", () => { if (!VyMedia.isFullscreen() && V.solo) setSolo(null); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && V.solo) setSolo(null); });
+
   function screenCtl(id) {
     const s = V.screenVol.get(id) || { muted: false, v: 100 }, has = V.screenAudios.has(id);
     return '<div class="vctl"><button class="' + (has && s.muted ? "off" : "") + '" data-samute="' + esc(id) + '"' + (has ? "" : " disabled") + ' title="Silenciar o som da tela (só para você)">' + (!has ? "Sem som" : s.muted ? "🔇 Mudo" : "🔊 " + s.v + "%") + "</button>" +
       '<input type="range" min="0" max="100" step="5" value="' + s.v + '" data-savol="' + esc(id) + '"' + (has ? "" : " disabled") + ' title="Volume do som da tela">' +
-      (nativePipOk() ? '<button data-npip="' + esc(id) + '" title="Janela flutuante: a tela fica por cima de tudo, até de outros programas">⧉ Flutuante</button>' : "") + layerBtn(id) + "</div>";
+      (nativePipOk() ? '<button data-npip="' + esc(id) + '" title="Janela flutuante: a tela fica por cima de tudo, até de outros programas">⧉ Flutuante</button>' : "") + layerBtn(id) +
+      '<button data-full="' + esc(id) + '" title="Tela cheia (Esc volta)">' + (V.solo ? "Sair da tela cheia" : "⛶ Tela cheia") + "</button></div>";   // v7.03
   }
 
   // ── v6.6: miniatura (foi para outro canal assistindo uma tela) e janela flutuante do navegador ──

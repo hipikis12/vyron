@@ -640,6 +640,7 @@ public sealed partial class ChatHomeForm : Form
     void CloseVoice()
     {
         if (_voice == null) return;
+        ExitRoomFullscreen();   // v7.03
         var v = _voice; _voice = null;
         try { (v as ICallSurface)?.Disconnect(); } catch { }
         if (_contentHost.Controls.Contains(v)) _contentHost.Controls.Remove(v);

@@ -2062,7 +2062,7 @@
   // ── configurações ──────────────────────────────────────────
   function openSettings(sec) {
     const back = modal("Configurações", '<div class="settings"><nav><button data-sec="account">Minha conta</button><button data-sec="profile">Perfil</button><button data-sec="messages">Mensagens</button><button data-sec="voice">🎙️ Voz e áudio</button><button data-sec="notify">Notificações</button>' +
-      '<button data-sec="look">💎 Visual</button>' + (window.VyNative && VyNative.canLock ? '<button data-sec="security">🔒 Segurança</button>' : "") + '<button data-sec="help">Ajuda e termos</button>' +
+      '<button data-sec="theme">🌊 Aparência</button><button data-sec="look">💎 Visual</button>' + (window.VyNative && VyNative.canLock ? '<button data-sec="security">🔒 Segurança</button>' : "") + '<button data-sec="help">Ajuda e termos</button>' +
       '<hr style="border:0;border-top:1px solid var(--sep)"><button data-sec="logout" style="color:var(--red)">Sair</button></nav><button class="set-back" type="button">‹ Configurações</button><section id="setSec"></section></div>', [], { wide: true, cls: "settings-modal" });
     const show = s => {
       if (s !== "look") revertThemePreview();   // v6.1: saiu do editor sem salvar → volta ao visual salvo
@@ -2071,6 +2071,13 @@
       secure(s === "account", "settings-account");   // v6.90: troca de senha/e-mail na tela
       if (s === "security") { securitySection(box); return; }   // v6.90: só no app
       if (s === "look") { themeEditor(box, back); return; }
+      if (s === "theme") {   // v7.03: tema Mergulho Cósmico (vale neste aparelho; o visual 💎 personalizado fica por cima)
+        const VT = window.VyTheme, cur = VT.base();
+        box.innerHTML = '<h3>Aparência</h3><p class="muted" style="margin-top:-8px">Escolha o tema do VYRON neste aparelho.' + (VT.current ? " Você está usando um visual personalizado (💎 Visual): ele fica por cima do tema." : "") + "</p>" +
+          '<div class="base-grid">' + VT.BASES.map(b => '<button class="base-card' + (b.id === cur ? " on" : "") + '" data-base="' + b.id + '"><span class="base-sw">' + b.c.map(x => '<i style="background:' + x + '"></i>').join("") + "</span><b>" + esc(b.name) + "</b><small>" + esc(b.sub) + "</small></button>").join("") + "</div>";
+        box.querySelectorAll("[data-base]").forEach(btn => btn.onclick = () => { VT.setBase(btn.dataset.base); show("theme"); });
+        return;
+      }
       if (s === "logout") { box.innerHTML = '<h3>Sair</h3><p class="muted">Encerra a sessão neste navegador.</p><button class="btn danger" id="doLogout">Sair</button>'; $("#doLogout", back).onclick = () => { back.remove(); logout(); }; return; }
       if (s === "account") {
         box.innerHTML = '<h3>Minha conta</h3><div class="card"><div class="row"><div><div class="lbl">Nome de usuário</div><div class="val">' + esc(S.me.username) + '</div></div></div>' +

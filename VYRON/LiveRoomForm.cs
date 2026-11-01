@@ -107,6 +107,10 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
     public event Action? PipChanged;
     /// <summary>Liga/desliga o modo miniatura da página (só a tela, com a barrinha).</summary>
     public void SetPip(bool on) => Post(new { type = "pip", on });
+    /// <summary>v7.03: a página pediu tela cheia (true) ou voltar (false) — quem hospeda a sala cobre o monitor inteiro.</summary>
+    public event Action<bool>? FullscreenRequested;
+    /// <summary>v7.03: o app saiu da tela cheia por conta própria (ex.: trocou de canal): a página volta ao normal.</summary>
+    public void ExitFullscreen() => Post(new { type = "exitFull" });
 
     /// <summary>Arrastar a miniatura pela barrinha da página: segue o mouse enquanto o botão estiver apertado.</summary>
     void StartPipDrag()
@@ -283,6 +287,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
                 case "screenAudio": if ((bool?)d!["on"] == true) StartScreenAudio(d); else StopScreenAudio(); break;
                 case "nativeScreen": await StartNative(); break;                                                   // v6.55
                 case "stopNative": if (_native != null) _native.Stop(); else Post(new { type = "nativeShare", on = false }); break;
+                case "fullscreen": FullscreenRequested?.Invoke((bool?)d!["on"] == true); break;   // v7.03: quem assiste pôs a tela em tela cheia
                 case "failed":
                     if (_closed) break;
                     ErrorReporter.Report("livekit", "Não conectou ao servidor de mídia: " + ((string?)d!["message"] ?? "erro desconhecido"), (string?)d["name"], kind: "Conexão");
@@ -447,7 +452,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         var n = Vyron.NativeShare.NativeScreenShare.Start(_info.ChannelId, screen, audio, plansOn, _info.Ent?.MaxQuality,
             text => { if (!_closed) BeginInvoke(() => Post(new { type = "toast", text })); }, hwnd, nativeMax);   // v6.57: ou só uma janela
         _native = n;
-        Post(new { type = "toast", text = "Abrindo a transmissão da tela…" });
+        Post(new { type = "nativeStarting" });   // v7.03: "carregando" no bloco da sua tela até entrar no ar
         n.Live += text =>
         {
             if (_closed || !ReferenceEquals(_native, n)) return;
@@ -460,6 +465,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
             _native = null;
             if (_closed) return;
             ErrorReporter.Crumb("livekit", "tela nativa não começou: " + why);
+            Post(new { type = "nativeStartFailed" });   // v7.03
             Post(new { type = "toast", text = "A tela nativa não começou (" + why + ") — usando o navegador interno." });
             Post(new { type = "browserScreen" });
         };
