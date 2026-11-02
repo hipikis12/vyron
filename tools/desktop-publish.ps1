@@ -20,7 +20,16 @@ $repo = "hipikis12/vyron"
 if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { throw "Instale o GitHub CLI: winget install --id GitHub.cli  e depois: gh auth login" }
 gh auth status *> $null
 if ($LASTEXITCODE -ne 0) { throw "Entre no GitHub CLI primeiro: gh auth login" }
-if (-not $Branch) { $Branch = (git rev-parse --abbrev-ref HEAD).Trim() }
+if (-not $Branch) {   # pasta do git: o branch atual; pasta do .zip (sem git): a versão que está no V*-CHANGES.txt
+    $b = $null
+    if (Get-Command git -ErrorAction SilentlyContinue) { $b = git rev-parse --abbrev-ref HEAD 2>$null }
+    if ($LASTEXITCODE -eq 0 -and $b) { $Branch = "$b".Trim() }
+    else {
+        $c = Get-ChildItem $root -Filter "V*-CHANGES.txt" | Select-Object -First 1
+        if ($c -and $c.Name -match '^V(\d+\.\d+)-CHANGES\.txt$') { $Branch = "claude/v" + $Matches[1] }
+        else { throw "Não sei qual versão é esta pasta. Rode assim: .\tools\desktop-publish.ps1 -Server $Server -Branch claude/v7.09" }
+    }
+}
 
 Write-Host "==> Procurando a última compilação que deu certo no branch $Branch" -ForegroundColor Cyan
 $runId = gh run list -R $repo --branch $Branch --workflow "build.yml" --status success --limit 1 --json databaseId --jq ".[0].databaseId"
