@@ -57,7 +57,7 @@ public record RichMessage(long Id,int ChannelId,int UserId,string Type,string Co
     long? ReplyToId=null,ReplyItem? Reply=null,DateTime? EditedAt=null,List<ReactionItem>? Reactions=null,DateTime? PinnedAt=null,DateTime? ExpiresAt=null,
     long? ThreadId=null,int ThreadCount=0,DateTime? ThreadLastAt=null,bool Bot=false,ItemDeco? Deco=null);   // v5.7 (v7.04: itens)
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
-public record MemberItem(int UserId,string Username,string Role,string DisplayName="",string AvatarUrl="",string Status="Offline",List<int>? RoleIds=null,long Permissions=0)
+public record MemberItem(int UserId,string Username,string Role,string DisplayName="",string AvatarUrl="",string Status="Offline",List<int>? RoleIds=null,long Permissions=0,ItemDeco? Deco=null)   // v7.13: itens
 {
     public string Name => string.IsNullOrWhiteSpace(DisplayName) ? Username : DisplayName;
 }
@@ -136,8 +136,13 @@ public record AuditItem(long Id,string Action,string Detail,DateTime CreatedAt,i
 // v3.8: cartão de perfil (clique no nome) — Relationship: Self | Friend | Outgoing | Incoming | Blocked | None
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record MutualServerItem(int Id,string Name,string IconUrl="");
+/// <summary>v7.13: itens que todo mundo vê no perfil (moldura, nome, mascote, banner, selos, vitrine, itens únicos).</summary>
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
-public record UserCardItem(int Id,string Username,string DisplayName,string Bio,string AvatarUrl,string Status,DateTime MemberSince,string Relationship,long? RequestId=null,List<MutualServerItem>? MutualServers=null)
+public record UserCardItems(ItemDeco? Deco=null,string? Banner=null,List<string>? Showcase=null,List<string>? Badges=null,List<UniqueOwned>? Uniques=null);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record UniqueOwned(string ItemId,int Serial);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record UserCardItem(int Id,string Username,string DisplayName,string Bio,string AvatarUrl,string Status,DateTime MemberSince,string Relationship,long? RequestId=null,List<MutualServerItem>? MutualServers=null,UserCardItems? Items=null)   // v7.13: itens no cartão
 {
     public string Name => string.IsNullOrWhiteSpace(DisplayName) ? Username : DisplayName;
 }

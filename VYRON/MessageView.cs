@@ -664,7 +664,7 @@ internal sealed class MessageView : UserControl
             pinned = m.Pinned, canPin = m.CanPin, channelId = m.ChannelId,
             expiresAt = m.ExpiresAt is DateTime ex ? Utc(ex).ToString("o") : null,
             threadId = m.ThreadId, threadCount = m.ThreadCount, threadLastAt = m.ThreadLastAt is DateTime tl ? Utc(tl).ToString("o") : null, bot = m.Bot,
-            deco = m.Deco is ItemDeco d ? new { frame = d.Frame, name = d.Name, badge = d.Badge, bubble = d.Bubble } : null };
+            deco = DecoDto(m.Deco) };
     }
 
     static DateTime Utc(DateTime d) => d.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(d, DateTimeKind.Utc) : d.ToUniversalTime();
@@ -674,6 +674,17 @@ internal sealed class MessageView : UserControl
         emoji = r.Emoji, count = r.Count, me = r.UserIds.Contains(ClientSession.UserId),
         title = string.Join(", ", r.UserIds.Take(5).Select(u => u == ClientSession.UserId ? "Você" : NameOf?.Invoke(u) ?? $"Usuário {u}")) + (r.UserIds.Count > 5 ? $" e mais {r.UserIds.Count - 5}" : "")
     }).ToList();
+
+    static object? DecoDto(ItemDeco? d) => d is null ? null : new { frame = d.Frame, name = d.Name, badge = d.Badge, bubble = d.Bubble };
+
+    /// <summary>v7.13: alguém trocou de moldura/nome/selo/bolha — as mensagens dele já na tela mudam na hora.</summary>
+    public void SetDeco(int userId, ItemDeco? deco)
+    {
+        foreach (var dict in new[] { _messages, _thread })
+            foreach (var id in dict.Where(kv => kv.Value.UserId == userId).Select(kv => kv.Key).ToList())
+                dict[id] = dict[id] with { Deco = deco };
+        Post(new { type = "deco", userId, deco = DecoDto(deco) });
+    }
 
     // ── v3.2: atualizações ao vivo ─────────────────────────────
     public void UpdateMessage(ViewMessage m)

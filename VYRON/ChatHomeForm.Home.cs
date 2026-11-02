@@ -54,7 +54,7 @@ public sealed partial class ChatHomeForm
             RenderTyping();
         }));
         hub.On<DirectNotificationItem>("DirectNotification", n => BeginInvoke(() => OnDirectNotification(n)));
-        hub.On<object>("FriendRequestReceived", _ => BeginInvoke(new Action(async () => await _friendsPage.RefreshAsync())));
+        hub.On<System.Text.Json.JsonElement>("FriendRequestReceived", x => BeginInvoke(new Action(async () => { OnFriendRequest(x); await _friendsPage.RefreshAsync(); })));   // v7.13: também avisa
         hub.On<object>("FriendshipChanged", _ => BeginInvoke(new Action(async () => await _friendsPage.RefreshAsync())));
         hub.On<long, int, string, bool>("DirectRing", (conv, from, name, ringing) => BeginInvoke(new Action(async () => await OnRing(conv, from, name, ringing))));
         // v4.1: sinais da chamada P2P vindos do outro lado

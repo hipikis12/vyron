@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
-  <PropertyGroup><AssemblyName>VYRON.Server</AssemblyName><RootNamespace>Vyron.Server</RootNamespace><TargetFramework>net8.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><Version>7.12.0</Version></PropertyGroup>
+  <PropertyGroup><AssemblyName>VYRON.Server</AssemblyName><RootNamespace>Vyron.Server</RootNamespace><TargetFramework>net8.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><Version>7.13.0</Version></PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.33" />   <!-- v6.98: correções de segurança do .NET 8 -->
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />   <!-- v6.98: SQLite nativo com a falha grave corrigida (o EF 8 pedia 2.1.6) -->

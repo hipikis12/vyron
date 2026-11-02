@@ -1,0 +1,33 @@
+VYRON 7.13 — Itens aparecendo na hora no app para Windows e notificações revisadas
+
+Conferência das versões
+-----------------------
+• O branch claude/v7.13 tem todas as versões em sequência (7.01 → 7.13), inclusive as do outro chat (7.07 Android e
+  7.09 Linux/Mac). Nada se perdeu entre uma e outra.
+
+Itens no app para Windows (o que faltava)
+-----------------------------------------
+• Cartão de perfil (clique no nome): banner do Arsenal no topo, moldura em volta do avatar, mascote ao lado, nome na
+  cor do efeito, selos e a VITRINE (até 3 itens). Antes o cartão do app não mostrava nenhum item.
+• Lista de membros: moldura no avatar e o nome na cor do efeito.
+• Na hora: equipou ou tirou um item (no Arsenal do app, na web ou no celular) → a lista de membros e as mensagens que
+  já estão na tela mudam na hora, para você e para todo mundo do servidor. Antes só aparecia depois de recarregar.
+• O desenho é o mesmo da web (items.js, embutido no VYRON.exe), transformado em imagem dentro do app — nada é
+  baixado da internet.
+• Corrigido: "MEMBRO DO TRTCCHAT DESDE" → "MEMBRO DO VYRON DESDE".
+
+Notificações do app para Windows
+--------------------------------
+• Novos avisos: 🎁 presente recebido (item ou Premium, com quem mandou e o recado — clique abre o inventário),
+  🫧 pérolas que chegaram (compra aprovada ou entrega da equipe) e 👋 pedido de amizade (clique abre Amigos).
+• Com o VYRON na frente, mas em outra conversa, menções e mensagens diretas agora mostram um aviso pequeno no canto da
+  janela (antes só tocava o som). Clique abre a conversa; some sozinho em 6 s.
+• Corrigido: clicar no aviso do Windows sempre MAXIMIZAVA a janela; agora ela volta do tamanho em que estava.
+• "Não perturbe" continua calando tudo; os avisos seguem Configurações › Notificações.
+
+Publicar
+--------
+• .\publish-release.ps1 -Version 7.13.0 -NoObfuscate -Msix
+• .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases
+• O .msix vai pelo Partner Center.
+Web: ?v=7130.

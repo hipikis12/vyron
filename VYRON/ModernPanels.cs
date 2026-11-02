@@ -1249,6 +1249,16 @@ internal sealed class MemberSidebar : ScrollCanvas
         AvatarCache.Loaded += Invalidate;
         Activities.Changed += Invalidate;   // v5.1
         AvatarCache.Tick += OnAvatarTick;
+        ItemArt.Loaded += Invalidate;   // v7.13: molduras do Arsenal
+    }
+
+    /// <summary>v7.13: a pessoa trocou de item (moldura, nome…) — a lista muda na hora.</summary>
+    public void SetDeco(int userId, ItemDeco? deco)
+    {
+        var i = _members.FindIndex(m => m.UserId == userId);
+        if (i < 0) return;
+        _members[i] = _members[i] with { Deco = deco };
+        Build(); Invalidate();
     }
 
     /// <summary>v4.1: avatar animado toca na linha com o mouse em cima.</summary>
@@ -1361,7 +1371,8 @@ internal sealed class MemberSidebar : ScrollCanvas
             if (hov) ModernTheme.FillRound(g, back, r, ModernTheme.Cosmic ? 8 : 4);
             var av = new Rectangle(r.X + 8, r.Y + 5, 32, 32);
             Avatar.Draw(g, av, m.Name, m.UserId, m.AvatarUrl, off ? null : m.Status, back, animate: hov);
-            var nameColor = NameColor?.Invoke(m) ?? ModernTheme.RoleColor(m.Role);
+            ItemArt.DrawFrame(g, m.Deco?.Frame, av);   // v7.13: moldura do Arsenal
+            var nameColor = ItemArt.NameColor(m.Deco?.Name) ?? NameColor?.Invoke(m) ?? ModernTheme.RoleColor(m.Role);
             if (off && !hov)
             {
                 using var veil = new SolidBrush(Color.FromArgb(150, ModernTheme.Panel));
@@ -1387,7 +1398,7 @@ internal sealed class MemberSidebar : ScrollCanvas
         DrawScrollThumb(g);
     }
 
-    protected override void Dispose(bool disposing) { if (disposing) { AvatarCache.Loaded -= Invalidate; AvatarCache.Tick -= OnAvatarTick; Activities.Changed -= Invalidate; } base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { AvatarCache.Loaded -= Invalidate; AvatarCache.Tick -= OnAvatarTick; Activities.Changed -= Invalidate; ItemArt.Loaded -= Invalidate; } base.Dispose(disposing); }
 }
 
 // ════════════════════════════════════════════════════════════════════

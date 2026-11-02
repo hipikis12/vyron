@@ -226,6 +226,7 @@ public sealed partial class ChatHomeForm : Form
             RegisterAfkHandlers(_hub);
             RegisterSearchHandlers(_hub);
             RegisterNotificationHandlers(_hub);
+            RegisterItemHandlers(_hub);   // v7.13: itens ao vivo, presentes, pérolas e pedidos de amizade
             RegisterServerHandlers(_hub);
             RegisterSecurityHandlers(_hub);
             RegisterResilienceHandlers(_hub);   // v5.6

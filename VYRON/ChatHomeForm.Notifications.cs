@@ -61,6 +61,7 @@ public sealed partial class ChatHomeForm
             }
         };
         FormClosed += (_, _) => { _tray.Visible = false; _tray.Dispose(); };
+        Resize += (_, _) => { if (WindowState != FormWindowState.Minimized) _restoreState = WindowState; };   // v7.13
         Activated += (_, _) => TaskbarAttention.StopFlash(this);
         VisibleChanged += (_, _) => { TaskbarAttention.Invalidate(); if (Visible) BeginInvoke(new Action(UpdateAttention)); };
     }
@@ -73,10 +74,11 @@ public sealed partial class ChatHomeForm
     bool WindowFocused => Visible && WindowState != FormWindowState.Minimized && (Form.ActiveForm == this || ContainsFocus);
     bool DoNotDisturb => _myStatus.Equals("Busy", StringComparison.OrdinalIgnoreCase);
 
+    FormWindowState _restoreState = FormWindowState.Maximized;
     void RestoreFromTray()
     {
         if (!Visible) Show();
-        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Maximized;
+        if (WindowState == FormWindowState.Minimized) WindowState = _restoreState;   // v7.13: volta do jeito que estava (antes sempre maximizava)
         Activate();
         TaskbarAttention.StopFlash(this);
     }
@@ -126,7 +128,8 @@ public sealed partial class ChatHomeForm
         if (DoNotDisturb) return;
         bool focused = WindowFocused;
         if (s.NotificationSound && (!focused || !sameConversation)) NotifySound.Play(sound);   // v6.22: som escolhido no painel
-        if (focused) return;
+        // v7.13: com o VYRON na frente, mas em outra conversa: aviso dentro do app (antes só tocava o som)
+        if (focused) { if (!sameConversation && s.DesktopNotifications) InAppToast.Show(this, title, text, open); return; }
         if (s.TaskbarFlash) TaskbarAttention.Flash(this);
         if (s.DesktopNotifications)
         {

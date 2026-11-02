@@ -1176,6 +1176,13 @@ function handle(d) {
     case "scrollBottom":
       toBottom();
       break;
+    case "deco": {   // v7.13: a pessoa trocou de item (moldura, nome, selo, bolha) — muda na hora
+      let hit = false;
+      for (const list of [S.messages, S.thread ? S.thread.messages : [], S.thread ? [S.thread.root] : []])
+        for (const m of list) if (m && m.userId === d.userId) { m.deco = d.deco || null; hit = true; }
+      if (hit) rerender();
+      break;
+    }
     case "update": {
       const m = normalize(d.message), i = S.messages.findIndex(x => x.id === m.id);
       let hit = false;
