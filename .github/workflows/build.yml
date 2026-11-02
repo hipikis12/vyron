@@ -450,6 +450,70 @@ jobs:
           node -e 'const c=require("./VYRON.Mobile/capacitor.config.json"); if(!/^https:\/\//.test(c.server.url)||c.server.cleartext!==false) process.exit(1)' || fail "app Android sem https"
           exit $bad
 
+  # v7.09: app para Linux (AppImage + .deb) e macOS (.dmg universal: Apple Silicon e Intel) — VYRON.Desktop (Electron).
+  # Sem chave de assinatura da Apple o .dmg sai sem assinatura (o Mac pede "Abrir mesmo assim" na 1ª vez).
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux
+          - os: macos-14
+            target: mac
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: VYRON.Desktop
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Conferir a casca (sem segredo, só https, sem Node na página)
+        run: |
+          set -e
+          node --check src/main.js; node --check src/picker.js; node --check src/picker-preload.js
+          grep -q 'contextIsolation: true, sandbox: true, nodeIntegration: false' src/main.js || { echo "::error::janela sem isolamento"; exit 1; }
+          node -e 'const c=require("./src/config.js"); if(!/^https:\/\/[^/]+$/.test(c.server)) process.exit(1)' || { echo "::error::servidor do app sem https"; exit 1; }
+          if grep -rIiE 'SecretKey|Jwt__Key|PRIVATE KEY|ApiSecret' src; then echo "::error::segredo no app"; exit 1; fi
+      - name: Instalar (Electron e electron-builder)
+        run: npm install --no-audit --no-fund
+      - name: Compilar
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"   # sem certificado da Apple: não tenta assinar
+        run: |
+          set -e
+          npm run dist:${{ matrix.target }}
+          ls -la dist
+      - name: Abrir o app de verdade (Linux, tela virtual) e conferir que carrega
+        if: matrix.target == 'linux'
+        run: |
+          set -e
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libfuse2t64 >/dev/null
+          chmod +x dist/VYRON-linux-x86_64.AppImage
+          (xvfb-run -a dist/VYRON-linux-x86_64.AppImage --no-sandbox > run.log 2>&1 &) ; sleep 25
+          pgrep -f VYRON-linux-x86_64 >/dev/null || { cat run.log; echo "::error::o app fechou ao abrir"; exit 1; }
+          pkill -f VYRON-linux-x86_64 || true
+          echo "::notice::app para Linux abriu e ficou rodando"
+      - name: Versão e SHA-256
+        run: |
+          cd dist
+          node -p 'require("../package.json").version' > version.txt
+          for f in VYRON-*.AppImage VYRON-*.deb VYRON-*.dmg; do [ -f "$f" ] && { shasum -a 256 "$f" | tee "$f.sha256"; echo "::notice title=$f::$(cut -d' ' -f1 "$f.sha256")"; }; done; true
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vyron-desktop-${{ matrix.target }}
+          path: |
+            VYRON.Desktop/dist/VYRON-*.AppImage
+            VYRON.Desktop/dist/VYRON-*.deb
+            VYRON.Desktop/dist/VYRON-*.dmg
+            VYRON.Desktop/dist/*.sha256
+            VYRON.Desktop/dist/version.txt
+          retention-days: 30
+
   # v6.82: avisos do app Android no servidor de verdade (SQLite) com uma conta de serviço FALSA (gerada aqui)
   push-app:
     runs-on: ubuntu-24.04

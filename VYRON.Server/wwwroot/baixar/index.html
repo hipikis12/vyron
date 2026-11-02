@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="/shared/apple-touch-icon.png">
 <link rel="stylesheet" href="/shared/vyron.css?v=7080">
 <link rel="stylesheet" href="/shared/docs.css?v=6600">
-<link rel="stylesheet" href="/baixar/baixar.css?v=7010">
+<link rel="stylesheet" href="/baixar/baixar.css?v=7090">
 </head>
 <body>
 <header class="doc-top"><div class="in">
@@ -44,10 +44,15 @@
       <div class="card plat" data-os="ios"><div class="pi">🍎</div><h3>iPhone e iPad</h3>
         <ol><li>Abra <a href="/app/">vyronbr.com.br/app</a> no <b>Safari</b>.</li><li>Toque em <b>Compartilhar</b> (□↑) → <b>Adicionar à Tela de Início</b>.</li></ol></div>
       <div class="card plat" data-os="mac"><div class="pi">💻</div><h3>Mac</h3>
+        <div class="native" data-native="mac" hidden></div>   <!-- v7.09: app para macOS (aparece quando estiver publicado) -->
+        <p class="small muted native-or" hidden>ou instale pelo navegador:</p>
         <ol><li>Abra <a href="/app/">vyronbr.com.br/app</a> no <b>Chrome</b> ou <b>Edge</b> e clique no ícone de instalar na barra de endereço.</li><li>No <b>Safari</b> (macOS 14+): Arquivo → <b>Adicionar ao Dock</b>.</li></ol></div>
       <div class="card plat" data-os="linux"><div class="pi">🐧</div><h3>Linux</h3>
+        <div class="native" data-native="linux" hidden></div>   <!-- v7.09: AppImage e .deb (aparecem quando estiverem publicados) -->
+        <p class="small muted native-or" hidden>ou instale pelo navegador:</p>
         <ol><li>Abra <a href="/app/">vyronbr.com.br/app</a> no <b>Chrome</b>, <b>Chromium</b> ou <b>Edge</b>.</li><li>Clique no ícone de instalar na barra de endereço (ou menu ⋮ → <b>Instalar VYRON</b>).</li></ol></div>
     </div>
+    <p class="small muted" id="nativeNote" hidden>No Mac e no Linux, o app próprio do VYRON faz tudo, inclusive transmitir a tela. Veja abaixo como abrir pela primeira vez.</p>
     <p class="small muted">Nesses aparelhos funcionam chat, mensagens diretas e salas de voz (e câmera, quando o vídeo no servidor do VYRON estiver ligado). Transmitir a tela fica para o PC (Windows, Mac ou Linux pelo navegador); no iPhone/iPad o próprio sistema não deixa transmitir a tela por apps da web.</p>
   </section>
 
@@ -77,9 +82,24 @@
       <li>Se o Windows mostrar <b>"O Windows protegeu o computador"</b> (SmartScreen), confira que o arquivo veio deste site e clique em <b>Mais informações → Executar assim mesmo</b>. Isso acontece com programas novos até ganharem reputação.</li>
       <li>O VYRON instala sozinho (sem pedir senha de administrador) e abre na tela de entrar. Use a mesma conta da versão web.</li>
     </ol>
+    <div id="nativeSteps" hidden>   <!-- v7.09 -->
+      <h3>Mac (.dmg)</h3>
+      <ol>
+        <li>Abra o arquivo baixado e arraste o <b>VYRON</b> para a pasta <b>Aplicativos</b>.</li>
+        <li>Na primeira vez, o macOS pode dizer que não conseguiu verificar o app. Abra <b>Ajustes do Sistema › Privacidade e Segurança</b>, role até o aviso do VYRON e clique em <b>Abrir mesmo assim</b>. Isso só é preciso uma vez.</li>
+        <li>Para transmitir a tela, libere o VYRON em <b>Privacidade e Segurança › Gravação de Tela</b> quando o macOS pedir.</li>
+      </ol>
+      <h3>Linux</h3>
+      <ol>
+        <li><b>.deb</b> (Ubuntu, Debian, Mint, Pop!_OS): abra o arquivo na Central de Programas, ou rode <code>sudo apt install ./VYRON-linux-amd64.deb</code>.</li>
+        <li><b>AppImage</b> (qualquer distribuição): dê permissão de execução (<code>chmod +x VYRON-linux-x86_64.AppImage</code>) e abra com dois cliques.</li>
+        <li>No Wayland, o próprio sistema pergunta qual tela transmitir.</li>
+      </ol>
+      <p class="small muted">Confira o arquivo: <code>shasum -a 256 VYRON-mac-universal.dmg</code> (Mac) ou <code>sha256sum VYRON-linux-*</code> (Linux) e compare com o código ao lado do botão de baixar.</p>
+    </div>
     <p class="small muted">Prefere não instalar? Use a <a href="/app/">versão web</a> no navegador. Dúvidas: <a href="/ajuda/">Central de ajuda</a>.</p>
   </section>
 </main>
-<script src="/baixar/baixar.js?v=6600"></script>
+<script src="/baixar/baixar.js?v=7090"></script>
 </body>
 </html>

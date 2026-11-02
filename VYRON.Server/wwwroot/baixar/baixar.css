@@ -31,3 +31,9 @@ html{background:var(--rail)}body{height:auto;min-height:100%}
 .dl .plat.me{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
 @media (max-width:900px){.dl .grid4{grid-template-columns:1fr 1fr}}
 @media (max-width:520px){.dl .grid4{grid-template-columns:1fr}}
+/* v7.09: app para Linux e macOS */
+.native{display:flex;flex-direction:column;gap:10px;margin:6px 0 10px}
+.native-row{display:flex;flex-direction:column;gap:4px}
+.native-row .btn{align-self:flex-start}
+.sha-line{font-size:10.5px;word-break:break-all;color:var(--muted);background:transparent;padding:0}
+#nativeSteps h3{margin:14px 0 6px;font-size:15px}

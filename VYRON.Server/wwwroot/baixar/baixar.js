@@ -6,6 +6,7 @@
   fetch("/api/download/info", { headers: { "X-Vyron-Version": "6.8.0-web" }, cache: "no-store" })
     .then(r => r.ok ? r.json() : null)
     .then(d => {
+      if (d && d.desktop) desktop(d.desktop);   // v7.09: Linux e macOS
       if (!d || !d.available) {
         $("dlMeta").textContent = "O instalador ainda não foi publicado. Enquanto isso, use a versão web.";
         $("dlBtn").classList.add("off"); $("dlBtn").removeAttribute("href");
@@ -29,6 +30,28 @@
       plats.querySelector(".grid4").insertBefore(card, plats.querySelector(".grid4").firstChild);
       hero.parentNode.insertBefore(plats, hero);
     }
+  }
+  // ── v7.09: app próprio para Linux e macOS ──
+  function desktop(info) {
+    const label = { appimage: "AppImage", deb: ".deb", dmg: "Baixar para Mac" };
+    let any = false;
+    for (const box of document.querySelectorAll("[data-native]")) {
+      const files = (info.files || []).filter(f => f.os === box.dataset.native);
+      if (!files.length) continue;
+      any = true;
+      box.hidden = false; box.nextElementSibling.hidden = false;
+      for (const f of files) {
+        const a = document.createElement("a");
+        a.className = "btn primary sm"; a.href = f.url; a.rel = "nofollow";
+        a.textContent = "⬇ " + (f.os === "linux" ? "Baixar " + label[f.kind] : label[f.kind]);
+        const meta = document.createElement("div"); meta.className = "small muted";
+        meta.textContent = mb(f.size) + (info.version ? " • versão " + info.version : "") + " • " + f.requirements;
+        const sha = document.createElement("code"); sha.className = "sha-line"; sha.textContent = "SHA-256: " + String(f.sha256 || "").toLowerCase();
+        const row = document.createElement("div"); row.className = "native-row"; row.append(a, meta, sha);
+        box.append(row);
+      }
+    }
+    if (any) { $("nativeNote").hidden = false; $("nativeSteps").hidden = false; }
   }
   $("copySha").onclick = async () => {
     try { await navigator.clipboard.writeText($("sha").textContent); $("copySha").textContent = "Copiado!"; setTimeout(() => $("copySha").textContent = "Copiar", 1500); } catch (e) {}

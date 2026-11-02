@@ -37,3 +37,4 @@ anon POST /api/usage/report
 # relatórios do navegador/app (erros e CSP; limite "diag", sem conteúdo de mensagem)
 anon POST /api/diagnostics/errors
 anon POST /api/diagnostics/csp
+anon GET /download/desktop/{file}

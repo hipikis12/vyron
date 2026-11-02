@@ -1,0 +1,6 @@
+# VYRON.Desktop (v7.09) — gerado na compilação
+node_modules/
+dist/
+*.p12
+*.cer
+*.provisionprofile

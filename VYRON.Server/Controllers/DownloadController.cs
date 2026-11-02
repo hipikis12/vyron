@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace Vyron.Server.Controllers;
 
 /// <summary>
-/// v6.4 — Baixar o app para Windows pela web (página /baixar).
+/// v6.4 — Baixar o app para Windows pela web (página /baixar). v7.09: + Linux (AppImage, .deb) e macOS (.dmg).
 ///  • O instalador é o mesmo que o publish-release.ps1 gera (Velopack, assinado se houver certificado) e o deploy envia para Releases.
 ///  • Só por HTTPS (HSTS), sempre como anexo (nunca abre no navegador), sem cache velho, com limite de downloads por IP.
 ///  • A página mostra versão, tamanho, data e o SHA-256 do arquivo para conferir — e /download/VYRON-Setup.exe.sha256 em texto.
@@ -56,12 +56,13 @@ public sealed class DownloadController(IConfiguration cfg) : ControllerBase
     {
         Response.Headers.CacheControl = "no-cache";
         var f = Setup();
-        if (f == null) return Ok(new { available = false });
+        var desktop = DesktopInfo();   // v7.09: Linux e macOS
+        if (f == null) return Ok(new { available = false, desktop });
         return Ok(new
         {
             available = true, version = Version(), size = f.Length, date = f.LastWriteTimeUtc, sha256 = Sha256(f),
             signed = cfg.GetValue<bool?>("Updates:Signed") ?? false, publisher = cfg["Updates:Publisher"] ?? "",
-            url = "/download/VYRON-Setup.exe", requirements = "Windows 10 ou 11 (64 bits)"
+            url = "/download/VYRON-Setup.exe", requirements = "Windows 10 ou 11 (64 bits)", desktop
         });
     }
 
@@ -77,6 +78,46 @@ public sealed class DownloadController(IConfiguration cfg) : ControllerBase
         Response.Headers["Content-Security-Policy"] = "default-src 'none'; sandbox";
         Response.Headers["Digest"] = "sha-256=" + Convert.ToBase64String(Convert.FromHexString(Sha256(f)));
         return PhysicalFile(f.FullName, "application/vnd.microsoft.portable-executable", "VYRON-Setup" + (v.Length > 0 ? "-" + v : "") + ".exe", enableRangeProcessing: true);
+    }
+
+    // ── v7.09: app para Linux e macOS (VYRON.Desktop, Electron) — arquivos em Releases/desktop (nomes fixos) ──
+    static readonly Dictionary<string, (string Os, string Kind, string Mime, string Req)> DesktopFiles = new(StringComparer.Ordinal)
+    {
+        ["VYRON-linux-x86_64.AppImage"] = ("linux", "appimage", "application/vnd.appimage", "Linux 64 bits (Ubuntu 22.04+, Fedora, Mint, Debian 12+…)"),
+        ["VYRON-linux-amd64.deb"] = ("linux", "deb", "application/vnd.debian.binary-package", "Ubuntu, Debian, Mint e Pop!_OS (64 bits)"),
+        ["VYRON-mac-universal.dmg"] = ("mac", "dmg", "application/x-apple-diskimage", "macOS 12 ou mais novo (Apple Silicon e Intel)"),
+    };
+    string DesktopDir => Path.Combine(Root, "desktop");
+    FileInfo? DesktopFile(string name)
+    {
+        if (!DesktopFiles.ContainsKey(name)) return null;   // só os nomes conhecidos (nada de caminho vindo do pedido)
+        var f = new FileInfo(Path.Combine(DesktopDir, name));
+        return f.Exists && f.Length > 0 ? f : null;
+    }
+    object? DesktopInfo()
+    {
+        var files = DesktopFiles.Select(kv => (kv.Key, kv.Value, F: DesktopFile(kv.Key))).Where(x => x.F != null).ToList();
+        if (files.Count == 0) return null;
+        string ver = "";
+        try { var vp = Path.Combine(DesktopDir, "version.txt"); if (System.IO.File.Exists(vp)) ver = System.IO.File.ReadAllText(vp).Trim(); } catch { }
+        if (!System.Text.RegularExpressions.Regex.IsMatch(ver, @"^\d+\.\d+\.\d+$")) ver = "";
+        return new
+        {
+            version = ver,
+            files = files.Select(x => new { os = x.Value.Os, kind = x.Value.Kind, name = x.Key, url = "/download/desktop/" + x.Key, size = x.F!.Length, date = x.F.LastWriteTimeUtc, sha256 = Sha256(x.F), requirements = x.Value.Req })
+        };
+    }
+
+    [HttpGet("download/desktop/{file}"), EnableRateLimiting("download")]
+    public IActionResult Desktop(string file)
+    {
+        var f = DesktopFile(file);
+        if (f == null) return NotFound("Esta versão ainda não foi publicada neste servidor.");
+        Response.Headers.CacheControl = "no-cache";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        Response.Headers["Content-Security-Policy"] = "default-src 'none'; sandbox";
+        Response.Headers["Digest"] = "sha-256=" + Convert.ToBase64String(Convert.FromHexString(Sha256(f)));
+        return PhysicalFile(f.FullName, DesktopFiles[file].Mime, file, enableRangeProcessing: true);
     }
 
     [HttpGet("download/VYRON-Setup.exe.sha256"), DisableRateLimiting]
