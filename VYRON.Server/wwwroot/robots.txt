@@ -1,11 +1,21 @@
-# VYRON — o que os buscadores podem indexar
+# VYRON — o que os buscadores e assistentes de IA podem ler
 User-agent: *
+Allow: /$
+Allow: /index.html
+Allow: /site/
+Allow: /shared/
 Allow: /app/
+Allow: /baixar/
 Allow: /termos/
 Allow: /ajuda/
+Allow: /llms.txt
 Disallow: /admin/
 Disallow: /api/
 Disallow: /hubs/
 Disallow: /media/
 Disallow: /updates/
 Disallow: /vendor/
+Disallow: /download/
+Disallow: /cam/
+
+Sitemap: https://vyronbr.com.br/sitemap.xml

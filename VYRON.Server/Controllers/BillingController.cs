@@ -30,7 +30,9 @@ public sealed class BillingController(AppDbContext db, IConfiguration cfg, PlanC
     int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     string Token => (cfg["MercadoPago:AccessToken"] ?? "").Trim();
     bool Configured => Token.Length > 20;
-    string PublicUrl => (cfg["Billing:PublicUrl"] is { Length: > 0 } u ? u : $"{Request.Scheme}://{Request.Host}").TrimEnd('/');
+    // v7.11: o endereço do aviso (notification_url) e da volta vem da configuração quando existe (Billing:PublicUrl ou
+    // App:PublicUrl) — não do cabeçalho Host do pedido, que quem chama pode trocar
+    string PublicUrl => (cfg["Billing:PublicUrl"] is { Length: > 0 } u ? u : cfg["App:PublicUrl"] is { Length: > 0 } a ? a : $"{Request.Scheme}://{Request.Host}").TrimEnd('/');
 
     public sealed record CheckoutRequest(string Plan);
 
@@ -158,8 +160,8 @@ public sealed class BillingController(AppDbContext db, IConfiguration cfg, PlanC
             if (doc.RootElement.TryGetProperty("results", out var res))
                 foreach (var mp in res.EnumerateArray()) await Apply(mp);
         }
-        await db.Entry(pay).ReloadAsync();
-        return Ok(new { status = pay.Status });
+        var now = await db.Payments.AsNoTracking().Where(x => x.Id == id).Select(x => x.Status).FirstAsync();   // v7.11: lido de novo do banco
+        return Ok(new { status = now });
     }
 
     // ── aviso do Mercado Pago ──────────────────────────────────
@@ -182,7 +184,7 @@ public sealed class BillingController(AppDbContext db, IConfiguration cfg, PlanC
         }
         catch { }
         if (!ValidSignature(dataId)) { log.LogWarning("Aviso do Mercado Pago com assinatura inválida (id {Id})", dataId); return Unauthorized(); }
-        if (type != "payment" || dataId.Length == 0 || dataId.Length > 40 || !Configured) return Ok();
+        if (type != "payment" || dataId.Length == 0 || dataId.Length > 40 || !dataId.All(char.IsAsciiDigit) || !Configured) return Ok();   // v7.11: id de pagamento é só número
         try
         {
             using var r = await Mp(HttpMethod.Get, "v1/payments/" + Uri.EscapeDataString(dataId), null);
@@ -218,7 +220,26 @@ public sealed class BillingController(AppDbContext db, IConfiguration cfg, PlanC
         return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(calc), Encoding.UTF8.GetBytes(v1.ToLowerInvariant()));
     }
 
-    /// <summary>Aplica um pagamento lido da API do Mercado Pago (sempre a fonte da verdade).</summary>
+    // v7.11: a conta do Mercado Pago dona do token (o pagamento tem que ter sido recebido por ELA)
+    static long _collector; static DateTime _collectorAt;
+    async Task<long> Collector()
+    {
+        if (_collector != 0 && DateTime.UtcNow - _collectorAt < TimeSpan.FromHours(6)) return _collector;
+        try
+        {
+            using var r = await Mp(HttpMethod.Get, "users/me", null);
+            if (!r.IsSuccessStatusCode) return _collector;
+            using var doc = JsonDocument.Parse(await r.Content.ReadAsStringAsync());
+            if (doc.RootElement.TryGetProperty("id", out var id) && id.TryGetInt64(out var v)) { _collector = v; _collectorAt = DateTime.UtcNow; }
+        }
+        catch { }
+        return _collector;
+    }
+
+    /// <summary>Aplica um pagamento lido da API do Mercado Pago (sempre a fonte da verdade).
+    /// v7.11: a troca de situação é atômica (UPDATE … WHERE Status &lt;&gt; 'approved'): o aviso do Mercado Pago e o "Já paguei"
+    /// chegando juntos (ou dois avisos repetidos ao mesmo tempo) não dão o Premium/as pérolas duas vezes; e confere que o
+    /// pagamento foi recebido pela conta do VYRON e em produção.</summary>
     async Task Apply(JsonElement mp)
     {
         var refId = mp.TryGetProperty("external_reference", out var er) ? er.GetString() ?? "" : "";
@@ -232,6 +253,20 @@ public sealed class BillingController(AppDbContext db, IConfiguration cfg, PlanC
         var method = mp.TryGetProperty("payment_method_id", out var pm) ? pm.GetString() : null;
         var user = await db.Users.FindAsync(pay.UserId);
         if (user == null) return;
+        // v7.11: recebido pela conta do VYRON (o token só enxerga pagamentos dela, mas confere de novo) e em produção
+        if (mp.TryGetProperty("collector_id", out var col) && col.TryGetInt64(out var colId) && await Collector() is long mine && mine != 0 && colId != mine)
+        {
+            log.LogWarning("Pagamento {Ref} de outra conta do Mercado Pago ({Col}) — ignorado", refId, colId);
+            ErrorSink.CaptureMessage("Pagamento", "billing:conta", $"Pagamento {refId} recebido por outra conta ({colId}) — ignorado");
+            return;
+        }
+        bool testToken = Token.StartsWith("TEST-", StringComparison.OrdinalIgnoreCase);
+        if (!testToken && mp.TryGetProperty("live_mode", out var lm) && lm.ValueKind == JsonValueKind.False)
+        {
+            log.LogWarning("Pagamento {Ref} de teste (live_mode=false) com token de produção — ignorado", refId);
+            return;
+        }
+        var now = DateTime.UtcNow;
 
         if (status == "approved")
         {
@@ -242,10 +277,14 @@ public sealed class BillingController(AppDbContext db, IConfiguration cfg, PlanC
                 ErrorSink.CaptureMessage("Pagamento", "billing:valor", $"Pagamento {refId} aprovado com valor diferente: {amount} {currency} (esperado {pay.Amount} BRL)");
                 return;
             }
-            pay.Status = "approved"; pay.ApprovedAt = DateTime.UtcNow; pay.ProviderPaymentId = mpId; pay.Method = method; pay.UpdatedAt = DateTime.UtcNow;
+            // v7.11: só UM pedido consegue passar para "approved" (os outros param aqui)
+            int won = await db.Payments.Where(x => x.Id == pay.Id && x.Status != "approved")
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, "approved").SetProperty(x => x.ApprovedAt, now).SetProperty(x => x.ProviderPaymentId, mpId)
+                    .SetProperty(x => x.Method, method).SetProperty(x => x.UpdatedAt, now));
+            if (won == 0) return;
+            db.Entry(pay).State = EntityState.Detached;
             if (pay.Pearls > 0)   // v7.04: pacote de pérolas
             {
-                await db.SaveChangesAsync();
                 if (!await db.PearlEntries.AnyAsync(x => x.Ref == "pay:" + pay.Id && x.Delta > 0)) await pearls.Add(user.Id, pay.Pearls, $"comprou {pay.Pearls} pérolas", "pay:" + pay.Id);
                 log.LogInformation("Pérolas: usuário {Uid} comprou {Pearls} ({Amount} BRL)", user.Id, pay.Pearls, pay.Amount);
                 try { await hub.Clients.User(user.Id.ToString()).SendAsync("PearlsChanged", await pearls.Balance(user.Id)); } catch { }
@@ -259,10 +298,13 @@ public sealed class BillingController(AppDbContext db, IConfiguration cfg, PlanC
         }
         else if (status is "refunded" or "charged_back" or "cancelled" && pay.Status == "approved")
         {
+            // v7.11: o estorno também só é aplicado uma vez
+            int won = await db.Payments.Where(x => x.Id == pay.Id && x.Status == "approved")
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, status).SetProperty(x => x.UpdatedAt, now));
+            if (won == 0) return;
+            db.Entry(pay).State = EntityState.Detached;
             if (pay.Pearls > 0)   // v7.04: estorno de pérolas: tira as pérolas (o saldo pode ficar negativo até ganhar de novo)
             {
-                pay.Status = status; pay.UpdatedAt = DateTime.UtcNow;
-                await db.SaveChangesAsync();
                 if (!await db.PearlEntries.AnyAsync(x => x.Ref == "pay:" + pay.Id && x.Delta < 0)) await pearls.Add(user.Id, -pay.Pearls, "estorno de compra de pérolas", "pay:" + pay.Id, allowNegative: true);
                 ErrorSink.CaptureMessage("Pagamento", "billing:estorno", $"Pagamento {refId} ({status}) — {pay.Pearls} pérolas retiradas do usuário {user.Id}");
                 return;
@@ -270,15 +312,15 @@ public sealed class BillingController(AppDbContext db, IConfiguration cfg, PlanC
             // estorno de algo que já tinha dado dias: tira os dias
             user.PremiumUntil = (user.PremiumUntil ?? DateTime.UtcNow).AddDays(-pay.Days);
             if (user.PremiumUntil < DateTime.UtcNow) user.PremiumUntil = null;
-            pay.Status = status; pay.UpdatedAt = DateTime.UtcNow;
             await db.SaveChangesAsync();
             ErrorSink.CaptureMessage("Pagamento", "billing:estorno", $"Pagamento {refId} ({status}) — dias de Premium retirados do usuário {user.Id}");
             await Notify(user.Id);
         }
-        else if (pay.Status != "approved" && status.Length > 0 && pay.Status != status)
-        {
-            pay.Status = status; pay.ProviderPaymentId ??= mpId; pay.UpdatedAt = DateTime.UtcNow;
-            await db.SaveChangesAsync();
+        else if (pay.Status != "approved" && status.Length > 0 && pay.Status != status && status.Length <= 30)
+        {   // v7.11: nunca sobrescreve um "approved" que chegou ao mesmo tempo
+            var pid = pay.ProviderPaymentId ?? mpId;
+            await db.Payments.Where(x => x.Id == pay.Id && x.Status != "approved")
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, status).SetProperty(x => x.ProviderPaymentId, pid).SetProperty(x => x.UpdatedAt, now));
         }
     }
 

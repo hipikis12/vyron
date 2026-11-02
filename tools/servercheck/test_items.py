@@ -221,5 +221,21 @@ code, exp = call("GET", "/api/auth/my-data", token=A)
 if code == 200 and isinstance(exp, dict):
     check("itens" in exp and "perolas" in exp, "exportação dos dados (LGPD) inclui itens e pérolas")
 
+# v7.11: página inicial para buscadores e IAs (não redireciona mais para /app/)
+def raw(path):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(BASE + path, headers={"Accept": "text/html"}), timeout=10) as r: return r.status, r.read().decode("utf-8", "replace"), dict(r.headers)
+    except urllib.error.HTTPError as e: return e.code, "", {}
+code, html, hdr = raw("/")
+if raw("/robots.txt")[0] == 404:
+    print("pulado: este servidor de teste roda sem a pasta wwwroot")
+    html = None
+if html is not None:
+  check(code == 200 and "<h1" in html and "application/ld+json" in html and "og:image" in html, f"página inicial com título, dados estruturados e prévia ({code})")
+  check("script-src 'self'" in hdr.get("Content-Security-Policy", ""), "página inicial com a CSP das páginas (estilos e scripts do próprio site)")
+  for pth, needle in [("/robots.txt", "Sitemap:"), ("/sitemap.xml", "<urlset"), ("/llms.txt", "# VYRON"), ("/site/site.css", ".hero")]:
+    code, body, _ = raw(pth)
+    check(code == 200 and needle in body, f"{pth} publicado ({code})")
+
 print(f"\n{len(fails)} falha(s)")
 sys.exit(1 if fails else 0)

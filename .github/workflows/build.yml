@@ -336,6 +336,8 @@ jobs:
           # v6.87: os scripts da web abrem sem travar a página (defer) e com a mesma versão
           grep -E '<script src=' VYRON.Server/wwwroot/app/index.html && { echo "::error::script sem defer no app/index.html"; exit 1; } || true
           [ "$(grep -oE '\?v=[0-9]+' VYRON.Server/wwwroot/app/index.html | sort -u | wc -l)" = "1" ] || { echo "::error::app/index.html com versões diferentes nos ?v="; exit 1; }
+          # v7.11: página inicial — dados estruturados (JSON-LD) válidos, título/descrição e arquivos para buscadores e IAs
+          python3 tools/page-tests/check_landing.py VYRON.Server/wwwroot
 
   # v6.78: encontrar pessoas e pedir amizade, no servidor de verdade (SQLite, contas de teste)
   friends:
