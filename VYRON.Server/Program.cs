@@ -72,6 +72,7 @@ b.Services.AddSingleton<VoiceAlerts>();   // v6.22: aviso "alguém entrou numa s
 b.Services.AddSingleton<SoundLibrary>();  // v6.22: sons escolhidos no painel
 // v5.6: relatórios de erro (apps, páginas e o próprio servidor) gravados na tabela ErrorReports
 b.Services.AddScoped<WebhookPoster>();   // v5.7: avisos de outros sistemas e respostas de bots no canal
+b.Services.AddSingleton<ShopConfig>();   // v7.12: controle da loja (Data/shop.json)
 b.Services.AddSingleton<PearlConfig>();   // v7.04: pérolas (Data/pearls.json)
 b.Services.AddScoped<Pearls>();
 b.Services.AddHostedService<ItemRewards>();   // v7.04: pérolas por tempo em voz e mensagens
@@ -403,6 +404,7 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapHub<ChatHub>("/hubs/chat", o => o.CloseOnAuthenticationExpiration = true);   // token venceu → conexão fecha
 
+app.Services.GetRequiredService<ShopConfig>();   // v7.12: carrega as regras da loja (o catálogo usa logo no primeiro pedido)
 using (var s = app.Services.CreateScope())
 {
     var db = s.ServiceProvider.GetRequiredService<AppDbContext>();

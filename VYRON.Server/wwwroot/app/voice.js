@@ -1271,7 +1271,7 @@
       const v = tile && tile.querySelector("video");
       if (v && !V.framed.has(id)) firstFrame(v, () => { V.framed.add(id); const l = tile.querySelector(".vload"); if (l) l.remove(); });   // v7.03: só sai com imagem de verdade
     }
-    grid.querySelectorAll("[data-full]").forEach(b => b.onclick = e => { e.stopPropagation(); setSolo(V.solo ? null : b.dataset.full); });   // v7.03
+    grid.querySelectorAll("[data-sz]").forEach(b => b.onclick = e => { e.stopPropagation(); setSize(b.dataset.sid, b.dataset.sz); });   // v7.12
     grid.querySelectorAll("[data-watch]").forEach(b => b.onclick = e => { e.stopPropagation(); setWatching(b.dataset.watch, true); });
     grid.querySelectorAll("[data-npip]").forEach(b => b.onclick = e => { e.stopPropagation(); nativePip(b.dataset.npip); });   // v6.6
     grid.querySelectorAll("[data-layer]").forEach(b => b.onclick = e => { e.stopPropagation(); cycleLayerPref(); });   // v6.58
@@ -1303,6 +1303,20 @@
     el.addEventListener("loadeddata", go, { once: true }); el.addEventListener("playing", go, { once: true });
   }
   /** A tela assistida sozinha, em tela cheia (o monitor todo; sem permissão do navegador, cobre a página), com "Voltar" à vista. */
+  // v7.12: três tamanhos para a tela assistida — pequena (no meio das outras), média (ocupa a sala) e tela cheia
+  function sizeOf(id) { return V.solo && V.focus === "s:" + id ? "full" : V.focus === "s:" + id ? "medium" : "small"; }
+  function sizeBtns(id) {
+    const cur = sizeOf(id), b = (sz, label, title) => '<button data-sz="' + sz + '" data-sid="' + esc(id) + '" class="' + (cur === sz ? "on" : "") + '" title="' + title + '">' + label + "</button>";
+    return '<span class="vsizes">' + b("small", "▫ Pequena", "No meio das outras") + b("medium", "▣ Média", "Ocupa a sala toda") + b("full", "⛶ Tela cheia", "O monitor inteiro (Esc volta)") + "</span>";
+  }
+  async function setSize(id, sz) {
+    const cur = sizeOf(id);
+    if (sz === cur) return;
+    if (sz === "full") { await setSolo(id); return; }
+    if (cur === "full") await setSolo(null, true);
+    V.focus = sz === "medium" ? "s:" + id : "grid";
+    render();
+  }
   async function setSolo(id, quiet) {
     if (id) {
       V.focus = "s:" + id; V.solo = true; render();
@@ -1310,7 +1324,7 @@
     } else {
       V.solo = false;
       if (VyMedia.isFullscreen()) { try { await (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} }
-      if (!quiet) { V.focus = "grid"; render(); }
+      if (!quiet) render();   // v7.12: sai da tela cheia para a média (a tela continua ocupando a sala)
     }
     const fb = $("#vFull"); if (fb) fb.classList.toggle("on", VyMedia.isFullscreen());
   }
@@ -1323,7 +1337,7 @@
     return '<div class="vctl"><button class="' + (has && s.muted ? "off" : "") + '" data-samute="' + esc(id) + '"' + (has ? "" : " disabled") + ' title="Silenciar o som da tela (só para você)">' + (!has ? "Sem som" : s.muted ? "🔇 Mudo" : "🔊 " + s.v + "%") + "</button>" +
       '<input type="range" min="0" max="100" step="5" value="' + s.v + '" data-savol="' + esc(id) + '"' + (has ? "" : " disabled") + ' title="Volume do som da tela">' +
       (nativePipOk() ? '<button data-npip="' + esc(id) + '" title="Janela flutuante: a tela fica por cima de tudo, até de outros programas">⧉ Flutuante</button>' : "") + layerBtn(id) +
-      '<button data-full="' + esc(id) + '" title="Tela cheia (Esc volta)">' + (V.solo ? "Sair da tela cheia" : "⛶ Tela cheia") + "</button></div>";   // v7.03
+      sizeBtns(id) + "</div>";   // v7.12: pequena / média / tela cheia
   }
 
   // ── v6.6: miniatura (foi para outro canal assistindo uma tela) e janela flutuante do navegador ──

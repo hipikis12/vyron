@@ -221,6 +221,25 @@ code, exp = call("GET", "/api/auth/my-data", token=A)
 if code == 200 and isinstance(exp, dict):
     check("itens" in exp and "perolas" in exp, "exportação dos dados (LGPD) inclui itens e pérolas")
 
+# v7.12: controle da loja pelo painel (preço, fora da loja, destaque, promoção)
+shopc = must("GET", "/api/admin/shop", token=adm)
+check(any(i["id"] == "badge.bah" for i in shopc["items"]), "painel lista os itens da loja")
+code, _ = call("GET", "/api/admin/shop", token=A)
+check(code == 403, f"quem não é da equipe não vê o controle da loja ({code})")
+must("PUT", "/api/admin/shop", {"salePercent": 50, "saleTitle": "Teste", "items": [{"id": "badge.bah", "price": 300, "shop": True, "featured": True, "new": False},
+     {"id": "badge.pequi", "price": 200, "shop": False, "featured": False, "new": False}, {"id": "frame.tritao", "price": 10, "shop": True, "featured": False, "new": False}]}, token=adm)
+catx = {i["id"]: i for i in must("GET", "/api/items/catalog", token=A)["items"]}
+check(catx["badge.bah"]["price"] == 150 and catx["badge.bah"]["basePrice"] == 300 and catx["badge.bah"]["featured"], f"preço do painel com 50% de promoção ({catx['badge.bah']['price']})")
+check(catx["badge.pequi"]["shop"] is False, "item tirado da loja")
+check(catx["frame.tritao"]["shop"] is False, "item único nunca vai à venda, nem pelo painel")
+code, _ = call("POST", "/api/items/buy", {"itemId": "badge.pequi"}, token=A)
+check(code == 400, f"não compra item tirado da loja ({code})")
+before = must("GET", "/api/items/me", token=A)["pearls"]
+r = must("POST", "/api/items/buy", {"itemId": "badge.bah"}, token=A)
+check(r["pearls"] == before - 150, f"cobra o preço com a promoção ({before} → {r['pearls']})")
+must("PUT", "/api/admin/shop", {"salePercent": 0, "items": []}, token=adm)
+check({i["id"]: i for i in must("GET", "/api/items/catalog", token=A)["items"]}["badge.pequi"]["shop"] is True, "voltar ao padrão")
+
 # v7.11: página inicial para buscadores e IAs (não redireciona mais para /app/)
 def raw(path):
     try:

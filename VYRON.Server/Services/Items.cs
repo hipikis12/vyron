@@ -111,6 +111,8 @@ public static class ItemCatalog
     /// <summary>v7.07: compras (e presentes) de edição limitada uma de cada vez — o número não repete e não passa do total.</summary>
     public static readonly SemaphoreSlim LimitedGate = new(1, 1);
     public static Item? Get(string? id) => id != null && ById.TryGetValue(id, out var i) ? i : null;
+    /// <summary>v7.12: o item com as regras da loja do painel (preço, à venda, promoção). Use este para vender.</summary>
+    public static Item? Sale(string? id) => Get(id) is { } i ? (ShopConfig.Instance?.Apply(i).Item ?? i) : null;
     public static bool ValidSlot(string? s) => s != null && Slots.Contains(s);
 
     /// <summary>O que aparece junto do nome da pessoa (chat, lista, sala). null = nada equipado.</summary>
@@ -347,5 +349,76 @@ public sealed class ItemRewards(IServiceProvider services, ILogger<ItemRewards> 
             VoiceSeconds[uid] = 0;
             await pearls.ForVoice(uid);
         }
+    }
+}
+
+/// <summary>
+/// v7.12 — Controle da loja pelo painel (Data/shop.json): para cada item, preço próprio, à venda ou não, destaque e
+/// "novo"; e uma promoção geral (% de desconto até uma data). Itens únicos nunca entram à venda (só a equipe entrega).
+/// O número de cópias das edições limitadas não muda (é o que garante o número de série).
+/// </summary>
+public sealed class ShopConfig
+{
+    public sealed record ItemRule(int? Price = null, bool? Shop = null, bool Featured = false, bool New = false);
+    public sealed record Values(int SalePercent = 0, DateTime? SaleUntil = null, string SaleTitle = "", Dictionary<string, ItemRule>? Items = null);
+
+    /// <summary>Usado pelo catálogo (que é estático) para ver as regras do painel.</summary>
+    public static ShopConfig? Instance { get; private set; }
+    static string FilePath => Path.Combine("Data", "shop.json");
+    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    readonly object _gate = new();
+    Values _v = Clean(new Values());
+
+    public ShopConfig(ILogger<ShopConfig> log)
+    {
+        try { if (File.Exists(FilePath) && JsonSerializer.Deserialize<Values>(File.ReadAllText(FilePath), Json) is { } v) _v = Clean(v); }
+        catch (Exception ex) { log.LogWarning("Loja: configuração ignorada (arquivo inválido): {Error}", ex.Message); }
+        Instance = this;
+    }
+
+    public Values Current { get { lock (_gate) return _v; } }
+
+    public static Values Clean(Values v)
+    {
+        var items = new Dictionary<string, ItemRule>();
+        foreach (var (id, r) in v.Items ?? new())
+        {
+            if (!ItemCatalog.ById.TryGetValue(id, out var it) || r == null) continue;
+            var rule = r with { Price = r.Price is int p ? Math.Clamp(p, 1, 1_000_000) : null, Shop = it.Unique ? null : r.Shop };
+            if (rule.Price == null && rule.Shop == null && !rule.Featured && !rule.New) continue;
+            items[id] = rule;
+        }
+        var title = (v.SaleTitle ?? "").Trim(); if (title.Length > 60) title = title[..60];
+        return new Values(Math.Clamp(v.SalePercent, 0, 90), v.SaleUntil, title, items);
+    }
+
+    public Values Save(Values v)
+    {
+        v = Clean(v);
+        lock (_gate)
+        {
+            Directory.CreateDirectory("Data");
+            var tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(v, Json));
+            File.Move(tmp, FilePath, overwrite: true);
+            _v = v;
+        }
+        return v;
+    }
+
+    /// <summary>Promoção valendo agora (0 = nenhuma).</summary>
+    public int SaleNow(Values v) => v.SalePercent > 0 && (v.SaleUntil == null || v.SaleUntil > DateTime.UtcNow) ? v.SalePercent : 0;
+
+    /// <summary>O item como está na loja agora: preço (com promoção), à venda, destaque, novo e o preço sem desconto.</summary>
+    public (ItemCatalog.Item Item, int BasePrice, bool Featured, bool New) Apply(ItemCatalog.Item i)
+    {
+        var v = Current;
+        var rule = v.Items != null && v.Items.TryGetValue(i.Id, out var r) ? r : null;
+        int basePrice = rule?.Price ?? i.Price;
+        bool shop = i.Unique ? false : rule?.Shop ?? i.Shop;
+        if (shop && basePrice <= 0) shop = false;   // item de evento posto à venda sem preço: continua fora
+        int sale = SaleNow(v);
+        int price = sale > 0 && shop ? Math.Max(1, (int)Math.Round(basePrice * (100 - sale) / 100.0)) : basePrice;
+        return (i with { Price = price, Shop = shop }, basePrice, rule?.Featured == true, rule?.New == true);
     }
 }

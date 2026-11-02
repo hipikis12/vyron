@@ -16,7 +16,7 @@ namespace Vyron.Server.Controllers;
 /// Painel: configurar as pérolas e entregar itens/pérolas (admin com a função "Planos e promoções").
 /// </summary>
 [Authorize, ApiController]
-public sealed class ItemsController(AppDbContext db, Pearls pearls, PearlConfig pcfg, IHubContext<ChatHub> hub, IConfiguration cfg) : ControllerBase
+public sealed class ItemsController(AppDbContext db, Pearls pearls, PearlConfig pcfg, IHubContext<ChatHub> hub, IConfiguration cfg, ShopConfig shop) : ControllerBase
 {
     int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     public sealed record BuyRequest(string ItemId);
@@ -37,14 +37,17 @@ public sealed class ItemsController(AppDbContext db, Pearls pearls, PearlConfig 
         var owners = await (from ui in db.UserItems.AsNoTracking() where uniques.Contains(ui.ItemId) join u in db.Users.AsNoTracking() on ui.UserId equals u.Id
                             join p in db.UserProfiles.AsNoTracking() on u.Id equals p.UserId into pp from p in pp.DefaultIfEmpty()
                             select new { ui.ItemId, ui.Serial, u.Username, Display = p == null ? null : p.DisplayName }).ToListAsync();
+        var sc = shop.Current; int salePct = shop.SaleNow(sc);   // v7.12: regras da loja do painel
         return Ok(new
         {
             slots = ItemCatalog.Slots.Select(s => new { id = s, name = ItemCatalog.SlotNames[s] }),
-            items = ItemCatalog.All.Select(i => new
+            sale = salePct > 0 ? new { percent = salePct, until = sc.SaleUntil, title = sc.SaleTitle } : null,
+            items = ItemCatalog.All.Select(b => (b, a: shop.Apply(b))).Select(x => new
             {
-                i.Id, i.Slot, i.Name, i.Rarity, i.Price, i.Desc, i.Shop, i.Unique, i.MaxCopies, i.Limited, i.Tag,
-                sold = i.Limited ? sold.GetValueOrDefault(i.Id) : 0,
-                owners = owners.Where(o => o.ItemId == i.Id).Select(o => new { o.Serial, name = string.IsNullOrWhiteSpace(o.Display) ? o.Username : o.Display, o.Username })
+                x.b.Id, x.b.Slot, x.b.Name, x.b.Rarity, x.a.Item.Price, x.b.Desc, x.a.Item.Shop, x.b.Unique, x.b.MaxCopies, x.b.Limited, x.b.Tag,
+                basePrice = x.a.BasePrice, featured = x.a.Featured, isNew = x.a.New,
+                sold = x.b.Limited ? sold.GetValueOrDefault(x.b.Id) : 0,
+                owners = owners.Where(o => o.ItemId == x.b.Id).Select(o => new { o.Serial, name = string.IsNullOrWhiteSpace(o.Display) ? o.Username : o.Display, o.Username })
             })
         });
     }
@@ -91,7 +94,7 @@ public sealed class ItemsController(AppDbContext db, Pearls pearls, PearlConfig 
     public async Task<IActionResult> Buy(BuyRequest r)
     {
         if (!pcfg.Current.Enabled) return BadRequest("As pérolas estão desligadas no momento.");
-        var item = ItemCatalog.Get(r.ItemId);
+        var item = ItemCatalog.Sale(r.ItemId);
         if (item == null) return NotFound("Item não encontrado.");
         if (!item.Shop || item.Price <= 0) return BadRequest(item.Unique ? "Este item é único: não se compra, só se conquista." : "Este item não está à venda.");
         if (await db.UserItems.AnyAsync(x => x.UserId == Uid && x.ItemId == item.Id)) return Conflict("Você já tem este item.");
@@ -236,6 +239,53 @@ public sealed class ItemsController(AppDbContext db, Pearls pearls, PearlConfig 
         var top = await db.UserItems.AsNoTracking().GroupBy(x => x.ItemId).Select(g => new { itemId = g.Key, n = g.Count() }).OrderByDescending(x => x.n).Take(30).ToListAsync();
         return Ok(new { settings = pcfg.Current, totalPearls = total, items = ItemCatalog.All.Select(ItemView), owned = top,
             mercadoPago = (cfg["MercadoPago:AccessToken"] ?? "").Trim().Length > 20 });
+    }
+
+    // ── v7.12: controle da loja (preço, à venda, destaque, novo, promoção) ──
+    [HttpGet("api/admin/shop"), EnableRateLimiting("admin")]
+    public async Task<IActionResult> AdminShop()
+    {
+        if (await AdminDeny() is { } d) return d;
+        var owned = await db.UserItems.AsNoTracking().GroupBy(x => x.ItemId).Select(g => new { g.Key, n = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.n);
+        var since = DateTime.UtcNow.AddDays(-30);
+        var spent = await db.PearlEntries.AsNoTracking().Where(e => e.At >= since && e.Delta < 0 && (e.Ref.StartsWith("item:") || e.Ref.StartsWith("gift:")))
+            .GroupBy(e => e.Ref).Select(g => new { g.Key, n = g.Count(), sum = g.Sum(e => -e.Delta) }).ToListAsync();
+        var sc = shop.Current;
+        return Ok(new
+        {
+            settings = new { sc.SalePercent, sc.SaleUntil, sc.SaleTitle }, saleNow = shop.SaleNow(sc),
+            items = ItemCatalog.All.Select(i =>
+            {
+                var a = shop.Apply(i); var rule = sc.Items != null && sc.Items.TryGetValue(i.Id, out var r) ? r : null;
+                var s30 = spent.Where(s => s.Key == "item:" + i.Id || s.Key == "gift:" + i.Id).ToList();
+                return new
+                {
+                    i.Id, i.Slot, i.Name, i.Rarity, i.Tag, i.Unique, i.Limited, i.MaxCopies, defaultPrice = i.Price, defaultShop = i.Shop,
+                    price = a.BasePrice, shop = a.Item.Shop, featured = a.Featured, isNew = a.New, salePrice = a.Item.Price,
+                    custom = rule != null, owned = owned.GetValueOrDefault(i.Id), sales30 = s30.Sum(s => s.n), pearls30 = s30.Sum(s => s.sum)
+                };
+            })
+        });
+    }
+
+    public sealed record ShopItemEdit(string Id, int? Price, bool? Shop, bool Featured, bool New);
+    public sealed record ShopEdit(int SalePercent, DateTime? SaleUntil, string? SaleTitle, List<ShopItemEdit>? Items);
+
+    [HttpPut("api/admin/shop"), EnableRateLimiting("admin"), TypeFilter(typeof(AdminAuditFilter))]
+    public async Task<IActionResult> AdminShopSave(ShopEdit e)
+    {
+        if (await AdminDeny() is { } d) return d;
+        var rules = new Dictionary<string, ShopConfig.ItemRule>();
+        foreach (var x in e.Items ?? new())
+        {
+            if (!ItemCatalog.ById.TryGetValue(x.Id ?? "", out var it)) continue;
+            // só guarda o que muda em relação ao padrão do catálogo
+            int? price = x.Price is int p && p != it.Price ? p : null;
+            bool? sell = x.Shop is bool s && s != it.Shop ? s : null;
+            rules[it.Id] = new ShopConfig.ItemRule(price, sell, x.Featured, x.New);
+        }
+        var saved = shop.Save(new ShopConfig.Values(e.SalePercent, e.SaleUntil, e.SaleTitle ?? "", rules));
+        return Ok(new { ok = true, items = saved.Items?.Count ?? 0, saleNow = shop.SaleNow(saved) });
     }
 
     [HttpPut("api/admin/pearls"), EnableRateLimiting("admin"), TypeFilter(typeof(AdminAuditFilter))]

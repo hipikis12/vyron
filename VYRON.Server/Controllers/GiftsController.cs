@@ -67,7 +67,7 @@ public sealed class GiftsController(AppDbContext db, Pearls pearls, PearlConfig 
     {
         var c = pcfg.Current;
         if (!c.Enabled) return BadRequest("As pérolas estão desligadas no momento.");
-        var item = ItemCatalog.Get(r.ItemId);
+        var item = ItemCatalog.Sale(r.ItemId);
         if (item == null) return NotFound("Item não encontrado.");
         if (!item.Shop || item.Price <= 0 || item.Unique) return BadRequest("Este item não está à venda.");
         var (to, err) = await Recipient(r.ToUsername);

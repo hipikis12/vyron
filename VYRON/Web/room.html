@@ -103,6 +103,10 @@ body.full:not(.fullhud) #grid .tile.focused .ctl{display:none!important}
 body.full:not(.fullhud){cursor:none}
 body.full.fill #grid .tile.focused video{object-fit:fill}
 body.full #grid{gap:0}
+/* v7.12: seletor de tamanho da tela (pequena / média / tela cheia) */
+.tile .ctl .sizes{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:rgba(255,255,255,.08)}
+.tile .ctl .sizes button{background:transparent;padding:5px 8px}
+.tile .ctl .sizes button.on{background:var(--accent);color:var(--onacc)}
 body.full #status,body.full #bar{display:none}
 body.full #grid{padding:0}
 body.full #grid .tile.focused{border-radius:0;outline:0}
@@ -627,14 +631,27 @@ function setFull(t, on) {
     pokeHud();
     post({ type: "fullscreen", on: true });
   } else {
-    const was = fullTile; fullTile = null;
-    document.body.classList.remove("full", "fullhud");
-    if (was && was.classList.contains("focused")) toggleFocus(was);
+    fullTile = null;
+    document.body.classList.remove("full", "fullhud");   // v7.12: sai da tela cheia para a média (a tela continua ocupando a sala)
     post({ type: "fullscreen", on: false });
   }
-  document.querySelectorAll('.tile [data-a="full"]').forEach(b => b.textContent = fullTile ? "Sair da tela cheia" : "⛶ Tela cheia");
+  paintSizes();
 }
 $("fullBack").onclick = () => setFull(null, false);
+// v7.12: três tamanhos para a tela assistida — pequena (no meio das outras), média (ocupa a sala toda) e tela cheia (o monitor)
+function sizeOf(t) { return fullTile === t ? "full" : t.classList.contains("focused") ? "medium" : "small"; }
+function setSize(t, sz) {
+  const cur = sizeOf(t);
+  if (sz === cur) return;
+  if (sz === "full") { setFull(t, true); return; }
+  if (cur === "full") setFull(null, false);
+  if (sz === "medium" && !t.classList.contains("focused")) toggleFocus(t);
+  if (sz === "small" && t.classList.contains("focused")) toggleFocus(t);
+  paintSizes();
+}
+function paintSizes() {
+  document.querySelectorAll(".tile.screen").forEach(t => { const cur = sizeOf(t); t.querySelectorAll("[data-sz]").forEach(b => b.classList.toggle("on", b.dataset.sz === cur)); });
+}
 // v7.10: esticar até as bordas (padrão) ou proporção original; controles somem depois de 2,5 s parado (aparecem ao mexer o mouse)
 let fullFill = true;
 try { fullFill = localStorage.getItem("vyron.fullfit") !== "contain"; } catch (e) {}
@@ -650,7 +667,7 @@ function ensureScreenTile(identity, name, mine) {
   if (!t) {
     t = document.createElement("div");
     t.className = "tile screen" + (mine ? " mine" : ""); t.dataset.sid = identity;
-    t.innerHTML = '<span class="live">AO VIVO</span>' + (mine ? '<span class="outq"></span>' : '<span class="inq"></span>') + '<div class="paused"><b>⏸ Tela pausada</b><small></small></div><div class="loadingx"><span class="spin"></span><span class="lt"></span></div><button class="stopx"></button><div class="name"><span class="nm"></span></div><span class="hint">' + (mine ? "2 cliques: tela grande" : "2 cliques: tela cheia") + '</span>' +
+    t.innerHTML = '<span class="live">AO VIVO</span>' + (mine ? '<span class="outq"></span>' : '<span class="inq"></span>') + '<div class="paused"><b>⏸ Tela pausada</b><small></small></div><div class="loadingx"><span class="spin"></span><span class="lt"></span></div><button class="stopx"></button><div class="name"><span class="nm"></span></div><span class="hint">2 cliques: tela média</span>' +
       (mine ? "" : '<div class="watch"><span class="wt"></span><button>Assistir</button></div>');
     t.querySelector(".stopx").textContent = mine ? "Parar transmissão" : "Parar de assistir";
     t.querySelector(".stopx").onclick = ev => { ev.stopPropagation(); if (mine) { if (nativeOn && !screenPub) post({ type: "stopNative" }); else stopScreen(); } else setWatching(identity, false); };
@@ -658,15 +675,15 @@ function ensureScreenTile(identity, name, mine) {
     t.addEventListener("dblclick", ev => {
       if (pipOn) { post({ type: "pipReturn" }); return; }
       if (ev.target.closest(".ctl")) return;
-      if (!mine && t.classList.contains("has-video")) { setFull(t, !fullTile); return; }   // v7.06: 2 cliques na tela assistida = tela cheia (o monitor todo)
-      toggleFocus(t);
+      if (fullTile) { setFull(null, false); return; }   // v7.12: na tela cheia, 2 cliques voltam para a média
+      toggleFocus(t); paintSizes();   // pequena ↔ média
     });
     // v5.11: controles do som e da qualidade sobre a tela
     const ctl = document.createElement("div"); ctl.className = "ctl";
     if (mine) ctl.innerHTML = '<button data-a="aud"></button><span style="position:relative"><button data-a="q">Qualidade</button><div class="qmenu"></div></span>';
     else ctl.innerHTML = '<button data-a="sa"></button><input type="range" min="0" max="200" step="5" title="Volume do som da tela">' +
       '<button data-a="layer" style="display:none" title="Qualidade que você recebe"></button>' +   // v6.58
-      '<button data-a="full" title="Tela cheia (Esc volta)">⛶ Tela cheia</button>' +   // v7.03
+      '<span class="sizes" title="Tamanho da tela"><button data-sz="small" title="Pequena: no meio das outras">▫ Pequena</button><button data-sz="medium" title="Média: ocupa a sala toda (2 cliques)">▣ Média</button><button data-a="full" data-sz="full" title="Tela cheia: o monitor inteiro (Esc volta)">⛶ Tela cheia</button></span>' +   // v7.12: 3 tamanhos
       (nativePipOk() ? '<button data-a="pip" title="Janela flutuante: a tela fica por cima de tudo, até fora do VYRON">⧉ Janela flutuante</button>' : "");   // v6.6
     ctl.addEventListener("dblclick", ev => ev.stopPropagation());
     t.appendChild(ctl);
@@ -677,7 +694,7 @@ function ensureScreenTile(identity, name, mine) {
       ctl.querySelector('[data-a="sa"]').onclick = ev => { ev.stopPropagation(); const s = screenVol.get(identity) || { muted: false, v: 100 }; s.muted = !s.muted; screenVol.set(identity, s); saveScreenVol(); applyPlayback(); paintScreenCtl(identity); };
       const pb = ctl.querySelector('[data-a="pip"]'); if (pb) pb.onclick = ev => { ev.stopPropagation(); nativePip(t); };
       ctl.querySelector('[data-a="layer"]').onclick = ev => { ev.stopPropagation(); cycleLayerPref(identity); };   // v6.58
-      ctl.querySelector('[data-a="full"]').onclick = ev => { ev.stopPropagation(); setFull(t, !fullTile); };   // v7.03
+      ctl.querySelectorAll("[data-sz]").forEach(b => b.onclick = ev => { ev.stopPropagation(); setSize(t, b.dataset.sz); });   // v7.12
       ctl.querySelector("input").oninput = ev => { const s = screenVol.get(identity) || { muted: false, v: 100 }; s.v = +ev.target.value; s.muted = false; screenVol.set(identity, s); saveScreenVol(); applyPlayback(); paintScreenCtl(identity); };
     }
     $("grid").insertBefore(t, $("grid").firstChild);
@@ -872,7 +889,7 @@ function toggleFocus(tile) {
   $("app").classList.toggle("focus", on);
   syncVideoQuality();
 }
-document.addEventListener("keydown", e => { if (e.key === "Escape") { if (fullTile) { setFull(null, false); return; } const f = document.querySelector(".tile.focused"); if (f) toggleFocus(f); } });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { if (fullTile) { setFull(null, false); return; } const f = document.querySelector(".tile.focused"); if (f) { toggleFocus(f); paintSizes(); } } });   // v7.12: cheia → média → pequena
 
 /** Assistir (ou parar) a tela de alguém: só quem assiste recebe o vídeo e o som da tela. */
 // ── v6.58: camada leve da tela nativa ("tela-leve": 540p/360p, 30 quadros/s) para quem assiste com PC ou internet fraca.

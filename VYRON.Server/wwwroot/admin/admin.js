@@ -469,6 +469,55 @@
   // ── v6.0: planos ───────────────────────────────────────────
   const brl = v => (+v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
+  // ── v7.12: controle da loja — preço de cada item, à venda ou não, destaque, novo e promoção geral ──
+  const SLOT_PT = { frame: "Moldura", banner: "Banner", name: "Nome", pet: "Mascote", badge: "Selo", entry: "Entrada", bubble: "Bolha" };
+  const RAR_PT = { comum: "Comum", raro: "Raro", epico: "Épico", lendario: "Lendário", unico: "Único" };
+  async function shopAdmin() {
+    const box = $("#shopAdm"); if (!box) return;
+    let d;
+    try { d = await Api.get("/api/admin/shop"); } catch (e) { box.innerHTML = '<h2>🛒 Loja</h2><p class="error-text">' + esc(e.message) + "</p>"; return; }
+    const s = d.settings, f = { q: "", slot: "", only: "" };
+    const until = s.saleUntil ? new Date(s.saleUntil) : null;
+    const local = dt => { const p = n => String(n).padStart(2, "0"); return dt.getFullYear() + "-" + p(dt.getMonth() + 1) + "-" + p(dt.getDate()) + "T" + p(dt.getHours()) + ":" + p(dt.getMinutes()); };
+    box.innerHTML = '<h2>🛒 Loja: itens, preços e promoção</h2>' +
+      '<p class="muted small">Mude o preço, tire ou coloque à venda, marque ⭐ destaque (aparece primeiro, com selo) ou ✨ novo. Itens únicos nunca vão à venda. As edições limitadas mantêm o número de cópias. Vale na hora para todo mundo.</p>' +
+      '<div class="form-grid"><div class="field"><label>Promoção em toda a loja</label><div class="unit"><input class="input" type="number" min="0" max="90" id="shSale" value="' + (s.salePercent || 0) + '"><span>% de desconto</span></div></div>' +
+      '<div class="field"><label>Termina em (vazio = até desligar)</label><input class="input" type="datetime-local" id="shUntil" value="' + (until ? local(until) : "") + '"></div>' +
+      '<div class="field"><label>Nome da promoção</label><input class="input" id="shTitle" maxlength="60" placeholder="Semana do Carnaval" value="' + esc(s.saleTitle || "") + '"></div></div>' +
+      (d.saleNow ? '<div class="banner good">Promoção valendo agora: ' + d.saleNow + "% de desconto.</div>" : "") +
+      '<div class="form-grid" style="margin-top:8px"><div class="field"><label>Buscar</label><input class="input" id="shQ" placeholder="nome ou id"></div>' +
+      '<div class="field"><label>Espaço</label><select class="input" id="shSlot"><option value="">Todos</option>' + Object.keys(SLOT_PT).map(k => '<option value="' + k + '">' + SLOT_PT[k] + "</option>").join("") + "</select></div>" +
+      '<div class="field"><label>Mostrar</label><select class="input" id="shOnly"><option value="">Todos</option><option value="sale">À venda</option><option value="off">Fora da loja</option><option value="custom">Mudados por você</option><option value="limited">Edição limitada</option></select></div></div>' +
+      '<div style="overflow:auto"><table class="grid" id="shTbl"><thead><tr><th>Item</th><th>Espaço</th><th>Raridade</th><th>Preço (pérolas)</th><th>À venda</th><th>⭐</th><th>✨</th><th>Com quem</th><th>Vendas 30 dias</th></tr></thead><tbody></tbody></table></div>' +
+      '<div class="error-text" id="shErr"></div><div style="display:flex;gap:8px;margin-top:10px"><button class="btn primary" id="shSave">Salvar a loja</button><button class="btn" id="shReset">Voltar tudo ao padrão</button></div>';
+    const state = new Map(d.items.map(i => [i.id, { price: i.price, shop: i.shop, featured: i.featured, isNew: i.isNew }]));
+    const paint = () => {
+      const q = f.q.toLowerCase();
+      const rows = d.items.filter(i => (!f.slot || i.slot === f.slot) && (!q || i.name.toLowerCase().includes(q) || i.id.includes(q)) &&
+        (!f.only || (f.only === "sale" ? state.get(i.id).shop : f.only === "off" ? !state.get(i.id).shop : f.only === "custom" ? i.custom : i.limited)));
+      $("#shTbl tbody").innerHTML = rows.map(i => { const st = state.get(i.id);
+        return '<tr data-id="' + esc(i.id) + '"><td><b>' + esc(i.name) + '</b><div class="muted small">' + esc(i.id) + (i.tag ? " · " + esc(i.tag) : "") + (i.limited ? " · " + i.maxCopies + " cópias" : "") + "</div></td><td>" + esc(SLOT_PT[i.slot] || i.slot) + "</td><td>" + esc(RAR_PT[i.rarity] || i.rarity) + "</td>" +
+          '<td><input class="input" type="number" min="1" style="width:110px" data-k="price" value="' + (st.price || 0) + '"' + (i.unique ? " disabled" : "") + '>' + (st.price !== i.defaultPrice && !i.unique ? '<div class="muted small">padrão ' + num(i.defaultPrice) + "</div>" : "") + "</td>" +
+          '<td><input type="checkbox" data-k="shop"' + (st.shop ? " checked" : "") + (i.unique ? " disabled title=\"Item único: só a equipe entrega\"" : "") + "></td>" +
+          '<td><input type="checkbox" data-k="featured"' + (st.featured ? " checked" : "") + '></td><td><input type="checkbox" data-k="isNew"' + (st.isNew ? " checked" : "") + "></td>" +
+          "<td>" + num(i.owned) + "</td><td>" + num(i.sales30) + (i.pearls30 ? '<div class="muted small">' + num(i.pearls30) + " pérolas</div>" : "") + "</td></tr>"; }).join("") || '<tr><td colspan="9" class="muted">Nenhum item.</td></tr>';
+      $$("#shTbl [data-k]").forEach(inp => inp.onchange = () => { const st = state.get(inp.closest("tr").dataset.id); const k = inp.dataset.k; st[k] = inp.type === "checkbox" ? inp.checked : Math.max(1, +inp.value || 1); });
+    };
+    $("#shQ").oninput = e => { f.q = e.target.value.trim(); paint(); };
+    $("#shSlot").onchange = e => { f.slot = e.target.value; paint(); };
+    $("#shOnly").onchange = e => { f.only = e.target.value; paint(); };
+    paint();
+    const save = async items => {
+      const u = $("#shUntil").value;
+      try {
+        const r = await Api.put("/api/admin/shop", { salePercent: +$("#shSale").value || 0, saleUntil: u ? new Date(u).toISOString() : null, saleTitle: $("#shTitle").value.trim(), items });
+        toast("Loja salva (" + r.items + " itens com regra própria" + (r.saleNow ? ", promoção de " + r.saleNow + "% valendo" : "") + ").", true); shopAdmin();
+      } catch (ex) { $("#shErr").textContent = ex.message; }
+    };
+    $("#shSave").onclick = () => save(d.items.map(i => { const st = state.get(i.id); return { id: i.id, price: st.price, shop: st.shop, featured: st.featured, new: st.isNew }; }));
+    $("#shReset").onclick = async () => { if (!(await confirmBox("Loja", "Voltar todos os itens ao preço e à situação padrão (e tirar destaques)? A promoção continua como estiver nos campos acima.", "Voltar ao padrão"))) return; save([]); };
+  }
+
   // ── v7.04: pérolas (ganhos por atividade, pacotes à venda) e entrega de itens (inclusive os únicos) ──
   async function pearls() {
     const pg = $("#pg");
@@ -499,7 +548,9 @@
       d.items.map(i => '<option value="' + esc(i.id) + '">' + esc(i.name) + " · " + esc(i.rarity) + (i.unique ? " · ÚNICO" : "") + (!i.shop ? " · só evento" : "") + " (" + (cnt.get(i.id) || 0) + ")</option>").join("") + "</select></div>" +
       '<div class="field"><label>Pérolas (pode ser negativo)</label><input class="input" type="number" name="pearls" value="0" step="1"></div>' +
       '<div class="field"><label>Motivo / recado</label><input class="input" name="note" maxlength="120" placeholder="Campeão do torneio de outubro"></div></div>' +
-      '<div class="error-text" id="pawErr"></div><button class="btn primary" type="submit">Entregar</button></form></div>';
+      '<div class="error-text" id="pawErr"></div><button class="btn primary" type="submit">Entregar</button></form></div>' +
+      '<div class="panel" style="margin-top:16px" id="shopAdm"><h2>🛒 Loja: itens, preços e promoção</h2><p class="muted">Carregando...</p></div>';
+    shopAdmin();
     $("#pef").onsubmit = async e => {
       e.preventDefault(); const f = e.target, g = n => f.elements[n];
       const body = { enabled: g("enabled").checked, shopEnabled: g("shopEnabled").checked };

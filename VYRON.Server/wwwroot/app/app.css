@@ -871,3 +871,14 @@ table.pays{width:100%;border-collapse:collapse;font-size:13px}table.pays td{padd
 .voice-view.solo .vback.vfit{right:120px}
 .voice-view.solo.fill .vmain .vtile.screen video{object-fit:fill!important}
 .voice-view.solo .vmain .vtile .vn,.voice-view.solo .vmain .vtile .live{display:none}
+/* v7.12: destaque, novo e promoção (controle da loja no painel) */
+.ars-flag{position:absolute;left:50%;top:-10px;transform:translateX(-50%);white-space:nowrap;font-size:10.5px;font-weight:800;letter-spacing:.05em;padding:3px 10px;border-radius:999px;background:linear-gradient(90deg,#ffc857,#ff6ec7);color:#1b0b2e;box-shadow:0 4px 14px rgba(255,110,199,.3)}
+.ars-card{overflow:visible}
+.ars-grid{padding-top:10px}
+.ars-old{color:var(--muted);font-weight:600;margin-right:2px}
+.ars-sale{margin:14px 0 4px;padding:10px 14px;border-radius:12px;background:linear-gradient(90deg,rgba(255,200,87,.18),rgba(255,110,199,.14));border:1px solid rgba(255,200,87,.45);color:var(--text)}
+
+/* v7.12: tamanho da tela assistida (pequena / média / tela cheia) */
+.vctl .vsizes{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:rgba(255,255,255,.08)}
+.vctl .vsizes button{background:transparent!important}
+.vctl .vsizes button.on{background:var(--accent)!important;color:var(--accent-text,#04201e)!important}

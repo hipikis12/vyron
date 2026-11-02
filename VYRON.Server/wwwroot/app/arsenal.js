@@ -112,8 +112,8 @@
 
   // ── loja ──
   // v7.07: coleções (Mergulho Cósmico × Brasil, por região)
-  const REGIONS = [["", "Tudo"], ["cosmo", "🌊 Mergulho Cósmico"], ["Brasil", "🇧🇷 Brasil"], ["Norte", "Norte"], ["Nordeste", "Nordeste"], ["Centro-Oeste", "Centro-Oeste"], ["Sudeste", "Sudeste"], ["Sul", "Sul"], ["limited", "⏳ Edição limitada"]];
-  const inRegion = it => !st.region ? true : st.region === "cosmo" ? (!it.tag || it.tag === "Mergulho Cósmico") : st.region === "limited" ? it.limited : st.region === "Brasil" ? (it.tag && it.tag !== "Mergulho Cósmico") : it.tag === st.region;
+  const REGIONS = [["", "Tudo"], ["featured", "⭐ Destaques"], ["cosmo", "🌊 Mergulho Cósmico"], ["Brasil", "🇧🇷 Brasil"], ["Norte", "Norte"], ["Nordeste", "Nordeste"], ["Centro-Oeste", "Centro-Oeste"], ["Sudeste", "Sudeste"], ["Sul", "Sul"], ["limited", "⏳ Edição limitada"]];
+  const inRegion = it => !st.region ? true : st.region === "cosmo" ? (!it.tag || it.tag === "Mergulho Cósmico") : st.region === "limited" ? it.limited : st.region === "featured" ? (it.featured || it.isNew) : st.region === "Brasil" ? (it.tag && it.tag !== "Mergulho Cósmico") : it.tag === st.region;
   function regionChips() {
     return '<div class="ars-regions">' + REGIONS.map(r => '<button class="ars-region' + ((st.region || "") === r[0] ? " on" : "") + '" data-region="' + esc(r[0]) + '">' + esc(r[1]) + "</button>").join("") + "</div>";
   }
@@ -121,27 +121,34 @@
   function slotTabs() {
     return '<div class="ars-slots">' + st.cat.slots.map(s => '<button class="ars-slot' + (st.slot === s.id ? " on" : "") + '" data-slot="' + esc(s.id) + '">' + esc(s.name) + "</button>").join("") + "</div>";
   }
+  /** v7.12: preço com a promoção do painel (o de antes riscado) */
+  function priceHtml(it) {
+    return '<span class="ars-price">' + (it.basePrice > it.price ? '<s class="ars-old">' + it.basePrice.toLocaleString("pt-BR") + "</s> " : "") + PEARL + " " + it.price.toLocaleString("pt-BR") + "</span>";
+  }
   function card(it, foot) {
     const r = rar(it.rarity);
     return '<div class="ars-card r-' + esc(it.rarity) + '" style="--rc:' + r.color + '"><div class="ars-art">' + I().art(it.id, 84) + "</div>" +
       (it.tag ? '<span class="ars-tag">' + esc(it.tag) + "</span>" : "") + (it.limited ? '<span class="ars-lim">⏳ ' + Math.max(0, it.maxCopies - (it.sold || 0)) + " de " + it.maxCopies + "</span>" : "") +
+      (it.featured || it.isNew ? '<span class="ars-flag">' + (it.featured ? "⭐ DESTAQUE" : "✨ NOVO") + "</span>" : "") +
       '<div class="ars-name">' + esc(it.name) + '</div><div class="ars-rar">' + r.label + (it.unique ? " · 1 DE 1" : it.limited ? " · EDIÇÃO LIMITADA" : "") + "</div>" +
       '<p class="ars-desc">' + esc(it.desc) + "</p>" + foot + "</div>";
   }
   function renderShop() {
     const body = $("#arsBody");
     // v7.07: escolhendo uma coleção, mostra todos os espaços dela juntos
-    const list = st.cat.items.filter(x => (st.region ? true : x.slot === st.slot) && inRegion(x));
-    body.innerHTML = regionChips() + (st.region ? "" : slotTabs()) + (list.length ? "" : '<div class="empty">Nada aqui ainda.</div>') + '<div class="ars-grid">' + list.map(it => {
+    const list = st.cat.items.filter(x => (st.region ? true : x.slot === st.slot) && inRegion(x))
+      .sort((a, b) => (b.featured ? 2 : b.isNew ? 1 : 0) - (a.featured ? 2 : a.isNew ? 1 : 0));   // v7.12: destaques e novidades primeiro
+    const sale = st.cat.sale;
+    body.innerHTML = (sale ? '<div class="ars-sale">🏷️ <b>' + esc(sale.title || "Promoção") + "</b> · " + sale.percent + "% de desconto em toda a loja" + (sale.until ? " até " + esc(fmtDate(sale.until, true)) : "") + "</div>" : "") + regionChips() + (st.region ? "" : slotTabs()) + (list.length ? "" : '<div class="empty">Nada aqui ainda.</div>') + '<div class="ars-grid">' + list.map(it => {
       let foot;
       if (owns(it.id)) foot = '<div class="ars-foot"><span class="ars-own">✓ Você tem' + (mySerial(it.id) ? " Nº " + String(mySerial(it.id)).padStart(3, "0") : "") + '</span><span>' + (it.maxCopies ? '<button class="btn small link" data-cert="' + esc(it.id) + '" data-serial="' + mySerial(it.id) + '" title="Certificado">📜</button>' : "") + '<button class="btn small" data-equip="' + esc(it.id) + '">' + (st.me.equipped[it.slot] === it.id ? "Equipado" : "Equipar") + "</button></span></div>";
       else if (it.limited && it.shop && (it.sold || 0) >= it.maxCopies) foot = '<div class="ars-foot"><span class="muted small">Esgotado</span></div>';
-      else if (it.limited && it.shop) foot = '<div class="ars-foot"><span class="ars-price">' + PEARL + " " + it.price.toLocaleString("pt-BR") + '</span><button class="btn primary small" data-buy="' + esc(it.id) + '"' + (st.me.pearls < it.price ? " disabled title=\"Pérolas insuficientes\"" : "") + ">Comprar</button></div>";
+      else if (it.limited && it.shop) foot = '<div class="ars-foot">' + priceHtml(it) + '<button class="btn primary small" data-buy="' + esc(it.id) + '"' + (st.me.pearls < it.price ? " disabled title=\"Pérolas insuficientes\"" : "") + ">Comprar</button></div>";
       else if (it.unique || it.maxCopies) {
         const o = it.owners && it.owners[0];
         foot = '<div class="ars-foot"><span class="muted small">' + (o ? "De " + esc(o.name) : "Ainda sem dono") + '</span><button class="btn small" data-cert="' + esc(it.id) + '">📜 Certificado</button></div>';
       } else if (!it.shop) foot = '<div class="ars-foot"><span class="muted small">Só em eventos</span></div>';
-      else foot = '<div class="ars-foot"><span class="ars-price">' + PEARL + " " + it.price.toLocaleString("pt-BR") + '</span><button class="btn primary small" data-buy="' + esc(it.id) + '"' + (st.me.pearls < it.price ? " disabled title=\"Pérolas insuficientes\"" : "") + ">Comprar</button></div>";
+      else foot = '<div class="ars-foot">' + priceHtml(it) + '<button class="btn primary small" data-buy="' + esc(it.id) + '"' + (st.me.pearls < it.price ? " disabled title=\"Pérolas insuficientes\"" : "") + ">Comprar</button></div>";
       if (it.shop && it.price > 0 && !it.unique && !(it.limited && (it.sold || 0) >= it.maxCopies))   // v7.10: presentear (você tendo ou não)
         foot += '<button class="ars-giftbtn" data-gift="' + esc(it.id) + '" title="Comprar de presente para alguém">🎁 Presentear</button>';
       return card(it, foot);
