@@ -185,11 +185,29 @@ check(cert["owner"]["username"] == "titens1" and any(e["kind"] == "comprado" for
 r = must("POST", "/api/items/buy", {"itemId": "badge.arretado"}, token=B)
 check(r.get("serial") is None, "item regional comum não tem número")
 
+# v7.10: presentes com o saldo (item da loja para outra pessoa) e Premium com pérolas
+must("POST", "/api/admin/items/award", {"username": "titens1", "pearls": 1000}, token=adm)
+gi = must("GET", "/api/items/gift-info", token=A)
+check(gi["giftsLeft"] == gi["giftsPerDay"] and gi["giftsPerDay"] > 0, f"limite de presentes por dia ({gi})")
+code, _ = call("POST", "/api/items/gift-buy", {"itemId": "badge.uai", "toUsername": "titens1"}, token=A)
+check(code == 400, f"não presenteia a si mesmo ({code})")
+code, _ = call("POST", "/api/items/gift-buy", {"itemId": "frame.tritao", "toUsername": "titens2"}, token=A)
+check(code == 400, f"item único não se compra de presente ({code})")
+before = must("GET", "/api/items/me", token=A)["pearls"]
+r = must("POST", "/api/items/gift-buy", {"itemId": "badge.uai", "toUsername": "@titens2", "note": "uai!"}, token=A)
+check(r["pearls"] == before - 200, f"presente sai do saldo de quem dá ({before} → {r['pearls']})")
+check(any(o["itemId"] == "badge.uai" for o in must("GET", "/api/items/me", token=B)["owned"]), "o item chega no inventário de quem recebe")
+code, _ = call("POST", "/api/items/gift-buy", {"itemId": "badge.uai", "toUsername": "titens2"}, token=A)
+check(code == 409, f"não presenteia quem já tem ({code})")
+check(must("GET", "/api/items/gift-info", token=A)["giftsLeft"] == gi["giftsLeft"] - 1, "conta o presente do dia")
+code, r = call("POST", "/api/items/premium", {"months": 1, "toUsername": "titens2"}, token=A)
+check(code == 400, f"Premium com pérolas: com os planos desligados não cobra ({code} {r})")
+
 # extrato, pacotes desligados, configuração e exportação
 led = must("GET", "/api/items/ledger", token=A)
 check(len(led) >= 4 and led[0]["balance"] == must("GET", "/api/items/me", token=A)["pearls"], f"extrato com o saldo ({len(led)})")
 code, r = call("POST", "/api/billing/pearls/p500", token=A)
-check(code == 400, f"pacotes de pérolas desligados por padrão ({code} {r})")
+check(code in (400, 503), f"pacotes de pérolas: sem o token do Mercado Pago não vende ({code} {r})")
 cfg = must("GET", "/api/admin/pearls", token=adm)
 check(cfg["settings"]["dailyLogin"] == 20 and cfg["totalPearls"] >= 170, f"painel vê a configuração ({cfg['settings']['dailyLogin']}, {cfg['totalPearls']})")
 s = dict(cfg["settings"]); s["dailyLogin"] = 30

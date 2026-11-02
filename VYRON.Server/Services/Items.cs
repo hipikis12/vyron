@@ -108,6 +108,8 @@ public static class ItemCatalog
     };
 
     public static readonly Dictionary<string, Item> ById = All.ToDictionary(i => i.Id);
+    /// <summary>v7.07: compras (e presentes) de edição limitada uma de cada vez — o número não repete e não passa do total.</summary>
+    public static readonly SemaphoreSlim LimitedGate = new(1, 1);
     public static Item? Get(string? id) => id != null && ById.TryGetValue(id, out var i) ? i : null;
     public static bool ValidSlot(string? s) => s != null && Slots.Contains(s);
 
@@ -153,10 +155,13 @@ public sealed class PearlConfig
     public sealed record Pack(string Id, int Pearls, decimal Price);
     /// <param name="ShopEnabled">vender pérolas por dinheiro (Mercado Pago). Desligado até o admin ligar.</param>
     /// <param name="BuyMinAge">idade mínima para comprar (pela data de nascimento da conta)</param>
-    public sealed record Values(bool Enabled = true, bool ShopEnabled = false, int DailyLogin = 20, int VoicePer10Min = 5, int VoiceDailyCap = 60,
-        int MessageReward = 1, int MessageDailyCap = 15, int BuyMinAge = 18, Pack[]? Packs = null);
+    /// <param name="ShopEnabled">v7.10: ligado por padrão — o botão "Colocar saldo" aparece quando o Mercado Pago está configurado</param>
+    /// <param name="PremiumPearls30">v7.10: Premium de 30 dias pago com pérolas (para você ou de presente); 0 = desligado</param>
+    /// <param name="GiftsPerDay">v7.10: presentes (itens e Premium) que cada pessoa pode mandar por dia</param>
+    public sealed record Values(bool Enabled = true, bool ShopEnabled = true, int DailyLogin = 20, int VoicePer10Min = 5, int VoiceDailyCap = 60,
+        int MessageReward = 1, int MessageDailyCap = 15, int BuyMinAge = 18, Pack[]? Packs = null, int PremiumPearls30 = 2400, int GiftsPerDay = 10);
 
-    public static readonly Pack[] DefaultPacks = { new("p500", 500, 4.90m), new("p1200", 1200, 9.90m), new("p3000", 3000, 19.90m) };
+    public static readonly Pack[] DefaultPacks = { new("p500", 500, 4.90m), new("p1200", 1200, 9.90m), new("p3000", 3000, 19.90m), new("p6500", 6500, 39.90m) };
     static string FilePath => Path.Combine("Data", "pearls.json");
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     readonly object _gate = new();
@@ -174,6 +179,7 @@ public sealed class PearlConfig
     {
         DailyLogin = Math.Clamp(v.DailyLogin, 0, 10000), VoicePer10Min = Math.Clamp(v.VoicePer10Min, 0, 10000), VoiceDailyCap = Math.Clamp(v.VoiceDailyCap, 0, 100000),
         MessageReward = Math.Clamp(v.MessageReward, 0, 1000), MessageDailyCap = Math.Clamp(v.MessageDailyCap, 0, 100000), BuyMinAge = Math.Clamp(v.BuyMinAge, 0, 21),
+        PremiumPearls30 = Math.Clamp(v.PremiumPearls30, 0, 1_000_000), GiftsPerDay = Math.Clamp(v.GiftsPerDay, 0, 1000),
         Packs = (v.Packs is { Length: > 0 } ? v.Packs : DefaultPacks)
             .Where(p => !string.IsNullOrWhiteSpace(p.Id) && p.Pearls > 0 && p.Price >= 0.5m)
             .Select(p => p with { Id = new string(p.Id.Trim().ToLowerInvariant().Where(c => char.IsLetterOrDigit(c) || c == '-').Take(20).ToArray()), Pearls = Math.Min(p.Pearls, 1_000_000), Price = Math.Min(Math.Round(p.Price, 2), 10000m) })

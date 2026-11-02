@@ -25,8 +25,7 @@ public sealed class ItemsController(AppDbContext db, Pearls pearls, PearlConfig 
     public sealed record GiftRequest(string ItemId, string ToUsername, string? Note);
 
     static object ItemView(ItemCatalog.Item i) => new { i.Id, i.Slot, i.Name, i.Rarity, i.Price, i.Desc, i.Shop, i.Unique, i.MaxCopies, i.Limited, i.Tag };
-    /// <summary>v7.07: compras de edição limitada uma de cada vez (o número de série não repete e não passa do total).</summary>
-    static readonly SemaphoreSlim LimitedGate = new(1, 1);
+    static SemaphoreSlim LimitedGate => ItemCatalog.LimitedGate;
 
     [HttpGet("api/items/catalog")]
     public async Task<IActionResult> Catalog()

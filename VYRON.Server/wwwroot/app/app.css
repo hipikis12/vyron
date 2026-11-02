@@ -851,3 +851,23 @@ table.pays{width:100%;border-collapse:collapse;font-size:13px}table.pays td{padd
 .ars-tag{position:absolute;left:10px;top:10px;font-size:10.5px;font-weight:700;letter-spacing:.04em;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--text)}
 .ars-lim{position:absolute;right:10px;top:10px;font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:999px;background:color-mix(in srgb,var(--rc) 22%,transparent);color:var(--rc)}
 .ars-foot>span:last-child{display:flex;gap:4px;align-items:center}
+
+/* v7.10: colocar saldo, presentear e Premium com pérolas */
+.ars-topup{margin-left:8px}
+.ars-prem{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding:10px 14px;border-radius:12px;background:linear-gradient(90deg,rgba(124,92,246,.18),rgba(34,228,214,.10));border:1px solid rgba(124,92,246,.35);color:var(--text)}
+.ars-prem>span:last-child{display:flex;gap:6px}
+.ars-giftbtn{margin-top:8px;width:100%;border:1px dashed var(--sep);background:transparent;color:var(--muted);border-radius:10px;padding:6px;cursor:pointer;font:inherit;font-size:13px;font-weight:600}
+.ars-giftbtn:hover{border-style:solid;border-color:var(--accent);color:var(--text);background:var(--accent-soft)}
+.ars-giftart{display:flex;justify-content:center;margin:4px 0 10px}
+.ars-packgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.ars-pack{display:flex;flex-direction:column;align-items:center;gap:4px;padding:14px 8px;border-radius:14px;border:1px solid var(--sep);background:var(--panel);color:var(--text);cursor:pointer;font:inherit}
+.ars-pack:hover{border-color:var(--accent);background:var(--accent-soft)}
+.ars-pack .pearl{width:26px;height:26px}
+.ars-pack b{font-size:20px;font-family:var(--display,inherit)}
+.ars-pack small{color:var(--muted)}
+.ars-pack em{font-style:normal;font-weight:800;color:var(--accent)}
+
+/* v7.10: tela cheia esticada até as bordas (sem faixas pretas) ou na proporção original */
+.voice-view.solo .vback.vfit{right:120px}
+.voice-view.solo.fill .vmain .vtile.screen video{object-fit:fill!important}
+.voice-view.solo .vmain .vtile .vn,.voice-view.solo .vmain .vtile .live{display:none}

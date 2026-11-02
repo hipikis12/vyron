@@ -488,7 +488,8 @@
       '<div class="form-grid" style="margin-top:12px">' + nf("dailyLogin", s.dailyLogin, "Entrada do dia", "pérolas") + nf("voicePer10Min", s.voicePer10Min, "A cada 10 min em sala de voz (com 2+ pessoas, sem ensurdecer)", "pérolas") +
       nf("voiceDailyCap", s.voiceDailyCap, "Limite por dia (voz)", "pérolas") + nf("messageReward", s.messageReward, "Por mensagem (no máximo 1 por minuto)", "pérolas") + nf("messageDailyCap", s.messageDailyCap, "Limite por dia (mensagens)", "pérolas") + "</div></div>" +
       '<div class="panel"><h2>Vender pérolas (Mercado Pago)</h2>' + ck("shopEnabled", s.shopEnabled, "Pacotes de pérolas à venda") +
-      '<div class="form-grid" style="margin-top:12px">' + nf("buyMinAge", s.buyMinAge, "Idade mínima para comprar", "anos") + "</div>" +
+      '<div class="form-grid" style="margin-top:12px">' + nf("buyMinAge", s.buyMinAge, "Idade mínima para comprar", "anos") +
+      nf("premiumPearls30", s.premiumPearls30, "Premium de 30 dias com pérolas (0 = desligado)", "pérolas") + nf("giftsPerDay", s.giftsPerDay, "Presentes por pessoa por dia (itens e Premium)", "presentes") + "</div>" +
       '<table class="grid"><tr><th>Pacote</th><th>Pérolas</th><th>Preço (R$)</th></tr>' + packs + "</table>" +
       '<p class="muted small">Sem caixas de prêmio pagas: quem compra sabe exatamente o que leva. A pessoa precisa ter a data de nascimento na conta e a idade mínima. Estorno no Mercado Pago tira as pérolas de volta.</p></div>' +
       '<div class="error-text" id="peErr"></div><button class="btn primary" type="submit">Salvar</button></form>' +
@@ -502,7 +503,7 @@
     $("#pef").onsubmit = async e => {
       e.preventDefault(); const f = e.target, g = n => f.elements[n];
       const body = { enabled: g("enabled").checked, shopEnabled: g("shopEnabled").checked };
-      for (const k of ["dailyLogin", "voicePer10Min", "voiceDailyCap", "messageReward", "messageDailyCap", "buyMinAge"]) body[k] = +g(k).value || 0;
+      for (const k of ["dailyLogin", "voicePer10Min", "voiceDailyCap", "messageReward", "messageDailyCap", "buyMinAge", "premiumPearls30", "giftsPerDay"]) body[k] = +g(k).value || 0;
       body.packs = (s.packs || []).map((p, i) => ({ id: g("pk" + i + ".id").value.trim(), pearls: +g("pk" + i + ".pearls").value || 0, price: +g("pk" + i + ".price").value || 0 })).filter(p => p.id && p.pearls > 0 && p.price > 0);
       try { await Api.put("/api/admin/pearls", body); toast("Pérolas salvas.", true); pearls(); } catch (ex) { $("#peErr").textContent = ex.message; }
     };

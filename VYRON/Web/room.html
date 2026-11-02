@@ -92,6 +92,17 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
 #fullBack{display:none;position:fixed;top:14px;right:14px;z-index:60;align-items:center;gap:8px;border:0;border-radius:10px;padding:9px 14px;background:rgba(0,0,0,.72);color:#fff;font-size:13px;font-weight:600;font-family:inherit;cursor:pointer}
 #fullBack:hover{background:rgba(0,0,0,.9)}
 body.full #fullBack{display:flex}
+/* v7.10: tela cheia ocupando a tela TODA: a imagem estica até as bordas (sem faixas pretas, como o jogo esticado
+   de quem transmite); "▭ Original" volta à proporção de verdade. A escolha fica guardada. */
+#fullFit{display:none;position:fixed;top:14px;right:118px;z-index:60;align-items:center;gap:6px;border:0;border-radius:10px;padding:9px 14px;background:rgba(0,0,0,.72);color:#fff;font-size:13px;font-weight:600;font-family:inherit;cursor:pointer}
+#fullFit:hover{background:rgba(0,0,0,.9)}
+body.full #fullFit{display:flex}
+body.full:not(.fullhud) #fullBack,body.full:not(.fullhud) #fullFit{opacity:0;transition:opacity .3s}
+body.full #grid .tile.focused .name,body.full #grid .tile.focused .live,body.full #grid .tile.focused .hint,body.full #grid .tile.focused .inq{display:none}
+body.full:not(.fullhud) #grid .tile.focused .ctl{display:none!important}
+body.full:not(.fullhud){cursor:none}
+body.full.fill #grid .tile.focused video{object-fit:fill}
+body.full #grid{gap:0}
 body.full #status,body.full #bar{display:none}
 body.full #grid{padding:0}
 body.full #grid .tile.focused{border-radius:0;outline:0}
@@ -180,6 +191,7 @@ html[data-cosmic] body.full #grid .tile.focused{border-radius:0;outline:0;box-sh
   </div>
 </div>
 <button id="fullBack" title="Sair da tela cheia (Esc)">&#8592; Voltar</button>
+<button id="fullFit" title="Esticar a imagem até as bordas ou ver na proporção original"></button>
 <div id="audios"></div>
 <div id="shareDlg"><div class="box"><h3>Transmitir a tela</h3><p>Escolha a qualidade. Depois o Windows pergunta qual tela ou janela.</p>
   <div id="qList"></div>
@@ -612,16 +624,26 @@ function setFull(t, on) {
   if (on && t) {
     if (!t.classList.contains("focused")) toggleFocus(t);
     fullTile = t; document.body.classList.add("full");
+    pokeHud();
     post({ type: "fullscreen", on: true });
   } else {
     const was = fullTile; fullTile = null;
-    document.body.classList.remove("full");
+    document.body.classList.remove("full", "fullhud");
     if (was && was.classList.contains("focused")) toggleFocus(was);
     post({ type: "fullscreen", on: false });
   }
   document.querySelectorAll('.tile [data-a="full"]').forEach(b => b.textContent = fullTile ? "Sair da tela cheia" : "⛶ Tela cheia");
 }
 $("fullBack").onclick = () => setFull(null, false);
+// v7.10: esticar até as bordas (padrão) ou proporção original; controles somem depois de 2,5 s parado (aparecem ao mexer o mouse)
+let fullFill = true;
+try { fullFill = localStorage.getItem("vyron.fullfit") !== "contain"; } catch (e) {}
+function paintFit() { document.body.classList.toggle("fill", fullFill); $("fullFit").textContent = fullFill ? "▭ Original" : "⤢ Esticar"; }
+$("fullFit").onclick = () => { fullFill = !fullFill; try { localStorage.setItem("vyron.fullfit", fullFill ? "fill" : "contain"); } catch (e) {} paintFit(); };
+paintFit();
+let hudTimer = 0;
+function pokeHud() { if (!fullTile) return; document.body.classList.add("fullhud"); clearTimeout(hudTimer); hudTimer = setTimeout(() => document.body.classList.remove("fullhud"), 2500); }
+document.addEventListener("mousemove", pokeHud);
 
 function ensureScreenTile(identity, name, mine) {
   let t = screenTileOf(identity);

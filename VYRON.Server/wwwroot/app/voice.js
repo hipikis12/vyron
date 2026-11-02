@@ -1113,7 +1113,7 @@
     app.S.channelId = null; app.renderSidebar();
     const vid = V.video || A().S.limits.videoOnOwnServer;
     main.innerHTML = '<div class="main-head"><button class="icon-btn menu-toggle" data-act="toggleSide">☰</button><span class="ico">🔊</span><span class="t">' + esc(V.channel.name) + '</span><span class="sp"></span><span class="muted small">' + (V.trtc ? "Voz e vídeo (Tencent)" : vid ? "Voz e vídeo" : "Sala só de áudio") + '</span></div>' +
-      '<div class="voice-view" id="vView"><div class="voice-status" id="vStatus">' + esc(msg || "") + '</div><div class="voice-grid" id="vGrid"></div><button class="vback" id="vBack" title="Sair da tela cheia (Esc)">&#8592; Voltar</button><div class="voice-bar">' +
+      '<div class="voice-view" id="vView"><div class="voice-status" id="vStatus">' + esc(msg || "") + '</div><div class="voice-grid" id="vGrid"></div><button class="vback" id="vBack" title="Sair da tela cheia (Esc)">&#8592; Voltar</button><button class="vback vfit" id="vFit" title="Esticar a imagem até as bordas ou ver na proporção original"></button><div class="voice-bar">' +
       '<button class="vbtn" id="vMic" title="Silenciar">🎙️</button><button class="vbtn" id="vDeaf" title="Ensurdecer">🎧</button>' +
       (window.VyAudio && VyAudio.prefs.ptt ? '<button class="vbtn ptt" id="vPtt" title="Segure para falar (ou a tecla ' + esc(VyAudio.keyName(VyAudio.prefs.pttKey)) + ')">🗣️</button>' : "") +   // v7.0
       (vid ? '<button class="vbtn" id="vCam" title="Ligar câmera"' + (V.ent && V.ent.camera === false ? ' disabled title="Câmera no Premium 💎"' : "") + '>📷</button>' +
@@ -1137,6 +1137,12 @@
     $("#vFlip").onclick = switchCamera;
     $("#vGridBtn").onclick = () => { V.focus = "grid"; V.fill = false; render(); };
     if ($("#vBack")) $("#vBack").onclick = () => setSolo(null);   // v7.03
+    if ($("#vFit")) {   // v7.10: tela cheia esticada até as bordas (padrão) ou na proporção original
+      let fill = true; try { fill = localStorage.getItem("vyron.fullfit") !== "contain"; } catch (e) {}
+      const paint = () => { $("#vView").classList.toggle("fill", fill); $("#vFit").textContent = fill ? "▭ Original" : "⤢ Esticar"; };
+      $("#vFit").onclick = () => { fill = !fill; try { localStorage.setItem("vyron.fullfit", fill ? "fill" : "contain"); } catch (e) {} paint(); };
+      paint();
+    }
     if ($("#vFull")) $("#vFull").onclick = async () => { const on = await VyMedia.toggleFullscreen($("#vView")); $("#vFull").classList.toggle("on", on); };
     idle = VyMedia.autoHide($("#vView"), 3500);
     $("#vView").addEventListener("pointerdown", e => { if ($("#vView").classList.contains("immersive") && !e.target.closest(".vmain")) idle.poke(); });

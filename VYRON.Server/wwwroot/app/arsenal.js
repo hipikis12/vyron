@@ -13,8 +13,8 @@
   const st = { tab: "loja", slot: "frame", region: "", cat: null, me: null, ledger: null, busy: false };
 
   async function load() {
-    const [cat, me] = await Promise.all([st.cat ? Promise.resolve(st.cat) : Api.get("/api/items/catalog"), Api.get("/api/items/me")]);
-    st.cat = cat; st.me = me;
+    const [cat, me, gi] = await Promise.all([st.cat ? Promise.resolve(st.cat) : Api.get("/api/items/catalog"), Api.get("/api/items/me"), Api.get("/api/items/gift-info").catch(() => null)]);
+    st.cat = cat; st.me = me; st.gift = gi;   // v7.10: presentes e Premium com pérolas
   }
   const item = id => st.cat && st.cat.items.find(x => x.id === id);
   const owns = id => st.me && st.me.owned.some(o => o.itemId === id);
@@ -25,7 +25,7 @@
   /** Abre o Arsenal no lugar da conversa. tab: loja | inventario | extrato */
   async function open(main, tab) {
     if (tab) st.tab = tab;
-    main.innerHTML = '<div class="main-head"><button class="icon-btn menu-toggle" data-act="toggleSide">☰</button><span class="ico">🔱</span><span class="t">Arsenal Abissal</span><span class="sp"></span><span id="arsChip">' + pearlsChip() + "</span></div>" +
+    main.innerHTML = '<div class="main-head"><button class="icon-btn menu-toggle" data-act="toggleSide">☰</button><span class="ico">🔱</span><span class="t">Arsenal Abissal</span><span class="sp"></span><span id="arsChip">' + pearlsChip() + '</span><button class="btn primary small ars-topup" id="arsTopup" hidden>➕ Colocar saldo</button></div>' +
       '<div class="arsenal" id="ars">' + A().skel("list", 4) + "</div>";
     try { await load(); } catch (e) { $("#ars").innerHTML = '<div class="empty">' + esc(e.message) + "</div>"; return; }
     render();
@@ -33,6 +33,7 @@
   function render() {
     const box = $("#ars"); if (!box || !st.me) return;
     const chip = $("#arsChip"); if (chip) chip.innerHTML = pearlsChip();
+    const top = $("#arsTopup"); if (top) { top.hidden = !(st.me.shop && st.me.shop.length); top.onclick = topUp; }   // v7.10
     if (!st.me.enabled) { box.innerHTML = '<div class="empty">O Arsenal está fechado no momento. Volte mais tarde 🌊</div>'; return; }
     const tabs = [["loja", "🛒 Loja"], ["inventario", "🎒 Inventário"], ["extrato", "📜 Extrato"]];
     box.innerHTML = earnHtml() +
@@ -41,6 +42,8 @@
     $$(".ars-tab", box).forEach(b => b.onclick = () => { st.tab = b.dataset.tab; render(); });
     const daily = $("#arsDaily", box); if (daily) daily.onclick = claimDaily;
     $$("[data-pack]", box).forEach(b => b.onclick = () => buyPack(b.dataset.pack, b));
+    const pm = $("#arsPremMe", box); if (pm) pm.onclick = () => premium(false);
+    const pg = $("#arsPremGift", box); if (pg) pg.onclick = () => premium(true);
     if (st.tab === "loja") renderShop(); else if (st.tab === "inventario") renderInventory(); else renderLedger();
   }
   function earnHtml() {
@@ -52,14 +55,53 @@
       '<div class="ars-prog"><span>🎙️ Voz</span>' + bar(t.voice, t.voiceCap) + "<small>" + (t.voice || 0) + "/" + (t.voiceCap || 0) + "</small></div>" +
       '<div class="ars-prog"><span>💬 Mensagens</span>' + bar(t.msgs, t.msgsCap) + "<small>" + (t.msgs || 0) + "/" + (t.msgsCap || 0) + "</small></div></div></div>";
     if (st.me.shop && st.me.shop.length)
-      h += '<div class="ars-packs"><span class="muted small">Comprar pérolas (Mercado Pago · maiores de 18 anos):</span>' +
+      h += '<div class="ars-packs"><span class="muted small">➕ Colocar saldo (Mercado Pago: PIX, cartão ou boleto · maiores de 18 anos):</span>' +
         st.me.shop.map(p => '<button class="btn" data-pack="' + esc(p.id) + '">' + PEARL + " " + p.pearls.toLocaleString("pt-BR") + " · " + brl(p.price) + "</button>").join("") + "</div>";
+    const g = st.gift;
+    if (g && g.premiumPearls30 > 0)   // v7.10: Premium com o saldo
+      h += '<div class="ars-prem"><span>💎 <b>Premium com pérolas</b> · ' + PEARL + " " + g.premiumPearls30.toLocaleString("pt-BR") + ' por mês</span><span><button class="btn small" id="arsPremMe">Para mim</button><button class="btn primary small" id="arsPremGift">🎁 Dar de presente</button></span></div>';
     return h;
   }
   async function claimDaily(e) {
     const b = e.currentTarget; b.disabled = true;
     try { const r = await Api.post("/api/items/daily"); st.me.pearls = r.pearls; st.me.today.dailyTaken = true; A().toast(r.got ? "🎁 +" + r.got + " pérolas!" : "Você já pegou as pérolas de hoje.", true); render(); }
     catch (ex) { A().toast(ex.message); b.disabled = false; }
+  }
+  /** v7.10: escolher um pacote de pérolas (Mercado Pago abre no navegador). */
+  function topUp() {
+    const back = A().modal("Colocar saldo", '<p class="muted" style="margin-top:0">Escolha quantas pérolas. O pagamento é pelo Mercado Pago (PIX, cartão ou boleto) e as pérolas entram sozinhas quando for aprovado. Só para maiores de 18 anos.</p>' +
+      '<div class="ars-packgrid">' + st.me.shop.map(p => '<button class="ars-pack" data-pk="' + esc(p.id) + '"><span class="pearl"></span><b>' + p.pearls.toLocaleString("pt-BR") + "</b><small>pérolas</small><em>" + brl(p.price) + "</em></button>").join("") + "</div>", [{ text: "Fechar", cls: "link" }]);
+    $$("[data-pk]", back).forEach(b => b.onclick = async () => { await buyPack(b.dataset.pk, b); back.remove(); });
+  }
+  const giftsLeftTxt = () => st.gift ? " Você ainda pode mandar " + st.gift.giftsLeft + " presente(s) hoje." : "";
+  /** v7.10: comprar um item da loja para outra pessoa. */
+  function giftItem(id) {
+    const it = item(id); if (!it) return;
+    A().modal("🎁 Presentear: " + it.name, '<div class="ars-giftart">' + I().art(it.id, 96) + '</div><p class="muted" style="margin-top:0">Custa ' + PEARL + " " + it.price.toLocaleString("pt-BR") + " do seu saldo (você tem " + st.me.pearls.toLocaleString("pt-BR") + ")." + (it.limited ? " Edição limitada: vai com o próximo número livre." : "") + giftsLeftTxt() + "</p>" +
+      '<div class="field"><label>Para quem (nome de usuário)</label><input class="input" id="gfTo" maxlength="40" placeholder="@usuario"></div><div class="field"><label>Recado (opcional)</label><input class="input" id="gfNote" maxlength="120" placeholder="Feliz aniversário! 🎉"></div><div class="error-text"></div>',
+      [{ text: "Cancelar", cls: "link" }, { text: "🎁 Presentear", cls: "primary", onClick: async b => {
+        const to = $("#gfTo", b).value.trim(); if (!to) throw new Error("Diga para quem.");
+        const r = await Api.post("/api/items/gift-buy", { itemId: id, toUsername: to, note: $("#gfNote", b).value.trim() });
+        st.me.pearls = r.pearls; if (st.gift) st.gift.giftsLeft = Math.max(0, st.gift.giftsLeft - 1); if (r.serial) it.sold = (it.sold || 0) + 1;
+        A().toast("🎁 " + it.name + " foi para @" + to.replace(/^@/, "") + "!", true); render();
+      } }]);
+  }
+  /** v7.10: Premium com pérolas (para mim ou de presente). */
+  function premium(gift) {
+    const price = st.gift.premiumPearls30;
+    const opts = [1, 3, 6, 12].map(m => '<option value="' + m + '">' + (m === 1 ? "1 mês" : m + " meses") + " — " + (price * m).toLocaleString("pt-BR") + " pérolas</option>").join("");
+    A().modal(gift ? "🎁 Dar Premium de presente" : "💎 Premium com pérolas", '<p class="muted" style="margin-top:0">Sai do seu saldo (você tem ' + PEARL + " " + st.me.pearls.toLocaleString("pt-BR") + "). Se a pessoa já tem Premium, os dias se somam." + (gift ? giftsLeftTxt() : "") + "</p>" +
+      '<div class="field"><label>Quanto tempo</label><select class="input" id="pmMonths">' + opts + "</select></div>" +
+      (gift ? '<div class="field"><label>Para quem (nome de usuário)</label><input class="input" id="pmTo" maxlength="40" placeholder="@usuario"></div><div class="field"><label>Recado (opcional)</label><input class="input" id="pmNote" maxlength="120"></div>' : "") + '<div class="error-text"></div>',
+      [{ text: "Cancelar", cls: "link" }, { text: gift ? "🎁 Presentear" : "💎 Ativar", cls: "primary", onClick: async b => {
+        const months = +$("#pmMonths", b).value || 1;
+        const to = gift ? $("#pmTo", b).value.trim() : "";
+        if (gift && !to) throw new Error("Diga para quem.");
+        const r = await Api.post("/api/items/premium", { months, toUsername: to || null, note: gift ? $("#pmNote", b).value.trim() : "" });
+        st.me.pearls = r.pearls; if (gift && st.gift) st.gift.giftsLeft = Math.max(0, st.gift.giftsLeft - 1);
+        A().toast(gift ? "🎁 Premium enviado para @" + to.replace(/^@/, "") + "!" : "💎 Premium ativo até " + fmtDate(r.premiumUntil, false) + "!", true); render();
+        if (!gift && A().loadBilling) A().loadBilling();
+      } }]);
   }
   async function buyPack(id, b) {
     b.disabled = true;
@@ -100,11 +142,14 @@
         foot = '<div class="ars-foot"><span class="muted small">' + (o ? "De " + esc(o.name) : "Ainda sem dono") + '</span><button class="btn small" data-cert="' + esc(it.id) + '">📜 Certificado</button></div>';
       } else if (!it.shop) foot = '<div class="ars-foot"><span class="muted small">Só em eventos</span></div>';
       else foot = '<div class="ars-foot"><span class="ars-price">' + PEARL + " " + it.price.toLocaleString("pt-BR") + '</span><button class="btn primary small" data-buy="' + esc(it.id) + '"' + (st.me.pearls < it.price ? " disabled title=\"Pérolas insuficientes\"" : "") + ">Comprar</button></div>";
+      if (it.shop && it.price > 0 && !it.unique && !(it.limited && (it.sold || 0) >= it.maxCopies))   // v7.10: presentear (você tendo ou não)
+        foot += '<button class="ars-giftbtn" data-gift="' + esc(it.id) + '" title="Comprar de presente para alguém">🎁 Presentear</button>';
       return card(it, foot);
     }).join("") + "</div>";
     $$(".ars-slot", body).forEach(b => b.onclick = () => { st.slot = b.dataset.slot; renderShop(); });
     $$(".ars-region", body).forEach(b => b.onclick = () => { st.region = b.dataset.region; renderShop(); });
     $$("[data-buy]", body).forEach(b => b.onclick = () => buy(b.dataset.buy, b));
+    $$("[data-gift]", body).forEach(b => b.onclick = () => giftItem(b.dataset.gift));
     $$("[data-equip]", body).forEach(b => b.onclick = () => equip(item(b.dataset.equip).slot, st.me.equipped[item(b.dataset.equip).slot] === b.dataset.equip ? "" : b.dataset.equip));
     $$("[data-cert]", body).forEach(b => b.onclick = () => certificate(b.dataset.cert, +b.dataset.serial || 1));
   }
@@ -204,7 +249,7 @@
   /** Avisos do servidor (pérolas mudaram por compra/entrega; recebeu um item). */
   function pearlsChanged(n) { if (st.me && typeof n === "number") { st.me.pearls = n; if ($("#ars")) render(); } }
   async function itemReceived(x) {
-    A().toast("🎁 Você recebeu " + (x && x.name ? x.name : "um item") + "! Veja no Arsenal › Inventário.", true);
+    A().toast("🎁 Você recebeu " + (x && x.name ? x.name : "um item") + (x && x.from ? " de " + x.from : "") + (x && x.note ? ": “" + x.note + "”" : "") + "!" + (x && x.itemId === "premium" ? "" : " Veja no Arsenal › Inventário."), true);
     if ($("#ars")) { try { await load(); render(); } catch (e) {} }
   }
   window.VyArsenal = { open, certificate, pearlsChanged, itemReceived };
