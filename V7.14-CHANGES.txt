@@ -19,8 +19,9 @@ Novos comandos do cluster.sh
 
 Passo a passo
 -------------
-Leve o cluster.sh novo para a VPS do servidor (deploy-server.ps1 já envia) e:
-1) Servidor:  sudo bash /opt/vyron/deploy/cluster.sh db-check      (ou onde estiver o cluster.sh)
+No PowerShell, na pasta do projeto, leve o cluster.sh novo para a VPS do servidor:
+     scp deploy\cluster.sh root@IP_DO_SERVIDOR:/root/
+1) Servidor:  sudo bash /root/cluster.sh db-check
 2) Copie o script novo para a VPS do banco:  scp cluster.sh root@IP_DO_BANCO:/root/
    Banco:     sudo bash /root/cluster.sh db-retire      (digite SIM)
    No seu PC: scp root@IP_DO_BANCO:/root/vyron-banco-final-*.dump .
@@ -33,4 +34,4 @@ Leve o cluster.sh novo para a VPS do servidor (deploy-server.ps1 já envia) e:
 
 Publicar
 --------
-• .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR     (leva o cluster.sh novo; o app não muda)
+• Só o scp do cluster.sh acima (o app e o servidor não mudam).
