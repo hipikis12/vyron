@@ -45,6 +45,12 @@
 #   sudo bash cluster.sh db-back            (volta COM os dados de agora: copia da Supabase para o banco próprio e troca)
 #   A cópia de segurança do banco passa a ser feita na VPS do servidor (todo dia às 03:30, R2 se configurado).
 #
+# v7.14 — A VPS DO BANCO ANTIGO VIRA VOZ (depois da Supabase):
+#   Na VPS do SERVIDOR: sudo bash cluster.sh db-check        (prova que nada usa mais o banco antigo)
+#   Na VPS do BANCO:    sudo bash /root/cluster.sh db-retire (cópia final em /root e desliga o PostgreSQL; não apaga)
+#   Na VPS do SERVIDOR: sudo bash cluster.sh media-add --reuse-db --name midia-banco --domain media-banco.SEU-DOMINIO
+#                       e siga os passos que ele mostrar (copiar o arquivo, 'cluster.sh media N' nela e 'cluster.sh app')
+#
 # Em TODAS: firewall (ufw) só com o necessário, rede privada WireGuard entre as 3 (banco e API da mídia só por ela),
 # SSH endurecido (só chave quando houver chave instalada; nunca te tranca para fora), fail2ban, atualizações de segurança
 # automáticas, ajustes do kernel contra inundação (SYN cookies, anti-spoofing), agente de uso para o painel e backups.
@@ -84,7 +90,8 @@ set_env() {   # set_env ARQUIVO CHAVE VALOR  (troca ou acrescenta, sem duplicar)
 val() { local n="$1"; echo "${!n:-}"; }
 
 # v6.5: todas as VPS na rede privada: 1 servidor, 2 banco, 3 mídia + extras (4, 5...)
-wg_ids() { echo "1 2 3 ${MEDIA_EXTRA:-}"; }
+# v7.14: VPS do banco aposentada (o banco foi para a Supabase e a VPS virou de voz) sai da rede privada como "2"
+wg_ids() { echo "1 $([ "${DB_RETIRED:-0}" = 1 ] || echo 2) 3 ${MEDIA_EXTRA:-}"; }
 wg_ip()  { case "$1" in 1) echo "$APP_IP";; 2) echo "$DB_IP";; 3) echo "$MEDIA_IP";; *) val "MEDIA$1_IP";; esac; }
 wg_pub() { case "$1" in 1) echo "$WG_APP_PUB";; 2) echo "$WG_DB_PUB";; 3) echo "$WG_MEDIA_PUB";; *) val "WG_MEDIA$1_PUB";; esac; }
 wg_privvar() { case "$1" in 1) echo WG_APP_PRIV;; 2) echo WG_DB_PRIV;; 3) echo WG_MEDIA_PRIV;; *) echo "WG_MEDIA$1_PRIV";; esac; }
@@ -101,7 +108,7 @@ trim_conf() {   # trim_conf banco|midia NUMERO_WG
 # v6.5: grava a configuração das VPS (as 3 + as VPS de voz extras)
 write_conf() {
   local keys="DOMAIN MEDIA_DOMAIN APP_IP DB_IP MEDIA_IP ADMIN_IP ADMIN_EMAIL WG_APP_PRIV WG_APP_PUB WG_DB_PRIV WG_DB_PUB WG_MEDIA_PRIV WG_MEDIA_PUB \
-DB_PASS LK_KEY LK_SECRET TURN_SECRET USAGE_TOKEN CF_TUNNEL_TOKEN MAIL_RELAY MAIL_RELAY_USER MAIL_RELAY_PASS MEDIA_MAX MEDIA_PREMIUM MEDIA_EXTRA SSH_KEY_ONLY"
+DB_PASS LK_KEY LK_SECRET TURN_SECRET USAGE_TOKEN CF_TUNNEL_TOKEN MAIL_RELAY MAIL_RELAY_USER MAIL_RELAY_PASS MEDIA_MAX MEDIA_PREMIUM MEDIA_EXTRA SSH_KEY_ONLY DB_RETIRED"
   local n
   for n in ${MEDIA_EXTRA:-}; do keys="$keys MEDIA${n}_IP MEDIA${n}_DOMAIN MEDIA${n}_NAME MEDIA${n}_MAX MEDIA${n}_PREMIUM WG_MEDIA${n}_PRIV WG_MEDIA${n}_PUB"; done
   umask 077
@@ -849,18 +856,30 @@ conf_for_edit() {
 
 cmd_media_add() {
   conf_for_edit
-  local ip="" name="" dom="" max=0 premium=0
+  local ip="" name="" dom="" max=0 premium=0 reuse=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --ip) ip="$2"; shift 2;; --name) name="$2"; shift 2;; --domain) dom="$2"; shift 2;;
       --max) max="$2"; shift 2;; --premium) premium=1; shift;;
+      --reuse-db) reuse=1; shift;;   # v7.14: a VPS do banco antigo vira VPS de voz (o banco já está na Supabase)
       *) die "opção desconhecida: $1";;
     esac
   done
+  if [ "$reuse" = 1 ]; then
+    [ -s "$EXT_DB" ] || die "o VYRON ainda usa o banco próprio — a VPS do banco não pode virar de voz. (Rode isto depois do 'cluster.sh supabase'.)"
+    [ -n "$ip" ] || ip="$DB_IP"
+    [ "$ip" = "$DB_IP" ] || die "--reuse-db é para a VPS do banco ($DB_IP); você passou $ip."
+    [ "${DB_RETIRED:-0}" = 1 ] || {
+      warn "a VPS do banco ($DB_IP) vai virar VPS de voz. Rode ANTES nela: sudo bash /root/cluster.sh db-retire (guarda a última cópia e desliga o PostgreSQL).
+Depois disso 'supabase-off' e 'db-back' deixam de existir (não há mais banco próprio). Continuar? (digite SIM)"
+      local r; read -r r; [ "$r" = "SIM" ] || die "cancelado."
+    }
+    DB_RETIRED=1
+  fi
   [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "informe o IP da VPS nova: --ip 1.2.3.4"
   [[ "$max" =~ ^[0-9]+$ ]] || die "--max é um número de pessoas (0 = sem número fixo)."
   local n idx=4
-  for n in $(wg_ids); do [ "$(wg_ip "$n")" = "$ip" ] && die "o IP $ip já faz parte do VYRON (VPS $n)."; done
+  for n in $(wg_ids); do [ "$(wg_ip "$n")" = "$ip" ] && die "o IP $ip já faz parte do VYRON (VPS $n).$([ "$ip" = "${DB_IP:-x}" ] && echo " É a VPS do banco: para ela virar de voz use --reuse-db.")"; done
   while case " ${MEDIA_EXTRA:-} " in *" $idx "*) true;; *) false;; esac; do idx=$((idx + 1)); done
   [ "$idx" -le 250 ] || die "VPS de voz demais."
   [ -n "$name" ] || name="midia$((idx - 2))"
@@ -1273,6 +1292,7 @@ TXT
 
 cmd_supabase_off() {
   load; need_app_role
+  [ "${DB_RETIRED:-0}" = 1 ] && die "a VPS do banco próprio virou VPS de voz (db-retire) — não há mais banco próprio para voltar. A cópia final ficou nela em /root/vyron-banco-final-*.dump."
   [ -s "$EXT_DB" ] || die "o VYRON já está no banco próprio."
   warn "isto volta para o banco próprio COMO ESTAVA quando foi para a Supabase — mensagens e contas de depois NÃO voltam.
 Para voltar com tudo: cluster.sh db-back. Continuar? (digite SIM)"
@@ -1285,6 +1305,7 @@ Para voltar com tudo: cluster.sh db-back. Continuar? (digite SIM)"
 
 cmd_db_back() {
   load; need_app_role
+  [ "${DB_RETIRED:-0}" = 1 ] && die "a VPS do banco próprio virou VPS de voz (db-retire) — não há mais banco próprio."
   [ -s "$EXT_DB" ] || die "o VYRON já está no banco próprio."
   local src; src=$(cat /etc/vyron-db-external.uri) || die "não achei o endereço da Supabase."
   local dm; dm=$(psql "$src" -XtAqc "SHOW server_version_num" | awk '{print int($1/10000)}') || die "não conectei na Supabase."
@@ -1303,6 +1324,62 @@ cmd_db_back() {
     rm -f "$EXT_DB"; sed -i '/^Database__MaxPool=/d' /etc/vyron.env; systemctl disable --now vyron-db-backup-ext.timer >/dev/null 2>&1 || true
     say "Pronto: de volta ao banco próprio, com os dados de agora. (A Supabase ficou como estava; pode pausar o projeto lá.)"
   else die "não ligou no banco próprio — o VYRON continua na Supabase."; fi
+}
+
+# ── v7.14: a VPS do banco antigo ainda é usada? (rode na VPS do SERVIDOR) ─────────────────────
+cmd_db_check() {
+  load; need_app_role
+  local ok=1
+  say "Onde o VYRON está ligado"
+  local cs; cs=$(grep -E '^ConnectionStrings__Default=' /etc/vyron.env 2>/dev/null | head -1)
+  local host; host=$(echo "$cs" | grep -oiE '(Host|Server)=[^;]+' | head -1 | cut -d= -f2)
+  if [ -s "$EXT_DB" ] && [ -n "$host" ] && [ "$host" != "$WG.2" ] && [ "$host" != "${DB_IP:-x}" ]; then echo "    ✓ conexão do VYRON aponta para a Supabase ($host)"
+  else warn "a conexão do VYRON ainda aponta para o banco próprio ($host)"; ok=0; fi
+  say "Conexões abertas desta VPS para a VPS do banco (porta 5432)"
+  local c; c=$(ss -Htn state established "( dport = :5432 )" 2>/dev/null | grep -cE "($WG\.2|${DB_IP:-x}):5432" || true)
+  if [ "${c:-0}" = 0 ]; then echo "    ✓ nenhuma"; else warn "$c conexão(ões) abertas para a VPS do banco — alguma coisa ainda usa o banco antigo"; ok=0; fi
+  if [ "${DB_RETIRED:-0}" = 1 ]; then echo "    (a VPS do banco já foi aposentada — db-retire)"; [ "$ok" = 1 ] && say "Pode usar a VPS do banco como voz." ; return; fi
+  say "Quem está ligado no banco antigo (lá dentro)"
+  local who; who=$(psql "$(own_uri)" -XtAqc "SELECT count(*) FROM pg_stat_activity WHERE datname='vyron' AND pid<>pg_backend_pid()" 2>/dev/null || echo "?")
+  if [ "$who" = "?" ]; then echo "    (não conectei no banco antigo — se ele já está desligado, ótimo)"
+  elif [ "$who" = 0 ]; then echo "    ✓ ninguém (só esta conferência)"; else warn "$who conexão(ões) no banco antigo"; ok=0; fi
+  say "A última mensagem gravada em cada banco"
+  local q="SELECT coalesce(to_char(max(\"CreatedAt\"),'DD/MM/YYYY HH24:MI'),'—') FROM \"Messages\""
+  local old new; old=$(psql "$(own_uri)" -XtAqc "$q" 2>/dev/null || echo "?"); new=$(psql "$(cat /etc/vyron-db-external.uri 2>/dev/null)" -XtAqc "$q" 2>/dev/null || echo "?")
+  echo "    banco antigo: $old (UTC)    •    Supabase: $new (UTC)"
+  echo "    (se o banco antigo parou numa data antiga e a Supabase está em dia, o VYRON só grava na Supabase)"
+  if [ "$ok" = 1 ]; then say "Tudo indica que a VPS do banco NÃO é mais usada. Próximo passo, NELA: sudo bash /root/cluster.sh db-retire"
+  else warn "ainda há sinal de uso do banco antigo — veja os avisos acima antes de aposentar a VPS."; fi
+}
+
+# ── v7.14: aposenta o banco antigo (rode na VPS do BANCO). Guarda uma cópia final e desliga o PostgreSQL. Não apaga os
+# dados (dá para religar com 'systemctl enable --now postgresql' se precisar); quem apaga de vez é você, quando quiser.
+cmd_db_retire() {
+  load
+  check_ip "$DB_IP" banco
+  command -v pg_dump >/dev/null 2>&1 || die "o PostgreSQL não está nesta VPS (já foi aposentada?)."
+  local live; live=$(sudo -u postgres psql -XtAqc "SELECT count(*) FROM pg_stat_activity WHERE datname='vyron' AND pid<>pg_backend_pid()" 2>/dev/null || echo 0)
+  if [ "${live:-0}" != 0 ]; then warn "há $live conexão(ões) abertas no banco 'vyron' agora. Na VPS do servidor rode 'cluster.sh db-check' antes."; fi
+  warn "isto guarda uma cópia final do banco antigo e DESLIGA o PostgreSQL desta VPS (para ela virar VPS de voz). Continuar? (digite SIM)"
+  local r; read -r r; [ "$r" = "SIM" ] || die "cancelado."
+  local out="/root/vyron-banco-final-$(date +%Y%m%d-%H%M).dump"
+  say "Cópia final: $out"
+  sudo -u postgres pg_dump -d vyron -Fc -Z 6 > "$out" || die "a cópia final falhou — nada foi desligado."
+  chmod 600 "$out"; ls -lh "$out" | awk '{print "    " $5}'
+  say "Desligando o banco desta VPS (os dados continuam em /var/lib/postgresql)"
+  systemctl disable --now vyron-db-backup.timer vyron-restore-test.timer >/dev/null 2>&1 || true
+  systemctl disable --now postgresql >/dev/null 2>&1 || true
+  fw_drop_port 5432
+  cat <<TXT
+
+Pronto. Guarde a cópia final fora da VPS (no seu PC):   scp root@$DB_IP:$out .
+Agora, na VPS do SERVIDOR:
+  sudo bash cluster.sh media-add --reuse-db --name midia-banco --domain media-banco.$DOMAIN
+  (antes: no Cloudflare, registro A "media-banco" → $DB_IP com a nuvem CINZA)
+  scp /root/vyron-cluster.env cluster.sh usage-agent.sh root@$DB_IP:/root/
+Depois, AQUI:  sudo bash /root/cluster.sh media NUMERO   (o número que o media-add mostrar)
+E por fim na do SERVIDOR:  sudo bash cluster.sh app
+TXT
 }
 
 cmd_db_status() {
@@ -1335,5 +1412,7 @@ case "$CMD" in
   supabase-off) cmd_supabase_off;;
   db-back) cmd_db_back;;
   db-status) cmd_db_status;;
+  db-check) cmd_db_check;;     # v7.14
+  db-retire) cmd_db_retire;;   # v7.14
   *) sed -n '2,50p' "$0"; exit 1;;
 esac
