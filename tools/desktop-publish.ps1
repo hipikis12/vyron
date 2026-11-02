@@ -8,22 +8,29 @@
 # Uso (PowerShell, na pasta do projeto):
 #   .\tools\desktop-publish.ps1 -Server root@IP_DO_SERVIDOR
 #   .\tools\desktop-publish.ps1 -Server root@IP_DO_SERVIDOR -Branch claude/v7.09
+#   .\tools\desktop-publish.ps1 -Server root@IP_DO_SERVIDOR -SkipDownload   (já baixou: só envia)
 param(
     [Parameter(Mandatory = $true)][string]$Server,
     [string]$Branch = "",
-    [int]$Port = 22
+    [int]$Port = 22,
+    [switch]$SkipDownload,   # os arquivos já estão em Releases\desktop (baixou antes): só envia
+    [switch]$SkipServer      # só os instaladores (o servidor já está na versão nova)
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
 $repo = "hipikis12/vyron"
-if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { throw "Instale o GitHub CLI: winget install --id GitHub.cli  e depois: gh auth login" }
-gh auth status *> $null
-if ($LASTEXITCODE -ne 0) { throw "Entre no GitHub CLI primeiro: gh auth login" }
+if (-not $SkipDownload -and -not (Get-Command gh -ErrorAction SilentlyContinue)) { throw "Instale o GitHub CLI: winget install --id GitHub.cli  e depois: gh auth login" }
+if (-not $SkipDownload) {
+    Write-Host "==> Conferindo o login no GitHub" -ForegroundColor Cyan
+    gh auth status *> $null
+    if ($LASTEXITCODE -ne 0) { throw "Entre no GitHub CLI primeiro: gh auth login" }
+}
 if (-not $Branch) {   # pasta do git: o branch atual; pasta do .zip (sem git): a versão que está no V*-CHANGES.txt
     $b = $null
-    if (Get-Command git -ErrorAction SilentlyContinue) { $b = git rev-parse --abbrev-ref HEAD 2>$null }
-    if ($LASTEXITCODE -eq 0 -and $b) { $Branch = "$b".Trim() }
+    $ok = $false
+    if ((Get-Command git -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $root ".git"))) { try { $b = git rev-parse --abbrev-ref HEAD; $ok = $LASTEXITCODE -eq 0 } catch { } }
+    if ($ok -and $b) { $Branch = "$b".Trim() }
     else {
         $c = Get-ChildItem $root -Filter "V*-CHANGES.txt" | Select-Object -First 1
         if ($c -and $c.Name -match '^V(\d+\.\d+)-CHANGES\.txt$') { $Branch = "claude/v" + $Matches[1] }
@@ -31,6 +38,7 @@ if (-not $Branch) {   # pasta do git: o branch atual; pasta do .zip (sem git): a
     }
 }
 
+if (-not $SkipDownload) {
 Write-Host "==> Procurando a última compilação que deu certo no branch $Branch" -ForegroundColor Cyan
 $runId = gh run list -R $repo --branch $Branch --workflow "build.yml" --status success --limit 1 --json databaseId --jq ".[0].databaseId"
 if (-not $runId) { throw "Nenhuma compilação com sucesso no branch $Branch. Veja em github.com/$repo/actions" }
@@ -38,11 +46,21 @@ Write-Host "    run $runId"
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("vyron-desktop-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force $tmp | Out-Null
-Write-Host "==> Baixando os instaladores (Linux e Mac, ~430 MB)" -ForegroundColor Cyan
-gh run download $runId -R $repo -n vyron-desktop-linux -D (Join-Path $tmp "linux")
-if ($LASTEXITCODE -ne 0) { throw "Não consegui baixar vyron-desktop-linux do run $runId." }
-gh run download $runId -R $repo -n vyron-desktop-mac -D (Join-Path $tmp "mac")
-if ($LASTEXITCODE -ne 0) { throw "Não consegui baixar vyron-desktop-mac do run $runId." }
+# o gh não mostra progresso: baixa em segundo plano e mostra quantos MB já chegaram (a cada 5 s)
+function Get-Artifact($name, $dir) {
+    Write-Host "==> Baixando $name (~215 MB) — o tamanho aparece abaixo enquanto baixa" -ForegroundColor Cyan
+    $job = Start-Job -ScriptBlock { param($r, $id, $n, $d) gh run download $id -R $r -n $n -D $d 2>&1; "EXIT:$LASTEXITCODE" } -ArgumentList $repo, $runId, $name, $dir
+    while ($job.State -eq "Running") {
+        Start-Sleep 5
+        $mb = 0; if (Test-Path $dir) { $mb = [math]::Round(((Get-ChildItem $dir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum) / 1MB, 0) }
+        $tmpMb = [math]::Round(((Get-ChildItem ([IO.Path]::GetTempPath()) -Filter "*.zip" -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-1) } | Measure-Object Length -Sum).Sum) / 1MB, 0)
+        Write-Host ("    ... {0} MB" -f [math]::Max($mb, $tmpMb))
+    }
+    $out = Receive-Job $job; Remove-Job $job
+    if (-not ($out -match "EXIT:0")) { throw "Não consegui baixar $name do run ${runId}: $($out -join ' ')" }
+}
+Get-Artifact "vyron-desktop-linux" (Join-Path $tmp "linux")
+Get-Artifact "vyron-desktop-mac" (Join-Path $tmp "mac")
 
 $dst = Join-Path $root "Releases\desktop"
 New-Item -ItemType Directory -Force $dst | Out-Null
@@ -63,8 +81,22 @@ foreach ($f in Get-ChildItem $tmp -Recurse -File) {
 }
 Remove-Item $tmp -Recurse -Force
 if ($n -lt 3) { throw "Faltou algum instalador ($n de 3)." }
+} else { $dst = Join-Path $root "Releases\desktop"; if (-not (Test-Path $dst)) { throw "Releases\desktop não existe: rode sem -SkipDownload." } }
 
-Write-Host "==> Enviando o servidor (com a página /baixar nova) e os instaladores" -ForegroundColor Cyan
-& (Join-Path $root "deploy-server.ps1") -Server $Server -Port $Port -WithReleases
+# só os 3 instaladores vão direto para a pasta do site (não manda de novo a pasta Releases inteira do Windows)
+Write-Host "==> Enviando os instaladores para o servidor (~430 MB — o scp mostra a porcentagem)" -ForegroundColor Cyan
+ssh -p $Port $Server "mkdir -p /tmp/vyron-desktop"
+if ($LASTEXITCODE -ne 0) { throw "Não consegui entrar no servidor por SSH ($Server)." }
+foreach ($f in Get-ChildItem $dst -File) {
+    scp -P $Port $f.FullName "${Server}:/tmp/vyron-desktop/"
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao enviar $($f.Name)." }
+}
+ssh -p $Port $Server "sudo mkdir -p /opt/vyron/Releases/desktop && sudo cp /tmp/vyron-desktop/* /opt/vyron/Releases/desktop/ && sudo chown -R vyron:vyron /opt/vyron/Releases/desktop && rm -rf /tmp/vyron-desktop"
+if ($LASTEXITCODE -ne 0) { throw "Falha ao colocar os instaladores na pasta do site." }
+
+if (-not $SkipServer) {
+    Write-Host "==> Atualizando o servidor (página /baixar nova)" -ForegroundColor Cyan
+    & (Join-Path $root "deploy-server.ps1") -Server $Server -Port $Port
+}
 Write-Host ""
 Write-Host "Pronto. Abra https://vyronbr.com.br/baixar/ (Ctrl+F5) — os cartões Mac e Linux mostram os botões de baixar." -ForegroundColor Green
