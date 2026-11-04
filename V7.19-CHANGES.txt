@@ -1,0 +1,40 @@
+VYRON 7.19 — Análise do relatório "processador no limite" (Delta Force) e o que mudou
+
+O que o relatório mostrou
+-------------------------
+• O jogo (DeltaForceClient) usava 63–80% do processador; o PC ficava em 99–100% por minutos.
+• A sua tela estava sendo transmitida em 1920×1080 até 60 quadros/s mesmo assim.
+  Motivo: a "escada" que protege a voz (v6.39: 30 fps → 15 fps → 720p → 540p) só sabia mexer na tela pelo navegador.
+  Desde a tela pela placa de vídeo (v6.55) ela não fazia nada — o codificador da placa dava conta, então a qualidade
+  automática não via problema, mas o PROCESSADOR (captura, envio, criptografia dos pacotes) estava no limite com o jogo.
+• A economia em segundo plano trocava de estado a cada 4–6 s ao alternar jogo ↔ VYRON (pisca-pisca).
+
+O que mudou
+-----------
+1) Tela pela placa de vídeo na escada do processador (app para Windows)
+   • Processador ≥ 90% por ~10 s → um degrau por vez: 30 quadros/s → 720p → 20 quadros/s → 540p → 15 quadros/s.
+     A voz nunca é tocada (a página continua só desligando a IA de ruído, como antes).
+   • PC normal por ~1 min → volta um degrau a cada ~30 s. "Voltar à qualidade anterior" volta tudo.
+   • No limite, o codificador passa para o modo RÁPIDO ("velocidade × qualidade" do Windows — vale para NVIDIA NVENC,
+     AMD AMF e Intel Quick Sync): menos trabalho na placa; no codificador por software, bem menos processador.
+   • Se o processador JÁ estiver no limite quando você começa a transmitir (jogo aberto), começa em 30 quadros/s.
+   • PC mais simples/bem simples também começa com o codificador no modo rápido.
+2) Economia em segundo plano sem pisca-pisca
+   • Entra na leve só depois de ~4 s firme e na profunda depois de ~10 s; volta ao normal na hora.
+   • Ao voltar para o VYRON, confere na hora (não espera a próxima medida).
+   • Leve/profunda: a página do chat entra no "modo de eficiência" do Windows 11 (EcoQoS: núcleos econômicos e
+     frequência baixa), além da prioridade baixa — nunca a sala de voz.
+   • VYRON minimizado/na bandeja: a página do chat é "adormecida" (WebView2 TrySuspend: para scripts e animações e
+     libera memória) e acorda sozinha quando a janela aparece.
+   • O registro da sala só anota quando a imagem pausa/volta de verdade.
+3) Versão web
+   • Aba escondida há mais de 10 s (foi jogar, trocou de aba): a imagem das telas que você assiste também para; o som
+     da tela e a voz continuam. Volta na hora ao abrir a aba.
+4) Relatório "processador no limite"
+   • Agora mostra também quanto o VYRON inteiro usa (app + páginas + processo da tela), os núcleos e o estado da economia.
+
+Publicar
+--------
+  .\publish-release.ps1 -Version 7.19.0 -NoObfuscate -Msix
+  .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases
+  (o .msix vai pelo Partner Center)

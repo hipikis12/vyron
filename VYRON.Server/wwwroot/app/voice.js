@@ -933,12 +933,20 @@
       // v6.10: câmera que não aparece (sala em miniatura, aba escondida) não é recebida nem desenhada — continua assinada e volta na hora.
       // A tela que você assiste nunca para por isso.
       if (!screen && pub.setEnabled) { const on = !mini && document.visibilityState !== "hidden"; if (pub.isEnabled !== on) { try { pub.setEnabled(on); } catch (e) {} } }
+      // v7.17.1: aba escondida há mais de 10 s (você foi jogar ou trocou de aba) → a imagem da tela também para; o SOM da tela e a voz continuam
+      if (screen && pub.setEnabled) { const on = !V.bgPaused; if (pub.isEnabled !== on) { try { pub.setEnabled(on); } catch (e) {} } }
       if (vq.get(pub) === q) continue;
       vq.set(pub, q);
       try { pub.setVideoQuality(q); } catch (e) {}
     }
   }
-  document.addEventListener("visibilitychange", () => syncVideoQuality(V.focus === "grid" ? "" : V.focus || ""));
+  let bgTimer = 0;
+  document.addEventListener("visibilitychange", () => {
+    clearTimeout(bgTimer);
+    if (document.visibilityState === "hidden") bgTimer = setTimeout(() => { V.bgPaused = true; V.inPrev && V.inPrev.clear(); syncVideoQuality(V.focus === "grid" ? "" : V.focus || ""); }, 10000);   // v7.17.1
+    else if (V.bgPaused) { V.bgPaused = false; V.inPrev && V.inPrev.clear(); if (V.recvAdj) V.recvAdj.clear(); }
+    syncVideoQuality(V.focus === "grid" ? "" : V.focus || "");
+  });
   const vfps = new WeakMap();
   /**
    * v6.20: a tela em VP9 (modo "Texto e código") vai em camadas de resolução inteira, 1/2 e 1/4 — sem "assistir em alta",
@@ -980,7 +988,7 @@
     // v6.76: o seu PC não está conseguindo mostrar (descarta/congela) ou a internet perde pacotes → camada leve por um tempo
     let adj = "";
     const dp = V.room.remoteParticipants.get(id), native = !(dp && dp.getTrackPublication && dp.getTrackPublication(V.LK.Track.Source.ScreenShare) === pub);   // a tela nativa já tem a camada leve dela (v6.58)
-    if (window.VyCaps && !native && !(V.ent && V.ent.watchHQ === false)) {
+    if (window.VyCaps && !native && !V.bgPaused && !(V.ent && V.ent.watchHQ === false)) {   // v7.17.1: pausada de propósito não conta
       const ra = V.recvAdj.get(id) || {}; V.recvAdj.set(id, ra);
       const act = VyCaps.recvStep(ra, { decoded: r.framesDecoded || 0, dropped: r.framesDropped || 0, freezes: r.freezeCount || 0, loss }, performance.now());
       if (act) { vq.delete(pub); syncVideoQuality(V.focus === "grid" ? "" : V.focus || ""); }   // v6.79: ajuste silencioso

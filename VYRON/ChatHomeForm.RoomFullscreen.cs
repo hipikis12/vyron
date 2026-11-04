@@ -71,12 +71,20 @@ public sealed partial class ChatHomeForm
         GameSaver.Start(this, () => _roomFull);
         GameSaver.Changed += OnGameSaver;
         FormClosed += (_, _) => GameSaver.Changed -= OnGameSaver;
+        // v7.17.1: voltou para o VYRON → acorda o chat e confere na hora (não espera a próxima medida de 2 s)
+        Activated += (_, _) => { _view.Wake(); GameSaver.Poke(); };
+        Resize += (_, _) =>
+        {
+            if (WindowState != FormWindowState.Minimized && Visible) { _view.Wake(); GameSaver.Poke(); }
+            else if (GameSaver.Level >= 2) _view.SetSaver(2, true);   // já estava na profunda (jogo por cima) e agora minimizou
+        };
+        VisibleChanged += (_, _) => { if (Visible) { _view.Wake(); GameSaver.Poke(); } };
     }
 
     void OnGameSaver(int level)
     {
         if (IsDisposed) return;
-        try { _view.SetSaver(level); } catch { }
+        try { _view.SetSaver(level, !Visible || WindowState == FormWindowState.Minimized); } catch { }
         if (_voice is LiveRoomForm lr && !lr.IsDisposed) lr.SetSaver(level);
         AvatarCache.Paused = level >= 1;   // avatares animados param (voltam na hora)
         _ = GameSaver.ApplyChatPriority(level >= 1);

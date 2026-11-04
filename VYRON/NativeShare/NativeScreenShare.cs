@@ -117,7 +117,11 @@ internal sealed class NativeScreenShare
             if (tier.MaxHeight > 0) maxH = maxH > 0 ? Math.Min(maxH, tier.MaxHeight) : tier.MaxHeight;
             fps = Math.Min(fps, tier.Fps);
             int kbps = tier.Kbps;
-            Log($"PC: {tier.Label} ({tier.Why}) → começa em até {(maxH > 0 ? maxH + "p" : "o limite")} {fps} quadros/s" + (kbps > 0 ? $", {kbps / 1000.0:0.#} Mbps" : "") + (tier.LowLayer ? "" : ", sem camada extra"));
+            // v7.17.1: o processador JÁ está no limite (jogo pesado aberto) → começa em 30 quadros/s e o codificador no modo rápido
+            bool hot = VoiceGuard.IsHot;
+            if (hot) fps = Math.Min(fps, 30);
+            int speed = tier.Level >= PcTier.Level.Fraco || hot ? (PcTier.HasHardwareEncoder() ? 33 : 0) : -1;
+            Log($"PC: {tier.Label} ({tier.Why}) → começa em até {(maxH > 0 ? maxH + "p" : "o limite")} {fps} quadros/s" + (kbps > 0 ? $", {kbps / 1000.0:0.#} Mbps" : "") + (tier.LowLayer ? "" : ", sem camada extra") + (hot ? ", processador já no limite" : "") + (speed >= 0 ? $", codificador rápido ({speed})" : ""));
             if (tier.Level >= PcTier.Level.Fraco) _status($"{tier.Label}: transmitindo mais leve ({maxH}p, {fps} quadros/s) para não travar o jogo nem a voz.");
             Log($"--- início: {(Window != IntPtr.Zero ? "janela • " : "")}monitor {MonitorIndex} ({screen.DeviceName} {screen.Bounds.Width}×{screen.Bounds.Height}) • limite {(maxH > 0 ? maxH + "p" : "do PC")} {fps} fps • som {(audio ? "sim" : "não")} • cursor {(AppSettings.Current.ScreenShowCursor ? "sim" : "não")}");
             // 1) LiveKit nativo (conferido pelo SHA-256; baixa uma vez só)
@@ -147,7 +151,7 @@ internal sealed class NativeScreenShare
             await _in.WriteLineAsync(JsonSerializer.Serialize(new
             {
                 url, token, ffi = NativeShareRuntime.DllPath, ffmpeg = StudioLive.FfmpegPath() ?? "",
-                encoder = "mf-gpu", monitor = MonitorIndex, fps, kbps, maxHeight = maxH, maxWidth = 0, lowLayer = tier.LowLayer,
+                encoder = "mf-gpu", monitor = MonitorIndex, fps, kbps, maxHeight = maxH, maxWidth = 0, lowLayer = tier.LowLayer, speed,
                 onResize = "fit", quality = "auto", cursor = AppSettings.Current.ScreenShowCursor, window = Window.ToInt64(),
                 cropWindow = Window != IntPtr.Zero && AppSettings.Current.ScreenWindowCrop && !Win11   // v6.60
             }));
@@ -197,6 +201,9 @@ internal sealed class NativeScreenShare
                             OnUi(() => Live?.Invoke(msg));
                         }
                         break;
+                    case "relief":   // v7.17.1: degrau da escada do processador no limite
+                        { int lv = (int?)n["level"] ?? 0; if (text.Length > 0) Log("escada: " + text); OnUi(() => ReliefChanged?.Invoke(lv, text)); }
+                        break;
                     case "error": _lastError = text; Log("ERRO: " + text); break;
                     case "warn": Log("ATENÇÃO: " + text); break;
                     case "log": case "state": Log(text); break;
@@ -233,6 +240,15 @@ internal sealed class NativeScreenShare
         else if (!_stopping) Failed?.Invoke(_lastError ?? "A tela nativa não começou.");
         else Ended?.Invoke(null);
     }
+
+    /// <summary>v7.17.1: escada do processador no limite — "down" (um degrau mais leve), "up" (volta um) ou "restore" (volta tudo).</summary>
+    public void Relief(string dir)
+    {
+        if (!IsLive || _stopping) return;
+        try { _in?.WriteLine(JsonSerializer.Serialize(new { t = "relief", dir })); } catch { }
+    }
+    /// <summary>v7.17.1: (degrau atual, o que mudou — vazio = nada a fazer).</summary>
+    public event Action<int, string>? ReliefChanged;
 
     /// <summary>Para a transmissão (o processo fecha a sala dele e sai; se não sair em 5 s, é fechado).</summary>
     public void Stop()

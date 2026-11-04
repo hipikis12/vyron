@@ -64,10 +64,14 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
     /// <summary>v6.38: aviso de processador no limite dentro da sala.</summary>
     public void CpuWarn(string text) => Post(new { type = "cpuWarn", text });
     // v6.39: escada para proteger a voz (Web/relief.js) e selo de quem está com o PC no limite
-    public void Relieve() => Post(new { type = "relieve" });
+    // v7.17.1: a tela pela placa de vídeo também desce na escada (antes só a tela pelo navegador descia — com o jogo pesado
+    // no processador a tela nativa ficava em 1080p60). A página cuida da IA de ruído; o processo da tela, do ritmo e da resolução.
+    int _pageRelief, _nativeRelief;
+    void RaiseRelief(string text) => ReliefChanged?.Invoke(_pageRelief + _nativeRelief, text);
+    public void Relieve() { Post(new { type = "relieve" }); _native?.Relief("down"); }
     void OnGameChanged(GameInfo? g) { if (!IsDisposed && IsHandleCreated) try { BeginInvoke(new Action(() => Post(new { type = "gaming", name = g?.Name ?? "" }))); } catch { } }
-    public void RestoreQuality() => Post(new { type = "reliefRestore" });
-    public void Recover() => Post(new { type = "reliefUp" });   // v6.41
+    public void RestoreQuality() { Post(new { type = "reliefRestore" }); _native?.Relief("restore"); }
+    public void Recover() { if (_nativeRelief > 0) _native?.Relief("up"); else Post(new { type = "reliefUp" }); }   // v6.41; v7.17.1: primeiro volta a tela
     public void SetHotNow(bool on) { }                          // sala do servidor: o selo vai pelo servidor (VoiceHot)
     public event Action<int, string>? ReliefChanged;
     public void SetUserHot(int userId, bool hot) { if (_identities.TryGetValue(userId, out var identity)) Post(new { type = "peerHot", identity, on = hot }); }
@@ -245,7 +249,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
                 case "mic": MicStateChanged?.Invoke((bool?)d!["muted"] == true || (bool?)d["deaf"] == true); break;
                 case "phoneAnswer": case "phoneState": PhoneCamDialog.FromPage(this, d!); break;   // v6.31
                 case "screenPickDone": ScreenPickDone?.Invoke((bool?)d!["ok"] == true); break;   // v6.33
-                case "relief": ReliefChanged?.Invoke((int?)d!["level"] ?? 0, (string?)d["text"] ?? ""); break;   // v6.39
+                case "relief": _pageRelief = (int?)d!["level"] ?? 0; RaiseRelief((string?)d["text"] ?? ""); break;   // v6.39
                 case "wantVideo": VideoRequested?.Invoke((string?)d!["kind"] == "screen" ? "screen" : "camera"); break;
                 case "hangup": DisconnectRequested?.Invoke(); break;
                 case "openPremium": PremiumRequested?.Invoke(); break;   // v6.0
@@ -454,6 +458,13 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         var n = Vyron.NativeShare.NativeScreenShare.Start(_info.ChannelId, screen, audio, plansOn, _info.Ent?.MaxQuality,
             text => { if (!_closed) BeginInvoke(() => Post(new { type = "toast", text })); }, hwnd, nativeMax);   // v6.57: ou só uma janela
         _native = n;
+        _nativeRelief = 0;
+        n.ReliefChanged += (lv, text) =>   // v7.17.1
+        {
+            if (_closed || !ReferenceEquals(_native, n)) return;
+            int prev = _nativeRelief; _nativeRelief = lv;
+            if (text.Length > 0) { ErrorReporter.Crumb("livekit", "escada da tela: " + text); RaiseRelief((lv > prev ? "PC no limite: " : "PC normal: ") + text + "."); }
+        };
         Post(new { type = "nativeStarting" });   // v7.03: "carregando" no bloco da sua tela até entrar no ar
         n.Live += text =>
         {
@@ -476,6 +487,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
             if (!ReferenceEquals(_native, n)) return;
             _native = null;
             if (_closed) return;
+            if (_nativeRelief > 0) { _nativeRelief = 0; RaiseRelief(""); }   // v7.17.1
             Post(new { type = "nativeShare", on = false });
             if (why != null) Post(new { type = "toast", text = "A transmissão da tela parou: " + why });
         };

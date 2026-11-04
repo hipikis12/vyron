@@ -75,8 +75,10 @@ internal static class VoiceGuard
                 if (DateTime.UtcNow - _lastWarn > TimeSpan.FromMinutes(5))   // aviso: no máximo um a cada 5 min (v6.41)
                 {
                     _lastWarn = DateTime.UtcNow; _warned = true;
-                    var (name, share) = HeaviestProcess();
-                    ErrorReporter.Report("voz:processador", $"Processador no limite ({pct}%) durante a sala/chamada" + (name.Length > 0 ? $" — mais pesado: {name} ({share}%)" : ""));
+                    var (name, share, mineShare) = HeaviestAndMine();
+                    ErrorReporter.Report("voz:processador", $"Processador no limite ({pct}%) durante a sala/chamada" + (name.Length > 0 ? $" — mais pesado: {name} ({share}%)" : "") +
+                        $" · VYRON inteiro: {mineShare}% · {Environment.ProcessorCount} núcleos",
+                        $"economia em segundo plano: {(GameSaver.Level == 0 ? "desligada" : GameSaver.Level == 1 ? "leve" : "profunda")}");   // v7.17.1
                     _ui?.Post(_ => Overloaded?.Invoke(pct, name, share), null);
                 }
             }
@@ -127,18 +129,22 @@ internal static class VoiceGuard
     }
 
     /// <summary>O programa que mais usa o processador agora (medido em ~0,7 s), sem contar o VYRON.</summary>
-    static (string Name, int Pct) HeaviestProcess()
+    static (string Name, int Pct) HeaviestProcess() { var (n, p, _) = HeaviestAndMine(); return (n, p); }
+
+    /// <summary>v7.17.1: o mais pesado (sem o VYRON) e quanto o VYRON inteiro usa (app + páginas + processo da tela).</summary>
+    static (string Name, int Pct, int Mine) HeaviestAndMine()
     {
         try
         {
             var mine = new HashSet<int>(Descendants()) { Environment.ProcessId };
             var first = new Dictionary<int, (string Name, TimeSpan Cpu)>();
+            var mineFirst = new Dictionary<int, TimeSpan>();
             foreach (var p in Process.GetProcesses())
             {
                 using (p)
                 {
-                    if (p.Id <= 4 || mine.Contains(p.Id)) continue;
-                    try { first[p.Id] = (p.ProcessName, p.TotalProcessorTime); } catch { }
+                    if (p.Id <= 4) continue;
+                    try { if (mine.Contains(p.Id)) mineFirst[p.Id] = p.TotalProcessorTime; else first[p.Id] = (p.ProcessName, p.TotalProcessorTime); } catch { }
                 }
             }
             var sw = Stopwatch.StartNew();
@@ -155,9 +161,12 @@ internal static class VoiceGuard
                 }
                 catch { }
             }
-            return best.Length == 0 ? ("", 0) : (best + ".exe", (int)Math.Round(100 * bestMs / Math.Max(1, elapsed)));
+            double mineMs = 0;
+            foreach (var (pid, c0) in mineFirst) { try { using var p = Process.GetProcessById(pid); mineMs += (p.TotalProcessorTime - c0).TotalMilliseconds; } catch { } }
+            int minePct = (int)Math.Round(100 * mineMs / Math.Max(1, elapsed));
+            return best.Length == 0 ? ("", 0, minePct) : (best + ".exe", (int)Math.Round(100 * bestMs / Math.Max(1, elapsed)), minePct);
         }
-        catch { return ("", 0); }
+        catch { return ("", 0, 0); }
     }
 
     [StructLayout(LayoutKind.Sequential)] struct FILETIME { public uint Low, High; public long Value => ((long)High << 32) | Low; }

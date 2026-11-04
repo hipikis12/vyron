@@ -26,7 +26,7 @@ internal static class GameSaver
     static Form? _main;
     static Func<bool>? _watching;
     static DateTime _lastOurs = DateTime.UtcNow;
-    static int _deepTicks;
+    static int _wantLast, _wantTicks;
 
     /// <summary>watchingFull = a sala está em tela cheia (você está assistindo).</summary>
     public static void Start(Form main, Func<bool> watchingFull)
@@ -38,14 +38,23 @@ internal static class GameSaver
         _timer.Start();
     }
 
+    /// <summary>v7.17.1: confere agora (a janela voltou).</summary>
+    public static void Poke() { if (_timer != null) Tick(); }
+
     static void Tick()
     {
         var m = _main; if (m == null || m.IsDisposed) return;
         int want = 0;
         try { want = Decide(m); } catch { }
-        // entrar na profunda só depois de 3 medidas seguidas (~6 s); sair na hora
-        if (want == 2 && Level < 2) { if (++_deepTicks < 3) want = 1; }
-        else if (want != 2) _deepTicks = 0;
+        // v7.17.1: sem pisca-pisca ao alternar jogo ↔ VYRON (o relatório mostrou trocas a cada 4–6 s): entrar só com o
+        // estado firme — leve depois de ~4 s, profunda depois de ~10 s; sair (voltar ao normal) na hora
+        if (want > Level)
+        {
+            if (want == _wantLast) _wantTicks++; else { _wantLast = want; _wantTicks = 1; }
+            int need = want == 2 ? 5 : 2;
+            if (_wantTicks < need) { if (want == 2 && Level == 0 && _wantTicks >= 2) want = 1; else return; }
+        }
+        else { _wantLast = want; _wantTicks = 0; }
         if (want == Level) return;
         Level = want;
         ErrorReporter.Crumb("desempenho", "economia em segundo plano: " + (want == 0 ? "desligada" : want == 1 ? "leve" : "profunda"));
@@ -105,6 +114,7 @@ internal static class GameSaver
                     using var p = Process.GetProcessById(pid);
                     var cls = low ? ProcessPriorityClass.BelowNormal : (VoiceGuard.Active ? ProcessPriorityClass.AboveNormal : ProcessPriorityClass.Normal);
                     if (p.PriorityClass != cls) p.PriorityClass = cls;
+                    EcoQoS(p.Handle, low);   // v7.17.1: "modo de eficiência" do Windows 11 — núcleos econômicos e frequência baixa
                 }
                 catch { }
             }
@@ -113,6 +123,22 @@ internal static class GameSaver
     }
 
     public static bool IsLow(int pid) { lock (LowPids) return LowPids.Contains(pid); }
+
+    /// <summary>
+    /// v7.17.1: EcoQoS (Windows 10 21H2+/11) — o Windows roda o processo nos núcleos mais econômicos e na frequência mais
+    /// baixa (o "modo de eficiência" do Gerenciador de Tarefas). Só nas páginas do chat, nunca na sala de voz.
+    /// </summary>
+    static void EcoQoS(IntPtr handle, bool on)
+    {
+        try
+        {
+            var st = new PROCESS_POWER_THROTTLING_STATE { Version = 1, ControlMask = on ? 1u : 0u /* EXECUTION_SPEED; 0 = volta ao padrão do Windows */, StateMask = on ? 1u : 0u };
+            SetProcessInformation(handle, 4 /* ProcessPowerThrottling */, ref st, (uint)Marshal.SizeOf<PROCESS_POWER_THROTTLING_STATE>());
+        }
+        catch { }
+    }
+    [StructLayout(LayoutKind.Sequential)] struct PROCESS_POWER_THROTTLING_STATE { public uint Version, ControlMask, StateMask; }
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetProcessInformation(IntPtr h, int infoClass, ref PROCESS_POWER_THROTTLING_STATE info, uint size);
 
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();

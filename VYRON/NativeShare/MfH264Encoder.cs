@@ -56,6 +56,14 @@ internal sealed class MfH264Encoder : IDisposable
     /// <summary>Recebe a imagem como textura da placa (Direct3D).</summary>
     public bool Direct3D => _d3dDevice != IntPtr.Zero;
 
+    /// <summary>
+    /// v7.17.1: "velocidade × qualidade" do codificador (CODECAPI_AVEncCommonQualityVsSpeed: 0 = mais rápido … 100 = melhor
+    /// imagem; -1 = o padrão do codificador). Mais rápido = menos trabalho na placa (NVIDIA/AMD/Intel escolhem um modo mais
+    /// leve) e MUITO menos processador no codificador por software. Vale para os codificadores abertos depois.
+    /// </summary>
+    public static int QualityVsSpeed = -1;
+    readonly int _speed = QualityVsSpeed;
+
     public MfH264Encoder(int width, int height, int fps, int bitrate, bool hardware, IntPtr d3dDevice = default)
     {
         if (d3dDevice != IntPtr.Zero) { Marshal.AddRef(d3dDevice); _d3dDevice = d3dDevice; }
@@ -261,6 +269,7 @@ internal sealed class MfH264Encoder : IDisposable
         Codec(MfApi.LowLatency, true);
         Codec(MfApi.BPictureCount, 0u);
         Codec(MfApi.GopSize, (uint)(_fps * 10));   // segurança: uma imagem completa a cada 10 s mesmo sem pedido
+        if (_speed >= 0) Codec(MfApi.QualityVsSpeed, (uint)Math.Clamp(_speed, 0, 100));   // v7.17.1: PC fraco/no limite → mais rápido
 
         T("parâmetros ok");
         // saída H.264 (High; se não aceitar, Main)

@@ -633,15 +633,38 @@ internal sealed class MessageView : UserControl
     public void SetWindowActive(bool on) => Post(new { type = "active", on });
 
     /// <summary>v7.17: economia (0 normal, 1 leve: animações paradas, 2 profunda: e menos memória). Volta na hora.</summary>
-    public void SetSaver(int level)
+    /// <param name="minimized">v7.17.1: a janela está minimizada/na bandeja — a página do chat é "adormecida" (TrySuspend:
+    /// para scripts, animações e o processador dela; o Windows pode reaproveitar a memória). Acorda sozinha ao aparecer.</param>
+    public void SetSaver(int level, bool minimized = false)
     {
         Post(new { type = "eco", level });
         try
         {
             if (_web.CoreWebView2 is { } core)
+            {
                 core.MemoryUsageTargetLevel = level >= 2 ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
+                if (level >= 2 && minimized && _ready && !_asleep)
+                {
+                    _asleep = true;
+                    _web.Visible = false;   // TrySuspend só funciona com a página escondida
+                    _ = SuspendSoon(core);
+                }
+                else if (_asleep && (level < 2 || !minimized)) Wake();
+            }
         }
         catch { }
+    }
+    bool _asleep;
+    async Task SuspendSoon(CoreWebView2 core)
+    {
+        try { await Task.Delay(1500); if (_asleep && !_web.Visible && !core.IsSuspended) await core.TrySuspendAsync(); } catch { }
+    }
+    /// <summary>v7.17.1: a janela voltou — mostra e acorda a página do chat na hora.</summary>
+    public void Wake()
+    {
+        if (!_asleep) return;
+        _asleep = false;
+        try { _web.Visible = true; if (_web.CoreWebView2?.IsSuspended == true) _web.CoreWebView2.Resume(); } catch { }
     }
 
     void Post(object payload)

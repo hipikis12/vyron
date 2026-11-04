@@ -27,6 +27,8 @@ namespace Vyron.NativeShare;
 internal static class NativeShareProcess
 {
     static readonly object OutGate = new();
+    /// <summary>v7.17.1: pedidos do VYRON durante a transmissão (a escada do processador no limite).</summary>
+    static readonly System.Collections.Concurrent.ConcurrentQueue<string> Commands = new();
 
     static void Send(object o)
     {
@@ -142,6 +144,13 @@ internal static class NativeShareProcess
         public ulong? LowTargetBps;
         public int LowKbps;
         public QualityGovernor? Gov;
+        // v7.17.1: escada do "processador no limite" (o VYRON mede o PC inteiro — o jogo pesado no processador não aparece
+        // nos números do codificador da placa). Cada degrau guarda o que tinha antes, para voltar um por vez.
+        public readonly Stack<(int CapFps, int MaxH)> Relief = new();
+        public int CapFps;               // 0 = sem limite da escada
+        public int Fps0;                 // o ritmo do começo (plano/PC)
+        public int Speed0 = -2;          // "velocidade × qualidade" do começo (-2 = ainda não guardado)
+        public int PlanMaxH = -1;        // o limite do começo (plano/PC), para voltar
         public int PendingFps;          // placa: o ritmo novo que a thread de captura deve aplicar
         public bool LevelChange;        // processador: o FFmpeg foi reaberto só para trocar o ritmo (não é queda)
         public MfH264Encoder? Mf;
@@ -225,13 +234,24 @@ internal static class NativeShareProcess
         int kbpsCfg = (int?)cfg["kbps"] ?? 8000;   // v6.55: 0 = automático pelo tamanho que sai
         int kbps = kbpsCfg <= 0 ? 8000 : Math.Clamp(kbpsCfg, 1000, 50000);
         int maxW = Math.Max(0, (int?)cfg["maxWidth"] ?? 0), maxH = Math.Max(0, (int?)cfg["maxHeight"] ?? 0);   // v6.55: limite do plano
+        MfH264Encoder.QualityVsSpeed = Math.Clamp((int?)cfg["speed"] ?? -1, -1, 100);   // v7.17.1: PC fraco → codificador mais rápido
         if (!File.Exists(ffiPath)) throw new FileNotFoundException("livekit_ffi.dll não encontrado.");
         bool hasFfmpeg = File.Exists(ffmpeg);   // v6.55: o FFmpeg é só reserva (a transmissão normal não precisa dele)
 
         using var stop = new CancellationTokenSource();
         _ = Task.Run(() =>
         {
-            try { string? l; while ((l = Console.In.ReadLine()) != null) if (l.Trim() == "stop") break; } catch { }
+            try
+            {
+                string? l;
+                while ((l = Console.In.ReadLine()) != null)
+                {
+                    var t = l.Trim();
+                    if (t == "stop") break;
+                    if (t.StartsWith('{')) Commands.Enqueue(t);   // v7.17.1: {"t":"relief","dir":"down"|"up"|"restore"} (processador no limite)
+                }
+            }
+            catch { }
             stop.Cancel();   // "stop" ou o VYRON fechou
         });
 
@@ -243,7 +263,7 @@ internal static class NativeShareProcess
         State("Conectando na sala…");
         await pub.ConnectAsync(url, token);
 
-        var s = new Session { Pub = pub, Fps = fps, Kbps = kbps, Enc = encoder, AutoQuality = autoQuality, AutoKbps = kbpsCfg <= 0, MaxW = maxW, MaxH = maxH, Cursor = cursor, Window = new IntPtr(window), LowLayer = lowLayer, CropWindow = cropWindow };
+        var s = new Session { Pub = pub, Fps = fps, Fps0 = fps, Kbps = kbps, Enc = encoder, AutoQuality = autoQuality, AutoKbps = kbpsCfg <= 0, MaxW = maxW, MaxH = maxH, Cursor = cursor, Window = new IntPtr(window), LowLayer = lowLayer, CropWindow = cropWindow };
         if (s.Window != IntPtr.Zero && s.Enc is not ("mf-gpu" or "gpu-sw")) s.Enc = "mf-gpu";   // janela: só pela captura do Windows (o FFmpeg não pega janela)
         LogLine("Qualidade: " + (autoQuality ? "automática (baixa os quadros/s se o PC não aguentar)" : "fixa"));
         var me = Process.GetCurrentProcess();
@@ -794,6 +814,7 @@ internal static class NativeShareProcess
                 }
                 stats();
                 if (gov.Tick() is int nf) Interlocked.Exchange(ref s.PendingFps, nf);   // a thread de captura troca
+                if (ReliefCommands(s, h, software)) break;   // v7.17.1: degrau de resolução → reabre a captura menor/maior
                 // v7.17: no ritmo mais leve e ainda travando → resolução menor (1440 → 1080 → 720 → 540); a transmissão continua
                 if (s.Gov is { WantsSmaller: true } g0 && s.AutoQuality && NextSmaller(h) is int nh)
                 {
@@ -860,6 +881,54 @@ internal static class NativeShareProcess
     [System.Runtime.InteropServices.DllImport("winmm.dll", EntryPoint = "timeEndPeriod")] static extern uint TimeEndPeriod(uint ms);
 
     /// <summary>v6.55: taxa automática pelo tamanho que sai (o LiveKit ainda baixa sozinho se a internet não aguentar).</summary>
+    /// <summary>
+    /// v7.17.1: escada do processador no limite, um degrau por pedido do VYRON (no mínimo 8 s entre eles, quem controla é o app):
+    /// 30 quadros/s → 720p → 20 quadros/s → 540p → 15 quadros/s. "up" volta um degrau; "restore" volta tudo.
+    /// Devolve true quando a resolução muda (a captura é reaberta, a transmissão continua).
+    /// </summary>
+    static bool ReliefCommands(Session s, int h, bool software)
+    {
+        bool rescale = false;
+        while (Commands.TryDequeue(out var line))
+        {
+            string dir;
+            try { dir = (string?)JsonNode.Parse(line)?["dir"] ?? ""; } catch { continue; }
+            if (s.PlanMaxH < 0) s.PlanMaxH = s.MaxH;
+            int topFps = s.Gov?.TopFps ?? s.Fps;
+            var before = (s.CapFps, s.MaxH);
+            string? text = null;
+            if (dir == "down")
+            {
+                if (topFps > 30) { s.CapFps = 30; text = "a sua tela passou para 30 quadros/s"; }
+                else if (h > 760) { s.MaxH = 720; rescale = true; text = "a sua tela passou para 720p"; }
+                else if (topFps > 20) { s.CapFps = 20; text = "a sua tela passou para 20 quadros/s"; }
+                else if (h > 570) { s.MaxH = 540; rescale = true; text = "a sua tela passou para 540p"; }
+                else if (topFps > 15) { s.CapFps = 15; text = "a sua tela passou para 15 quadros/s"; }
+                if (text != null) s.Relief.Push(before);
+            }
+            else if ((dir == "up" || dir == "restore") && s.Relief.Count > 0)
+            {
+                (int CapFps, int MaxH) back = s.Relief.Pop();
+                if (dir == "restore") while (s.Relief.Count > 0) back = s.Relief.Pop();
+                if (back.MaxH != s.MaxH) rescale = true;
+                s.CapFps = back.CapFps; s.MaxH = back.MaxH;
+                text = s.Relief.Count == 0 ? "a sua tela voltou à qualidade normal" : "a sua tela subiu um degrau";
+            }
+            if (text == null) { Send(new { t = "relief", level = s.Relief.Count, text = "" }); continue; }
+            // codificador: no limite, modo rápido (menos trabalho na placa/processador); tudo de volta → o do começo
+            if (s.Speed0 == -2) s.Speed0 = MfH264Encoder.QualityVsSpeed;
+            MfH264Encoder.QualityVsSpeed = s.Relief.Count > 0 ? (software ? 0 : Math.Min(s.Speed0 < 0 ? 33 : s.Speed0, 33)) : s.Speed0;
+            // ritmo: a qualidade automática passa a ter este teto (e continua podendo baixar sozinha)
+            int cap = s.CapFps > 0 ? s.CapFps : s.Fps0;
+            s.Gov = new QualityGovernor(software ? QualityGovernor.CpuLadder : QualityGovernor.GpuLadder, cap);
+            Interlocked.Exchange(ref s.PendingFps, s.Gov.Fps);
+            if (rescale) { s.MaxW = 0; s.Rescale = true; }
+            LogLine("Processador no limite (escada): " + text + $" (degrau {s.Relief.Count}).");
+            Send(new { t = "relief", level = s.Relief.Count, text });
+        }
+        return rescale;
+    }
+
     /// <summary>v7.17: o próximo tamanho menor (null = já está no menor, 540p).</summary>
     static int? NextSmaller(int h) => h > 1080 ? 1080 : h > 720 ? 720 : h > 600 ? 540 : null;
 
@@ -872,7 +941,7 @@ internal static class NativeShareProcess
     /// <summary>v6.52: pelo processador, no máximo 30 quadros/s e 4 Mbps (a imagem também é reduzida para até 1280 de largura).</summary>
     static void UseCpuLimits(Session s)
     {
-        s.Fps = Math.Min(s.Fps, 30); s.Kbps = Math.Min(s.Kbps, 4000);
+        s.Fps = Math.Min(s.Fps, 30); s.Kbps = Math.Min(s.Kbps, 4000); s.Fps0 = Math.Min(s.Fps0 > 0 ? s.Fps0 : s.Fps, 30);
         s.Gov = null;   // v6.54: degraus do processador
         LogLine($"Pelo processador: {s.Fps} quadros/s, até {s.Kbps / 1000} Mbps.");
     }

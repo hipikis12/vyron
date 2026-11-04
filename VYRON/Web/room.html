@@ -1293,7 +1293,7 @@ function setEco(lv) {
   document.documentElement.classList.toggle("vy-eco", eco >= 2);
   if (was >= 2 && eco < 2) layerStats.clear();   // as contagens de quadros da pausa não valem para a qualidade automática
   syncVideoQuality();
-  logHost(eco >= 2 ? "economia: imagem das telas e câmeras pausada (a voz continua)" : "economia: imagem das telas e câmeras de volta");
+  if ((was >= 2) !== (eco >= 2)) logHost(eco >= 2 ? "economia: imagem das telas e câmeras pausada (a voz continua)" : "economia: imagem das telas e câmeras de volta");   // v7.17.1: só quando muda de verdade
 }
 
 /**
