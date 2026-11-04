@@ -202,11 +202,14 @@ internal sealed class NativeScreenShare
                         }
                         break;
                     case "relief":   // v7.17.1: degrau da escada do processador no limite
-                        { int lv = (int?)n["level"] ?? 0; if (text.Length > 0) Log("escada: " + text); OnUi(() => ReliefChanged?.Invoke(lv, text)); }
+                        { int lv = (int?)n["level"] ?? 0; ReliefLevel = lv; if (text.Contains("pausei")) Quality = "imagem pausada"; if (text.Length > 0) Log("escada: " + text); OnUi(() => ReliefChanged?.Invoke(lv, text)); }
                         break;
                     case "error": _lastError = text; Log("ERRO: " + text); break;
                     case "warn": Log("ATENÇÃO: " + text); break;
-                    case "log": case "state": Log(text); break;
+                    case "log": case "state":
+                        Log(text);
+                        { var m = System.Text.RegularExpressions.Regex.Match(text, @"^Ao vivo: (\d+)×(\d+) (\d+) fps"); if (m.Success) Quality = m.Groups[2].Value + "p" + m.Groups[3].Value; }   // v7.21: a qualidade de verdade agora
+                        break;
                     case "stats": break;   // as medições por segundo ficam só no laboratório
                 }
             }
@@ -247,6 +250,10 @@ internal sealed class NativeScreenShare
         if (!IsLive || _stopping) return;
         try { _in?.WriteLine(JsonSerializer.Serialize(new { t = "relief", dir })); } catch { }
     }
+    /// <summary>v7.21: a qualidade que está saindo agora (ex.: "540p15") e o degrau da escada — vão nos relatórios.</summary>
+    public string Quality { get; private set; } = "";
+    public int ReliefLevel { get; private set; }
+
     /// <summary>v7.17.1: (degrau atual, o que mudou — vazio = nada a fazer).</summary>
     public event Action<int, string>? ReliefChanged;
 

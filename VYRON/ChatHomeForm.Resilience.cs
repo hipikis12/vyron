@@ -48,6 +48,9 @@ public sealed partial class ChatHomeForm
     {
         var voice = _voice switch { LiveRoomForm => "servidor próprio (só áudio)", MainForm => "Tencent (vídeo)", P2PCallForm => "chamada de DM", null => "nenhuma", _ => _voice.GetType().Name };
         var q = AppSettings.Current.ScreenQuality;
+        // v7.21: tela pela placa de vídeo → a qualidade que está saindo de verdade (antes aparecia a escolha do jeito antigo)
+        if (Vyron.NativeShare.NativeScreenShare.Current is { IsLive: true } ns)
+            q = "placa de vídeo: " + (ns.Quality.Length > 0 ? ns.Quality : "começando") + (ns.ReliefLevel > 0 ? $", escada degrau {ns.ReliefLevel}" : "");
         return $"voz: {voice}; sala {_voiceChannel?.Id.ToString() ?? "-"}; tempo real: {_hub?.State.ToString() ?? "sem"}; câmera: {_video}; tela: {_streaming} ({q}); " +
                $"servidor próprio bloqueado: {LiveKitBlocked}; quedas recentes: {_voiceDrops.Count}";
     }

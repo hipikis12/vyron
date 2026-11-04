@@ -156,6 +156,13 @@ internal sealed class NativeScreenPublisher : IDisposable
         return r.RateControl != null ? new Feedback(r.KeyframeRequested, r.RateControl.TargetBitrateBps, r.RateControl.FramerateFps) : new Feedback(r.KeyframeRequested, null, null);
     }
 
+    /// <summary>v7.21: pausa/volta a imagem (quem assiste vê "Tela pausada"; o som da tela é outra trilha e continua).</summary>
+    public void SetMuted(bool mute)
+    {
+        try { if (_track != 0) _ffi.Request(new FfiRequest { LocalTrackMute = new LocalTrackMuteRequest { TrackHandle = _track, Mute = mute } }); } catch { }
+        try { if (_lowTrack != 0) _ffi.Request(new FfiRequest { LocalTrackMute = new LocalTrackMuteRequest { TrackHandle = _lowTrack, Mute = mute } }); } catch { }
+    }
+
     public async Task DisconnectAsync()
     {
         if (_room == 0) return;

@@ -146,7 +146,8 @@ internal static class NativeShareProcess
         public QualityGovernor? Gov;
         // v7.17.1: escada do "processador no limite" (o VYRON mede o PC inteiro — o jogo pesado no processador não aparece
         // nos números do codificador da placa). Cada degrau guarda o que tinha antes, para voltar um por vez.
-        public readonly Stack<(int CapFps, int MaxH)> Relief = new();
+        public readonly Stack<(int CapFps, int MaxH, bool Paused)> Relief = new();
+        public volatile bool Paused;     // v7.21: último degrau — imagem pausada (o som da tela continua)
         public int CapFps;               // 0 = sem limite da escada
         public int Fps0;                 // o ritmo do começo (plano/PC)
         public int Speed0 = -2;          // "velocidade × qualidade" do começo (-2 = ainda não guardado)
@@ -720,6 +721,7 @@ internal static class NativeShareProcess
                         // v6.49: espera a hora do quadro FORA da placa e só então pega a imagem mais recente (sem esperar).
                         // Antes a espera era dentro do AcquireNextFrame, que segura a placa — o codificador (que usa a
                         // mesma placa) ficava esperando e na NVIDIA saíam só ~16 quadros/s.
+                        if (s.Paused) { if (quit.Wait(200)) break; due = s.Clock.Elapsed; continue; }   // v7.21: imagem pausada — nem captura nem codifica
                         var remain = due - s.Clock.Elapsed;
                         if (remain > TimeSpan.Zero)
                         {
@@ -807,13 +809,13 @@ internal static class NativeShareProcess
             {
                 await Task.WhenAny(finished.Task, Task.Delay(500));
                 long n = Interlocked.Read(ref s.Frames) - framesBefore;
-                if (n == 0 && s.Clock.Elapsed - startedAt > TimeSpan.FromSeconds(6))
+                if (n == 0 && !s.Paused && s.Clock.Elapsed - startedAt > TimeSpan.FromSeconds(6))
                 {
                     LogLine("Direto na placa: nenhum quadro em 6 s.");
                     break;
                 }
                 stats();
-                if (gov.Tick() is int nf) Interlocked.Exchange(ref s.PendingFps, nf);   // a thread de captura troca
+                if (!s.Paused && gov.Tick() is int nf) Interlocked.Exchange(ref s.PendingFps, nf);   // a thread de captura troca (pausada: não julga)
                 if (ReliefCommands(s, h, software)) break;   // v7.17.1: degrau de resolução → reabre a captura menor/maior
                 // v7.17: no ritmo mais leve e ainda travando → resolução menor (1440 → 1080 → 720 → 540); a transmissão continua
                 if (s.Gov is { WantsSmaller: true } g0 && s.AutoQuality && NextSmaller(h) is int nh)
@@ -895,7 +897,7 @@ internal static class NativeShareProcess
             try { dir = (string?)JsonNode.Parse(line)?["dir"] ?? ""; } catch { continue; }
             if (s.PlanMaxH < 0) s.PlanMaxH = s.MaxH;
             int topFps = s.Gov?.TopFps ?? s.Fps;
-            var before = (s.CapFps, s.MaxH);
+            var before = (s.CapFps, s.MaxH, s.Paused);
             string? text = null;
             if (dir == "down")
             {
@@ -904,14 +906,19 @@ internal static class NativeShareProcess
                 else if (topFps > 20) { s.CapFps = 20; text = "a sua tela passou para 20 quadros/s"; }
                 else if (h > 570) { s.MaxH = 540; rescale = true; text = "a sua tela passou para 540p"; }
                 else if (topFps > 15) { s.CapFps = 15; text = "a sua tela passou para 15 quadros/s"; }
+                // v7.21: PC sem codificador na placa (o processador codifica): aí a resolução pesa de verdade → 360p
+                else if (software && h > 400) { s.MaxH = 360; rescale = true; text = "a sua tela passou para 360p"; }
+                else if (topFps > 10) { s.CapFps = 10; text = "a sua tela passou para 10 quadros/s"; }   // v7.21: mais leve que diminuir a imagem
+                else if (!s.Paused) { s.Paused = true; s.Pub.SetMuted(true); text = "pausei a imagem da sua tela para proteger a sua voz (o som da tela continua)"; }   // v7.21
                 if (text != null) s.Relief.Push(before);
             }
             else if ((dir == "up" || dir == "restore") && s.Relief.Count > 0)
             {
-                (int CapFps, int MaxH) back = s.Relief.Pop();
+                (int CapFps, int MaxH, bool Paused) back = s.Relief.Pop();
                 if (dir == "restore") while (s.Relief.Count > 0) back = s.Relief.Pop();
                 if (back.MaxH != s.MaxH) rescale = true;
                 s.CapFps = back.CapFps; s.MaxH = back.MaxH;
+                if (s.Paused && !back.Paused) { s.Paused = false; s.Pub.SetMuted(false); s.Mf?.ForceKeyframe(); }   // v7.21: a imagem volta
                 text = s.Relief.Count == 0 ? "a sua tela voltou à qualidade normal" : "a sua tela subiu um degrau";
             }
             if (text == null) { Send(new { t = "relief", level = s.Relief.Count, text = "" }); continue; }
@@ -920,7 +927,9 @@ internal static class NativeShareProcess
             MfH264Encoder.QualityVsSpeed = s.Relief.Count > 0 ? (software ? 0 : Math.Min(s.Speed0 < 0 ? 33 : s.Speed0, 33)) : s.Speed0;
             // ritmo: a qualidade automática passa a ter este teto (e continua podendo baixar sozinha)
             int cap = s.CapFps > 0 ? s.CapFps : s.Fps0;
-            s.Gov = new QualityGovernor(software ? QualityGovernor.CpuLadder : QualityGovernor.GpuLadder, cap);
+            var ladder = software ? QualityGovernor.CpuLadder : QualityGovernor.GpuLadder;
+            if (cap < ladder[^1]) ladder = new[] { cap };   // v7.21: 10 quadros/s (abaixo do degrau mais leve da qualidade automática)
+            s.Gov = new QualityGovernor(ladder, cap);
             Interlocked.Exchange(ref s.PendingFps, s.Gov.Fps);
             if (rescale) { s.MaxW = 0; s.Rescale = true; }
             LogLine("Processador no limite (escada): " + text + $" (degrau {s.Relief.Count}).");

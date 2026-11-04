@@ -667,7 +667,7 @@ public sealed partial class ChatHomeForm : Form
     {
         if (_keepVoiceSeat) return;   // v5.0: troca entre só áudio e vídeo — continua na mesma sala
         VoiceGuard.Stop(); CornerToast.CloseIfOpen();   // v6.38
-        _reliefLevel = 0; _hotSent = false; _lastPressure = DateTime.MinValue;   // v6.39 (o servidor tira o selo junto com a saída da sala)
+        _reliefLevel = 0; _hotSent = false; _lastPressure = DateTime.MinValue; _upWait = TimeSpan.FromSeconds(60); _lastUp = DateTime.MinValue;   // v6.39; v7.21 (o servidor tira o selo junto com a saída da sala)
         _voiceGen++;
         if (!SoundsMuted) VoiceSounds.Leave();   // v5.3: desconectou
         _roomPeople.Clear(); _roomPeopleChannel = 0;                  // v5.0: uma troca de modo em andamento não te coloca de volta na sala
@@ -726,12 +726,16 @@ public sealed partial class ChatHomeForm : Form
     // E a qualidade volta sozinha: ~1 min tranquilo → sobe um degrau; depois um a cada ~30 s.
     readonly System.Windows.Forms.Timer _hotTimer = new() { Interval = 5000 };
     DateTime _lastPressure = DateTime.MinValue, _lastUp = DateTime.MinValue;
+    TimeSpan _upWait = TimeSpan.FromSeconds(60);   // v7.21: espera para subir um degrau (dobra a cada "subiu e não aguentou")
 
     async Task OnRelief(Form v, int level, string text)
     {
         if (!ReferenceEquals(_voice, v)) return;
         bool down = level > _reliefLevel;   // desceu um degrau (a página também desce sozinha quando o navegador vê o PC no limite)
         _reliefLevel = level;
+        // v7.21: subiu e o PC não aguentou (desceu de novo em até 3 min) → espera o dobro antes de tentar subir outra vez (até 10 min)
+        if (down && _lastUp != DateTime.MinValue && DateTime.UtcNow - _lastUp < TimeSpan.FromMinutes(3)) _upWait = TimeSpan.FromSeconds(Math.Min(600, _upWait.TotalSeconds * 2));
+        if (level == 0) _upWait = TimeSpan.FromSeconds(60);
         if (down) { _lastPressure = DateTime.UtcNow; await SetHot(true); }
         if (text.Length > 0)
         {
@@ -745,7 +749,7 @@ public sealed partial class ChatHomeForm : Form
         if (_voice == null || IsDisposed) return;
         var calm = DateTime.UtcNow - _lastPressure;
         if (_hotSent && calm > TimeSpan.FromSeconds(30) && !VoiceGuard.IsHot) await SetHot(false);
-        if (_reliefLevel > 0 && calm > TimeSpan.FromSeconds(60) && !VoiceGuard.IsHot && DateTime.UtcNow - _lastUp > TimeSpan.FromSeconds(30) && _voice is IVoiceRelief r)
+        if (_reliefLevel > 0 && calm > _upWait && !VoiceGuard.IsHot && DateTime.UtcNow - _lastUp > TimeSpan.FromSeconds(30) && _voice is IVoiceRelief r)
         {
             _lastUp = DateTime.UtcNow;
             r.Recover();
