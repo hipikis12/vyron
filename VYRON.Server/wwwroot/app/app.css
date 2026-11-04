@@ -932,3 +932,45 @@ table.pays{width:100%;border-collapse:collapse;font-size:13px}table.pays td{padd
 .wl-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .wl-row .input{flex:1;min-width:160px}
 .wl-row a.btn{text-decoration:none}
+/* v7.16: e-mail — faixa de aviso e etiqueta na conta */
+.banner.warn{background:#7a4b00;color:#fff3d6}
+.banner span{flex:1;min-width:0}
+.banner .btn.link{color:inherit;text-decoration:underline}
+.em-tag{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;background:var(--hover);color:var(--muted)}
+.em-tag.ok{background:rgba(35,165,90,.18);color:#5be39a}
+.em-tag.bad{background:rgba(240,178,50,.18);color:#ffd27a}
+/* v7.16: Steam — pódios, desafios, quem joga o quê e ranking */
+.stm-awards{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.stm-award{font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;background:rgba(102,192,244,.14);color:#9ad7ff}
+.stm-award.p1{background:rgba(255,200,87,.16);color:#ffd98a}
+.stm-ch{margin-top:16px}
+.stm-ch-top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline;margin-bottom:10px}
+.stm-chi{background:var(--hover);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.stm-chi.ok{box-shadow:inset 0 0 0 1px var(--green)}
+.stm-chi-top{display:flex;justify-content:space-between;gap:10px}
+.stm-chi-top b{color:var(--text);font-size:14px}
+.stm-rew{color:#ffc857;font-weight:700;white-space:nowrap}
+.stm-chi-foot{display:flex;justify-content:space-between;align-items:center;margin-top:6px;min-height:28px}
+.stm-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
+.stm-tab,.stm-rtab{border:0;background:var(--hover);color:var(--int);padding:7px 14px;border-radius:999px;font:inherit;font-weight:600;cursor:pointer}
+.stm-tab.on,.stm-rtab.on{background:var(--accent-soft);color:var(--text);box-shadow:inset 0 0 0 1px var(--accent)}
+.stm-rtabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.stm-rtab{padding:5px 12px;font-size:13px}
+.stm-gg{background:var(--panel);border:1px solid var(--sep);border-radius:12px;margin-bottom:8px;overflow:hidden}
+.stm-gg summary{display:flex;align-items:center;gap:12px;padding:10px;cursor:pointer;list-style:none}
+.stm-gg summary::-webkit-details-marker{display:none}
+.stm-pl{display:flex;align-items:center;gap:10px;padding:8px 12px;border-top:1px solid var(--sep)}
+.stm-pl .av{width:34px;height:34px;flex:none}
+.stm-rk{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;background:var(--panel);border:1px solid var(--sep);margin-bottom:6px}
+.stm-rk .av{width:36px;height:36px;flex:none}
+.stm-rk.first{border-color:#ffc857;background:rgba(255,200,87,.06)}
+.stm-rk.me{box-shadow:inset 0 0 0 1px var(--accent)}
+.stm-medal{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;color:#1b0b2e;flex:none}
+.stm-medal.m1{background:#ffc857}.stm-medal.m2{background:#c0c8d2}.stm-medal.m3{background:#e8a76a}
+.stm-pos{width:28px;text-align:center;font-weight:800;color:var(--muted);flex:none}
+.stm-pts{color:var(--text);white-space:nowrap}
+.stm-gap{text-align:center;color:var(--muted);margin:2px 0}
+.stm-rk-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.stm-last{font-size:13px;margin:10px 0;color:var(--text-normal)}
+.stm-srv .note{margin-bottom:12px}
+.empty-mini{padding:18px;text-align:center;color:var(--muted);background:var(--panel);border-radius:12px;margin-bottom:10px}

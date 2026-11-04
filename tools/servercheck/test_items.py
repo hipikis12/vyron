@@ -240,6 +240,26 @@ check(r["pearls"] == before - 150, f"cobra o preço com a promoção ({before} �
 must("PUT", "/api/admin/shop", {"salePercent": 0, "items": []}, token=adm)
 check({i["id"]: i for i in must("GET", "/api/items/catalog", token=A)["items"]}["badge.pequi"]["shop"] is True, "voltar ao padrão")
 
+# v7.16: e-mails — digitação, descartável, domínio que não recebe, confirmação e o painel
+code, r = call("POST", "/api/auth/email", {"email": "titens1@gmial.com", "password": PW}, token=A)
+check(code == 400 and "gmail.com" in str(r), f"gmial.com recusado com a sugestão do certo ({code} {str(r)[:100]})")
+code, r = call("POST", "/api/auth/email", {"email": "titens1@mailinator.com", "password": PW}, token=A)
+check(code == 400 and "tempor" in str(r), f"e-mail descartável recusado ({code} {str(r)[:100]})")
+code, r = call("POST", "/api/auth/email", {"email": "titens1@dominio-que-nao-existe-vyron-7160.com.br", "password": PW}, token=A)
+check(code == 400 and "não recebe" in str(r), f"domínio que não existe recusado ({code} {str(r)[:100]})")
+code, r = call("POST", "/api/auth/email", {"email": "titens1.vyron.teste@gmail.com", "password": PW}, token=A)
+check(code == 200, f"e-mail certo aceito ({code} {str(r)[:100]})")
+me = must("GET", "/api/auth/me", token=A)
+check(me.get("emailConfirmed") is False and me.get("emailIssue") == "", f"e-mail novo começa não confirmado ({me})")
+code, _ = call("POST", "/api/auth/email/confirm", {"token": "x" * 43})
+check(code == 400, f"link de confirmação inventado recusado ({code})")
+code, _ = call("GET", "/api/admin/emails", token=A)
+check(code == 403, f"painel de e-mails só para a equipe ({code})")
+sc = must("POST", "/api/admin/emails/scan", token=adm)
+check(sc["checkedCount"] >= 1 and "problems" in sc, f"conferir todos os e-mails ({sc})")
+el = must("GET", "/api/admin/emails?filter=unconfirmed&q=titens1", token=adm)
+check(el["count"] == 1 and el["rows"][0]["email"] == "titens1.vyron.teste@gmail.com", f"lista dos não confirmados ({str(el)[:200]})")
+
 # v7.15: Steam — o admin liga/desliga; sem a chave (Steam__ApiKey) nada aparece e ninguém conecta
 r = must("GET", "/api/steam/me", token=A)
 check(r.get("enabled") is False, "Steam desligada por padrão (nada aparece)")

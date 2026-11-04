@@ -48,7 +48,10 @@ public sealed class SocialController(AppDbContext db, IHubContext<ChatHub> hub, 
                 Badges=await db.UserItems.AsNoTracking().Where(i=>i.UserId==userId&&i.ItemId.StartsWith("badge.")).Select(i=>i.ItemId).ToListAsync(),
                 Uniques=await db.UserItems.AsNoTracking().Where(i=>i.UserId==userId&&i.Serial>0).Select(i=>new{i.ItemId,i.Serial}).ToListAsync()},
             // v7.15: cartão Steam (só o que a pessoa escolheu mostrar; null se não conectou ou se o admin desligou)
-            Steam=HttpContext.RequestServices.GetRequiredService<SteamService>() is var st&&st.Active?st.Card(await db.SteamLinks.AsNoTracking().FirstOrDefaultAsync(x=>x.UserId==userId)):null});
+            Steam=HttpContext.RequestServices.GetRequiredService<SteamService>() is var st&&st.Active?st.Card(await db.SteamLinks.AsNoTracking().FirstOrDefaultAsync(x=>x.UserId==userId)):null,
+            // v7.16: pódios das temporadas do ranking da Steam (os 3 mais recentes)
+            SteamAwards=HttpContext.RequestServices.GetRequiredService<SteamService>().Active?(await db.SteamAwards.AsNoTracking().Where(a=>a.UserId==userId).OrderByDescending(a=>a.Season).ThenBy(a=>a.Place).Take(3)
+                .Join(db.Servers.AsNoTracking(),a=>a.ServerId,s=>s.Id,(a,s)=>new{a.Season,a.Place,Server=s.Name}).ToListAsync()).Select(a=>new{a.Place,a.Server,Month=Vyron.Server.Services.SteamPlay.MonthName(a.Season)}).ToList():null});
     }
 
     [HttpGet("friends")] public async Task<IActionResult> Friends(){var rel=await db.Friendships.Where(x=>(x.RequesterUserId==Uid||x.AddresseeUserId==Uid)&&x.Status=="Accepted").ToListAsync();var ids=rel.Select(x=>x.RequesterUserId==Uid?x.AddresseeUserId:x.RequesterUserId).Distinct().ToList();var users=await db.Users.Where(x=>ids.Contains(x.Id)).ToListAsync();var ps=await db.UserProfiles.Where(x=>ids.Contains(x.UserId)).ToDictionaryAsync(x=>x.UserId);return Ok(users.Select(x=>new{x.Id,x.Username,DisplayName=ps.TryGetValue(x.Id,out var p)&&!string.IsNullOrWhiteSpace(p.DisplayName)?p.DisplayName:x.Username,Status=Hubs.PresenceTracker.Visible(x.Id,ps.TryGetValue(x.Id,out p)?p.Status:"Online"),AvatarUrl=ps.TryGetValue(x.Id,out p)?p.AvatarUrl:""}));}

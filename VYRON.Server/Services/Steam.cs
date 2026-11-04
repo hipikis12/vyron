@@ -18,7 +18,15 @@ public sealed class SteamConfig
     /// <param name="Enabled">mostra "Conectar a Steam" e o cartão Steam no perfil. Desligado: ninguém vê nada da Steam (os dados ficam guardados).</param>
     /// <param name="RefreshHours">de quanto em quanto tempo os jogos/horas/conquistas de cada pessoa são lidos de novo (só quando alguém abre o perfil)</param>
     /// <param name="DailyCallCap">limite de pedidos à Steam por dia (a Steam permite 100.000)</param>
-    public sealed record Values(bool Enabled = false, int RefreshHours = 3, int DailyCallCap = 90000);
+    /// <param name="Finder">v7.16 (fase 2): "quem joga o quê" em cada servidor</param>
+    /// <param name="Ranking">v7.16 (fase 3): ranking de cada servidor, por temporada (mês)</param>
+    /// <param name="RankingMinPlayers">prêmios da temporada só em servidores com pelo menos esse número de pessoas pontuando</param>
+    /// <param name="Prize1">pérolas do 1º lugar (2º e 3º em Prize2/Prize3). Cada pessoa ganha prêmio de no máximo 1 servidor por temporada.</param>
+    /// <param name="Challenges">v7.16 (fase 4): desafios da semana</param>
+    /// <param name="ChallengeWeeklyCap">máximo de pérolas por pessoa por semana nos desafios</param>
+    public sealed record Values(bool Enabled = false, int RefreshHours = 3, int DailyCallCap = 90000,
+        bool Finder = true, bool Ranking = true, int RankingMinPlayers = 10, int Prize1 = 1500, int Prize2 = 800, int Prize3 = 400,
+        bool Challenges = true, int ChallengeWeeklyCap = 300);
 
     static string FilePath => Path.Combine("Data", "steam.json");
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
@@ -33,7 +41,11 @@ public sealed class SteamConfig
 
     public Values Current { get { lock (_gate) return _v; } }
 
-    public static Values Clean(Values v) => v with { RefreshHours = Math.Clamp(v.RefreshHours, 1, 48), DailyCallCap = Math.Clamp(v.DailyCallCap, 100, 100_000) };
+    public static Values Clean(Values v) => v with
+    {
+        RefreshHours = Math.Clamp(v.RefreshHours, 1, 48), DailyCallCap = Math.Clamp(v.DailyCallCap, 100, 100_000), RankingMinPlayers = Math.Clamp(v.RankingMinPlayers, 2, 1000),
+        Prize1 = Math.Clamp(v.Prize1, 0, 100_000), Prize2 = Math.Clamp(v.Prize2, 0, 100_000), Prize3 = Math.Clamp(v.Prize3, 0, 100_000), ChallengeWeeklyCap = Math.Clamp(v.ChallengeWeeklyCap, 0, 10_000)
+    };
 
     public Values Save(Values v)
     {
@@ -58,7 +70,12 @@ public sealed class SteamConfig
 public sealed class SteamService(IHttpClientFactory http, IConfiguration cfg, SteamConfig conf, IServiceScopeFactory scopes, ILogger<SteamService> log)
 {
     public const string OpenIdEndpoint = "https://steamcommunity.com/openid/login";
+    // v7.16: só para o teste automático (Steam falsa em 127.0.0.1) — em produção ficam os endereços da Steam
+    string OpenId => cfg["Steam:TestOpenIdUrl"] is { Length: > 0 } t && t.StartsWith("http://127.0.0.1:") ? t : OpenIdEndpoint;
+    string ApiBase => cfg["Steam:TestApiBase"] is { Length: > 0 } t && t.StartsWith("http://127.0.0.1:") ? t.TrimEnd('/') + "/" : "https://api.steampowered.com/";
     public const int PCard = 1, PGames = 2, PAch = 4, PNow = 8, PHours = 16;
+    /// <summary>v7.16: 32 = fora dos rankings (desligado = participa).</summary>
+    public const int POptOutRanking = 32;
     public const int DefaultPrefs = PCard | PGames | PAch | PNow;
     static readonly Regex ClaimedId = new(@"^https://steamcommunity\.com/openid/id/(7656119\d{10})$", RegexOptions.CultureInvariant);
 
@@ -87,8 +104,8 @@ public sealed class SteamService(IHttpClientFactory http, IConfiguration cfg, St
         return _nonces.TryRemove(n, out var v) && v.Exp > DateTime.UtcNow ? v.Uid : null;
     }
 
-    public static string LoginUrl(string returnTo, string realm) =>
-        OpenIdEndpoint + "?openid.ns=" + Uri.EscapeDataString("http://specs.openid.net/auth/2.0") + "&openid.mode=checkid_setup" +
+    public string LoginUrl(string returnTo, string realm) =>
+        OpenId + "?openid.ns=" + Uri.EscapeDataString("http://specs.openid.net/auth/2.0") + "&openid.mode=checkid_setup" +
         "&openid.return_to=" + Uri.EscapeDataString(returnTo) + "&openid.realm=" + Uri.EscapeDataString(realm) +
         "&openid.identity=" + Uri.EscapeDataString("http://specs.openid.net/auth/2.0/identifier_select") +
         "&openid.claimed_id=" + Uri.EscapeDataString("http://specs.openid.net/auth/2.0/identifier_select");
@@ -98,7 +115,7 @@ public sealed class SteamService(IHttpClientFactory http, IConfiguration cfg, St
     {
         string V(string k) => q[k].ToString();
         if (V("openid.mode") != "id_res" || V("openid.ns") != "http://specs.openid.net/auth/2.0") return null;
-        if (V("openid.op_endpoint") != OpenIdEndpoint || V("openid.return_to") != expectedReturnTo) return null;
+        if (V("openid.op_endpoint") != OpenId || V("openid.return_to") != expectedReturnTo) return null;
         var m = ClaimedId.Match(V("openid.claimed_id"));
         if (!m.Success || V("openid.identity") != V("openid.claimed_id")) return null;
         var form = new List<KeyValuePair<string, string>>();
@@ -106,7 +123,7 @@ public sealed class SteamService(IHttpClientFactory http, IConfiguration cfg, St
         form.Add(new("openid.mode", "check_authentication"));
         try
         {
-            using var res = await http.CreateClient("steam").PostAsync(OpenIdEndpoint, new FormUrlEncodedContent(form));
+            using var res = await http.CreateClient("steam").PostAsync(OpenId, new FormUrlEncodedContent(form));
             var body = await res.Content.ReadAsStringAsync();
             return res.IsSuccessStatusCode && Regex.IsMatch(body, @"(^|\n)is_valid\s*:\s*true\s*(\n|$)") ? m.Groups[1].Value : null;
         }
@@ -136,7 +153,7 @@ public sealed class SteamService(IHttpClientFactory http, IConfiguration cfg, St
         if (!Spend()) { LastError = "limite de pedidos do dia"; return null; }
         try
         {
-            using var res = await http.CreateClient("steam").GetAsync("https://api.steampowered.com/" + path + "?key=" + Key + "&format=json&" + query);
+            using var res = await http.CreateClient("steam").GetAsync(ApiBase + path + "?key=" + Key + "&format=json&" + query);
             if (!res.IsSuccessStatusCode) { if ((int)res.StatusCode is 401 or 403 && path.StartsWith("ISteamUser")) LastError = "chave recusada pela Steam (" + (int)res.StatusCode + ")"; return null; }
             using var doc = await JsonDocument.ParseAsync(await res.Content.ReadAsStreamAsync());
             return doc.RootElement.Clone();
@@ -172,8 +189,27 @@ public sealed class SteamService(IHttpClientFactory http, IConfiguration cfg, St
         return true;
     }
 
-    /// <summary>Leitura completa: resumo, nível, jogos e horas, conquistas dos 3 mais jogados (e a mais rara entre elas). Até 9 pedidos.</summary>
-    public async Task RefreshFull(SteamLink l)
+    /// <summary>Uma conquista desbloqueada (para o ranking e os desafios): jogo, id, quando, % de jogadores no mundo.</summary>
+    public sealed record Unlock(int AppId, string Api, DateTime At, double Percent);
+
+    // % de cada conquista no mundo (muda devagar: guardado por 24 h por jogo, economiza pedidos)
+    readonly ConcurrentDictionary<int, (Dictionary<string, double> Pct, DateTime At)> _globalPct = new();
+    async Task<Dictionary<string, double>> GlobalPercents(int appId)
+    {
+        if (_globalPct.TryGetValue(appId, out var c) && DateTime.UtcNow - c.At < TimeSpan.FromHours(24)) return c.Pct;
+        var d = new Dictionary<string, double>(StringComparer.Ordinal);
+        if (await Api("ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/", "gameid=" + appId) is { } gp && gp.TryGetProperty("achievementpercentages", out var ap) && ap.TryGetProperty("achievements", out var list) && list.ValueKind == JsonValueKind.Array)
+            foreach (var a in list.EnumerateArray()) d[Str(a, "name")] = Dbl(a, "percent");
+        if (_globalPct.Count > 5000) _globalPct.Clear();
+        _globalPct[appId] = (d, DateTime.UtcNow);
+        return d;
+    }
+
+    /// <summary>
+    /// Leitura completa: resumo, nível, jogos e horas, conquistas dos 3 mais jogados e dos 3 jogados nas últimas 2 semanas
+    /// (e a mais rara entre elas). Com db: atualiza também a temporada do mês e a semana (ranking e desafios — v7.16).
+    /// </summary>
+    public async Task RefreshFull(SteamLink l, AppDbContext? db = null)
     {
         LastError = "";
         bool ok = await RefreshSummary(l);
@@ -194,31 +230,37 @@ public sealed class SteamService(IHttpClientFactory http, IConfiguration cfg, St
                 l.TotalMinutes = tot; l.TwoWeekMinutes = two;
             }
         }
-        // os 3 mais jogados (total) + conquistas de cada um
-        var top = games.Where(g => g.Min > 0 && g.Name.Length > 0).OrderByDescending(g => g.Min).Take(5).ToList();
+        // guardados: os 8 mais jogados + os jogados nas últimas 2 semanas (até 12) — o cartão mostra os 3 primeiros
+        var named = games.Where(g => g.Min > 0 && g.Name.Length > 0).ToList();
+        var top = named.OrderByDescending(g => g.Min).Take(8).Concat(named.Where(g => g.Min2w > 0).OrderByDescending(g => g.Min2w).Take(4))
+            .DistinctBy(g => g.AppId).OrderByDescending(g => g.Min).Take(12).ToList();
+        // conquistas: dos 3 mais jogados e dos 3 mais jogados nas 2 semanas
+        var check = top.Take(3).Select(g => g.AppId).Concat(top.Where(g => g.Min2w > 0).OrderByDescending(g => g.Min2w).Take(3).Select(g => g.AppId)).Distinct().ToList();
         RareRow? rare = null;
-        for (int i = 0; i < top.Count && i < 3; i++)
+        var unlocks = new List<Unlock>();
+        foreach (var app in check)
         {
-            var g = top[i];
+            int i = top.FindIndex(x => x.AppId == app); var g = top[i];
             if (await Api("ISteamUserStats/GetPlayerAchievements/v1/", "steamid=" + l.SteamId + "&appid=" + g.AppId + "&l=brazilian") is not { } pa ||
                 !pa.TryGetProperty("playerstats", out var st) || !st.TryGetProperty("achievements", out var achs) || achs.ValueKind != JsonValueKind.Array) continue;
-            var got = new Dictionary<string, string>(StringComparer.Ordinal);
+            var got = new Dictionary<string, (string Name, long At)>(StringComparer.Ordinal);
             int total = 0;
-            foreach (var a in achs.EnumerateArray()) { total++; if (Num(a, "achieved") == 1) got[Str(a, "apiname")] = Str(a, "name"); }
+            foreach (var a in achs.EnumerateArray()) { total++; if (Num(a, "achieved") == 1) got[Str(a, "apiname")] = (Str(a, "name"), Num(a, "unlocktime")); }
             top[i] = g with { Got = got.Count, Total = total };
             if (got.Count == 0) continue;
-            if (await Api("ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/", "gameid=" + g.AppId) is { } gp && gp.TryGetProperty("achievementpercentages", out var ap) && ap.TryGetProperty("achievements", out var list) && list.ValueKind == JsonValueKind.Array)
-                foreach (var a in list.EnumerateArray())
-                {
-                    var id = Str(a, "name"); var pct = Dbl(a, "percent");
-                    if (got.TryGetValue(id, out var display) && (rare == null || pct < rare.Percent))
-                        rare = new RareRow(Clip(display.Length > 0 ? display : id, 80), g.Name, g.AppId, Math.Round(pct, 1));
-                }
+            var pct = await GlobalPercents(g.AppId);
+            foreach (var (api, (display, at)) in got)
+            {
+                var p = pct.TryGetValue(api, out var v) ? v : 100;
+                if (rare == null || p < rare.Percent) rare = new RareRow(Clip(display.Length > 0 ? display : api, 80), g.Name, g.AppId, Math.Round(p, 1));
+                if (at > 0) unlocks.Add(new Unlock(g.AppId, api, DateTimeOffset.FromUnixTimeSeconds(Math.Clamp(at, 0, 253402300799)).UtcDateTime, p));
+            }
         }
         l.GamesJson = JsonSerializer.Serialize(top);
         l.RareJson = rare == null ? "" : JsonSerializer.Serialize(rare);
         l.RefreshedAt = DateTime.UtcNow;
         l.LastError = ok ? (games.Count == 0 && !l.IsPublic ? "perfil privado" : games.Count == 0 ? "detalhes de jogos privados" : "") : (LastError.Length > 0 ? LastError : "a Steam não respondeu");
+        if (db != null && games.Count > 0) await SteamPlay.Track(db, l, games, unlocks);
     }
 
     // ── atualização em segundo plano (quando alguém abre o perfil e os dados estão velhos) ──
@@ -234,7 +276,7 @@ public sealed class SteamService(IHttpClientFactory http, IConfiguration cfg, St
                 var db = s.ServiceProvider.GetRequiredService<AppDbContext>();
                 var l = await db.SteamLinks.FirstOrDefaultAsync(x => x.UserId == uid);
                 if (l == null) return;
-                if (full) await RefreshFull(l); else await RefreshSummary(l);
+                if (full) await RefreshFull(l, db); else await RefreshSummary(l);
                 await db.SaveChangesAsync();
             }
             catch (Exception ex) { log.LogDebug("Steam: atualização de {Uid} falhou: {Erro}", uid, ex.Message); }

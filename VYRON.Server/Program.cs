@@ -77,6 +77,10 @@ b.Services.AddSingleton<ShopConfig>();   // v7.12: controle da loja (Data/shop.j
 b.Services.AddSingleton<PearlConfig>();   // v7.04: pérolas (Data/pearls.json)
 b.Services.AddSingleton<SteamConfig>();   // v7.15: Steam ligada/desligada no painel (Data/steam.json)
 b.Services.AddSingleton<SteamService>();
+b.Services.AddHostedService<SteamWorker>();   // v7.16: ranking e desafios (leituras em segundo plano e fim da temporada)
+b.Services.AddSingleton<EmailRules>();   // v7.16: regras do e-mail no cadastro (Data/email.json)
+b.Services.AddSingleton<EmailChecker>();   // v7.16: digitação, descartável e domínio (MX)
+b.Services.AddScoped<Vyron.Server.Controllers.EmailConfirmations>();
 b.Services.AddScoped<Pearls>();
 b.Services.AddHostedService<ItemRewards>();   // v7.04: pérolas por tempo em voz e mensagens
 b.Services.AddSingleton<LinkPreviews>();   // v7.01: prévia de links nos canais e DMs (busca segura feita pelo servidor)

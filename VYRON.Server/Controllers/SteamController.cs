@@ -20,9 +20,9 @@ public sealed class SteamController(AppDbContext db, SteamService steam, SteamCo
     string PublicUrl => (cfg["App:PublicUrl"] is { Length: > 0 } a ? a : $"{Request.Scheme}://{Request.Host}").TrimEnd('/');
     string ReturnTo(string nonce) => PublicUrl + "/api/steam/callback?n=" + nonce;
 
-    public sealed record PrefsRequest(bool Card, bool Games, bool Achievements, bool NowPlaying, bool Hours);
+    public sealed record PrefsRequest(bool Card, bool Games, bool Achievements, bool NowPlaying, bool Hours, bool Ranking = true);   // v7.16: Ranking = participar dos rankings dos servidores
 
-    static object Prefs(int p) => new { card = (p & SteamService.PCard) != 0, games = (p & SteamService.PGames) != 0, achievements = (p & SteamService.PAch) != 0, nowPlaying = (p & SteamService.PNow) != 0, hours = (p & SteamService.PHours) != 0 };
+    static object Prefs(int p) => new { card = (p & SteamService.PCard) != 0, games = (p & SteamService.PGames) != 0, achievements = (p & SteamService.PAch) != 0, nowPlaying = (p & SteamService.PNow) != 0, hours = (p & SteamService.PHours) != 0, ranking = (p & SteamService.POptOutRanking) == 0 };
 
     [HttpGet("api/steam/me")]
     public async Task<IActionResult> Me()
@@ -43,7 +43,7 @@ public sealed class SteamController(AppDbContext db, SteamService steam, SteamCo
     {
         if (!steam.Active) return Conflict("A integração com a Steam está desligada.");
         var n = steam.NewNonce(Uid);
-        return Ok(new { url = SteamService.LoginUrl(ReturnTo(n), PublicUrl + "/") });
+        return Ok(new { url = steam.LoginUrl(ReturnTo(n), PublicUrl + "/") });
     }
 
     /// <summary>Volta da Steam (no navegador). Confere a resposta com a Steam e liga a conta de quem começou.</summary>
@@ -64,7 +64,7 @@ public sealed class SteamController(AppDbContext db, SteamService steam, SteamCo
         if (l == null) { l = new SteamLink { UserId = uid.Value, Prefs = SteamService.DefaultPrefs }; db.SteamLinks.Add(l); }
         else if (l.SteamId != sid) { l.GamesJson = "[]"; l.RareJson = ""; l.RefreshedAt = null; l.LinkedAt = DateTime.UtcNow; }
         l.SteamId = sid;
-        try { await steam.RefreshFull(l); } catch { }
+        try { await steam.RefreshFull(l, db); } catch { }
         try { await db.SaveChangesAsync(); }
         catch (DbUpdateException) { return Done("em-uso"); }   // a mesma conta da Steam ligada ao mesmo tempo em outra conta
         return Done(l.IsPublic && l.LastError.Length == 0 ? "ok" : "privado");
@@ -75,7 +75,7 @@ public sealed class SteamController(AppDbContext db, SteamService steam, SteamCo
     {
         var l = await db.SteamLinks.FirstOrDefaultAsync(x => x.UserId == Uid);
         if (l == null) return NotFound("Conecte a Steam primeiro.");
-        l.Prefs = (r.Card ? SteamService.PCard : 0) | (r.Games ? SteamService.PGames : 0) | (r.Achievements ? SteamService.PAch : 0) | (r.NowPlaying ? SteamService.PNow : 0) | (r.Hours ? SteamService.PHours : 0);
+        l.Prefs = (r.Card ? SteamService.PCard : 0) | (r.Games ? SteamService.PGames : 0) | (r.Achievements ? SteamService.PAch : 0) | (r.NowPlaying ? SteamService.PNow : 0) | (r.Hours ? SteamService.PHours : 0) | (r.Ranking ? 0 : SteamService.POptOutRanking);
         await db.SaveChangesAsync();
         return Ok(new { prefs = Prefs(l.Prefs) });
     }
@@ -89,7 +89,7 @@ public sealed class SteamController(AppDbContext db, SteamService steam, SteamCo
         if (l == null) return NotFound("Conecte a Steam primeiro.");
         if (l.RefreshedAt is DateTime at && DateTime.UtcNow - at < TimeSpan.FromMinutes(10))
             return StatusCode(429, "Atualizado há pouco. Tente de novo em alguns minutos.");
-        await steam.RefreshFull(l);
+        await steam.RefreshFull(l, db);
         await db.SaveChangesAsync();
         return Ok(new { card = steam.Card(l, self: true), problem = l.LastError, refreshedAt = l.RefreshedAt });
     }
@@ -99,6 +99,7 @@ public sealed class SteamController(AppDbContext db, SteamService steam, SteamCo
     public async Task<IActionResult> Disconnect()
     {
         await db.SteamLinks.Where(x => x.UserId == Uid).ExecuteDeleteAsync();
+        await db.SteamStats.Where(x => x.UserId == Uid).ExecuteDeleteAsync();   // v7.16: horas e conquistas da temporada/semana
         return Ok(new { ok = true });
     }
 

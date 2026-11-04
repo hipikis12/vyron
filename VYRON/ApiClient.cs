@@ -401,6 +401,7 @@ public sealed class ApiClient
 
     // ── v5.8: conta (e-mail) ───────────────────────────────────
     public async Task<AccountInfo> Account(){Auth();var r=await _http.GetAsync(Url("/api/auth/me"));await EnsureOk(r);return (await r.Content.ReadFromJsonAsync<AccountInfo>())!;}
+    public async Task<string> ResendEmailConfirmation(){Auth();var r=await _http.PostAsync(Url("/api/auth/email/resend"),null);await EnsureOk(r);return (await r.Content.ReadFromJsonAsync<MessageResult>())?.Message??"Link enviado.";}   // v7.16
     public async Task<string> ChangeEmail(string email,string password){Auth();var r=await _http.PostAsJsonAsync(Url("/api/auth/email"),new{Email=email,Password=password});await EnsureOk(r);return (await r.Content.ReadFromJsonAsync<EmailResult>())?.Email??email;}
     // ── v5.7: tópicos ──────────────────────────────────────────
     public async Task<ThreadPage> GetThread(long rootId,long? before=null){Auth();var r=await _http.GetAsync(Url($"/api/messages/{rootId}/thread?take=100"+(before is long b?$"&before={b}":"")));await EnsureOk(r);return (await r.Content.ReadFromJsonAsync<ThreadPage>())!;}

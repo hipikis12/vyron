@@ -33,6 +33,8 @@ anon GET /api/cam/pairs/{id}/answer
 anon POST /api/billing/mercadopago/webhook
 # v7.15: volta do "Entrar com a Steam" — só vale com o código de uso único da conta que pediu + conferência com a Steam; limite "steam"; só redireciona
 anon GET /api/steam/callback
+# v7.16: confirmar o e-mail pelo link (código de 256 bits, só o hash no banco, vale 48 h, uma vez; limite "auth")
+anon POST /api/auth/email/confirm
 anon POST /api/webhooks/{id:int}/{token}
 anon POST /api/webhooks/{id:int}/{token}/{format}
 anon POST /api/usage/report

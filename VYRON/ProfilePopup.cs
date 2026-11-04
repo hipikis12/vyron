@@ -167,6 +167,8 @@ internal sealed class ProfilePopup : Form
             if (g.Total > 0) parts.Add(g.Got == g.Total ? "100% ★" : (g.Got * 100 / g.Total) + "% das conquistas");
             list.Add((g.Name + (parts.Count > 0 ? " — " + string.Join(" · ", parts) : ""), ModernTheme.TextNormal));
         }
+        foreach (var a in (_card?.SteamAwards ?? new()).Take(2))   // v7.16: pódios do ranking
+            list.Add(((a.Place == 1 ? "🥇" : a.Place == 2 ? "🥈" : "🥉") + $" {a.Place}º no ranking de {a.Month} · {a.Server}", Color.FromArgb(255, 217, 138)));
         if (s.Rare != null) list.Add(("💎 Conquista rara: " + s.Rare.Name + " — " + s.Rare.Percent.ToString("0.#", Br) + "%", Color.FromArgb(196, 181, 253)));
         if (!s.IsPublic) list.Add(("Perfil da Steam privado: só o nível aparece.", ModernTheme.Muted));
         return list;

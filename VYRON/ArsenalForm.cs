@@ -13,10 +13,11 @@ namespace Vyron;
 /// </summary>
 internal sealed class ArsenalForm : Form
 {
-    static ArsenalForm? _open, _steamOpen;
+    static ArsenalForm? _open, _steamOpen, _gamesOpen;
     readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = ModernTheme.Bg };
     readonly string _tab;
     readonly bool _steam;
+    readonly int _gamesServer;   // v7.16: > 0 = tela 🎮 Jogos e ranking deste servidor
     bool _closing;
 
     /// <summary>Abre (ou traz para frente) o Arsenal. tab: loja | inventario | extrato</summary>
@@ -37,14 +38,24 @@ internal sealed class ArsenalForm : Form
         _steamOpen.Show();
     }
 
+    /// <summary>v7.16: 🎮 Jogos e ranking de um servidor (quem joga o quê, ranking da temporada, desafios).</summary>
+    public static void OpenGames(IWin32Window? owner, int serverId, string serverName)
+    {
+        if (_gamesOpen is { IsDisposed: false } && _gamesOpen._gamesServer == serverId) { if (_gamesOpen.WindowState == FormWindowState.Minimized) _gamesOpen.WindowState = FormWindowState.Normal; _gamesOpen.Activate(); return; }
+        try { _gamesOpen?.Close(); } catch { }
+        _gamesOpen = new ArsenalForm("", true, serverId) { Text = "🎮 Jogos — " + serverName + " — VYRON" };
+        Center(_gamesOpen, owner);
+        _gamesOpen.Show();
+    }
+
     static void Center(Form w, IWin32Window? owner)
     {
         if (owner is Form f) { w.StartPosition = FormStartPosition.Manual; var b = f.Bounds; w.Location = new Point(b.X + Math.Max(0, (b.Width - w.Width) / 2), b.Y + Math.Max(0, (b.Height - w.Height) / 2)); }
     }
 
-    ArsenalForm(string tab, bool steam)
+    ArsenalForm(string tab, bool steam, int gamesServer = 0)
     {
-        _steam = steam;
+        _steam = steam; _gamesServer = gamesServer;
         _tab = tab is "inventario" or "extrato" ? tab : "loja";
         Text = steam ? "Steam — VYRON" : "Arsenal Abissal — VYRON";
         Size = steam ? new Size(820, 760) : new Size(1180, 780); MinimumSize = new Size(520, 480);
@@ -93,7 +104,7 @@ internal sealed class ArsenalForm : Form
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
                 "(function(){try{if(location.origin!==" + origin + ")return;var k='vyron.session';var o=null;try{o=JSON.parse(sessionStorage.getItem(k)||'null')}catch(e){}" +
                 "if(!o||o.userId!==" + ClientSession.UserId + "){localStorage.removeItem(k);sessionStorage.setItem(k," + JsonSerializer.Serialize(session) + ");}}catch(e){}})();");
-            core.Navigate(new Uri(Base, _steam ? "app/?embed=steam" : "app/?embed=arsenal#/arsenal/" + _tab).AbsoluteUri);
+            core.Navigate(new Uri(Base, _gamesServer > 0 ? "app/?embed=jogos&s=" + _gamesServer : _steam ? "app/?embed=steam" : "app/?embed=arsenal#/arsenal/" + _tab).AbsoluteUri);
         }
         catch (Exception ex)
         {
@@ -104,5 +115,5 @@ internal sealed class ArsenalForm : Form
         }
     }
 
-    protected override void Dispose(bool disposing) { if (disposing) _web.Dispose(); if (ReferenceEquals(_open, this)) _open = null; if (ReferenceEquals(_steamOpen, this)) _steamOpen = null; base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) _web.Dispose(); if (ReferenceEquals(_open, this)) _open = null; if (ReferenceEquals(_steamOpen, this)) _steamOpen = null; if (ReferenceEquals(_gamesOpen, this)) _gamesOpen = null; base.Dispose(disposing); }
 }

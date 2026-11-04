@@ -868,6 +868,7 @@ public sealed partial class ChatHomeForm : Form
             ModernTheme.Item(m, "Criar canal", async (_, __) => { if (_server?.Id != s.Id) await SelectServer(s); await CreateChannel("Text", _sidebar.Channels.Categories.FirstOrDefault(c => GuessType(c) == "Text")?.Id); });
             ModernTheme.Item(m, "Criar categoria", async (_, __) => { if (_server?.Id != s.Id) await SelectServer(s); await CreateCategory(); });
         }
+        if (ServerLimits.SteamEnabled) ModernTheme.Item(m, "🎮 Jogos e ranking (Steam)", (_, __) => ArsenalForm.OpenGames(this, s.Id, s.Name));   // v7.16
         AddAlertMenu(m, _serverList.FirstOrDefault(x => x.Id == s.Id) ?? s);   // v6.22
         if (m.Items.Count > 0) m.Items.Add(new ToolStripSeparator());
         ModernTheme.Item(m, "Entrar com convite", async (_, __) => await JoinInvite());

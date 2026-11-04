@@ -16,7 +16,9 @@ public class User { public int Id {get;set;} public string Username {get;set;}="
   /* v6.3: função na equipe do VYRON (sem ser dono): "mod", "sales", "tech" separados por vírgula. SiteAdmin = dono (vê tudo). */
   public string StaffRoles {get;set;}="";
   /* v6.3: ocultar o IP nas chamadas de DM (recurso de plano; o servidor também filtra os endereços) */
-  public bool HideIp {get;set;} }
+  public bool HideIp {get;set;}
+  /* v7.16: e-mail confirmado pelo link e problema achado na conferência (formato, digitacao, descartavel, sem-dominio; vazio = ok) */
+  public DateTime? EmailConfirmedAt {get;set;} public string EmailIssue {get;set;}=""; }
 /// <summary>v6.2: sessão de login (cada aparelho/navegador). O token leva o Id ("sid"); revogar derruba só ela. IP guardado só pela metade (LGPD).</summary>
 public class UserSession { public string Id {get;set;}=""; public int UserId {get;set;} public DateTime CreatedAt {get;set;}=DateTime.UtcNow; public DateTime LastSeenAt {get;set;}=DateTime.UtcNow;
  public DateTime ExpiresAt {get;set;} public DateTime? RevokedAt {get;set;} public string Client {get;set;}=""; public string Device {get;set;}=""; public string IpPrefix {get;set;}="";
@@ -46,6 +48,7 @@ public class FilterRule { public int Id {get;set;} public int? ServerId {get;set
 public class AdminAuditEntry { public long Id {get;set;} public DateTime At {get;set;}=DateTime.UtcNow; public int AdminUserId {get;set;} public string Action {get;set;}=""; public string Detail {get;set;}=""; public string IpPrefix {get;set;}=""; }
 public class ChatServer { public int Id {get;set;} public string Name {get;set;}=""; public int OwnerUserId {get;set;} public DateTime CreatedAt {get;set;}=DateTime.UtcNow; /* v3.4 */ public string IconUrl {get;set;}=""; /* v5.2: sala "Ausente" (AFK) e minutos silenciado até ser movido para ela (0 = nunca) */ public int? AfkChannelId {get;set;} public int AfkTimeoutMinutes {get;set;}=10;
  /* v6.3: escada de punição automática do servidor (JSON; vazio = padrão do VYRON) */ public string? ModerationJson {get;set;}
+ /* v7.16: o dono desligou o ranking da Steam neste servidor (falso = ligado; coluna nova entra como falso) */ public bool SteamRankingOff {get;set;}
  /* v6.0: servidor com o Tencent (TRTC) do próprio dono — salas de voz 100% Tencent pagas por ele. A chave fica cifrada. */
  public bool TencentEnabled {get;set;} public long? TencentAppId {get;set;} public string? TencentKeyEnc {get;set;} public DateTime? TencentUpdatedAt {get;set;}
   /// <summary>v6.1: o dono ligou o controle avançado de permissões no console do TRTC (cada entrada leva o PrivateMapKey).</summary>
@@ -81,6 +84,16 @@ public class UserProfile { public int Id {get;set;} public int UserId {get;set;}
  public int Pearls {get;set;} public string EquipFrame {get;set;}=""; public string EquipBanner {get;set;}=""; public string EquipName {get;set;}=""; public string EquipPet {get;set;}=""; public string EquipBadge {get;set;}=""; public string EquipEntry {get;set;}=""; public string EquipBubble {get;set;}=""; public string Showcase {get;set;}=""; }
 /// <summary>v7.04: item que a pessoa tem (um de cada; Serial > 0 = item único Nº serial).</summary>
 /// <summary>v7.15: conta da Steam ligada (só de quem conectou; desconectar apaga). Dados públicos lidos pela Steam Web API, guardados como cache.</summary>
+/// <summary>v7.16: link de confirmação do e-mail (no banco só o hash; vale 48 h, uma vez, e só para o e-mail daquele momento).</summary>
+public class EmailToken { public long Id {get;set;} public int UserId {get;set;} public string Email {get;set;}=""; public string TokenHash {get;set;}=""; public DateTime CreatedAt {get;set;}=DateTime.UtcNow; public DateTime ExpiresAt {get;set;} public DateTime? UsedAt {get;set;} }
+/// <summary>v7.16: progresso na Steam por período ("2026-11" = temporada do mês; "2026-W45" = semana dos desafios).
+/// Base/Last = minutos de cada jogo ("appid:min;...") no começo e na última leitura; PlayMinutes = minutos contados (no máximo 6 h por dia);
+/// Ach = conquistas desbloqueadas no período ("appid:id=pontos;...").</summary>
+public class SteamStat { public long Id {get;set;} public int UserId {get;set;} public string Period {get;set;}=""; public DateTime StartAt {get;set;}
+ public string BaseJson {get;set;}=""; public string LastJson {get;set;}=""; public DateTime LastAt {get;set;}=DateTime.UtcNow; public long PlayMinutes {get;set;}
+ public string AchJson {get;set;}=""; public int AchPoints {get;set;} public int AchCount {get;set;} public int RareCount {get;set;} public string Claimed {get;set;}=""; }
+/// <summary>v7.16: pódio de uma temporada num servidor (1º, 2º, 3º) — aparece no perfil.</summary>
+public class SteamAward { public long Id {get;set;} public int ServerId {get;set;} public string Season {get;set;}=""; public int UserId {get;set;} public int Place {get;set;} public int Points {get;set;} public int Pearls {get;set;} public DateTime At {get;set;}=DateTime.UtcNow; }
 public class SteamLink { public long Id {get;set;} public int UserId {get;set;} public string SteamId {get;set;}=""; public string PersonaName {get;set;}=""; public string AvatarUrl {get;set;}=""; public string ProfileUrl {get;set;}="";
  public bool IsPublic {get;set;} public int Level {get;set;} public int GameCount {get;set;} public long TotalMinutes {get;set;} public long TwoWeekMinutes {get;set;}
  public string GamesJson {get;set;}="[]"; public string RareJson {get;set;}=""; public string NowPlaying {get;set;}=""; public int NowAppId {get;set;}

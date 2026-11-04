@@ -222,6 +222,12 @@
   async function boot() {
     const rh = location.hash.match(/^#reset=([A-Za-z0-9_-]{20,100})$/);   // v6.4: link do e-mail
     if (rh) { showReset(rh[1]); return; }
+    const ch = location.hash.match(/^#confirmar=([A-Za-z0-9_-]{20,100})$/);   // v7.16: confirmar o e-mail (com ou sem login)
+    if (ch) {
+      history.replaceState(null, "", location.pathname);
+      try { const r = await Api.post("/api/auth/email/confirm", { token: ch[1] }, { noLogout: true }); setTimeout(() => toast(r.message || "E-mail confirmado!", true), 400); }
+      catch (e) { setTimeout(() => toast(e.message), 400); }
+    }
     if (location.hash === "#forgot" && !Session.active()) { showForgot(); return; }
     if (!Session.active()) { showAuth("login"); return; }
     await Session.migrate();   // v6.2: sessão antiga (token no navegador) vira cookie protegido
@@ -231,7 +237,8 @@
       try { S.limits = Object.assign(S.limits, await Api.get("/api/config")); } catch (e) {}   // v5.10: limites do painel
       loadBilling();   // v6.0: plano da pessoa (ícone 💎 na barra)
       loadTheme();     // v6.1: visual Premium da conta
-      S.me = { id: acc.userId, username: acc.username, email: acc.email || "", isAdmin: !!acc.isAdmin, displayName: prof.displayName || acc.username, avatarUrl: prof.avatarUrl || "", status: prof.status || "Online", bio: prof.bio || "" };
+      S.me = { id: acc.userId, username: acc.username, email: acc.email || "", isAdmin: !!acc.isAdmin, displayName: prof.displayName || acc.username, avatarUrl: prof.avatarUrl || "", status: prof.status || "Online", bio: prof.bio || "",
+        emailConfirmed: acc.emailConfirmed !== false, emailIssue: acc.emailIssue || "", emailIssueLabel: acc.emailIssueLabel || "", emailCanConfirm: !!acc.emailCanConfirm };   // v7.16
     } catch (e) {
       if (e.status === 401 || e.status === 403) { Session.clear(); showAuth("login", e.status === 403 ? e.message : "Sua sessão terminou. Entre de novo."); return; }
       root.innerHTML = '<div class="auth"><div class="auth-card"><div class="brand"><div class="logo">V</div><b>VYRON</b></div><p class="sub">' + esc(e.message) + '</p><button class="btn primary" id="retry">Tentar de novo</button></div></div>';
@@ -243,6 +250,13 @@
       root.innerHTML = '<div id="app" class="embed-arsenal"><main class="main" id="main"></main></div>';
       const tab = (location.hash.match(/arsenal\/(loja|inventario|extrato)/) || [])[1];
       if (window.VyArsenal) VyArsenal.open($("#main"), tab); else $("#main").innerHTML = '<div class="empty">Não carregou. Feche e abra de novo.</div>';
+      return;
+    }
+    const ej = /[?&]embed=jogos&s=(\d+)/.exec(location.search);
+    if (ej) {   // v7.16: 🎮 Jogos do servidor dentro do app para Windows
+      document.body.classList.add("embed");
+      root.innerHTML = '<div id="app" class="embed-steam"><main class="main" id="main"><div class="settings"><section id="setSec"></section></div></main></div>';
+      if (window.VySteam && S.limits.steam) VySteam.openServer(+ej[1], $("#setSec")); else $("#setSec").innerHTML = '<h3>🎮 Jogos</h3><p class="muted">A integração com a Steam não está disponível agora.</p>';
       return;
     }
     if (/[?&]embed=steam\b/.test(location.search)) {   // v7.15: Steam dentro do app para Windows (conectar e escolher o que aparece)
@@ -1293,7 +1307,17 @@
   }
 
   function emailBanner() {
-    return S.me && !S.me.email ? '<div class="banner"><span>📧 Sua conta ainda não tem e-mail. Adicione para recuperar o acesso se esquecer a senha.</span><button class="btn sm" data-act="settings" data-sec="account">Adicionar e-mail</button></div>' : "";
+    if (!S.me) return "";
+    if (!S.me.email) return '<div class="banner"><span>📧 Sua conta ainda não tem e-mail. Adicione para recuperar o acesso se esquecer a senha.</span><button class="btn sm" data-act="settings" data-sec="account">Adicionar e-mail</button></div>';
+    // v7.16: e-mail com problema (domínio que não recebe, digitação, descartável) ou ainda não confirmado
+    if (S.me.emailIssue) return '<div class="banner warn"><span>⚠️ O e-mail <b>' + esc(S.me.email) + "</b> parece estar errado (" + esc(S.me.emailIssueLabel || "não recebe e-mails") + "). Corrija para não perder o acesso à conta.</span>" +
+      '<button class="btn sm" data-act="settings" data-sec="account">Corrigir e-mail</button></div>';
+    if (!S.me.emailConfirmed && S.me.emailCanConfirm && !S.emailBannerHidden) return '<div class="banner"><span>📧 Confirme o seu e-mail: mandamos um link para <b>' + esc(S.me.email) + "</b> (veja também o spam).</span>" +
+      '<button class="btn sm" data-act="resendEmail">Mandar de novo</button><button class="btn sm link" data-act="settings" data-sec="account">Trocar e-mail</button><button class="icon-btn" data-act="hideEmailBanner" title="Fechar" style="width:24px;height:24px;font-size:12px">✕</button></div>';
+    return "";
+  }
+  async function resendEmail() {
+    try { const r = await Api.post("/api/auth/email/resend"); toast(r.message || "Link enviado.", true); } catch (e) { toast(e.message); }
   }
 
   // ── abrir canal / DM ───────────────────────────────────────
@@ -1940,7 +1964,7 @@
       const show = I && (it.showcase || []).length ? '<div class="pf-show"><h4>Vitrine</h4><div>' + it.showcase.map(x => '<span class="pf-item" title="' + esc(x) + '">' + I.art(x, 44) + "</span>").join("") + "</div></div>" : "";
       const uniq = I && (it.uniques || []).length ? '<div class="pf-uniq">' + it.uniques.map(u => '<button class="btn small" data-cert="' + esc(u.itemId) + '" data-serial="' + u.serial + '">📜 ' + esc(u.itemId.replace(/^\w+\./, "")) + " Nº " + String(u.serial).padStart(3, "0") + "</button>").join("") + "</div>" : "";
       const badges = I && (it.badges || []).length ? '<div class="pf-badges">' + it.badges.map(x => I.badgeHtml(x)).join(" ") + "</div>" : "";
-      const steam = window.VySteam ? VySteam.cardHtml(p.steam) : "";   // v7.15: cartão Steam (só o que a pessoa escolheu mostrar)
+      const steam = window.VySteam ? VySteam.awardsHtml(p.steamAwards) + VySteam.cardHtml(p.steam) : "";   // v7.15: cartão Steam (só o que a pessoa escolheu mostrar); v7.16: pódios
       const back = modal(name, ban + '<div class="pf-head" style="display:flex;gap:16px;align-items:center;margin-bottom:12px">' + decoAv(avatar(uid, name, p.avatarUrl).replace('class="av ', 'style="width:72px;height:72px;font-size:26px;background:' + color(uid) + '" class="av '), d, 72) +
         '<div style="flex:1;min-width:0"><div class="' + decoName(d).trim() + '" style="font-size:18px;color:var(--text);font-weight:700">' + esc(name) + '</div><div class="muted">@' + esc(p.username) + "</div>" + badges + "</div>" + (d && d.pet && I ? I.petSvg(d.pet, 56) : "") + "</div>" + show + uniq + steam +
         (p.bio ? '<div class="card" style="white-space:pre-wrap">' + esc(p.bio) + "</div>" : "") + (p.memberSince || p.createdAt ? '<p class="muted small">Membro desde ' + esc(fmtDate(p.memberSince || p.createdAt, false)) + "</p>" : ""),
@@ -2015,6 +2039,7 @@
     const s = S.servers.find(x => x.id === S.serverId); if (!s) return;
     const r = anchor.getBoundingClientRect();
     const items = [{ text: "Convidar pessoas", onClick: invitePeople }, { text: "Configurações do servidor", onClick: () => window.VyManage.openServerSettings() }];
+    if (S.limits.steam && window.VySteam) items.push({ text: "🎮 Jogos e ranking (Steam)", onClick: () => VySteam.openServer(S.serverId) });   // v7.16
     if (s.voiceAlerts) items.push({ text: "🔊 Avisos de sala de voz", onClick: alertModeDialog });   // v6.22
     if (can(PERM.ManageChannels)) { items.push({ text: "Criar canal", onClick: () => newChannel(null) }); items.push({ text: "Criar categoria", onClick: () => window.VyManage.newCategory() }); }
     items.push("-");
@@ -2183,7 +2208,10 @@
       if (s === "logout") { box.innerHTML = '<h3>Sair</h3><p class="muted">Encerra a sessão neste navegador.</p><button class="btn danger" id="doLogout">Sair</button>'; $("#doLogout", back).onclick = () => { back.remove(); logout(); }; return; }
       if (s === "account") {
         box.innerHTML = '<h3>Minha conta</h3><div class="card"><div class="row"><div><div class="lbl">Nome de usuário</div><div class="val">' + esc(S.me.username) + '</div></div></div>' +
-          '<div class="row"><div><div class="lbl">E-mail</div><div class="val">' + (S.me.email ? esc(S.me.email) : '<span style="color:var(--yellow)">nenhum e-mail cadastrado</span>') + '</div></div><button class="btn sm" id="chEmail">' + (S.me.email ? "Trocar" : "Adicionar") + "</button></div></div>" +
+          '<div class="row"><div><div class="lbl">E-mail</div><div class="val">' + (S.me.email ? esc(S.me.email) : '<span style="color:var(--yellow)">nenhum e-mail cadastrado</span>') +
+          (S.me.email ? (S.me.emailIssue ? ' <span class="em-tag bad">⚠ ' + esc(S.me.emailIssueLabel) + "</span>" : S.me.emailConfirmed ? ' <span class="em-tag ok">✓ confirmado</span>' : ' <span class="em-tag">não confirmado</span>') : "") + "</div></div>" +   // v7.16
+          (S.me.email && !S.me.emailConfirmed && S.me.emailCanConfirm ? '<button class="btn sm" data-act="resendEmail">Mandar link de confirmação</button>' : "") +
+          '<button class="btn sm" id="chEmail">' + (S.me.email ? "Trocar" : "Adicionar") + "</button></div></div>" +
           '<div class="card" id="emailForm" style="display:none"><div class="field"><label>Novo e-mail</label><input class="input" id="em1" type="email" maxlength="254" autocomplete="email"></div>' +
           '<div class="field"><label>Sua senha (para confirmar)</label><input class="input" id="em2" type="password" maxlength="72" autocomplete="current-password"></div><div class="error-text" id="emErr"></div><button class="btn primary" id="emSave">Salvar e-mail</button></div>' +
           '<h3 style="margin-top:24px">Senha</h3><div class="card"><div class="field"><label>Senha atual</label><input class="input" id="pw1" type="password" maxlength="72" autocomplete="current-password"></div>' +
@@ -2199,7 +2227,7 @@
         $("#chEmail", back).onclick = () => { const f = $("#emailForm", back); f.style.display = "block"; $("#em1", back).value = S.me.email; $("#em1", back).focus(); };
         $("#emSave", back).onclick = async () => {
           const err = $("#emErr", back); err.textContent = "";
-          try { const r = await Api.post("/api/auth/email", { email: $("#em1", back).value.trim(), password: $("#em2", back).value }); S.me.email = r.email; toast("E-mail salvo.", true); show("account"); const bn = $(".banner"); if (bn) bn.remove(); }
+          try { const r = await Api.post("/api/auth/email", { email: $("#em1", back).value.trim(), password: $("#em2", back).value }); S.me.email = r.email; S.me.emailConfirmed = false; S.me.emailIssue = ""; toast(r.confirmSent ? "E-mail salvo. Mandamos um link para confirmar." : "E-mail salvo.", true); show("account"); const bn = $(".banner"); if (bn) bn.remove(); }
           catch (e) { err.textContent = e.message; }
         };
         $("#pwSave", back).onclick = async () => {
@@ -2507,6 +2535,8 @@
       case "faccept": case "freject": try { await Api.post("/api/social/friends/" + a.dataset.id + "/action", { action: act === "faccept" ? "accept" : "reject" }); refreshFriendsView(); } catch (ex) { toast(ex.message); } break;
       case "dmWith": try { await dmWith(+a.dataset.uid); } catch (ex) { toast(ex.message); } break;
       case "settings": openSettings(a.dataset.sec); break;
+      case "resendEmail": resendEmail(); break;   // v7.16
+      case "hideEmailBanner": S.emailBannerHidden = true; $$(".banner").forEach(b => { if (b.querySelector('[data-act="resendEmail"]')) b.remove(); }); break;
       case "user": showProfile(+a.dataset.uid); break;
       case "toggleMembers": { const m = $("#members"); if (m) { m.classList.toggle("hidden"); m.dataset.off = m.classList.contains("hidden") ? "1" : ""; } break; }
       case "toggleSide": $("#app").classList.toggle("show-side"); break;
@@ -2670,7 +2700,7 @@
   window.VyApp = {
     S, openPremium, loadBilling, PERM, can, toast, modal, confirmBox, avatar, color, openCtx, closeCtx, initials, skel, skelBlock, sectionNav,
     get rt() { return rt; },
-    decoChanged, decoOf, openArsenal,
+    decoChanged, decoOf, openArsenal, openSettings,   // v7.16: openSettings (Steam)
     loadChannels, loadMembers, loadServers, loadEmojis, loadVoice, openServer, openChannel, openHome, showProfile, dmWith, renderSidebar, renderMembers
   };
   boot();

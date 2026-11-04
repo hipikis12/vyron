@@ -12,7 +12,7 @@
   const ROLE_LABEL = { owner: "Dono", mod: "Moderação de conteúdo", sales: "Planos e promoções", tech: "Suporte técnico" };
   const can = (...a) => roles.has("owner") || a.some(x => roles.has(x));
   const PAGES = [["overview", "📊 Visão geral", []], ["users", "👤 Usuários", []], ["servers", "🗂️ Servidores", []], ["moderation", "🛡️ Moderação", ["mod"]], ["feedback", "💬 Opiniões", []],
-    ["plans", "💎 Planos", ["sales"]], ["pearls", "🔱 Pérolas e itens", ["sales"]], ["steam", "🎮 Steam", ["tech"]], ["messages", "📣 Mensagens e avisos", ["sales", "tech"]], ["errors", "⚠️ Erros", ["tech"]], ["usage", "📈 Uso das VPS", ["tech"]],
+    ["plans", "💎 Planos", ["sales"]], ["pearls", "🔱 Pérolas e itens", ["sales"]], ["steam", "🎮 Steam", ["tech"]], ["emails", "📧 E-mails", ["mod", "tech"]], ["messages", "📣 Mensagens e avisos", ["sales", "tech"]], ["errors", "⚠️ Erros", ["tech"]], ["usage", "📈 Uso das VPS", ["tech"]],
     ["settings", "⚙️ Configurações", ["tech"]], ["sounds", "🔔 Sons", ["tech"]], ["maintenance", "🛠️ Manutenção", ["tech"]], ["security", "🔐 Segurança", []], ["audit", "📜 Registro", ["owner"]]];
   const st = { users: { q: "", filter: "", skip: 0 }, servers: { q: "", skip: 0 }, errors: { days: 7, source: "", q: "" } };
 
@@ -423,7 +423,7 @@
     $$("[data-page]").forEach(b => b.classList.toggle("active", b.dataset.page === p));
     clearTimeout(usageTimer);
     clearTimeout(fbTimer);
-    ({ overview, users, servers, errors, plans, pearls, steam, usage, settings, moderation, security, audit, messages, maintenance, feedback, sounds })[p]();
+    ({ overview, users, servers, errors, plans, pearls, steam, emails, usage, settings, moderation, security, audit, messages, maintenance, feedback, sounds })[p]();
   }
 
   // ── v6.22: sons do VYRON (app e web) ─────────────────────
@@ -519,6 +519,54 @@
   }
 
   // ── v7.04: pérolas (ganhos por atividade, pacotes à venda) e entrega de itens (inclusive os únicos) ──
+  // ── v7.16: e-mails — conferir os cadastrados (domínio que não recebe, digitação, descartável) e a confirmação ──
+  const em = { filter: "problem", q: "", skip: 0 };
+  async function emails() {
+    const pg = $("#pg");
+    const head = "<h1>E-mails</h1><p class='lead'>Confira os e-mails das contas: os que não recebem e-mail (domínio não existe), com erro de digitação (gmial.com), descartáveis e os que ainda não foram confirmados pelo link.</p>";
+    pg.innerHTML = head + "<p class='muted'>Carregando...</p>";
+    let d;
+    try { d = await Api.get("/api/admin/emails?filter=" + em.filter + "&q=" + encodeURIComponent(em.q) + "&skip=" + em.skip); } catch (e) { pg.innerHTML += '<p class="error-text">' + esc(e.message) + "</p>"; return; }
+    if (page !== "emails") return;
+    const s = d.stats, st = d.settings;
+    const pct = (a, b) => b ? Math.round(a * 100 / b) + "%" : "—";
+    const F = [["problem", "Com problema (" + num(s.problems) + ")"], ["unconfirmed", "Não confirmados (" + num(s.withEmail - s.confirmed) + ")"], ["noemail", "Sem e-mail (" + num(s.noEmail) + ")"], ["all", "Todos"]];
+    pg.innerHTML = head +
+      '<div class="cards"><div class="stat"><div class="k">Contas</div><div class="v">' + num(s.total) + '</div></div><div class="stat good"><div class="k">E-mail confirmado</div><div class="v">' + num(s.confirmed) + " <small>" + pct(s.confirmed, s.withEmail) + "</small></div></div>" +
+      '<div class="stat ' + (s.problems ? "bad" : "good") + '"><div class="k">Com problema</div><div class="v">' + num(s.problems) + '</div></div><div class="stat"><div class="k">Cadastros na semana (confirmados)</div><div class="v">' + num(s.newWeek) + " <small>(" + num(s.newWeekConfirmed) + ")</small></div></div>" +
+      '<div class="stat ' + (d.mailConfigured ? "good" : "bad") + '"><div class="k">Envio de e-mail</div><div class="v">' + (d.mailConfigured ? "Ligado" : "Falta Mail__From") + "</div></div></div>" +
+      '<div class="panel"><h2>Regras no cadastro</h2><form id="emf">' +
+      '<label class="check"><input type="checkbox" name="checkDomain"' + (st.checkDomain ? " checked" : "") + "> Recusar domínio que não recebe e-mail (confere o DNS/MX na hora)</label>" +
+      '<label class="check"><input type="checkbox" name="blockDisposable"' + (st.blockDisposable ? " checked" : "") + "> Recusar e-mails descartáveis (mailinator, 10minutemail, yopmail...)</label>" +
+      '<label class="check"><input type="checkbox" name="sendConfirmation"' + (st.sendConfirmation ? " checked" : "") + "> Mandar o link “confirme o seu e-mail” (no cadastro e ao trocar o e-mail)</label>" +
+      '<p class="muted small">Erros de digitação nos provedores comuns (gmial.com, hotmial.com, gmail.com.br, .con) são sempre recusados com a sugestão do certo. Quem não confirma vê uma faixa pedindo para confirmar; a conta continua funcionando.</p>' +
+      '<button class="btn primary" type="submit">Salvar regras</button> <button class="btn" type="button" id="emScan">🔎 Conferir todos os e-mails agora</button> <span class="muted small" id="emScanOut"></span></form></div>' +
+      '<div class="panel"><div class="toolbar">' + F.map(([k, t]) => '<button class="btn sm' + (em.filter === k ? " primary" : "") + '" data-emf="' + k + '">' + esc(t) + "</button>").join(" ") +
+      '<input class="input" id="emQ" placeholder="buscar usuário ou e-mail" value="' + esc(em.q) + '" style="max-width:260px;margin-left:auto"></div>' +
+      '<table class="grid"><tr><th>Usuário</th><th>E-mail</th><th>Situação</th><th>Criada</th><th>Último acesso</th><th></th></tr>' +
+      (d.rows.map(r => "<tr><td>@" + esc(r.username) + "</td><td>" + esc(r.email || "—") + "</td><td>" +
+        (r.issue ? '<span class="pill bad">⚠ ' + esc(r.issueLabel) + "</span>" : r.confirmed ? '<span class="pill good">✓ confirmado</span>' : r.email ? '<span class="pill">não confirmado</span>' : '<span class="pill">sem e-mail</span>') + "</td><td>" +
+        esc(new Date(r.createdAt).toLocaleDateString("pt-BR")) + "</td><td>" + (r.lastLoginAt ? esc(new Date(r.lastLoginAt).toLocaleDateString("pt-BR")) : "—") + "</td><td>" +
+        (r.email && !r.confirmed ? '<button class="btn sm" data-emr="' + r.id + '">Mandar link</button> ' : "") + (r.issue ? '<button class="btn sm" data-emok="' + r.id + '">Está certo</button>' : "") + "</td></tr>").join("") || '<tr><td colspan="6" class="muted">Nenhuma conta aqui.</td></tr>') +
+      "</table>" + (d.count > em.skip + 50 || em.skip ? '<div class="toolbar">' + (em.skip ? '<button class="btn sm" id="emPrev">‹ Anteriores</button>' : "") + '<span class="muted small">' + num(em.skip + 1) + "–" + num(Math.min(d.count, em.skip + 50)) + " de " + num(d.count) + "</span>" + (d.count > em.skip + 50 ? '<button class="btn sm" id="emNext">Próximos ›</button>' : "") + "</div>" : "") +
+      '<p class="muted small">Contas com e-mail errado: a pessoa vê uma faixa “Corrija o seu e-mail” ao entrar. Se for conta falsa/robô, desative em 👤 Usuários.</p></div>';
+    $$("[data-emf]").forEach(b => b.onclick = () => { em.filter = b.dataset.emf; em.skip = 0; emails(); });
+    let qt; $("#emQ").oninput = e => { clearTimeout(qt); qt = setTimeout(() => { em.q = e.target.value.trim(); em.skip = 0; emails(); }, 400); };
+    if ($("#emPrev")) $("#emPrev").onclick = () => { em.skip = Math.max(0, em.skip - 50); emails(); };
+    if ($("#emNext")) $("#emNext").onclick = () => { em.skip += 50; emails(); };
+    $$("[data-emr]").forEach(b => b.onclick = async () => { try { await Api.post("/api/admin/emails/" + b.dataset.emr + "/resend"); toast("Link de confirmação enviado.", true); } catch (e) { toast(e.message); } });
+    $$("[data-emok]").forEach(b => b.onclick = async () => { try { await Api.post("/api/admin/emails/" + b.dataset.emok + "/ok"); toast("Marcado como certo.", true); emails(); } catch (e) { toast(e.message); } });
+    $("#emf").onsubmit = async e => {
+      e.preventDefault(); const f = e.target;
+      try { await Api.put("/api/admin/emails/settings", { checkDomain: f.elements.checkDomain.checked, blockDisposable: f.elements.blockDisposable.checked, sendConfirmation: f.elements.sendConfirmation.checked }); toast("Regras salvas.", true); } catch (ex) { toast(ex.message); }
+    };
+    $("#emScan").onclick = async () => {
+      const b = $("#emScan"); b.disabled = true; $("#emScanOut").textContent = "Conferindo (pode levar um minuto)...";
+      try { const r = await Api.post("/api/admin/emails/scan"); toast("Conferidos " + num(r.checkedCount) + " e-mails (" + num(r.domains) + " domínios): " + num(r.problems) + " com problema.", true); em.filter = "problem"; em.skip = 0; emails(); }
+      catch (e) { $("#emScanOut").textContent = e.message; b.disabled = false; }
+    };
+  }
+
   // ── v7.15: Steam (fase 1) — ligar/desligar; a chave fica só no servidor (Steam__ApiKey no /etc/vyron.env) ──
   async function steam() {
     const pg = $("#pg");
@@ -541,11 +589,24 @@
       '<form id="stf"><div class="panel"><h2>Integração</h2><label class="check"><input type="checkbox" name="enabled"' + (s.enabled ? " checked" : "") + "> Steam ligada (\"Conectar a Steam\" nas configurações e o cartão Steam no perfil)</label>" +
       '<div class="form-grid" style="margin-top:12px"><div class="field"><label>Ler os dados de novo a cada</label><div class="unit"><input class="input" type="number" min="1" max="48" name="refreshHours" value="' + s.refreshHours + '"><span>horas</span></div></div>' +
       '<div class="field"><label>Limite de pedidos à Steam por dia (a Steam permite 100.000)</label><input class="input" type="number" min="100" max="100000" name="dailyCallCap" value="' + s.dailyCallCap + '"></div></div>' +
-      '<p class="muted small">Desligada: ninguém vê nada da Steam e ninguém conecta (os dados de quem já conectou ficam guardados até a pessoa desconectar ou excluir a conta). Os dados só são lidos quando alguém abre o perfil da pessoa.</p></div>' +
+      '<p class="muted small">Desligada: ninguém vê nada da Steam e ninguém conecta (os dados de quem já conectou ficam guardados até a pessoa desconectar ou excluir a conta).</p></div>' +
+      // v7.16: fases 2, 3 e 4 — cada uma liga/desliga
+      '<div class="panel"><h2>Fase 2 — Quem joga o quê</h2><label class="check"><input type="checkbox" name="finder"' + (s.finder ? " checked" : "") + "> Em cada servidor, “🎮 Jogos e ranking › Quem joga o quê”: os jogos das pessoas e quem está jogando agora, com o botão Chamar</label></div>" +
+      '<div class="panel"><h2>Fase 3 — Ranking dos servidores (temporada do mês)</h2><label class="check"><input type="checkbox" name="ranking"' + (s.ranking ? " checked" : "") + "> Ranking ligado (o dono de cada servidor também pode desligar no servidor dele)</label>" +
+      '<div class="form-grid" style="margin-top:12px"><div class="field"><label>Mínimo de pessoas pontuando para ter prêmio</label><input class="input" type="number" min="2" max="1000" name="rankingMinPlayers" value="' + s.rankingMinPlayers + '"></div>' +
+      '<div class="field"><label>🥇 1º lugar</label><div class="unit"><input class="input" type="number" min="0" name="prize1" value="' + s.prize1 + '"><span>pérolas</span></div></div>' +
+      '<div class="field"><label>🥈 2º lugar</label><div class="unit"><input class="input" type="number" min="0" name="prize2" value="' + s.prize2 + '"><span>pérolas</span></div></div>' +
+      '<div class="field"><label>🥉 3º lugar</label><div class="unit"><input class="input" type="number" min="0" name="prize3" value="' + s.prize3 + '"><span>pérolas</span></div></div></div>' +
+      '<p class="muted small">Pontos: 1 por hora jogada na temporada (até 6 h por dia) + conquistas da temporada (comum 10 · rara 40 · muito rara 120). No fim do mês o pódio vira selo no perfil e as pérolas caem sozinhas. Cada pessoa ganha prêmio de no máximo 1 servidor por temporada (o melhor lugar) — servidor pequeno criado só para ganhar não leva nada abaixo do mínimo.</p></div>' +
+      '<div class="panel"><h2>Fase 4 — Desafios da semana</h2><label class="check"><input type="checkbox" name="challenges"' + (s.challenges ? " checked" : "") + "> Desafios da semana (3 por semana, trocam toda segunda)</label>" +
+      '<div class="form-grid" style="margin-top:12px"><div class="field"><label>Máximo por pessoa por semana</label><div class="unit"><input class="input" type="number" min="0" max="10000" name="challengeWeeklyCap" value="' + s.challengeWeeklyCap + '"><span>pérolas</span></div></div></div></div>' +
       '<div class="error-text" id="stErr"></div><button class="btn primary" type="submit">Salvar</button></form>';
     $("#stf").onsubmit = async e => {
       e.preventDefault(); const f = e.target;
-      const body = { enabled: f.elements.enabled.checked, refreshHours: +f.elements.refreshHours.value || 3, dailyCallCap: +f.elements.dailyCallCap.value || 90000 };
+      const g = n => f.elements[n];
+      const body = { enabled: g("enabled").checked, refreshHours: +g("refreshHours").value || 3, dailyCallCap: +g("dailyCallCap").value || 90000,
+        finder: g("finder").checked, ranking: g("ranking").checked, rankingMinPlayers: +g("rankingMinPlayers").value || 10, prize1: +g("prize1").value || 0, prize2: +g("prize2").value || 0, prize3: +g("prize3").value || 0,
+        challenges: g("challenges").checked, challengeWeeklyCap: +g("challengeWeeklyCap").value || 0 };
       try { const r = await Api.put("/api/admin/steam", body); toast(r.active ? "Steam ligada." : body.enabled ? "Salvo — falta a chave da Steam no servidor." : "Steam desligada.", true); steam(); } catch (ex) { $("#stErr").textContent = ex.message; }
     };
   }

@@ -119,7 +119,9 @@ public record WebhookItem(int Id,int ChannelId,string Name,DateTime CreatedAt,Da
 public record WebhookCreated(WebhookItem Hook,string? Url);
 // v5.8: conta (e-mail e administrador do site)
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
-public record AccountInfo(int UserId,string Username,string Email,bool IsAdmin,DateTime CreatedAt);
+public record AccountInfo(int UserId,string Username,string Email,bool IsAdmin,DateTime CreatedAt,bool EmailConfirmed=true,string? EmailIssue=null,string? EmailIssueLabel=null,bool EmailCanConfirm=false);   // v7.16: confirmação e conferência do e-mail
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record MessageResult(string? Message);
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record EmailResult(string Email);
 
@@ -151,7 +153,9 @@ public record SteamRare(string Name,string Game,int AppId,double Percent);
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record SteamNow(string Name,int AppId);
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
-public record UserCardItem(int Id,string Username,string DisplayName,string Bio,string AvatarUrl,string Status,DateTime MemberSince,string Relationship,long? RequestId=null,List<MutualServerItem>? MutualServers=null,UserCardItems? Items=null,SteamCard? Steam=null)   // v7.13: itens no cartão; v7.15: Steam
+public record SteamAwardItem(int Place,string Server,string Month);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record UserCardItem(int Id,string Username,string DisplayName,string Bio,string AvatarUrl,string Status,DateTime MemberSince,string Relationship,long? RequestId=null,List<MutualServerItem>? MutualServers=null,UserCardItems? Items=null,SteamCard? Steam=null,List<SteamAwardItem>? SteamAwards=null)   // v7.13: itens no cartão; v7.15: Steam; v7.16: pódios
 {
     public string Name => string.IsNullOrWhiteSpace(DisplayName) ? Username : DisplayName;
 }

@@ -378,6 +378,15 @@ jobs:
           { echo "### Rotas sem login ($(wc -l < "$W/anon.txt"))"; echo '```'; cat "$W/anon.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           NEW=$(comm -23 "$W/anon.txt" <(grep -v '^#' "$GITHUB_WORKSPACE/tools/security/anonymous-routes.txt" | sed '/^$/d' | sort))
           if [ -n "$NEW" ]; then echo "::error title=Rotas sem login fora da lista ($(echo "$NEW" | wc -l))::$(echo "$NEW" | paste -sd'|' | sed 's/|/ | /g')"; exit 1; fi
+          # v7.16: Steam fases 1 a 4 com uma Steam FALSA (só no teste: Steam__Test* aceita apenas 127.0.0.1)
+          W2=$(mktemp -d); mkdir -p "$W2/Data"; cp "$RUNNER_TEMP/srv/appsettings.json" "$W2/"; cd "$W2"
+          echo '{"enabled":true,"rankingMinPlayers":2}' > "$W2/Data/steam.json"
+          ASPNETCORE_URLS=http://127.0.0.1:5198 ConnectionStrings__Default="Data Source=$W2/Data/teste.db" App__PublicUrl=http://127.0.0.1:5198 \
+          Steam__ApiKey=0123456789abcdef0123456789ABCDEF Steam__TestApiBase=http://127.0.0.1:5302 Steam__TestOpenIdUrl=http://127.0.0.1:5302/openid/login Steam__TestWorkerSeconds=5 \
+            dotnet "$RUNNER_TEMP/srv/VYRON.Server.dll" > "$W2/server.log" 2>&1 &
+          PID2=$!
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_steam.py" http://127.0.0.1:5198 "$W2/Data/teste.db" 5302 || { echo "---- log do servidor ----"; tail -n 120 "$W2/server.log"; grep -iE "exception|unhandled" "$W2/server.log" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID2 2>/dev/null; exit 1; }
+          kill $PID2
 
   # v6.98: segurança — dependências com falha conhecida (NuGet e npm) e regras do código (segredos, SQL montado na mão,
   # eval, entidade do banco recebida direto do pedido). Falha grave/crítica derruba o build; média vira aviso.

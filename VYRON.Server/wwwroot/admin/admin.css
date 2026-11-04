@@ -151,3 +151,4 @@ code.secret{font-size:15px;letter-spacing:.06em;padding:3px 8px;border-radius:6p
 .snd select{min-width:220px}.snd td{vertical-align:middle}.pill{font-size:11px;padding:1px 6px;border-radius:8px;background:rgba(255,255,255,.08);color:var(--muted)}
 .snd-up{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 14px}.snd-up .input{max-width:240px}.nowrap{white-space:nowrap}
 .input.sm{height:30px;padding:0 8px;font-size:13px}
+.pill.good{background:rgba(35,165,90,.18);color:#5be39a}.pill.bad{background:rgba(240,178,50,.18);color:#ffd27a}   /* v7.16 */

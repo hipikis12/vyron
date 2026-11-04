@@ -227,6 +227,22 @@ public static class SchemaUpgrade
    "CREATE UNIQUE INDEX IF NOT EXISTS IX_SteamLinks_UserId ON SteamLinks (UserId)",
    "CREATE UNIQUE INDEX IF NOT EXISTS IX_SteamLinks_SteamId ON SteamLinks (SteamId)"})
    await db.Database.ExecuteSqlRawAsync(sql3);
+  // v7.16: confirmação e conferência do e-mail
+  foreach(var sql4 in new[]{
+   "CREATE TABLE IF NOT EXISTS EmailTokens (Id INTEGER NOT NULL CONSTRAINT PK_EmailTokens PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, Email TEXT NOT NULL DEFAULT '', TokenHash TEXT NOT NULL DEFAULT '', CreatedAt TEXT NOT NULL, ExpiresAt TEXT NOT NULL, UsedAt TEXT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_EmailTokens_TokenHash ON EmailTokens (TokenHash)",
+   "CREATE INDEX IF NOT EXISTS IX_EmailTokens_UserId ON EmailTokens (UserId)"})
+   await db.Database.ExecuteSqlRawAsync(sql4);
+  foreach(var sql5 in new[]{
+   "CREATE TABLE IF NOT EXISTS SteamStats (Id INTEGER NOT NULL CONSTRAINT PK_SteamStats PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, Period TEXT NOT NULL DEFAULT '', StartAt TEXT NOT NULL, BaseJson TEXT NOT NULL DEFAULT '', LastJson TEXT NOT NULL DEFAULT '', LastAt TEXT NOT NULL, PlayMinutes INTEGER NOT NULL DEFAULT 0, AchJson TEXT NOT NULL DEFAULT '', AchPoints INTEGER NOT NULL DEFAULT 0, AchCount INTEGER NOT NULL DEFAULT 0, RareCount INTEGER NOT NULL DEFAULT 0, Claimed TEXT NOT NULL DEFAULT '')",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_SteamStats_UserId_Period ON SteamStats (UserId, Period)",
+   "CREATE INDEX IF NOT EXISTS IX_SteamStats_Period ON SteamStats (Period)",
+   "CREATE TABLE IF NOT EXISTS SteamAwards (Id INTEGER NOT NULL CONSTRAINT PK_SteamAwards PRIMARY KEY AUTOINCREMENT, ServerId INTEGER NOT NULL, Season TEXT NOT NULL DEFAULT '', UserId INTEGER NOT NULL, Place INTEGER NOT NULL DEFAULT 0, Points INTEGER NOT NULL DEFAULT 0, Pearls INTEGER NOT NULL DEFAULT 0, At TEXT NOT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_SteamAwards_ServerId_Season_Place ON SteamAwards (ServerId, Season, Place)",
+   "CREATE INDEX IF NOT EXISTS IX_SteamAwards_UserId ON SteamAwards (UserId)"})
+   await db.Database.ExecuteSqlRawAsync(sql5);
+  foreach(var alter in new[]{"ALTER TABLE Users ADD COLUMN EmailConfirmedAt TEXT NULL","ALTER TABLE Users ADD COLUMN EmailIssue TEXT NOT NULL DEFAULT ''","ALTER TABLE Servers ADD COLUMN SteamRankingOff INTEGER NOT NULL DEFAULT 0"})
+   try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ }
   // v7.01: índices das buscas "por pessoa"
   foreach(var ix in new[]{"CREATE INDEX IF NOT EXISTS IX_ServerMembers_UserId ON ServerMembers (UserId)","CREATE INDEX IF NOT EXISTS IX_Channels_ServerId ON Channels (ServerId)",
    "CREATE INDEX IF NOT EXISTS IX_Friendships_AddresseeUserId ON Friendships (AddresseeUserId)","CREATE INDEX IF NOT EXISTS IX_UserBlocks_BlockedUserId ON UserBlocks (BlockedUserId)",

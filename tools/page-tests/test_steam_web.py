@@ -19,8 +19,29 @@ API = {
     "/api/social/me": {"displayName": "Charles", "avatarUrl": "", "status": "Online", "bio": ""},
     "/api/config": {"steam": True}, "/api/billing/me": {}, "/api/billing/plans": {}, "/api/me/theme": {},
     "/api/servers": [],
+    "/api/servers/7/steam": {"enabled": True, "serverName": "Turma do Charles", "finder": True, "ranking": True, "rankingOff": False, "rankingSite": True, "challenges": True, "canManage": True,
+                             "linked": True, "inRanking": True, "season": {"key": "2026-11", "label": "Novembro de 2026", "endsAt": "2026-12-01T03:00:00Z"}, "prizes": [1500, 800, 400], "minPlayers": 10},
+    "/api/servers/7/steam/games": {"linked": 4, "games": [
+        {"appId": 730, "name": "Counter-Strike 2", "count": 3, "playing": 1, "players": [
+            {"userId": 2, "name": "Marina", "avatarUrl": "", "status": "Online", "playing": True, "recent": True, "hours": 1380},
+            {"userId": 3, "name": "Leo", "avatarUrl": "", "status": "Online", "playing": False, "recent": True, "hours": None},
+            {"userId": 1, "name": "Charles", "avatarUrl": "", "status": "Online", "playing": False, "recent": False, "hours": 95}]},
+        {"appId": 578080, "name": "PUBG: BATTLEGROUNDS", "count": 2, "playing": 0, "players": [
+            {"userId": 3, "name": "Leo", "avatarUrl": "", "status": "Online", "playing": False, "recent": False, "hours": None},
+            {"userId": 4, "name": "Bia", "avatarUrl": "", "status": "Offline", "playing": False, "recent": False, "hours": 40}]}]},
+    "/api/servers/7/steam/ranking": {"season": {"key": "2026-11", "label": "Novembro de 2026", "endsAt": "2026-12-01T03:00:00Z", "current": True}, "tab": "geral", "participants": 12, "minPlayers": 10,
+        "prizes": [1500, 800, 400], "tabs": [{"id": "geral", "name": "⚡ Geral"}, {"id": "conquistas", "name": "🎯 Conquistas"}, {"id": "app:730", "name": "Counter-Strike 2"}],
+        "rows": [{"pos": 1, "userId": 2, "name": "Marina", "avatarUrl": "", "points": 482, "hours": 62, "achPoints": 420, "achCount": 14, "me": False},
+                 {"pos": 2, "userId": 3, "name": "Leo", "avatarUrl": "", "points": 431, "hours": 71, "achPoints": 360, "achCount": 9, "me": False},
+                 {"pos": 3, "userId": 5, "name": "Kai", "avatarUrl": "", "points": 399, "hours": 55, "achPoints": 344, "achCount": 11, "me": False},
+                 {"pos": 4, "userId": 1, "name": "Charles", "avatarUrl": "", "points": 194, "hours": 24, "achPoints": 170, "achCount": 6, "me": True}],
+        "me": None, "ahead": 206, "lastWinners": [{"season": "2026-10", "label": "Outubro", "place": 1, "userId": 3, "name": "Leo", "points": 300, "pearls": 1500}]},
+    "/api/steam/challenges": {"enabled": True, "linked": True, "week": "2026-W45", "endsAt": "2026-11-09T03:00:00Z", "cap": 300, "earned": 100, "updatedAt": None,
+        "items": [{"id": "conquistas5", "title": "Desbloqueie 5 conquistas", "reward": 80, "goal": 5, "unit": "", "progress": 3, "done": False, "claimed": False},
+                  {"id": "novo", "title": "Experimente um jogo novo: 1 h num jogo que você ainda não tinha jogado", "reward": 100, "goal": 60, "unit": "min", "progress": 60, "done": True, "claimed": True},
+                  {"id": "amigo", "title": "Jogue o mesmo jogo que um amigo do VYRON nesta semana (30 min cada)", "reward": 120, "goal": 1, "unit": "", "progress": 1, "done": True, "claimed": False}]},
     "/api/social/users/2/profile": {"id": 2, "username": "marina", "displayName": "Marina", "bio": "", "avatarUrl": "", "status": "Online", "memberSince": "2025-01-10T00:00:00Z",
-                                    "relationship": "Friend", "mutualServers": [], "items": None, "steam": CARD},
+                                    "relationship": "Friend", "mutualServers": [], "items": None, "steam": CARD, "steamAwards": [{"place": 1, "server": "Turma do Charles", "month": "Outubro"}]},
 }
 class H(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -37,11 +58,13 @@ class H(http.server.SimpleHTTPRequestHandler):
         return super().do_GET()
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0); body = json.loads(self.rfile.read(n) or b"{}")
+        if self.path.startswith("/api/steam/challenges/"): state["claimed"] = self.path.split("/")[-2]; return self._json({"pearls": 120, "message": "+120 pérolas! 🫧"})
         if self.path == "/api/servers": state["created"] = body.get("name"); API["/api/servers"] = [{"id": 7, "name": body.get("name"), "iconUrl": "", "role": "Owner"}]; return self._json({"id": 7, "name": body.get("name")})
         return self._json({})
     def do_PUT(self):
         n = int(self.headers.get("Content-Length") or 0); body = json.loads(self.rfile.read(n) or b"{}")
         if self.path == "/api/steam/prefs": state["prefs"] = body; state["puts"] += 1; return self._json({"prefs": body})
+        if self.path == "/api/servers/7/steam/ranking": state["rankOff"] = body.get("off"); return self._json({"off": body.get("off")})
         return self._json({})
 
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 8774), functools.partial(H, directory=ROOT))
@@ -82,7 +105,7 @@ with sync_playwright() as p:
     pg.wait_for_selector(".stm-sw", timeout=15000); pg.wait_for_timeout(400)
     st = pg.inner_text("#setSec")
     check("Marina_SP" in st and "Conectada" in st and "Desconectar" in st, "Steam conectada nas configurações")
-    check(len(pg.query_selector_all("[data-pref]")) == 5, "5 interruptores do que aparece no perfil")
+    check(len(pg.query_selector_all("[data-pref]")) == 6, "6 interruptores (o que aparece no perfil e o ranking)")
     check(pg.query_selector('.settings nav [data-sec="steam"]') is not None, "🎮 Steam no menu das configurações")
     pg.screenshot(path=os.path.join(OUT, "config-steam.png"))
     pg.click('[data-pref="hours"]'); pg.wait_for_timeout(600)
@@ -93,7 +116,25 @@ with sync_playwright() as p:
     card = pg.inner_text(".stm-card")
     check("Nível" in card and "2.418 h" in card and "Jogando agora" in card and "Steel Heart" in card and "100% ★" in card, "perfil: nível, horas, jogando agora, 100% e conquista rara")
     check(card.count("Counter-Strike 2") == 1, "o jogo em andamento não aparece duas vezes")
+    check("1º · Outubro" in pg.inner_text(".stm-awards"), "pódio da temporada no perfil")
     pg.locator(".modal:has(.stm-card)").screenshot(path=os.path.join(OUT, "perfil-steam.png"))
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
+    # v7.16: 🎮 Jogos do servidor — quem joga o quê, ranking e desafios
+    pg.evaluate("VySteam.openServer(7)"); pg.wait_for_selector(".stm-gg", timeout=8000); pg.wait_for_timeout(400)
+    gtxt = pg.inner_text("#stmBody")
+    check("Counter-Strike 2" in gtxt and "1 jogando agora" in gtxt and "Marina" in gtxt and "você" in gtxt, "quem joga o quê: jogos, jogando agora e você")
+    check(len(pg.query_selector_all("[data-call]")) >= 3, "botão Chamar para os outros")
+    pg.locator(".modal:has(.stm-srv)").screenshot(path=os.path.join(OUT, "jogos-servidor.png"))
+    pg.click('[data-stab="ranking"]'); pg.wait_for_selector(".stm-rk", timeout=8000); pg.wait_for_timeout(300)
+    rtxt = pg.inner_text("#stmBody")
+    check("Novembro de 2026" in rtxt and "482 pts" in rtxt and "Charles (você)" in rtxt and "Faltam 206" in rtxt and "Pódio de Outubro" in rtxt, "ranking: temporada, pontos, você e o pódio anterior")
+    pg.locator(".modal:has(.stm-srv)").screenshot(path=os.path.join(OUT, "ranking-servidor.png"))
+    pg.click('[data-stab="desafios"]'); pg.wait_for_selector("[data-claim]", timeout=8000); pg.wait_for_timeout(300)
+    check(len(pg.query_selector_all("[data-claim]")) == 1 and "resgatado" in pg.inner_text("#stmBody"), "desafios: 1 para resgatar, 1 já resgatado")
+    pg.locator(".modal:has(.stm-srv)").screenshot(path=os.path.join(OUT, "desafios.png"))
+    pg.click("[data-claim]"); pg.wait_for_timeout(700)
+    check(state.get("claimed") == "amigo", f"resgatar chama o servidor ({state.get('claimed')})")
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
     # 5) página de volta da Steam
     pg.goto(BASE + "/app/steam/?r=ok"); pg.wait_for_timeout(500)
     check("Steam conectada" in pg.inner_text("body"), "página de volta: conectada")

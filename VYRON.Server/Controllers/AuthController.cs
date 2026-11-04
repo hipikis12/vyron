@@ -22,7 +22,7 @@ namespace Vyron.Server.Controllers;
 /// limite de contas novas por IP, e os direitos da LGPD: baixar os meus dados e excluir a conta.
 /// </summary>
 [ApiController, Route("api/auth"), EnableRateLimiting("auth")]
-public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg, ILogger<AuthController> log, IHubContext<ChatHub> hub, Membership membership) : ControllerBase
+public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg, ILogger<AuthController> log, IHubContext<ChatHub> hub, Membership membership, EmailChecker emailCheck, EmailConfirmations emailConf) : ControllerBase
 {
     string Ip => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "?";
     int MinAge => Math.Clamp(cfg.GetValue<int?>("Security:MinAge") ?? 13, 0, 21);
@@ -89,6 +89,8 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
         {
             if (string.IsNullOrWhiteSpace(r.Email) && requireEmail) return BadRequest("Informe o seu e-mail. Se o app não mostra o campo de e-mail, atualize o app.");
             if (SecurityPolicy.EmailProblem(r.Email, out var normalized) is string ep) return BadRequest(ep);
+            var chk = await emailCheck.Check(normalized);   // v7.16: digitação (gmial.com), descartável e domínio que não recebe e-mail
+            if (chk.Problem != null) return BadRequest(chk.Problem);
             email = normalized;
         }
         // v6.2: data de nascimento (Security:RequireBirthDate = false desliga)
@@ -107,6 +109,7 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
         var u = new User { Username = name, Email = email, BirthDate = birthDate, TermsAcceptedAt = r.AcceptTerms ? DateTime.UtcNow : null, TermsVersion = r.AcceptTerms ? cfg["Legal:TermsVersion"] ?? "2026-10-11" : null, PasswordHash = BCrypt.Net.BCrypt.HashPassword(r.Password, SecurityPolicy.BcryptWorkFactor), PasswordChangedAt = DateTime.UtcNow, LastLoginAt = DateTime.UtcNow };
         db.Users.Add(u); await db.SaveChangesAsync();
         log.LogInformation("Conta criada: {User} (id {Id}) de {Ip}", u.Username, u.Id, Ip);
+        try { await emailConf.Send(u, emailConf.PublicUrl(Request)); } catch (Exception ex) { log.LogWarning("Confirmação de e-mail não enviada: {Erro}", ex.Message); }   // v7.16
         return await Issue(u, r.Remember);
     }
 
@@ -209,7 +212,8 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
     {
         var u = await db.Users.AsNoTracking().FirstOrDefaultAsync(x => x.Id == Uid);
         if (u == null || u.Disabled) return Unauthorized();
-        return Ok(new { UserId = u.Id, u.Username, Email = u.Email ?? "", IsAdmin = await SiteAdmins.IsAsync(db, cfg, u.Id), u.CreatedAt, BirthDate = u.BirthDate?.ToString("yyyy-MM-dd"), Session = Sid });
+        return Ok(new { UserId = u.Id, u.Username, Email = u.Email ?? "", IsAdmin = await SiteAdmins.IsAsync(db, cfg, u.Id), u.CreatedAt, BirthDate = u.BirthDate?.ToString("yyyy-MM-dd"), Session = Sid,
+            EmailConfirmed = u.EmailConfirmedAt != null, EmailIssue = u.EmailIssue, EmailIssueLabel = EmailChecker.Labels.GetValueOrDefault(u.EmailIssue, ""), EmailCanConfirm = emailConf.CanSend });   // v7.16
     }
 
     /// <summary>v5.8: coloca ou troca o e-mail da conta (pede a senha).</summary>
@@ -220,12 +224,15 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
         if (!BCrypt.Net.BCrypt.Verify(r.Password ?? "", u.PasswordHash)) return BadRequest("Senha incorreta.");
         if (SecurityPolicy.EmailProblem(r.Email, out var email) is string ep) return BadRequest(ep);
         if (email == u.Email) return Ok(new { Email = email });
+        var chk = await emailCheck.Check(email);   // v7.16
+        if (chk.Problem != null) return BadRequest(chk.Problem);
         if (await db.Users.AnyAsync(x => x.Email == email && x.Id != u.Id)) return Conflict("Esse e-mail já está cadastrado em outra conta.");
-        u.Email = email;
+        u.Email = email; u.EmailConfirmedAt = null; u.EmailIssue = chk.Issue;   // v7.16: e-mail novo precisa ser confirmado de novo
         try { await db.SaveChangesAsync(); }
         catch (DbUpdateException) { return Conflict("Esse e-mail já está cadastrado em outra conta."); }
         log.LogInformation("E-mail da conta {User} atualizado", u.Username);
-        return Ok(new { Email = email });
+        bool sent = false; try { sent = await emailConf.Send(u, emailConf.PublicUrl(Request)); } catch { }
+        return Ok(new { Email = email, ConfirmSent = sent });
     }
 
     // ── v6.2: sessões (aparelhos conectados) ───────────────────
@@ -358,6 +365,9 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
         await db.ChannelReadStates.Where(x => x.UserId == uid).ExecuteDeleteAsync();
         await db.DirectReadStates.Where(x => x.UserId == uid).ExecuteDeleteAsync();
         await db.SteamLinks.Where(x => x.UserId == uid).ExecuteDeleteAsync();   // v7.15: Steam
+        await db.EmailTokens.Where(x => x.UserId == uid).ExecuteDeleteAsync();   // v7.16
+        await db.SteamStats.Where(x => x.UserId == uid).ExecuteDeleteAsync();
+        await db.SteamAwards.Where(x => x.UserId == uid).ExecuteDeleteAsync();
         await db.UserItems.Where(x => x.UserId == uid).ExecuteDeleteAsync();   // v7.04: itens (um item único volta a não ter dono)
         await db.PearlEntries.Where(x => x.UserId == uid).ExecuteDeleteAsync();
         await db.PearlDays.Where(x => x.UserId == uid).ExecuteDeleteAsync();
