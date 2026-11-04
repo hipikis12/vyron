@@ -1,0 +1,22 @@
+VYRON 7.18 — Conserto do envio de e-mails (Postfix)
+
+O que aconteceu
+---------------
+Os e-mails saíam pelo serviço de envio da Cloudflare (relay smtp.mx.cloudflare.net, porta 465) até 02/11.
+Em 02/11 às 19:18, ao rodar o cluster.sh de novo na VPS do servidor (sem o --mail-relay — a senha do relay sai do
+vyron-cluster.env depois da instalação), o script APAGOU o relay (relayhost vazio, sem login) e deixou
+"smtp_tls_wrappermode = yes" (da porta 465). Resultado: o Postfix tentava mandar direto para o Gmail com uma regra de
+TLS impossível e todos os e-mails ficavam presos ("relay=none … server unavailable or unable to receive mail").
+O app e o servidor estavam certos — o problema era só a configuração do Postfix.
+
+Conserto (cluster.sh 7.18.0)
+----------------------------
+• Rodar o cluster.sh de novo não apaga mais o relay: se não vier --mail-relay, reaproveita o que está em
+  /etc/postfix/sasl_passwd. A porta 465 liga o TLS desde o começo; 587 usa STARTTLS; sem relay, desliga o wrappermode.
+• Novo: sudo bash cluster.sh mail-fix — refaz só a configuração de envio e reenvia a fila.
+• mail-test agora espera e diz se o e-mail SAIU de verdade (antes dizia "Enviado" mesmo preso na fila).
+
+Na VPS do servidor:
+  scp deploy\cluster.sh root@IP_DO_SERVIDOR:/root/
+  sudo bash /root/cluster.sh mail-fix
+  sudo bash /root/cluster.sh mail-test seu@email.com

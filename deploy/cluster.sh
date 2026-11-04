@@ -12,7 +12,7 @@
 #   3) Na VPS de MÍDIA:   sudo bash /root/cluster.sh media      (antes: DNS media.SEU-DOMINIO → IP da mídia, nuvem CINZA)
 #   4) Na VPS do SERVIDOR: sudo bash cluster.sh app            (para o VYRON e troca a configuração)
 #                          sudo bash cluster.sh app-migrate    (copia os dados do SQLite para o PostgreSQL e liga de novo)
-#   Depois: sudo bash cluster.sh status   •   sudo bash cluster.sh mail-test voce@x.com
+#   Depois: sudo bash cluster.sh status   •   sudo bash cluster.sh mail-test voce@x.com   •   sudo bash cluster.sh mail-fix (refaz o envio)
 #   Quando todos estiverem no app novo: sudo bash cluster.sh close-web  (fecha 80/443 da VPS do servidor)
 #
 # v6.5 — MAIS VPS DE VOZ (prioridade Premium: veja INFRA-3VPS.md):
@@ -68,7 +68,7 @@ warn() { echo -e "\n!!! ATENÇÃO: $*" >&2; }
 die()  { echo -e "\nERRO: $*" >&2; exit 1; }
 [ "$(id -u)" -eq 0 ] || die "rode com sudo."
 CMD="${1:-}"; shift || true
-[ -n "$CMD" ] && echo "(cluster.sh 7.14.0)"   # versão do script — se não aparecer, a VPS está com o arquivo antigo
+[ -n "$CMD" ] && echo "(cluster.sh 7.18.0)"   # versão do script — se não aparecer, a VPS está com o arquivo antigo
 
 load() {
   # o arquivo recém-copiado (/root) sempre vale mais que o já instalado (/etc)
@@ -617,16 +617,28 @@ mail_setup() {
     "smtpd_relay_restrictions = permit_mynetworks, reject" "disable_vrfy_command = yes" \
     "smtpd_banner = \$myhostname ESMTP" "message_size_limit = 10485760" "smtp_tls_security_level = may" \
     "smtp_tls_loglevel = 1" "smtpd_milters = inet:127.0.0.1:8891" "non_smtpd_milters = inet:127.0.0.1:8891" "milter_default_action = accept"
+  # v7.18: rodar de novo SEM --mail-relay não apaga mais o serviço de envio já configurado (a senha do relay sai do
+  # vyron-cluster.env depois da instalação, mas fica em /etc/postfix/sasl_passwd). Antes o relay sumia e sobrava
+  # "smtp_tls_wrappermode = yes" (porta 465) — os e-mails ficavam presos com "server unavailable or unable to receive mail".
+  local relay=""
   if [ -n "${MAIL_RELAY:-}" ]; then
     local host="${MAIL_RELAY%:*}" port="${MAIL_RELAY##*:}"
     [ "$host" = "$port" ] && port=587
-    postconf -e "relayhost = [$host]:$port" "smtp_sasl_auth_enable = yes" "smtp_sasl_password_maps = hash:/etc/postfix/sasl_passwd" \
-      "smtp_sasl_security_options = noanonymous" "smtp_tls_security_level = encrypt"
-    umask 077; echo "[$host]:$port $MAIL_RELAY_USER:$MAIL_RELAY_PASS" > /etc/postfix/sasl_passwd; umask 022
+    relay="[$host]:$port"
+    umask 077; echo "$relay $MAIL_RELAY_USER:$MAIL_RELAY_PASS" > /etc/postfix/sasl_passwd; umask 022
     postmap /etc/postfix/sasl_passwd
-    echo "    envio pelo serviço $host:$port (relay)"
+  elif [ -s /etc/postfix/sasl_passwd ]; then
+    relay=$(awk 'NF>=2 {print $1; exit}' /etc/postfix/sasl_passwd)
+    [ -f /etc/postfix/sasl_passwd.db ] || postmap /etc/postfix/sasl_passwd
+  fi
+  if [ -n "$relay" ]; then
+    local rport="${relay##*:}"
+    postconf -e "relayhost = $relay" "smtp_sasl_auth_enable = yes" "smtp_sasl_password_maps = hash:/etc/postfix/sasl_passwd" \
+      "smtp_sasl_security_options = noanonymous" "smtp_sasl_tls_security_options = noanonymous" "smtp_tls_security_level = encrypt" \
+      "smtp_tls_wrappermode = $([ "$rport" = 465 ] && echo yes || echo no)"   # 465 = TLS desde o começo; 587 = STARTTLS
+    echo "    envio pelo serviço $relay (relay)"
   else
-    postconf -e "relayhost =" "smtp_sasl_auth_enable = no"
+    postconf -e "relayhost =" "smtp_sasl_auth_enable = no" "smtp_tls_wrappermode = no"
   fi
   mkdir -p "/etc/opendkim/keys/$DOMAIN"
   if [ ! -f "/etc/opendkim/keys/$DOMAIN/vyron.private" ]; then
@@ -970,7 +982,28 @@ cmd_mail_test() {
   local to="${1:?informe o e-mail: cluster.sh mail-test voce@x.com}"
   load
   printf 'Subject: VYRON - teste de e-mail\nFrom: VYRON <nao-responda@%s>\nTo: %s\n\nSe chegou, o e-mail do VYRON está funcionando.\n' "$DOMAIN" "$to" | /usr/sbin/sendmail -t
-  echo "Enviado. Veja a caixa de entrada (e o spam). Registro: journalctl -u postfix -n 20 --no-pager"
+  # v7.18: mostra se saiu de verdade (antes dizia "Enviado" mesmo com o e-mail preso na fila)
+  echo "Entregue ao Postfix. Conferindo a saída (até 20 s)…"
+  local line="" i
+  for i in $(seq 1 10); do
+    sleep 2
+    line=$(grep -F "to=<$to>" /var/log/mail.log 2>/dev/null | grep -E "status=" | tail -n 1)
+    [ -n "$line" ] && [ "$(date -d "$(echo "$line" | awk '{print $1}')" +%s 2>/dev/null || echo 0)" -ge $(( $(date +%s) - 30 )) ] && break
+    line=""
+  done
+  if [ -z "$line" ]; then warn "ainda sem resposta — veja: tail -n 20 /var/log/mail.log"
+  elif echo "$line" | grep -q "status=sent"; then say "SAIU: $(echo "$line" | grep -oE 'relay=[^,]+'). Veja a caixa de entrada (e o spam)."
+  else warn "NÃO SAIU: $(echo "$line" | grep -oE 'relay=[^,]+|status=.*' | tr '\n' ' ')"
+       echo "    Serviço de envio sumiu? Rode: sudo bash cluster.sh mail-fix"; fi
+}
+
+# v7.18: refaz só a configuração de envio do Postfix (mantém o serviço de envio/relay de /etc/postfix/sasl_passwd)
+cmd_mail_fix() {
+  load
+  [ -f /etc/postfix/main.cf ] || die "rode na VPS do servidor (onde fica o Postfix)"
+  mail_setup
+  postqueue -f || true
+  say "Postfix refeito e fila reenviada. Teste: sudo bash cluster.sh mail-test voce@exemplo.com"
 }
 
 # ── v6.11: cópia externa no Cloudflare R2 (criptografada pelo rclone antes de sair da VPS) ─────────────
@@ -1403,6 +1436,7 @@ case "$CMD" in
   close-web) cmd_close_web;;
   undo-db) cmd_undo_db;;
   mail-test) cmd_mail_test "$@";;
+  mail-fix) cmd_mail_fix "$@";;
   status) cmd_status;;
   backup-r2) cmd_backup_r2;;
   backup-test) cmd_backup_test "$@";;
