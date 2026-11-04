@@ -30,6 +30,8 @@ internal static class VoiceGuard
     public const int Threshold = 90;
     /// <summary>v6.41: a última medida passou do limite.</summary>
     public static bool IsHot { get; private set; }
+    /// <summary>v7.17: numa sala/chamada agora.</summary>
+    public static bool Active => _on;
 
     public static void Start()
     {
@@ -97,6 +99,7 @@ internal static class VoiceGuard
             {
                 using var p = Process.GetProcessById(pid);
                 if (!p.ProcessName.Contains("webview", StringComparison.OrdinalIgnoreCase)) continue;
+                if (cls != ProcessPriorityClass.Normal && GameSaver.IsLow(pid)) continue;   // v7.17: página do chat com o jogo na frente fica baixa (a sala não entra aqui)
                 if (p.PriorityClass != cls) p.PriorityClass = cls;
             }
             catch { }

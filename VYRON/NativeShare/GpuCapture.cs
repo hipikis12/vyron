@@ -704,6 +704,41 @@ internal sealed unsafe class GpuCapture : IDisposable
         finally { ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void>)Vt(_context)[15])(_context, _staging, 0); }   // Unmap
     }
 
+    /// <summary>v7.17: a placa de vídeo que desenha este monitor ("\\.\DISPLAY2"): nome, fabricante e memória própria (MB). null = não achou.</summary>
+    public static (string Name, uint Vendor, long DedicatedMb)? AdapterOf(string deviceName)
+    {
+        if (CreateDXGIFactory1(IID_IDXGIFactory1, out var factory) < 0) return null;
+        try
+        {
+            byte* od = stackalloc byte[96];
+            byte* ad1 = stackalloc byte[320];   // DXGI_ADAPTER_DESC1
+            (string, uint, long)? first = null;
+            for (uint a = 0; ; a++)
+            {
+                IntPtr ad;
+                if (((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Vt(factory)[12])(factory, a, &ad) < 0) return first;   // EnumAdapters1
+                try
+                {
+                    (string, uint, long)? info = null;
+                    if (((delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)Vt(ad)[10])(ad, ad1) >= 0)   // GetDesc1
+                        info = (new string((char*)ad1).TrimEnd('\0'), *(uint*)(ad1 + 256), (long)(*(nuint*)(ad1 + 272) / 1048576));
+                    first ??= info;
+                    for (uint o = 0; ; o++)
+                    {
+                        IntPtr op;
+                        if (((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Vt(ad)[7])(ad, o, &op) < 0) break;   // EnumOutputs
+                        string name = "";
+                        if (((delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)Vt(op)[7])(op, od) >= 0) name = new string((char*)od).TrimEnd('\0');
+                        Rel(ref op);
+                        if (string.Equals(name, deviceName, StringComparison.OrdinalIgnoreCase)) return info;
+                    }
+                }
+                finally { Rel(ref ad); }
+            }
+        }
+        finally { Rel(ref factory); }
+    }
+
     /// <summary>v6.55: número do monitor (na ordem do Desktop Duplication/ddagrab) pelo nome do Windows ("\\.\DISPLAY2"). -1 = não achou.</summary>
     public static int OutputIndexOf(string deviceName)
     {

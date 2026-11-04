@@ -128,6 +128,7 @@ internal static class NativeShareProcess
         public bool AutoQuality = true;
         public bool AutoKbps;            // v6.55: taxa escolhida pelo tamanho que sai
         public int MaxW, MaxH;           // v6.55: limite do plano (0 = sem limite)
+        public bool Rescale;             // v7.17: a captura foi refeita menor de propósito
         public bool Cursor = true;       // v6.57: desenhar o cursor do mouse
         public IntPtr Window;            // v6.57: transmitir só esta janela
         public string? EndAll;           // v6.57: acabou de vez (ex.: a janela foi fechada) — não tenta de novo
@@ -301,6 +302,7 @@ internal static class NativeShareProcess
                         exitCode = 3; break;
                     }
                     zeroRuns = 0;
+                    if (s.Rescale) { s.Rescale = false; continue; }   // v7.17: diminuiu a resolução de propósito (não é queda da captura)
                     var g0 = s.Clock.Elapsed;
                     while (restarts.Count > 0 && g0 - restarts.Peek() > TimeSpan.FromMinutes(1)) restarts.Dequeue();
                     if (restarts.Count >= 10) { Send(new { t = "error", text = "A captura caiu 10 vezes em 1 minuto — parei.\n" + lastTail }); exitCode = 3; break; }
@@ -792,6 +794,15 @@ internal static class NativeShareProcess
                 }
                 stats();
                 if (gov.Tick() is int nf) Interlocked.Exchange(ref s.PendingFps, nf);   // a thread de captura troca
+                // v7.17: no ritmo mais leve e ainda travando → resolução menor (1440 → 1080 → 720 → 540); a transmissão continua
+                if (s.Gov is { WantsSmaller: true } g0 && s.AutoQuality && NextSmaller(h) is int nh)
+                {
+                    LogLine($"Qualidade automática: o PC não está dando conta nem com {g0.Fps} quadros/s — diminuindo para {nh}p.");
+                    Warn($"PC no limite: a sua tela passou para {nh}p.");
+                    s.MaxH = nh; s.MaxW = 0; s.Rescale = true;
+                    s.Gov = new QualityGovernor(software ? QualityGovernor.CpuLadder : QualityGovernor.GpuLadder, g0.TopFps);
+                    break;
+                }
             }
             var reason = finished.Task.IsCompleted ? await finished.Task : null;
             if (reason != null) LogLine(reason);
@@ -849,6 +860,9 @@ internal static class NativeShareProcess
     [System.Runtime.InteropServices.DllImport("winmm.dll", EntryPoint = "timeEndPeriod")] static extern uint TimeEndPeriod(uint ms);
 
     /// <summary>v6.55: taxa automática pelo tamanho que sai (o LiveKit ainda baixa sozinho se a internet não aguentar).</summary>
+    /// <summary>v7.17: o próximo tamanho menor (null = já está no menor, 540p).</summary>
+    static int? NextSmaller(int h) => h > 1080 ? 1080 : h > 720 ? 720 : h > 600 ? 540 : null;
+
     static int AutoKbps(int height, bool software)
     {
         int k = height <= 540 ? 3000 : height <= 720 ? 6000 : height <= 1080 ? 8000 : height <= 1440 ? 12000 : 16000;

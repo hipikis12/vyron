@@ -34,6 +34,9 @@ internal sealed class QualityGovernor
     /// <summary>Taxa para um ritmo: menos quadros, menos bits (mas não proporcional — cada quadro fica um pouco melhor).</summary>
     public int KbpsFor(int maxKbps, int fps) => (int)(maxKbps * Math.Max(0.5, Math.Sqrt((double)fps / TopFps)));
     public int Downs { get; private set; }
+    int _bottomBad;
+    /// <summary>v7.17: já está no ritmo mais leve e continua ruim (8 segundos ruins a mais que bons) — hora de diminuir a resolução.</summary>
+    public bool WantsSmaller => _bottomBad >= 8;
     public int Ups { get; private set; }
     /// <summary>Motivo da última troca (para o registro).</summary>
     public string LastReason { get; private set; } = "";
@@ -55,6 +58,8 @@ internal sealed class QualityGovernor
             : storm ? "quem assiste está perdendo quadros (muitos pedidos de imagem completa)"
             : null;
         bool bad = why != null;
+        bool pcBad = bad && !storm;   // v7.17: a resolução só cai pelo PC (internet de quem assiste não conta)
+        if (Index == _ladder.Length - 1) _bottomBad = pcBad ? _bottomBad + 1 : Math.Max(0, _bottomBad - 1); else _bottomBad = 0;
         _recent.Enqueue(bad); while (_recent.Count > 5) _recent.Dequeue();
         if (bad) _goodSince = now;
 

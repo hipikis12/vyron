@@ -112,6 +112,13 @@ internal sealed class NativeScreenShare
             if (idx < 0) idx = Array.IndexOf(Screen.AllScreens, screen);
             MonitorIndex = Math.Max(0, idx);
             var (maxH, fps) = Caps(plansOn, maxQuality, _nativeMax);
+            // v7.17: PC fraco começa leve (720p/30 ou 540p/20, sem camada extra); PC forte vai até o limite do plano
+            var tier = await Task.Run(() => PcTier.ForScreen(screen.DeviceName, AppSettings.Current.ScreenLight));
+            if (tier.MaxHeight > 0) maxH = maxH > 0 ? Math.Min(maxH, tier.MaxHeight) : tier.MaxHeight;
+            fps = Math.Min(fps, tier.Fps);
+            int kbps = tier.Kbps;
+            Log($"PC: {tier.Label} ({tier.Why}) → começa em até {(maxH > 0 ? maxH + "p" : "o limite")} {fps} quadros/s" + (kbps > 0 ? $", {kbps / 1000.0:0.#} Mbps" : "") + (tier.LowLayer ? "" : ", sem camada extra"));
+            if (tier.Level >= PcTier.Level.Fraco) _status($"{tier.Label}: transmitindo mais leve ({maxH}p, {fps} quadros/s) para não travar o jogo nem a voz.");
             Log($"--- início: {(Window != IntPtr.Zero ? "janela • " : "")}monitor {MonitorIndex} ({screen.DeviceName} {screen.Bounds.Width}×{screen.Bounds.Height}) • limite {(maxH > 0 ? maxH + "p" : "do PC")} {fps} fps • som {(audio ? "sim" : "não")} • cursor {(AppSettings.Current.ScreenShowCursor ? "sim" : "não")}");
             // 1) LiveKit nativo (conferido pelo SHA-256; baixa uma vez só)
             if (!NativeShareRuntime.Ready)
@@ -140,7 +147,7 @@ internal sealed class NativeScreenShare
             await _in.WriteLineAsync(JsonSerializer.Serialize(new
             {
                 url, token, ffi = NativeShareRuntime.DllPath, ffmpeg = StudioLive.FfmpegPath() ?? "",
-                encoder = "mf-gpu", monitor = MonitorIndex, fps, kbps = 0, maxHeight = maxH, maxWidth = 0,
+                encoder = "mf-gpu", monitor = MonitorIndex, fps, kbps, maxHeight = maxH, maxWidth = 0, lowLayer = tier.LowLayer,
                 onResize = "fit", quality = "auto", cursor = AppSettings.Current.ScreenShowCursor, window = Window.ToInt64(),
                 cropWindow = Window != IntPtr.Zero && AppSettings.Current.ScreenWindowCrop && !Win11   // v6.60
             }));

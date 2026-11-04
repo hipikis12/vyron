@@ -22,5 +22,6 @@
     <Compile Include="..\..\VYRON\NativeShare\EncoderFollower.cs" Link="EncoderFollower.cs" />
     <Compile Include="..\..\VYRON\NativeShare\GpuCapture.cs" Link="GpuCapture.cs" />
     <Compile Include="..\..\VYRON\NativeShare\QualityGovernor.cs" Link="QualityGovernor.cs" />
+    <Compile Include="..\..\VYRON\PcTier.cs" Link="PcTier.cs" />   <!-- v7.17 -->
   </ItemGroup>
 </Project>

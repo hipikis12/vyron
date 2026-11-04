@@ -356,6 +356,8 @@ html[data-cosmic] #typing .dots i:nth-child(2){opacity:.6}html[data-cosmic] #typ
 html[data-cosmic] .btn{border-radius:10px;font-family:inherit;font-weight:600}
 html[data-cosmic] blockquote{border-left-color:var(--accent)}
 html[data-cosmic] pre,html[data-cosmic] .content code{border-radius:8px}
+/* v7.17: economia — animações paradas com o VYRON atrás de um jogo */
+.vy-eco *,.vy-eco *::before,.vy-eco *::after{animation-play-state:paused!important}
 </style>
 </head>
 <body>
@@ -1175,6 +1177,9 @@ function handle(d) {
       break;
     case "scrollBottom":
       toBottom();
+      break;
+    case "eco":   // v7.17: VYRON atrás de um jogo ou minimizado — animações (nomes, molduras, mascotes, fundo) param
+      document.documentElement.classList.toggle("vy-eco", (+d.level || 0) >= 1);
       break;
     case "deco": {   // v7.13: a pessoa trocou de item (moldura, nome, selo, bolha) — muda na hora
       let hit = false;

@@ -158,6 +158,7 @@ public sealed partial class ChatHomeForm : Form
         InitMessageActions();
         InitThreads();   // v5.7: tópicos, emojis do servidor
         InitAccountReminder();   // v5.8: contas sem e-mail
+        InitGameSaver();   // v7.17: economia com o VYRON atrás de um jogo ou minimizado (a voz não muda)
         InitSearch();
         InitUploads();
         InitVoiceMessages();   // v6.21: mensagem de áudio

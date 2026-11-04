@@ -33,7 +33,7 @@ internal sealed class SettingsDialog : ModernModal
     readonly ToggleSwitch _ns = new(), _aec = new(), _agc = new(), _ai = new(), _game = new(), _hideIp = new(), _roomSounds = new();
     bool _hideIpLoading;   // v6.3
     // v4.2: corte de sons de fundo e áudio da transmissão
-    readonly ToggleSwitch _gate = new(), _gateAuto = new(), _screenAudio = new(), _nativeScreen = new(), _showCursor = new(), _windowCrop = new();   // v6.55: tela nativa; v6.57: cursor
+    readonly ToggleSwitch _gate = new(), _gateAuto = new(), _screenAudio = new(), _nativeScreen = new(), _showCursor = new(), _windowCrop = new(), _lightScreen = new(), _bgSaver = new();   // v7.17: PC fraco e economia em segundo plano   // v6.55: tela nativa; v6.57: cursor
     readonly ToggleSwitch _reports = new();   // v5.6: relatórios de erro
     readonly ModernSlider _gateDb = new() { Maximum = 100 };   // 0..100 = -100..0 dB
     // notificações
@@ -313,8 +313,16 @@ internal sealed class SettingsDialog : ModernModal
                 "Recorta a janela da imagem da tela inteira: some a borda amarela, mas o que ficar por cima da janela (outra janela, um aviso) também aparece na transmissão.", y, w);
         y = ToggleRow(p, _screenAudio, "Enviar o som do computador junto com a tela",
             "Quem assiste ouve o jogo ou o vídeo. As vozes da chamada ficam de fora (ninguém se ouve de volta).", y, w);
+        y = ToggleRow(p, _lightScreen, "Transmitir mais leve (PC fraco)",
+            "Sempre em 720p e 30 quadros/s, sem a camada extra. Mesmo desligado, o VYRON já começa leve sozinho quando percebe que o PC é mais simples, e diminui a resolução se travar.", y, w);   // v7.17
         // v6.58.1: sem "Qualidade da transmissão": a tela pela placa de vídeo escolhe sozinha (pelo plano e pelo PC)
         Note(p, "A qualidade é automática: vai até o limite do seu plano e baixa sozinha se o seu PC ou a internet não aguentar. Quem assiste com PC fraco recebe uma versão mais leve.", 28, y, w, 36); y += 46;
+
+        // v7.17: economia com o VYRON minimizado ou atrás de um jogo
+        Separator(p, y, w); y += 10;
+        Cap(p, "Desempenho nos jogos", 28, y); y += 30;
+        y = ToggleRow(p, _bgSaver, "Economizar quando o VYRON estiver minimizado ou atrás de um jogo",
+            "Pausa a imagem das telas e câmeras que você não está vendo, as animações e o chat, e deixa o jogo com a prioridade. A voz continua igual — você fala e ouve normalmente. Tudo volta na hora quando você abre o VYRON.", y, w);
 
         // v5.2: privacidade nas chamadas de DM
         Separator(p, y, w); y += 10;
@@ -472,7 +480,7 @@ internal sealed class SettingsDialog : ModernModal
         _pttKey.Key = s.PushToTalkKey;
         SetMode(s.PushToTalk);
         _ns.Checked = s.NoiseSuppression; _aec.Checked = s.EchoCancellation; _agc.Checked = s.AutoGain; _ai.Checked = s.AiNoiseSuppression; _hideIpLoading = true; _hideIp.Checked = PrivacyState.HideIp; _hideIpLoading = false;   // v6.3: vem da conta
-        _gate.Checked = s.NoiseGate; _gateAuto.Checked = s.NoiseGateAuto; _gateDb.Value = s.NoiseGateDb + 100; _screenAudio.Checked = s.ShareScreenAudio; _nativeScreen.Checked = s.ScreenEngine != "browser"; _showCursor.Checked = s.ScreenShowCursor; _windowCrop.Checked = s.ScreenWindowCrop;
+        _gate.Checked = s.NoiseGate; _gateAuto.Checked = s.NoiseGateAuto; _gateDb.Value = s.NoiseGateDb + 100; _screenAudio.Checked = s.ShareScreenAudio; _nativeScreen.Checked = s.ScreenEngine != "browser"; _showCursor.Checked = s.ScreenShowCursor; _windowCrop.Checked = s.ScreenWindowCrop; _lightScreen.Checked = s.ScreenLight; _bgSaver.Checked = s.BackgroundSaver;
         UpdateGateUi();
         _reports.Checked = s.SendErrorReports;   // v5.6
         _desktop.Checked = s.DesktopNotifications; _sound.Checked = s.NotificationSound; _flash.Checked = s.TaskbarFlash; _tray.Checked = s.CloseToTray; _game.Checked = s.ShowGameActivity; _roomSounds.Checked = s.VoiceRoomSounds;
@@ -488,7 +496,7 @@ internal sealed class SettingsDialog : ModernModal
         s.InputVolume = _inVol.Value; s.OutputVolume = _outVol.Value;
         s.PushToTalk = _ptt.Checked; s.PushToTalkKey = _pttKey.Key; s.PushToTalkReleaseMs = _release.Value;
         s.NoiseSuppression = _ns.Checked; s.EchoCancellation = _aec.Checked; s.AutoGain = _agc.Checked; s.AiNoiseSuppression = _ai.Checked; s.HideIpAlways = _hideIp.Checked;
-        s.NoiseGate = _gate.Checked; s.NoiseGateAuto = _gateAuto.Checked; s.NoiseGateDb = _gateDb.Value - 100; s.ShareScreenAudio = _screenAudio.Checked; s.ScreenEngine = _nativeScreen.Checked ? "" : "browser"; s.ScreenShowCursor = _showCursor.Checked; s.ScreenWindowCrop = _windowCrop.Checked;
+        s.NoiseGate = _gate.Checked; s.NoiseGateAuto = _gateAuto.Checked; s.NoiseGateDb = _gateDb.Value - 100; s.ShareScreenAudio = _screenAudio.Checked; s.ScreenEngine = _nativeScreen.Checked ? "" : "browser"; s.ScreenShowCursor = _showCursor.Checked; s.ScreenWindowCrop = _windowCrop.Checked; s.ScreenLight = _lightScreen.Checked; s.BackgroundSaver = _bgSaver.Checked;
         s.ExpireChannelMinutes = Expiries[Math.Max(0, _expChannels.SelectedIndex)].Minutes; s.ExpireDmMinutes = Expiries[Math.Max(0, _expDms.SelectedIndex)].Minutes;   // v5.5
         s.DesktopNotifications = _desktop.Checked; s.NotificationSound = _sound.Checked; s.TaskbarFlash = _flash.Checked; s.CloseToTray = _tray.Checked; s.ShowGameActivity = _game.Checked; s.VoiceRoomSounds = _roomSounds.Checked;
         s.Theme = _theme;

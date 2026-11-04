@@ -79,6 +79,24 @@ var frames = whole.Feed(data); frames.AddRange(whole.Flush());
     for (int i = 0; i < 600; i++) { bool bad = i % 7 < 3; if (g4.Tick(TimeSpan.FromSeconds(t4++), bad ? 40 : 60, 60, bad ? 10 : 0, false) != null) flips++; }
     Check($"qualidade: não fica subindo e descendo à toa ({flips} trocas em 10 min)", flips <= 6);
     Console.WriteLine($"::notice::qualidade automática: ok (taxa em 30 quadros/s = {g.KbpsFor(8000, 30)} kbps de 8000)");
+    // v7.17: no ritmo mais leve e ainda ruim → pede resolução menor; internet de quem assiste (storm) não conta
+    var g5 = new QualityGovernor(QualityGovernor.GpuLadder, 60); int t5 = 0;
+    for (int i = 0; i < 40 && g5.Fps > 15; i++) g5.Tick(TimeSpan.FromSeconds(t5++), 5, 10, 10, false);
+    bool early = g5.WantsSmaller;
+    for (int i = 0; i < 16; i++) g5.Tick(TimeSpan.FromSeconds(t5++), 5, 10, 10, false);
+    Check($"qualidade: em 15 quadros/s e ainda travando → pede resolução menor", g5.Fps == 15 && g5.WantsSmaller && !early);
+    var g6 = new QualityGovernor(QualityGovernor.GpuLadder, 60); int t6 = 0;
+    for (int i = 0; i < 80; i++) g6.Tick(TimeSpan.FromSeconds(t6++), 60, 60, 0, true);
+    Check("qualidade: só a internet de quem assiste ruim não diminui a resolução", !g6.WantsSmaller);
+    // v7.17: PC fraco começa leve (mesmos critérios da web)
+    var weak = PcTier.Classify(4, 8, true, 128, 0x8086);
+    var noenc = PcTier.Classify(2, 4, false, 0, 0);
+    var strong = PcTier.Classify(12, 32, true, 8192, 0x10DE);
+    var mid = PcTier.Classify(8, 16, true, 128, 0x8086);
+    Check($"PC: Intel integrada, 4 núcleos → 720p 30 sem camada extra ({weak.Level} {weak.MaxHeight}p{weak.Fps})", weak.Level == PcTier.Level.Fraco && weak.MaxHeight == 720 && weak.Fps == 30 && !weak.LowLayer);
+    Check($"PC: sem codificador, 2 núcleos → 540p 20 ({noenc.Level})", noenc.Level == PcTier.Level.MuitoFraco && noenc.MaxHeight == 540 && noenc.Fps == 20);
+    Check($"PC: placa dedicada, 12 núcleos → limite do plano ({strong.Level})", strong.Level == PcTier.Level.Forte && strong.MaxHeight == 0 && strong.Fps == 60);
+    Check($"PC: integrada com 8 núcleos → 1080p60 ({mid.Level})", mid.Level == PcTier.Level.Medio && mid.MaxHeight == 1080);
 }
 
 // ── 1b) v6.47: codificador H.264 do Windows (Media Foundation) — no GitHub não há placa: usa o do Windows por software

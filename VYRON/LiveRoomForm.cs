@@ -107,6 +107,8 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
     public event Action? PipChanged;
     /// <summary>Liga/desliga o modo miniatura da página (só a tela, com a barrinha).</summary>
     public void SetPip(bool on) => Post(new { type = "pip", on });
+    /// <summary>v7.17: economia — 2 = pausa a imagem das telas e câmeras que chegam (o som e a voz continuam).</summary>
+    public void SetSaver(int level) => Post(new { type = "eco", level });
     /// <summary>v7.03: a página pediu tela cheia (true) ou voltar (false) — quem hospeda a sala cobre o monitor inteiro.</summary>
     public event Action<bool>? FullscreenRequested;
     /// <summary>v7.03: o app saiu da tela cheia por conta própria (ex.: trocou de canal): a página volta ao normal.</summary>

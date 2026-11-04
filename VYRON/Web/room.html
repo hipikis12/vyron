@@ -179,6 +179,8 @@ html[data-cosmic] .btn.hang{width:auto;padding:0 26px;border-radius:28px;backgro
 html[data-cosmic] .btn.on{background:var(--accent);color:var(--onacc)}
 html[data-cosmic] #shareDlg .box{border-radius:18px}
 html[data-cosmic] body.full #grid .tile.focused{border-radius:0;outline:0;box-shadow:none}
+/* v7.17: economia — com o VYRON escondido, nada de animação na sala */
+.vy-eco *,.vy-eco *::before,.vy-eco *::after{animation-play-state:paused!important}
 </style>
 </head>
 <body>
@@ -933,6 +935,7 @@ function cycleLayerPref(sid) {
   toast(layerPref === "auto" ? "Qualidade automática: o VYRON escolhe pelo que o seu PC e a internet aguentam." : layerPref === "low" ? "Recebendo as telas na qualidade leve." : "Recebendo as telas na qualidade normal.");
 }
 async function sampleLayer(sid) {
+  if (eco >= 2) return;   // v7.17: imagem pausada de propósito
   const L = nativeLayers(sid); if (!L || !L.low) return;
   const cur = L.low.isSubscribed && L.low.track ? L.low : L.main && L.main.isSubscribed && L.main.track ? L.main : null;
   if (!cur) return;
@@ -1271,10 +1274,27 @@ function syncVideoQuality() {
     try { pub.setVideoQuality(q); } catch (e) {}
     // v6.10: câmera que não aparece (sala em miniatura ou escondida) não é recebida nem desenhada — continua assinada e volta na hora.
     // A tela que você assiste nunca para por isso.
-    if (!screen && pub.setEnabled) { const on = !pipOn && !document.hidden; if (pub.isEnabled !== on) { try { pub.setEnabled(on); } catch (e) {} } }
+    if (!screen && pub.setEnabled) { const on = !pipOn && !document.hidden && eco < 2; if (pub.isEnabled !== on) { try { pub.setEnabled(on); } catch (e) {} } }
+    // v7.17: VYRON minimizado ou com um jogo por cima → a imagem da tela que você assiste também para (o som da tela continua)
+    if (screen && pub.setEnabled) { const on = eco < 2; if (pub.isEnabled !== on) { try { pub.setEnabled(on); } catch (e) {} } }
   }
 }
 document.addEventListener("visibilitychange", () => syncVideoQuality());
+
+/**
+ * v7.17: economia com o VYRON atrás de um jogo ou minimizado. 2 = não recebe a imagem de telas e câmeras (a VOZ, o som da
+ * tela e a sua transmissão continuam iguais) e as animações da sala param. Volta na hora quando você abre o VYRON.
+ */
+let eco = 0;
+function setEco(lv) {
+  lv = Math.max(0, Math.min(2, +lv || 0));
+  if (lv === eco) return;
+  const was = eco; eco = lv;
+  document.documentElement.classList.toggle("vy-eco", eco >= 2);
+  if (was >= 2 && eco < 2) layerStats.clear();   // as contagens de quadros da pausa não valem para a qualidade automática
+  syncVideoQuality();
+  logHost(eco >= 2 ? "economia: imagem das telas e câmeras pausada (a voz continua)" : "economia: imagem das telas e câmeras de volta");
+}
 
 /**
  * v6.20: a tela em VP9 (modo "Texto e código") vai em camadas de resolução inteira, 1/2 e 1/4 — sem "assistir em alta",
@@ -1611,6 +1631,7 @@ chrome.webview.addEventListener("message", async ev => {
     }
     case "leave": leave(); break;
     case "pip": setPip(m.on); break;   // v6.6
+    case "eco": setEco(m.level); break;   // v7.17
     case "pcm": onPcm(m); break;
     case "videoOk": { const r = videoChecks.get(m.id); if (r) { videoChecks.delete(m.id); r({ ok: !!m.ok, reason: m.reason || "" }); } break; }   // v5.11                                                  // v5.10: som da tela
     case "screenAudioFailed": toast(m.message || "Som do PC indisponível."); break;

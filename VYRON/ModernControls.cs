@@ -461,13 +461,21 @@ internal static class AvatarCache
     /// <summary>Esquece uma imagem animada que não vai mais ser usada (prévia do avatar escolhido).</summary>
     public static void Forget(Image img) { lock (Timing) { if (Timing.Remove(img, out var t)) t.Source.Dispose(); } }
 
+    /// <summary>v7.17: com o VYRON atrás de um jogo/minimizado, a batida da animação para (o quadro atual fica).</summary>
+    public static bool Paused
+    {
+        get => _paused;
+        set { if (_paused == value) return; _paused = value; if (_timer != null) _timer.Enabled = !value; }
+    }
+    static bool _paused;
+
     /// <summary>Liga a batida da animação (thread da interface).</summary>
     public static void EnsureTimer()
     {
-        if (_timer != null) return;
+        if (_timer != null) { if (!_paused) _timer.Enabled = true; return; }
         _timer = new System.Windows.Forms.Timer { Interval = 60 };
         _timer.Tick += (_, _) => Tick?.Invoke();
-        _timer.Start();
+        if (!_paused) _timer.Start();
     }
 
     /// <summary>Escolhe o quadro do GIF: animate = pelo relógio; senão o primeiro.</summary>

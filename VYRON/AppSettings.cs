@@ -68,6 +68,10 @@ internal sealed class AppSettings
     public bool ScreenShowCursor { get; set; } = true;
     /// <summary>v6.60 (Windows 10): transmitir janela recortada da tela inteira, sem a borda amarela.</summary>
     public bool ScreenWindowCrop { get; set; }
+    /// <summary>v7.17: transmitir sempre mais leve (720p, 30 quadros/s) — além da detecção automática do PC fraco.</summary>
+    public bool ScreenLight { get; set; }
+    /// <summary>v7.17: economizar com o VYRON minimizado ou atrás de um jogo (a voz não muda).</summary>
+    public bool BackgroundSaver { get; set; } = true;
     /// <summary>v6.1: visual Premium em uso (JSON do servidor; null = nenhum). Aplicado ao abrir o app.</summary>
     public string? PremiumTheme { get; set; }
 

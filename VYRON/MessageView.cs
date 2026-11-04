@@ -632,6 +632,18 @@ internal sealed class MessageView : UserControl
     /// <summary>v5.5: janela em primeiro plano? (a menção só conta como vista com a janela ativa)</summary>
     public void SetWindowActive(bool on) => Post(new { type = "active", on });
 
+    /// <summary>v7.17: economia (0 normal, 1 leve: animações paradas, 2 profunda: e menos memória). Volta na hora.</summary>
+    public void SetSaver(int level)
+    {
+        Post(new { type = "eco", level });
+        try
+        {
+            if (_web.CoreWebView2 is { } core)
+                core.MemoryUsageTargetLevel = level >= 2 ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
+        }
+        catch { }
+    }
+
     void Post(object payload)
     {
         var json = JsonSerializer.Serialize(payload, Json);

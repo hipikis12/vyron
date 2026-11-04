@@ -15,6 +15,7 @@ public sealed partial class ChatHomeForm
     void WireRoomFullscreen(LiveRoomForm v)
     {
         v.FullscreenRequested += on => BeginInvoke(new Action(() => { if (ReferenceEquals(_voice, v)) SetRoomFullscreen(v, on); }));
+        if (GameSaver.Level > 0) v.SetSaver(GameSaver.Level);   // v7.17: entrou na sala com o VYRON em segundo plano
     }
 
     void SetRoomFullscreen(LiveRoomForm lr, bool on)
@@ -62,6 +63,23 @@ public sealed partial class ChatHomeForm
             if (host != null) { try { host.Hide(); host.Dispose(); } catch { } }
             Activate();
         }
+    }
+
+    // ── v7.17: economia com o VYRON atrás de um jogo ou minimizado ──
+    void InitGameSaver()
+    {
+        GameSaver.Start(this, () => _roomFull);
+        GameSaver.Changed += OnGameSaver;
+        FormClosed += (_, _) => GameSaver.Changed -= OnGameSaver;
+    }
+
+    void OnGameSaver(int level)
+    {
+        if (IsDisposed) return;
+        try { _view.SetSaver(level); } catch { }
+        if (_voice is LiveRoomForm lr && !lr.IsDisposed) lr.SetSaver(level);
+        AvatarCache.Paused = level >= 1;   // avatares animados param (voltam na hora)
+        _ = GameSaver.ApplyChatPriority(level >= 1);
     }
 
     /// <summary>Saindo da sala (ou trocando de sala) em tela cheia: o app volta ao normal antes.</summary>
