@@ -307,7 +307,7 @@
 @media (max-width:640px){.vtile .inq{max-width:calc(100% - 110px);font-size:10px}}
 .vtile .live{position:absolute;left:10px;top:10px;z-index:1;background:#da373c;color:#fff;font-size:11px;font-weight:700;padding:2px 7px;border-radius:4px}
 .vtile .watch{position:absolute;inset:0;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(0,0,0,.55);border-radius:9px;color:#fff;font-size:14px}
-.vtile .vx{position:absolute;right:10px;top:10px;z-index:1;border:0;border-radius:6px;padding:5px 10px;font-size:12px;background:rgba(0,0,0,.65);color:#fff;cursor:pointer;display:none}
+.vtile .vx{position:absolute;right:10px;top:10px;z-index:1;border:0;border-radius:6px;padding:6px 12px;font-size:12px;background:var(--accent);color:var(--accent-text,#fff);box-shadow:0 2px 10px rgba(0,0,0,.45);cursor:pointer;display:none}   /* v7.20: antes preto */
 .vtile.screen:hover .vx{display:block}
 .vbtn.on{background:#fff;color:#000}
 /* v6.8: um vídeo em foco ocupa a área; os outros viram uma faixa embaixo */
@@ -881,7 +881,7 @@ table.pays{width:100%;border-collapse:collapse;font-size:13px}table.pays td{padd
 /* v7.12: tamanho da tela assistida (pequena / média / tela cheia) */
 .vctl .vsizes{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:rgba(255,255,255,.08)}
 .vctl .vsizes button{background:transparent!important}
-.vctl .vsizes button.on{background:var(--accent)!important;color:var(--accent-text,#04201e)!important}
+.vctl .vsizes button.on{display:none!important}   /* v7.20: o tamanho em que já está não aparece */
 
 /* v7.15: Steam — cartão no perfil, configurações e a janela dentro do app para Windows (?embed=steam) */
 .stm-card{background:var(--panel);border:1px solid var(--sep);border-radius:12px;padding:12px 14px;margin:0 0 12px}

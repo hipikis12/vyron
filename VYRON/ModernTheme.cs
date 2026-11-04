@@ -294,13 +294,18 @@ internal static class ModernTheme
         return Bg;
     }
 
+    // v7.20: o texto acompanha a rolagem. As listas que rolam (canais, servidores, membros) desenham com
+    // g.TranslateTransform(0, -rolagem); o TextRenderer IGNORA esse deslocamento se não pedir PreserveGraphicsTranslateTransform —
+    // as imagens rolavam e os nomes ficavam parados.
+    const TextFormatFlags Keep = TextFormatFlags.PreserveGraphicsTranslateTransform | TextFormatFlags.PreserveGraphicsClipping;
+
     public static void DrawText(Graphics g, string text, Font font, Rectangle r, Color color,
         TextFormatFlags flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis)
-        => TextRenderer.DrawText(g, text, font, r, color, flags | TextFormatFlags.NoPrefix);
+        => TextRenderer.DrawText(g, text, font, r, color, flags | TextFormatFlags.NoPrefix | Keep);
 
     public static void DrawCenter(Graphics g, string text, Font font, Rectangle r, Color color)
         => TextRenderer.DrawText(g, text, font, r, color,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | Keep);
 
     public static string Initials(string? name)
     {

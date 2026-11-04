@@ -69,7 +69,7 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
 .tile .watch{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(0,0,0,.6);border-radius:10px;color:#fff;font-size:14px}
 .tile .watch button,.tile .stopx{border:0;border-radius:6px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer;color:var(--onacc);background:var(--accent);font-family:inherit}
 .tile .watch button:hover,.tile .stopx:hover{filter:brightness(1.12)}
-.tile .stopx{position:absolute;right:10px;top:10px;padding:5px 10px;font-size:12px;background:rgba(0,0,0,.65);display:none}
+.tile .stopx{position:absolute;right:10px;top:10px;padding:6px 12px;font-size:12px;background:var(--accent);color:var(--onacc);box-shadow:0 2px 10px rgba(0,0,0,.45);display:none}   /* v7.20: antes ficava preto (rgba 0,0,0) em cima da tela escura */
 .tile.screen:hover .stopx{display:block}
 .tile.screen.mine .stopx{background:var(--red)}
 .btn.on{background:#fff;color:#000}
@@ -106,7 +106,7 @@ body.full #grid{gap:0}
 /* v7.12: seletor de tamanho da tela (pequena / média / tela cheia) */
 .tile .ctl .sizes{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:rgba(255,255,255,.08)}
 .tile .ctl .sizes button{background:transparent;padding:5px 8px}
-.tile .ctl .sizes button.on{background:var(--accent);color:var(--onacc)}
+.tile .ctl .sizes button.on{display:none}   /* v7.20: o tamanho em que já está não aparece (só os outros dois) */
 body.full #status,body.full #bar{display:none}
 body.full #grid{padding:0}
 body.full #grid .tile.focused{border-radius:0;outline:0}
