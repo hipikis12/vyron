@@ -42,6 +42,9 @@ internal sealed class ProfilePopup : Form
     /// <summary>v6.3: denunciar o perfil (userId, nome).</summary>
     public event Action<int, string>? ReportRequested;
     public event Action<int, string>? ConcernRequested;   // v6.3 passo 4
+    /// <summary>v7.15: o cartão é o seu: "🎮 Steam" (conectar / escolher o que aparece).</summary>
+    public event Action? SteamRequested;
+    readonly LinkLabel _steamLink = new() { Text = "🎮 Steam", AutoSize = true, LinkBehavior = LinkBehavior.HoverUnderline };
     readonly LinkLabel _concern = new() { Text = "💛 Estou preocupado", AutoSize = true, LinkBehavior = LinkBehavior.HoverUnderline };
     readonly LinkLabel _report = new() { Text = "⚑ Denunciar", AutoSize = true, LinkBehavior = LinkBehavior.HoverUnderline };
 
@@ -73,6 +76,10 @@ internal sealed class ProfilePopup : Form
         _concern.LinkColor = _concern.ActiveLinkColor = _concern.VisitedLinkColor = ModernTheme.Muted;
         _concern.LinkClicked += (_, _) => { int id = _seed.UserId; var n = Name; Close(); ConcernRequested?.Invoke(id, n); };
         Controls.Add(_concern);
+        _steamLink.Font = ModernTheme.F(8.75f); _steamLink.BackColor = Back;
+        _steamLink.LinkColor = _steamLink.ActiveLinkColor = _steamLink.VisitedLinkColor = ModernTheme.Muted;
+        _steamLink.LinkClicked += (_, _) => { Close(); SteamRequested?.Invoke(); };
+        Controls.Add(_steamLink);
 
         // v6.60: fechar DEPOIS da troca de janela ativa terminar. Fechar dentro do próprio Deactivate fazia o Windows ativar
         // a janela de outro programa (o VYRON "minimizava" e aparecia o que estava atrás) ao clicar, por exemplo, na
@@ -139,7 +146,31 @@ internal sealed class ProfilePopup : Form
     UserCardItems? Items => _card?.Items;
     List<string> Badges => (Items?.Badges ?? new()).Where(b => ItemArt.Badge(b) != null).OrderBy(b => b == Items?.Deco?.Badge ? 0 : 1).Take(6).ToList();
     List<string> Showcase => (Items?.Showcase ?? new()).Where(s => s.StartsWith("pet.") || s.StartsWith("frame.") || s.StartsWith("banner.")).Take(3).ToList();
-    const int BadgeRowH = 26, ShowH = 76;
+    const int BadgeRowH = 26, ShowH = 76, SteamLineH = 20;
+
+    // v7.15: cartão Steam (texto) — só o que a pessoa escolheu mostrar
+    static readonly System.Globalization.CultureInfo Br = new("pt-BR");
+    List<(string Text, Color Color)> SteamLines()
+    {
+        var s = _card?.Steam; var list = new List<(string, Color)>();
+        if (s == null) return list;
+        var stats = new List<string>();
+        if (s.TotalHours is int t) stats.Add(t.ToString("N0", Br) + " h no total");
+        if (s.TwoWeeksHours is int w) stats.Add(w.ToString("N0", Br) + " h em 2 semanas");
+        if (s.GameCount > 0) stats.Add(s.GameCount.ToString("N0", Br) + " jogos");
+        if (stats.Count > 0) list.Add((string.Join(" · ", stats), ModernTheme.TextNormal));
+        if (s.NowPlaying != null) list.Add(("● Jogando agora: " + s.NowPlaying.Name, ModernTheme.Green));
+        foreach (var g in (s.Games ?? new()).Where(g => s.NowPlaying == null || g.AppId != s.NowPlaying.AppId).Take(3))
+        {
+            var parts = new List<string>();
+            if (g.Hours is int h) parts.Add(h.ToString("N0", Br) + " h");
+            if (g.Total > 0) parts.Add(g.Got == g.Total ? "100% ★" : (g.Got * 100 / g.Total) + "% das conquistas");
+            list.Add((g.Name + (parts.Count > 0 ? " — " + string.Join(" · ", parts) : ""), ModernTheme.TextNormal));
+        }
+        if (s.Rare != null) list.Add(("💎 Conquista rara: " + s.Rare.Name + " — " + s.Rare.Percent.ToString("0.#", Br) + "%", Color.FromArgb(196, 181, 253)));
+        if (!s.IsPublic) list.Add(("Perfil da Steam privado: só o nível aparece.", ModernTheme.Muted));
+        return list;
+    }
 
     // ── layout dos controles e da área de informações ──
     void Layout2()
@@ -177,6 +208,7 @@ internal sealed class ProfilePopup : Form
             iy += rowH + 10;
         }
         if (Showcase.Count > 0) iy += 20 + ShowH;          // v7.13: vitrine
+        if (_card?.Steam != null) iy += 20 + SteamLines().Count * SteamLineH + 8;   // v7.15: Steam
         iy += 20 + 20 + 8;                                 // membro desde
         int mutual = _card?.MutualServers?.Count ?? 0;
         if (!IsSelf && mutual > 0) iy += 20 + 20 + 8;      // servidores em comum
@@ -199,6 +231,8 @@ internal sealed class ProfilePopup : Form
         _quick.Visible = !IsSelf && Relationship != "Blocked";
         if (_quick.Visible) { _quick.SetBounds(Pad, y, inner, 40); y += 40 + 12; }
         else y += 4;
+        _steamLink.Visible = IsSelf && ServerLimits.SteamEnabled;   // v7.15
+        if (_steamLink.Visible) { _steamLink.Location = new Point(Pad, y - 6); y += 20; }
         _report.Visible = !IsSelf;   // v6.3
         _concern.Visible = !IsSelf;   // v6.3 passo 4
         if (_report.Visible) { _concern.Location = new Point(Pad, y - 6); _report.Location = new Point(Pad + _concern.PreferredWidth + 14, y - 6); y += 20; }
@@ -355,6 +389,21 @@ internal sealed class ProfilePopup : Form
                 sx += 88 + 6;
             }
             iy += ShowH;
+        }
+        if (_card?.Steam is SteamCard sc)   // v7.15: Steam
+        {
+            ModernTheme.DrawText(g, "STEAM", cap, new Rectangle(x, iy, tw, 18), ModernTheme.Text);
+            var lvl = "Nível " + sc.Level.ToString("N0", Br);
+            int lw = TextRenderer.MeasureText(lvl, ModernTheme.Bold(8f)).Width + 14;
+            ModernTheme.FillRound(g, Color.FromArgb(27, 40, 56), new RectangleF(x + tw - lw, iy - 1, lw, 18), 9);
+            ModernTheme.DrawCenter(g, lvl, ModernTheme.Bold(8f), new Rectangle(x + tw - lw, iy - 1, lw, 18), Color.FromArgb(102, 192, 244));
+            iy += 20;
+            foreach (var (text, color) in SteamLines())
+            {
+                ModernTheme.DrawText(g, text, ModernTheme.F(9.25f), new Rectangle(x, iy, tw, SteamLineH), color, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+                iy += SteamLineH;
+            }
+            iy += 8;
         }
         ModernTheme.DrawText(g, "MEMBRO DO VYRON DESDE", cap, new Rectangle(x, iy, tw, 18), ModernTheme.Text); iy += 20;
         var since = _card != null ? _card.MemberSince.ToLocalTime().ToString("d 'de' MMM 'de' yyyy", new System.Globalization.CultureInfo("pt-BR")) : "...";

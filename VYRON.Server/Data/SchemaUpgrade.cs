@@ -221,6 +221,12 @@ public static class SchemaUpgrade
    "ALTER TABLE UserProfiles ADD COLUMN EquipEntry TEXT NOT NULL DEFAULT ''","ALTER TABLE UserProfiles ADD COLUMN EquipBubble TEXT NOT NULL DEFAULT ''","ALTER TABLE UserProfiles ADD COLUMN Showcase TEXT NOT NULL DEFAULT ''",
    "ALTER TABLE Payments ADD COLUMN Pearls INTEGER NOT NULL DEFAULT 0"})
    try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ }
+  // v7.15: conta da Steam ligada
+  foreach(var sql3 in new[]{
+   "CREATE TABLE IF NOT EXISTS SteamLinks (Id INTEGER NOT NULL CONSTRAINT PK_SteamLinks PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, SteamId TEXT NOT NULL DEFAULT '', PersonaName TEXT NOT NULL DEFAULT '', AvatarUrl TEXT NOT NULL DEFAULT '', ProfileUrl TEXT NOT NULL DEFAULT '', IsPublic INTEGER NOT NULL DEFAULT 0, Level INTEGER NOT NULL DEFAULT 0, GameCount INTEGER NOT NULL DEFAULT 0, TotalMinutes INTEGER NOT NULL DEFAULT 0, TwoWeekMinutes INTEGER NOT NULL DEFAULT 0, GamesJson TEXT NOT NULL DEFAULT '[]', RareJson TEXT NOT NULL DEFAULT '', NowPlaying TEXT NOT NULL DEFAULT '', NowAppId INTEGER NOT NULL DEFAULT 0, Prefs INTEGER NOT NULL DEFAULT 15, LinkedAt TEXT NOT NULL, RefreshedAt TEXT NULL, SummaryAt TEXT NULL, LastError TEXT NOT NULL DEFAULT '')",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_SteamLinks_UserId ON SteamLinks (UserId)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_SteamLinks_SteamId ON SteamLinks (SteamId)"})
+   await db.Database.ExecuteSqlRawAsync(sql3);
   // v7.01: índices das buscas "por pessoa"
   foreach(var ix in new[]{"CREATE INDEX IF NOT EXISTS IX_ServerMembers_UserId ON ServerMembers (UserId)","CREATE INDEX IF NOT EXISTS IX_Channels_ServerId ON Channels (ServerId)",
    "CREATE INDEX IF NOT EXISTS IX_Friendships_AddresseeUserId ON Friendships (AddresseeUserId)","CREATE INDEX IF NOT EXISTS IX_UserBlocks_BlockedUserId ON UserBlocks (BlockedUserId)",

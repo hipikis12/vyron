@@ -300,6 +300,7 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
         var access = await db.AccessLog.AsNoTracking().Where(a => a.UserId == uid).OrderByDescending(a => a.Id).Take(500).ToListAsync();
         var feedback = await db.FeedbackMessages.AsNoTracking().Where(f => f.UserId == uid).OrderBy(f => f.Id).Take(Max).ToListAsync();   // v6.18
         var items = await db.UserItems.AsNoTracking().Where(x => x.UserId == uid).Select(x => new { x.ItemId, x.Serial, x.Source, x.AcquiredAt }).ToListAsync();   // v7.04
+        var steamLink = await db.SteamLinks.AsNoTracking().FirstOrDefaultAsync(x => x.UserId == uid);   // v7.15
         var pearlLog = await db.PearlEntries.AsNoTracking().Where(x => x.UserId == uid).OrderBy(x => x.Id).Take(Max).Select(x => new { x.Delta, x.Balance, x.Reason, x.At }).ToListAsync();
         var data = new
         {
@@ -315,6 +316,7 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
             mensagensDiretas = dms.Select(m => new { m.Id, com = convWith.TryGetValue(m.ConversationId, out var w) ? w : null, m.Type, m.Content, m.CreatedAt, m.EditedAt }),
             faleComOVyron = feedback.Select(f => new { f.Id, deQuem = f.FromStaff ? "equipe do VYRON" : "você", tipo = f.Kind, texto = f.Text, f.CreatedAt }),   // v6.18
             pagamentos = payments.Select(p => new { p.Id, p.Plan, p.Amount, p.Days, p.Status, p.Method, p.CreatedAt, p.ApprovedAt }),
+            steam = steamLink == null ? null : new { steamLink.SteamId, steamLink.PersonaName, steamLink.ProfileUrl, steamLink.Level, steamLink.GameCount, steamLink.TotalMinutes, steamLink.TwoWeekMinutes, jogos = steamLink.GamesJson, conquistaRara = steamLink.RareJson, steamLink.LinkedAt, steamLink.RefreshedAt },   // v7.15
             itens = items, perolas = new { saldo = profile?.Pearls ?? 0, extrato = pearlLog },   // v7.04
             sessoes = sessions.Select(s => new { s.Client, s.Device, s.IpPrefix, s.CreatedAt, s.LastSeenAt, s.ExpiresAt, encerradaEm = s.RevokedAt }),
             registroDeAcesso = access.Select(a => new { a.At, a.Ip, a.Port, evento = a.Event }),   // Marco Civil, art. 15 (6 meses)
@@ -355,6 +357,7 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
         await db.UserBlocks.Where(b => b.BlockerUserId == uid || b.BlockedUserId == uid).ExecuteDeleteAsync();
         await db.ChannelReadStates.Where(x => x.UserId == uid).ExecuteDeleteAsync();
         await db.DirectReadStates.Where(x => x.UserId == uid).ExecuteDeleteAsync();
+        await db.SteamLinks.Where(x => x.UserId == uid).ExecuteDeleteAsync();   // v7.15: Steam
         await db.UserItems.Where(x => x.UserId == uid).ExecuteDeleteAsync();   // v7.04: itens (um item único volta a não ter dono)
         await db.PearlEntries.Where(x => x.UserId == uid).ExecuteDeleteAsync();
         await db.PearlDays.Where(x => x.UserId == uid).ExecuteDeleteAsync();

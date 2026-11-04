@@ -19,6 +19,7 @@ public sealed partial class ChatHomeForm
         pop.QuickMessageRequested += QuickDm;
         pop.FriendsChanged += async () => { try { await _friendsPage.RefreshAsync(); } catch { } };
         pop.EditProfileRequested += async () => await OpenProfileSettings();
+        pop.SteamRequested += OpenSteam;   // v7.15
         pop.ReportRequested += (uid, name) => OpenReport("profile", null, uid, name);   // v6.3
         pop.ConcernRequested += (uid, name) => _ = SupportUi.Concern(this, _api, uid, name);   // v6.3 passo 4
     }

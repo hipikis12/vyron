@@ -46,7 +46,9 @@ public sealed class SocialController(AppDbContext db, IHubContext<ChatHub> hub, 
             // v7.04: itens que todo mundo vê no perfil (banner, moldura, nome, mascote, selo, vitrine)
             Items=p==null?null:new{Deco=Vyron.Server.Services.ItemCatalog.DecoOf(p),Banner=Vyron.Server.Services.ItemCatalog.Get(p.EquipBanner)?.Slot=="banner"?p.EquipBanner:"",Showcase=Vyron.Server.Services.ItemCatalog.ShowcaseOf(p),
                 Badges=await db.UserItems.AsNoTracking().Where(i=>i.UserId==userId&&i.ItemId.StartsWith("badge.")).Select(i=>i.ItemId).ToListAsync(),
-                Uniques=await db.UserItems.AsNoTracking().Where(i=>i.UserId==userId&&i.Serial>0).Select(i=>new{i.ItemId,i.Serial}).ToListAsync()}});
+                Uniques=await db.UserItems.AsNoTracking().Where(i=>i.UserId==userId&&i.Serial>0).Select(i=>new{i.ItemId,i.Serial}).ToListAsync()},
+            // v7.15: cartão Steam (só o que a pessoa escolheu mostrar; null se não conectou ou se o admin desligou)
+            Steam=HttpContext.RequestServices.GetRequiredService<SteamService>() is var st&&st.Active?st.Card(await db.SteamLinks.AsNoTracking().FirstOrDefaultAsync(x=>x.UserId==userId)):null});
     }
 
     [HttpGet("friends")] public async Task<IActionResult> Friends(){var rel=await db.Friendships.Where(x=>(x.RequesterUserId==Uid||x.AddresseeUserId==Uid)&&x.Status=="Accepted").ToListAsync();var ids=rel.Select(x=>x.RequesterUserId==Uid?x.AddresseeUserId:x.RequesterUserId).Distinct().ToList();var users=await db.Users.Where(x=>ids.Contains(x.Id)).ToListAsync();var ps=await db.UserProfiles.Where(x=>ids.Contains(x.UserId)).ToDictionaryAsync(x=>x.UserId);return Ok(users.Select(x=>new{x.Id,x.Username,DisplayName=ps.TryGetValue(x.Id,out var p)&&!string.IsNullOrWhiteSpace(p.DisplayName)?p.DisplayName:x.Username,Status=Hubs.PresenceTracker.Visible(x.Id,ps.TryGetValue(x.Id,out p)?p.Status:"Online"),AvatarUrl=ps.TryGetValue(x.Id,out p)?p.AvatarUrl:""}));}

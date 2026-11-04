@@ -240,6 +240,28 @@ check(r["pearls"] == before - 150, f"cobra o preço com a promoção ({before} �
 must("PUT", "/api/admin/shop", {"salePercent": 0, "items": []}, token=adm)
 check({i["id"]: i for i in must("GET", "/api/items/catalog", token=A)["items"]}["badge.pequi"]["shop"] is True, "voltar ao padrão")
 
+# v7.15: Steam — o admin liga/desliga; sem a chave (Steam__ApiKey) nada aparece e ninguém conecta
+r = must("GET", "/api/steam/me", token=A)
+check(r.get("enabled") is False, "Steam desligada por padrão (nada aparece)")
+code, _ = call("GET", "/api/admin/steam", token=A)
+check(code == 403, f"Steam no painel só para a equipe ({code})")
+st = must("GET", "/api/admin/steam", token=adm)
+check(st["settings"]["enabled"] is False and st["hasKey"] is False and st["linked"] == 0, f"painel mostra a Steam desligada e sem chave ({str(st)[:160]})")
+r = must("PUT", "/api/admin/steam", {"enabled": True, "refreshHours": 999, "dailyCallCap": 5}, token=adm)
+check(r["settings"]["enabled"] is True and r["settings"]["refreshHours"] == 48 and r["settings"]["dailyCallCap"] == 100 and r["active"] is False, f"ligar sem chave salva, mas não ativa (e corrige os limites) ({str(r)[:160]})")
+check(must("GET", "/api/config", token=A).get("steam") is False, "/api/config: Steam fica escondida sem a chave")
+code, _ = call("POST", "/api/steam/start", {}, token=A)
+check(code == 409, f"conectar recusado enquanto a Steam não estiver ativa ({code})")
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k): return None
+try:
+    with urllib.request.build_opener(NoRedirect).open(BASE + "/api/steam/callback?n=" + "a" * 48, timeout=10) as rr: cb = (rr.status, rr.headers.get("Location", ""))
+except urllib.error.HTTPError as e: cb = (e.code, e.headers.get("Location", ""))
+check(cb[0] in (301, 302) and cb[1].startswith("/app/steam/?r="), f"volta da Steam sem pedido válido só redireciona para a página de aviso ({cb})")
+must("PUT", "/api/admin/steam", {"enabled": False, "refreshHours": 3, "dailyCallCap": 90000}, token=adm)
+pr = must("GET", f"/api/social/users/{must('GET', '/api/auth/me', token=A)['userId']}/profile", token=A)
+check(pr.get("steam") is None, "perfil sem cartão Steam para quem não conectou")
+
 # v7.11: página inicial para buscadores e IAs (não redireciona mais para /app/)
 def raw(path):
     try:

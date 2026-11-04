@@ -12,7 +12,7 @@
   const ROLE_LABEL = { owner: "Dono", mod: "Moderação de conteúdo", sales: "Planos e promoções", tech: "Suporte técnico" };
   const can = (...a) => roles.has("owner") || a.some(x => roles.has(x));
   const PAGES = [["overview", "📊 Visão geral", []], ["users", "👤 Usuários", []], ["servers", "🗂️ Servidores", []], ["moderation", "🛡️ Moderação", ["mod"]], ["feedback", "💬 Opiniões", []],
-    ["plans", "💎 Planos", ["sales"]], ["pearls", "🔱 Pérolas e itens", ["sales"]], ["messages", "📣 Mensagens e avisos", ["sales", "tech"]], ["errors", "⚠️ Erros", ["tech"]], ["usage", "📈 Uso das VPS", ["tech"]],
+    ["plans", "💎 Planos", ["sales"]], ["pearls", "🔱 Pérolas e itens", ["sales"]], ["steam", "🎮 Steam", ["tech"]], ["messages", "📣 Mensagens e avisos", ["sales", "tech"]], ["errors", "⚠️ Erros", ["tech"]], ["usage", "📈 Uso das VPS", ["tech"]],
     ["settings", "⚙️ Configurações", ["tech"]], ["sounds", "🔔 Sons", ["tech"]], ["maintenance", "🛠️ Manutenção", ["tech"]], ["security", "🔐 Segurança", []], ["audit", "📜 Registro", ["owner"]]];
   const st = { users: { q: "", filter: "", skip: 0 }, servers: { q: "", skip: 0 }, errors: { days: 7, source: "", q: "" } };
 
@@ -423,7 +423,7 @@
     $$("[data-page]").forEach(b => b.classList.toggle("active", b.dataset.page === p));
     clearTimeout(usageTimer);
     clearTimeout(fbTimer);
-    ({ overview, users, servers, errors, plans, pearls, usage, settings, moderation, security, audit, messages, maintenance, feedback, sounds })[p]();
+    ({ overview, users, servers, errors, plans, pearls, steam, usage, settings, moderation, security, audit, messages, maintenance, feedback, sounds })[p]();
   }
 
   // ── v6.22: sons do VYRON (app e web) ─────────────────────
@@ -519,6 +519,37 @@
   }
 
   // ── v7.04: pérolas (ganhos por atividade, pacotes à venda) e entrega de itens (inclusive os únicos) ──
+  // ── v7.15: Steam (fase 1) — ligar/desligar; a chave fica só no servidor (Steam__ApiKey no /etc/vyron.env) ──
+  async function steam() {
+    const pg = $("#pg");
+    const head = "<h1>Steam</h1><p class='lead'>As pessoas conectam a conta da Steam (entrando pelo site da Steam) e mostram no perfil o nível, os jogos mais jogados, as horas e as conquistas. Cada pessoa escolhe o que aparece; desconectar apaga tudo.</p>";
+    pg.innerHTML = head + "<p class='muted'>Carregando...</p>";
+    let d;
+    try { d = await Api.get("/api/admin/steam"); } catch (e) { pg.innerHTML += '<p class="error-text">' + esc(e.message) + "</p>"; return; }
+    if (page !== "steam") return;
+    const s = d.settings;
+    pg.innerHTML = head +
+      '<div class="cards"><div class="stat ' + (d.active ? "good" : "bad") + '"><div class="k">Situação</div><div class="v">' + (d.active ? "Ligada" : s.enabled ? "Falta a chave" : "Desligada") + "</div></div>" +
+      '<div class="stat ' + (d.hasKey ? "good" : "bad") + '"><div class="k">Chave da Steam Web API</div><div class="v">' + (d.hasKey ? "Configurada" : "Falta") + "</div></div>" +
+      '<div class="stat"><div class="k">Contas conectadas</div><div class="v">' + num(d.linked) + '</div></div><div class="stat"><div class="k">Atualizadas em 24 h</div><div class="v">' + num(d.updated24h) + "</div></div>" +
+      '<div class="stat"><div class="k">Perfis privados</div><div class="v">' + num(d.privateProfiles) + '</div></div><div class="stat"><div class="k">Pedidos à Steam hoje</div><div class="v">' + num(d.callsToday) + " / " + num(s.dailyCallCap) + "</div></div></div>" +
+      (d.lastError ? '<p class="error-text">Último problema com a Steam: ' + esc(d.lastError) + "</p>" : "") +
+      (!d.hasKey ? '<div class="panel"><h2>Como configurar a chave</h2><ol class="muted" style="line-height:1.8"><li>Entre em <b>steamcommunity.com/dev/apikey</b> com uma conta da Steam (domínio: <b>vyronbr.com.br</b>).</li>' +
+        "<li>Na VPS do app, coloque no <code>/etc/vyron.env</code>: <code>Steam__ApiKey=SUA_CHAVE</code> (e, se ainda não tiver, <code>App__PublicUrl=https://vyronbr.com.br</code>).</li>" +
+        "<li>Reinicie: <code>systemctl restart vyron</code>. A chave nunca vai para o app nem para a página.</li></ol></div>" : "") +
+      (!d.publicUrl ? '<p class="muted small">Recomendado: <code>App__PublicUrl=https://vyronbr.com.br</code> no /etc/vyron.env (o endereço de volta da Steam não depende do cabeçalho do pedido).</p>' : "") +
+      '<form id="stf"><div class="panel"><h2>Integração</h2><label class="check"><input type="checkbox" name="enabled"' + (s.enabled ? " checked" : "") + "> Steam ligada (\"Conectar a Steam\" nas configurações e o cartão Steam no perfil)</label>" +
+      '<div class="form-grid" style="margin-top:12px"><div class="field"><label>Ler os dados de novo a cada</label><div class="unit"><input class="input" type="number" min="1" max="48" name="refreshHours" value="' + s.refreshHours + '"><span>horas</span></div></div>' +
+      '<div class="field"><label>Limite de pedidos à Steam por dia (a Steam permite 100.000)</label><input class="input" type="number" min="100" max="100000" name="dailyCallCap" value="' + s.dailyCallCap + '"></div></div>' +
+      '<p class="muted small">Desligada: ninguém vê nada da Steam e ninguém conecta (os dados de quem já conectou ficam guardados até a pessoa desconectar ou excluir a conta). Os dados só são lidos quando alguém abre o perfil da pessoa.</p></div>' +
+      '<div class="error-text" id="stErr"></div><button class="btn primary" type="submit">Salvar</button></form>';
+    $("#stf").onsubmit = async e => {
+      e.preventDefault(); const f = e.target;
+      const body = { enabled: f.elements.enabled.checked, refreshHours: +f.elements.refreshHours.value || 3, dailyCallCap: +f.elements.dailyCallCap.value || 90000 };
+      try { const r = await Api.put("/api/admin/steam", body); toast(r.active ? "Steam ligada." : body.enabled ? "Salvo — falta a chave da Steam no servidor." : "Steam desligada.", true); steam(); } catch (ex) { $("#stErr").textContent = ex.message; }
+    };
+  }
+
   async function pearls() {
     const pg = $("#pg");
     const head = "<h1>Pérolas e itens</h1><p class='lead'>Arsenal Abissal: as pessoas ganham pérolas usando o VYRON e trocam por molduras, banners, efeitos no nome, mascotes e mais. Itens únicos (1 de 1) só a equipe entrega — não se compram.</p>";

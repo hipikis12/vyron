@@ -56,6 +56,7 @@ b.Services.AddSingleton<PlanConfig>();  // v6.0: planos Grátis / Premium / serv
 b.Services.AddScoped<Entitlements>();
 b.Services.AddHttpClient("mercadopago", c => { c.BaseAddress = new Uri("https://api.mercadopago.com/"); c.Timeout = TimeSpan.FromSeconds(20); });
 b.Services.AddHttpClient("tencentapi", c => c.Timeout = TimeSpan.FromSeconds(20));
+b.Services.AddHttpClient("steam", c => { c.Timeout = TimeSpan.FromSeconds(12); c.DefaultRequestHeaders.UserAgent.ParseAdd("VYRON-Server"); });   // v7.15: Steam Web API e entrar pela Steam
 b.Services.AddSingleton<TrtcUsage>();   // v6.0: minutos do Tencent (contagem própria + API oficial)
 b.Services.AddHostedService(sp => sp.GetRequiredService<TrtcUsage>());
 b.Services.AddSingleton<UsageMonitor>();   // v5.11: uso das VPS e troca automática para o Tencent perto do limite
@@ -74,6 +75,8 @@ b.Services.AddSingleton<SoundLibrary>();  // v6.22: sons escolhidos no painel
 b.Services.AddScoped<WebhookPoster>();   // v5.7: avisos de outros sistemas e respostas de bots no canal
 b.Services.AddSingleton<ShopConfig>();   // v7.12: controle da loja (Data/shop.json)
 b.Services.AddSingleton<PearlConfig>();   // v7.04: pérolas (Data/pearls.json)
+b.Services.AddSingleton<SteamConfig>();   // v7.15: Steam ligada/desligada no painel (Data/steam.json)
+b.Services.AddSingleton<SteamService>();
 b.Services.AddScoped<Pearls>();
 b.Services.AddHostedService<ItemRewards>();   // v7.04: pérolas por tempo em voz e mensagens
 b.Services.AddSingleton<LinkPreviews>();   // v7.01: prévia de links nos canais e DMs (busca segura feita pelo servidor)
@@ -209,6 +212,7 @@ b.Services.AddRateLimiter(o =>
     o.AddPolicy("webhook", c => RateLimitPartition.GetFixedWindowLimiter("wh:" + (c.Request.RouteValues.TryGetValue("id", out var whId) ? whId?.ToString() : ClientIp(c)), _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
     o.AddPolicy("cam", c => RateLimitPartition.GetFixedWindowLimiter("cam:" + ClientIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 180, Window = TimeSpan.FromMinutes(1) }));   // v6.30: celular pareado
     o.AddPolicy("usersearch", c => RateLimitPartition.GetFixedWindowLimiter("us:" + UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 90, Window = TimeSpan.FromMinutes(1) }));   // v6.78: busca de pessoas enquanto digita
+    o.AddPolicy("steam", c => RateLimitPartition.GetFixedWindowLimiter("stm:" + UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(10) }));   // v7.15: entrar pela Steam / atualizar
     o.AddPolicy("invite", c => RateLimitPartition.GetFixedWindowLimiter(UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
 });
 
@@ -439,11 +443,12 @@ app.Run();
 // v6.16: + endereços do Tencent (salas no modo vídeo pela web: sinalização, agendamento e relatórios do SDK);
 // scripts blob: = processadores de áudio que o SDK cria na hora (só quem já roda script no site cria um blob)
 // v7.01: img-src https://get.microsoft.com = só o selo oficial "Baixe na Microsoft Store" da página /baixar
+// v7.15: img-src https://*.steamstatic.com = avatar e capas dos jogos de quem conectou a Steam (o servidor só guarda endereços desses domínios)
 // v7.0: 'wasm-unsafe-eval' = só compilar WebAssembly (a supressão de ruído com IA do microfone); continua sem eval de JavaScript
 static string TencentOrigins() => " https://*.rtc-web.com wss://*.rtc-web.com https://*.rtc-web.io wss://*.rtc-web.io https://*.tencentcloud.com wss://*.tencentcloud.com" +
     " https://*.tencent-cloud.com wss://*.tencent-cloud.com https://*.qcloud.com wss://*.qcloud.com https://*.qq.com wss://*.qq.com https://*.my-imcloud.com wss://*.my-imcloud.com https://*.trtc.io wss://*.trtc.io";
 static string PageCsp(bool https, string mediaOrigins) =>
-    "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://get.microsoft.com; media-src 'self' blob:; connect-src 'self'" + mediaOrigins + TencentOrigins() + "; " +
+    "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://get.microsoft.com https://*.steamstatic.com; media-src 'self' blob:; connect-src 'self'" + mediaOrigins + TencentOrigins() + "; " +
     "font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; worker-src 'self' blob:" + (https ? "; upgrade-insecure-requests" : "") +
     "; report-uri /api/diagnostics/csp";   // v6.95: o que a CSP barrar (ex.: script injetado) chega aos relatórios de erro do painel
 // v6.95: a próxima regra, por enquanto só avisando (Report-Only): nenhum <style> embutido na página — só os arquivos .css do

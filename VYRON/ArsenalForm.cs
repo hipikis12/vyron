@@ -8,28 +8,46 @@ namespace Vyron;
 /// v7.06 — Arsenal Abissal DENTRO do app: a loja, o inventário, o extrato e os certificados abrem numa janela do VYRON
 /// (a mesma tela da versão web, em modo "embed" — só o Arsenal, sem a barra de servidores). Entra com a sua sessão do
 /// app (só nesta janela e só no endereço do servidor VYRON). Pagamentos (Mercado Pago) abrem no navegador.
+/// v7.15 — a mesma janela também abre a tela 🎮 Steam (?embed=steam): conectar e escolher o que aparece no perfil.
+/// O "Entrar com a Steam" abre no navegador do Windows (a senha é digitada só no site da Steam).
 /// </summary>
 internal sealed class ArsenalForm : Form
 {
-    static ArsenalForm? _open;
+    static ArsenalForm? _open, _steamOpen;
     readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = ModernTheme.Bg };
     readonly string _tab;
+    readonly bool _steam;
     bool _closing;
 
     /// <summary>Abre (ou traz para frente) o Arsenal. tab: loja | inventario | extrato</summary>
     public static void Open(IWin32Window? owner, string tab = "loja")
     {
         if (_open is { IsDisposed: false }) { if (_open.WindowState == FormWindowState.Minimized) _open.WindowState = FormWindowState.Normal; _open.Activate(); return; }
-        _open = new ArsenalForm(tab);
-        if (owner is Form f) { _open.StartPosition = FormStartPosition.Manual; var b = f.Bounds; _open.Location = new Point(b.X + Math.Max(0, (b.Width - _open.Width) / 2), b.Y + Math.Max(0, (b.Height - _open.Height) / 2)); }
+        _open = new ArsenalForm(tab, false);
+        Center(_open, owner);
         _open.Show();
     }
 
-    ArsenalForm(string tab)
+    /// <summary>v7.15: abre (ou traz para frente) a tela da Steam.</summary>
+    public static void OpenSteam(IWin32Window? owner)
     {
+        if (_steamOpen is { IsDisposed: false }) { if (_steamOpen.WindowState == FormWindowState.Minimized) _steamOpen.WindowState = FormWindowState.Normal; _steamOpen.Activate(); return; }
+        _steamOpen = new ArsenalForm("", true);
+        Center(_steamOpen, owner);
+        _steamOpen.Show();
+    }
+
+    static void Center(Form w, IWin32Window? owner)
+    {
+        if (owner is Form f) { w.StartPosition = FormStartPosition.Manual; var b = f.Bounds; w.Location = new Point(b.X + Math.Max(0, (b.Width - w.Width) / 2), b.Y + Math.Max(0, (b.Height - w.Height) / 2)); }
+    }
+
+    ArsenalForm(string tab, bool steam)
+    {
+        _steam = steam;
         _tab = tab is "inventario" or "extrato" ? tab : "loja";
-        Text = "Arsenal Abissal — VYRON";
-        Size = new Size(1180, 780); MinimumSize = new Size(520, 480);
+        Text = steam ? "Steam — VYRON" : "Arsenal Abissal — VYRON";
+        Size = steam ? new Size(820, 760) : new Size(1180, 780); MinimumSize = new Size(520, 480);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = ModernTheme.Bg; ShowInTaskbar = true;
         try { using var s = typeof(ArsenalForm).Assembly.GetManifestResourceStream("app.ico"); if (s != null) Icon = new Icon(s); } catch { }
@@ -75,16 +93,16 @@ internal sealed class ArsenalForm : Form
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
                 "(function(){try{if(location.origin!==" + origin + ")return;var k='vyron.session';var o=null;try{o=JSON.parse(sessionStorage.getItem(k)||'null')}catch(e){}" +
                 "if(!o||o.userId!==" + ClientSession.UserId + "){localStorage.removeItem(k);sessionStorage.setItem(k," + JsonSerializer.Serialize(session) + ");}}catch(e){}})();");
-            core.Navigate(new Uri(Base, "app/?embed=arsenal#/arsenal/" + _tab).AbsoluteUri);
+            core.Navigate(new Uri(Base, _steam ? "app/?embed=steam" : "app/?embed=arsenal#/arsenal/" + _tab).AbsoluteUri);
         }
         catch (Exception ex)
         {
             if (_closing) return;
-            ModernDialog.ShowError(this, "Arsenal Abissal", "Não deu para abrir o Arsenal aqui: " + ex.Message + "\nVamos abrir na versão web.");
-            OpenOutside(new Uri(Base, "app/#/arsenal").AbsoluteUri);
+            ModernDialog.ShowError(this, _steam ? "Steam" : "Arsenal Abissal", "Não deu para abrir aqui: " + ex.Message + "\nVamos abrir na versão web.");
+            OpenOutside(new Uri(Base, _steam ? "app/#/steam" : "app/#/arsenal").AbsoluteUri);
             Close();
         }
     }
 
-    protected override void Dispose(bool disposing) { if (disposing) _web.Dispose(); if (ReferenceEquals(_open, this)) _open = null; base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) _web.Dispose(); if (ReferenceEquals(_open, this)) _open = null; if (ReferenceEquals(_steamOpen, this)) _steamOpen = null; base.Dispose(disposing); }
 }

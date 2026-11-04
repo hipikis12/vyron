@@ -245,6 +245,12 @@
       if (window.VyArsenal) VyArsenal.open($("#main"), tab); else $("#main").innerHTML = '<div class="empty">Não carregou. Feche e abra de novo.</div>';
       return;
     }
+    if (/[?&]embed=steam\b/.test(location.search)) {   // v7.15: Steam dentro do app para Windows (conectar e escolher o que aparece)
+      document.body.classList.add("embed");
+      root.innerHTML = '<div id="app" class="embed-steam"><main class="main" id="main"><div class="settings"><section id="setSec"></section></div></main></div>';
+      if (window.VySteam && S.limits.steam) VySteam.settings($("#setSec")); else $("#setSec").innerHTML = '<h3>🎮 Steam</h3><p class="muted">A integração com a Steam não está disponível agora.</p>';
+      return;
+    }
     renderShell();
     connectRealtime();
     loadSiteStatus();   // v6.3: avisos gerais (faixa no topo)
@@ -252,6 +258,7 @@
     loadFeedbackUnread();   // v6.18: resposta da equipe que você ainda não viu
     loadPendingCount();     // v6.89: pedidos de amizade (contador da aba Notificações)
     // volta para onde estava (endereço com #)
+    const wantSteam = location.hash === "#/steam";   // v7.15 (o Início troca o endereço)
     const h = location.hash.match(/^#\/(s)\/(\d+)(?:\/(\d+))?$|^#\/dm\/(\d+)$/);
     if (h && h[1] && S.servers.some(s => s.id === +h[2])) await openServer(+h[2], h[3] ? +h[3] : null);
     else if (h && h[4]) { const d = S.dms.find(x => x.id === +h[4]); if (d) await openDm(d); else openHome(); }
@@ -260,6 +267,8 @@
     else if (/^#\/?arsenal/.test(location.hash)) openArsenal();   // v7.04 (também a volta do Mercado Pago: #arsenal-ok)
     else if (location.hash === "#/friends") openFriends();   // v6.97: Amigos tem endereço próprio; o resto abre o Início
     else openHome();
+    if (wantSteam) { openSettings(S.limits.steam ? "steam" : "account"); }   // v7.15: volta do "Entrar com a Steam"
+    else maybeWelcome();   // v7.15: primeira vez na versão web → primeiros passos
     if (window.VyVoice && window.VyVoice.offerResume) window.VyVoice.offerResume();   // v6.14: estava numa sala → oferece voltar
     const qv = /[?&]voice=(\d+):(\d+)/.exec(location.search);   // v6.22: clicou num aviso de sala com o VYRON fechado
     if (qv) { history.replaceState(null, "", location.pathname + location.hash); joinFromAlert(+qv[1], +qv[2]); }
@@ -1931,8 +1940,9 @@
       const show = I && (it.showcase || []).length ? '<div class="pf-show"><h4>Vitrine</h4><div>' + it.showcase.map(x => '<span class="pf-item" title="' + esc(x) + '">' + I.art(x, 44) + "</span>").join("") + "</div></div>" : "";
       const uniq = I && (it.uniques || []).length ? '<div class="pf-uniq">' + it.uniques.map(u => '<button class="btn small" data-cert="' + esc(u.itemId) + '" data-serial="' + u.serial + '">📜 ' + esc(u.itemId.replace(/^\w+\./, "")) + " Nº " + String(u.serial).padStart(3, "0") + "</button>").join("") + "</div>" : "";
       const badges = I && (it.badges || []).length ? '<div class="pf-badges">' + it.badges.map(x => I.badgeHtml(x)).join(" ") + "</div>" : "";
+      const steam = window.VySteam ? VySteam.cardHtml(p.steam) : "";   // v7.15: cartão Steam (só o que a pessoa escolheu mostrar)
       const back = modal(name, ban + '<div class="pf-head" style="display:flex;gap:16px;align-items:center;margin-bottom:12px">' + decoAv(avatar(uid, name, p.avatarUrl).replace('class="av ', 'style="width:72px;height:72px;font-size:26px;background:' + color(uid) + '" class="av '), d, 72) +
-        '<div style="flex:1;min-width:0"><div class="' + decoName(d).trim() + '" style="font-size:18px;color:var(--text);font-weight:700">' + esc(name) + '</div><div class="muted">@' + esc(p.username) + "</div>" + badges + "</div>" + (d && d.pet && I ? I.petSvg(d.pet, 56) : "") + "</div>" + show + uniq +
+        '<div style="flex:1;min-width:0"><div class="' + decoName(d).trim() + '" style="font-size:18px;color:var(--text);font-weight:700">' + esc(name) + '</div><div class="muted">@' + esc(p.username) + "</div>" + badges + "</div>" + (d && d.pet && I ? I.petSvg(d.pet, 56) : "") + "</div>" + show + uniq + steam +
         (p.bio ? '<div class="card" style="white-space:pre-wrap">' + esc(p.bio) + "</div>" : "") + (p.memberSince || p.createdAt ? '<p class="muted small">Membro desde ' + esc(fmtDate(p.memberSince || p.createdAt, false)) + "</p>" : ""),
         uid === S.me.id ? [{ text: "🔱 Meus itens", onClick: () => { openArsenal("inventario"); } }, { text: "Editar perfil", cls: "primary", onClick: () => { openSettings("profile"); } }]
           : (p.relationship === "Blocked"
@@ -1944,6 +1954,7 @@
                 .concat([{ text: "⚑ Denunciar", cls: "link", onClick: () => { openReport({ scope: "profile", userId: uid, who: name }); } }])   // v6.3
                 .concat([{ text: "Enviar mensagem", cls: "primary", onClick: async () => { await dmWith(uid); } }])), { cls: ban ? "has-banner" : "" });
       $$("[data-cert]", back).forEach(btn => btn.onclick = () => { if (window.VyArsenal) VyArsenal.certificate(btn.dataset.cert, +btn.dataset.serial); });
+      if (steam) VySteam.bind(back);
       return back;
     } catch (e) { toast(e.message); }
   }
@@ -2051,6 +2062,48 @@
         await loadServers(); await openServer(s.id);
       } }]);
   }
+  // ── v7.15: primeiros passos (primeira vez na versão web; depois em Configurações › 🚀 Primeiros passos) ──
+  const STORE_URL = "https://apps.microsoft.com/detail/9n2lmbhth9zr?hl=pt-BR&gl=BR";
+  function welcomeHtml() {
+    const step = (n, ico, title, text, btn) => '<div class="wl-step"><div class="wl-n">' + n + '</div><div class="wl-b"><b>' + ico + " " + esc(title) + "</b><p>" + text + "</p>" + (btn || "") + "</div></div>";
+    return '<div class="wl">' +
+      step(1, "🪐", "Crie o seu servidor", "Um servidor é o lugar da sua turma: canais de texto para conversar e salas de voz para falar, ver a câmera e mostrar a tela. Você é o dono e chama quem quiser.",
+        '<div class="wl-row"><input class="input" id="wlName" maxlength="100" placeholder="Servidor de ' + esc(S.me.displayName) + '"><button class="btn primary" data-wl="create">Criar servidor</button></div>') +
+      step(2, "🔗", "Recebeu um convite?", "Cole aqui o código ou o link que te mandaram (ex.: <code>abc123</code>) e você entra direto no servidor da pessoa.",
+        '<div class="wl-row"><input class="input" id="wlCode" maxlength="80" placeholder="código ou link do convite"><button class="btn" data-wl="join">Entrar</button></div>') +
+      step(3, "👥", "Chame os amigos", "Dentro do servidor, clique no nome do servidor › <b>Convidar pessoas</b> e mande o código do convite. Também dá para adicionar amigos em <b>Amigos</b> e conversar no privado.", "") +
+      step(4, "💻", "Baixe o app para Windows", "Salas de voz, câmera e transmissão de tela em alta qualidade funcionam no <b>app para Windows</b>. Ele é grátis e está na Microsoft Store (instala e atualiza sozinho).",
+        '<div class="wl-row"><a class="btn primary" href="' + STORE_URL + '" target="_blank" rel="noopener">🛍️ Baixar na Microsoft Store</a><a class="btn link" href="/baixar/" target="_blank" rel="noopener">Outras formas (celular, Mac, Linux)</a></div>') +
+      (S.limits.steam && window.VySteam ? step(5, "🎮", "Mostre os seus jogos", "Conecte a sua Steam para mostrar no perfil o seu nível, os jogos mais jogados e as conquistas.", '<button class="btn" data-wl="steam">Conectar a Steam</button>') : "") +
+      "</div>";
+  }
+  function bindWelcome(box, close) {
+    const go = async (fn, btn) => { btn.disabled = true; try { await fn(); close(); } catch (e) { toast(e.message); } finally { btn.disabled = false; } };
+    const b = s => box.querySelector('[data-wl="' + s + '"]');
+    if (b("create")) b("create").onclick = () => go(async () => {
+      const name = ($("#wlName", box).value || "").trim() || "Servidor de " + S.me.displayName;
+      const s = await Api.post("/api/servers", { name: name.slice(0, 100) });
+      await loadServers(); await openServer(s.id); toast("Servidor criado! Agora chame a sua turma 🎉", true);
+    }, b("create"));
+    if (b("join")) b("join").onclick = () => go(async () => {
+      const code = ($("#wlCode", box).value || "").trim().replace(/^.*convite\//i, "").replace(/[^a-z0-9]/gi, "").toLowerCase();
+      if (!code) throw new Error("Cole o código ou o link do convite.");
+      const r = await Api.post("/api/invites/join", { code });
+      await loadServers(); await openServer(r.serverId, r.channelType && r.channelType.toLowerCase() === "text" ? r.channelId : null);
+      toast("Você entrou no servidor!", true);
+    }, b("join"));
+    if (b("steam")) b("steam").onclick = () => { close(); openSettings("steam"); };
+  }
+  function maybeWelcome() {
+    if (window.VyNative && VyNative.isApp) return;   // app Android tem o próprio começo
+    const k = "vyron.welcome." + S.me.id;
+    try { if (localStorage.getItem(k)) return; localStorage.setItem(k, "1"); } catch (e) { return; }
+    if (S.servers.length) return;   // já está em algum servidor: não precisa
+    const back = modal("Bem-vindo ao VYRON, " + S.me.displayName + "! 🌊", '<p class="muted" style="margin-top:0">Primeiros passos para começar. Dá para ver de novo quando quiser em Configurações › 🚀 Primeiros passos.</p>' + welcomeHtml(),
+      [{ text: "Depois", cls: "link" }], { wide: true, cls: "welcome-modal" });
+    bindWelcome(back, () => back.remove());
+  }
+
   function voiceInfo(c) {
     const people = S.voice.filter(v => v.channelId === c.id);
     modal("🔊 " + c.name, '<p>As salas de voz, câmera e transmissão de tela funcionam no <b>app para Windows</b>. Na versão web você acompanha quem está na sala e conversa pelos canais de texto.</p>' +
@@ -2108,7 +2161,8 @@
   // ── configurações ──────────────────────────────────────────
   function openSettings(sec) {
     const back = modal("Configurações", '<div class="settings"><nav><button data-sec="account">Minha conta</button><button data-sec="profile">Perfil</button><button data-sec="messages">Mensagens</button><button data-sec="voice">🎙️ Voz e áudio</button><button data-sec="notify">Notificações</button>' +
-      '<button data-sec="theme">🌊 Aparência</button><button data-sec="look">💎 Visual</button>' + (window.VyNative && VyNative.canLock ? '<button data-sec="security">🔒 Segurança</button>' : "") + '<button data-sec="help">Ajuda e termos</button>' +
+      '<button data-sec="theme">🌊 Aparência</button><button data-sec="look">💎 Visual</button>' + (S.limits.steam && window.VySteam ? '<button data-sec="steam">🎮 Steam</button>' : "") +   // v7.15
+      '<button data-sec="welcome">🚀 Primeiros passos</button>' + (window.VyNative && VyNative.canLock ? '<button data-sec="security">🔒 Segurança</button>' : "") + '<button data-sec="help">Ajuda e termos</button>' +
       '<hr style="border:0;border-top:1px solid var(--sep)"><button data-sec="logout" style="color:var(--red)">Sair</button></nav><button class="set-back" type="button">‹ Configurações</button><section id="setSec"></section></div>', [], { wide: true, cls: "settings-modal" });
     const show = s => {
       if (s !== "look") revertThemePreview();   // v6.1: saiu do editor sem salvar → volta ao visual salvo
@@ -2117,6 +2171,8 @@
       secure(s === "account", "settings-account");   // v6.90: troca de senha/e-mail na tela
       if (s === "security") { securitySection(box); return; }   // v6.90: só no app
       if (s === "look") { themeEditor(box, back); return; }
+      if (s === "steam") { VySteam.settings(box); return; }   // v7.15
+      if (s === "welcome") { box.innerHTML = "<h3>🚀 Primeiros passos</h3>" + welcomeHtml(); bindWelcome(box, () => back.remove()); return; }   // v7.15
       if (s === "theme") {   // v7.03: tema Mergulho Cósmico (vale neste aparelho; o visual 💎 personalizado fica por cima)
         const VT = window.VyTheme, cur = VT.base();
         box.innerHTML = '<h3>Aparência</h3><p class="muted" style="margin-top:-8px">Escolha o tema do VYRON neste aparelho.' + (VT.current ? " Você está usando um visual personalizado (💎 Visual): ele fica por cima do tema." : "") + "</p>" +

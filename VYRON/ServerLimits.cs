@@ -19,6 +19,8 @@ internal static class ServerLimits
     public static string FeedbackName { get; private set; } = "fale-com-o-vyron";
     public static string FeedbackIntro { get; private set; } = "";
     public static event Action? FeedbackChanged;
+    /// <summary>v7.15: integração com a Steam ligada no painel (mostra "🎮 Steam" no menu).</summary>
+    public static bool SteamEnabled { get; private set; }
 
     public static string Mb(long bytes) => $"{bytes / 1024 / 1024} MB";
     public static string Kb(long bytes) => $"{bytes / 1024} KB";
@@ -29,7 +31,8 @@ internal static class ServerLimits
         [property: JsonPropertyName("maxImageMB")] int MaxImageMB,
         [property: JsonPropertyName("maxEmojiKB")] int MaxEmojiKB,
         [property: JsonPropertyName("videoOnOwnServer")] bool VideoOnOwnServer,
-        [property: JsonPropertyName("feedback")] FeedbackInfo? Feedback = null);   // v6.18 (servidor antigo: não vem → canal escondido)
+        [property: JsonPropertyName("feedback")] FeedbackInfo? Feedback = null,   // v6.18 (servidor antigo: não vem → canal escondido)
+        [property: JsonPropertyName("steam")] bool Steam = false);   // v7.15
 
     [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
     public sealed record FeedbackInfo(
@@ -52,6 +55,7 @@ internal static class ServerLimits
         if (i.MaxEmojiKB > 0) MaxEmojiBytes = i.MaxEmojiKB * 1024L;
         VideoOnOwnServer = i.VideoOnOwnServer;
         if (i.Feedback != null) ApplyFeedback(i.Feedback);
+        SteamEnabled = i.Steam;
     }
 
     public static async Task RefreshAsync(ApiClient api)

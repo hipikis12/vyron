@@ -80,6 +80,12 @@ public class UserProfile { public int Id {get;set;} public int UserId {get;set;}
  /* v7.04: itens — saldo de pérolas e o que está equipado em cada espaço (id do catálogo; vazio = nada) e a vitrine (até 3 ids) */
  public int Pearls {get;set;} public string EquipFrame {get;set;}=""; public string EquipBanner {get;set;}=""; public string EquipName {get;set;}=""; public string EquipPet {get;set;}=""; public string EquipBadge {get;set;}=""; public string EquipEntry {get;set;}=""; public string EquipBubble {get;set;}=""; public string Showcase {get;set;}=""; }
 /// <summary>v7.04: item que a pessoa tem (um de cada; Serial > 0 = item único Nº serial).</summary>
+/// <summary>v7.15: conta da Steam ligada (só de quem conectou; desconectar apaga). Dados públicos lidos pela Steam Web API, guardados como cache.</summary>
+public class SteamLink { public long Id {get;set;} public int UserId {get;set;} public string SteamId {get;set;}=""; public string PersonaName {get;set;}=""; public string AvatarUrl {get;set;}=""; public string ProfileUrl {get;set;}="";
+ public bool IsPublic {get;set;} public int Level {get;set;} public int GameCount {get;set;} public long TotalMinutes {get;set;} public long TwoWeekMinutes {get;set;}
+ public string GamesJson {get;set;}="[]"; public string RareJson {get;set;}=""; public string NowPlaying {get;set;}=""; public int NowAppId {get;set;}
+ /* 1 cartão · 2 jogos · 4 conquistas · 8 jogando agora · 16 horas */ public int Prefs {get;set;}=15;
+ public DateTime LinkedAt {get;set;}=DateTime.UtcNow; public DateTime? RefreshedAt {get;set;} public DateTime? SummaryAt {get;set;} public string LastError {get;set;}=""; }
 public class UserItem { public long Id {get;set;} public int UserId {get;set;} public string ItemId {get;set;}=""; public int Serial {get;set;} public string Source {get;set;}="loja"; public string Note {get;set;}=""; public DateTime AcquiredAt {get;set;}=DateTime.UtcNow; }
 /// <summary>v7.04: extrato de pérolas (toda entrada e saída, com o saldo depois).</summary>
 public class PearlEntry { public long Id {get;set;} public int UserId {get;set;} public int Delta {get;set;} public int Balance {get;set;} public string Reason {get;set;}=""; public string Ref {get;set;}=""; public DateTime At {get;set;}=DateTime.UtcNow; }

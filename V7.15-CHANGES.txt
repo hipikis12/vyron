@@ -1,0 +1,49 @@
+VYRON 7.15 — Steam no perfil (fase 1), primeiros passos na versão web e a Steam no painel
+
+1) Steam — fase 1 (conectar e cartão no perfil)
+-----------------------------------------------
+• Configurações › 🎮 Steam (web) e menu do seu nome › 🎮 Steam (app para Windows):
+  "Entrar com a Steam" abre o SITE DA STEAM — a senha é digitada só lá; o VYRON recebe só o SteamID público,
+  conferido com a própria Steam (OpenID). Uma conta da Steam por conta do VYRON.
+• O que aparece no perfil (cada pessoa escolhe com interruptores): cartão Steam, jogos mais jogados,
+  conquistas (% e a conquista mais rara), "jogando agora" e as horas (as horas começam DESLIGADAS).
+• Cartão Steam no perfil (web e app para Windows): nível, horas totais e de 2 semanas, nº de jogos,
+  os 3 mais jogados com a barra de conquistas (100% ganha ★), jogando agora e a conquista mais rara.
+• Os dados só são lidos de quem conectou e só quando alguém abre o perfil (a cada 3 h; "jogando agora" a cada 5 min).
+  Botão "Atualizar" (no máximo a cada 10 min). Desconectar ou excluir a conta apaga tudo. Vai no "Baixar os meus dados".
+• Perfil privado na Steam: o VYRON avisa como deixar "Detalhes de jogos = Público".
+
+2) Primeiros passos (primeira vez na versão web)
+------------------------------------------------
+• Quem entra pela primeira vez e ainda não está em nenhum servidor vê: criar o servidor, entrar com um convite,
+  chamar os amigos, baixar o app para Windows na Microsoft Store (e outras formas) e conectar a Steam.
+• Aparece uma vez; depois fica em Configurações › 🚀 Primeiros passos.
+
+3) Painel (/admin) › 🎮 Steam  (função "Suporte técnico")
+--------------------------------------------------------
+• Ligar/desligar a integração, de quanto em quanto tempo os dados são lidos e o limite de pedidos por dia.
+• Mostra: chave configurada, contas conectadas, atualizadas em 24 h, perfis privados, pedidos de hoje, último problema.
+• Desligada: ninguém vê nada da Steam e ninguém conecta (os dados ficam até a pessoa desconectar).
+
+Como ligar a Steam (uma vez)
+----------------------------
+1) Pegue a chave em https://steamcommunity.com/dev/apikey (domínio: vyronbr.com.br). NÃO compartilhe a chave.
+2) Na VPS do app, no /etc/vyron.env:
+     Steam__ApiKey=SUA_CHAVE
+     App__PublicUrl=https://vyronbr.com.br        (se ainda não tiver)
+3) systemctl restart vyron
+4) Painel › 🎮 Steam › marque "Steam ligada" › Salvar.
+
+Publicar
+--------
+  .\publish-release.ps1 -Version 7.15.0 -NoObfuscate -Msix
+  .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases
+  (o .msix vai pelo Partner Center)
+O banco ganha a tabela SteamLinks sozinho ao iniciar (Supabase/PostgreSQL e SQLite).
+
+Segurança
+---------
+• A chave da Steam fica só no servidor (nunca no app nem na página, nunca no log).
+• A volta da Steam é conferida com a própria Steam e presa a um código de uso único (10 min) da conta que pediu.
+• A página só carrega imagens da Steam de *.steamstatic.com (CSP).
+• O VYRON não tem ligação com a Valve (aviso na tela da Steam).

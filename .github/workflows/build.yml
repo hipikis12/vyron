@@ -320,6 +320,9 @@ jobs:
           # v6.89: a web de verdade num celular (API falsa): barra de baixo, gaveta, Notificações e lista leve; e o PC igual
           T5=$(mktemp -d); cp -r VYRON.Server/wwwroot "$T5/www"
           python3 tools/page-tests/test_app_mobile.py "$T5/www"
+          # v7.15: primeiros passos (primeira vez na web), Configurações › Steam e o cartão Steam no perfil
+          T7=$(mktemp -d); cp -r VYRON.Server/wwwroot "$T7/www"
+          python3 tools/page-tests/test_steam_web.py "$T7/www"
           # v6.92: câmera com tentativas ("Could not start video source" no celular) — câmera falsa do Chromium
           T6=$(mktemp -d); cp VYRON.Server/wwwroot/app/mediakit.js "$T6"/
           python3 tools/page-tests/test_camera.py "$T6"

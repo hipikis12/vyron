@@ -141,8 +141,17 @@ public record MutualServerItem(int Id,string Name,string IconUrl="");
 public record UserCardItems(ItemDeco? Deco=null,string? Banner=null,List<string>? Showcase=null,List<string>? Badges=null,List<UniqueOwned>? Uniques=null);
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record UniqueOwned(string ItemId,int Serial);
+/// <summary>v7.15: cartão Steam do perfil (só o que a pessoa escolheu mostrar; campos nulos = escondido).</summary>
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
-public record UserCardItem(int Id,string Username,string DisplayName,string Bio,string AvatarUrl,string Status,DateTime MemberSince,string Relationship,long? RequestId=null,List<MutualServerItem>? MutualServers=null,UserCardItems? Items=null)   // v7.13: itens no cartão
+public record SteamCard(string? Persona,string? ProfileUrl,int Level,bool IsPublic,int GameCount,int? TotalHours,int? TwoWeeksHours,int? Achievements,List<SteamGame>? Games,SteamRare? Rare,SteamNow? NowPlaying);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record SteamGame(int AppId,string Name,int? Hours,bool Recent,int Got,int Total);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record SteamRare(string Name,string Game,int AppId,double Percent);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record SteamNow(string Name,int AppId);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record UserCardItem(int Id,string Username,string DisplayName,string Bio,string AvatarUrl,string Status,DateTime MemberSince,string Relationship,long? RequestId=null,List<MutualServerItem>? MutualServers=null,UserCardItems? Items=null,SteamCard? Steam=null)   // v7.13: itens no cartão; v7.15: Steam
 {
     public string Name => string.IsNullOrWhiteSpace(DisplayName) ? Username : DisplayName;
 }

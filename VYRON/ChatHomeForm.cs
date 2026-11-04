@@ -904,6 +904,7 @@ public sealed partial class ChatHomeForm : Form
 
     /// <summary>v7.06: o Arsenal (loja de itens, inventário, certificado) abre numa janela do próprio app.</summary>
     void OpenArsenal(string tab = "loja") => ArsenalForm.Open(this, tab);
+    void OpenSteam() => ArsenalForm.OpenSteam(this);   // v7.15
 
     ContextMenuStrip StatusMenu()
     {
@@ -918,6 +919,7 @@ public sealed partial class ChatHomeForm : Form
         ModernTheme.Item(m, "Configurações de usuário", (_, __) => OpenSettings());
         ModernTheme.Item(m, "🔱 Arsenal Abissal (loja de itens e pérolas)", (_, __) => OpenArsenal());   // v7.06: dentro do app
         ModernTheme.Item(m, "🎒 Meus itens (equipar)", (_, __) => OpenArsenal("inventario"));
+        if (ServerLimits.SteamEnabled) ModernTheme.Item(m, "🎮 Steam (jogos no meu perfil)", (_, __) => OpenSteam());   // v7.15
         ModernTheme.Item(m, "Estúdio (gravar tela e câmera)", (_, __) => OpenStudio());   // v6.26
         if (_voice is IPhoneCamTarget) ModernTheme.Item(m, "Usar o celular como câmera na chamada", (_, __) => OpenPhoneCam());   // v6.31
         if (_reliefLevel > 0 && _voice is IVoiceRelief rv) ModernTheme.Item(m, "Voltar à qualidade anterior da transmissão", (_, __) => rv.RestoreQuality());   // v6.39
