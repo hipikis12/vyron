@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.Json;
 using LiveKit.Proto;
 using Vyron.NativeShare;
+using Vyron;   // v7.17: PcTier
 
 int fails = 0;
 void Check(string label, bool ok) { Console.WriteLine((ok ? "OK    " : "FALHA ") + label); if (!ok) { fails++; Console.WriteLine("::error::" + label); } }
