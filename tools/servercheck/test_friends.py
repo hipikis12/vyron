@@ -216,6 +216,16 @@ try:
 except ImportError:
     print("::warning::sem Pillow: teste da miniatura pulado")
 
+# v7.22: o app Android (Google Play) não compra nada com dinheiro — Premium e pérolas recusados pelo app
+for path, body in [("/api/billing/checkout", {"plan": "monthly"}), ("/api/billing/pearls/p1", {})]:
+    req = urllib.request.Request(BASE + path, data=json.dumps(body).encode(), method="POST")
+    req.add_header("Content-Type", "application/json"); req.add_header("X-Vyron-Version", "7.22.0")
+    req.add_header("Authorization", "Bearer " + T("alice")); req.add_header("User-Agent", "Mozilla/5.0 (Linux; Android 14; wv) VYRON-Android/7.22")
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r: code, txt = r.status, r.read().decode()
+    except urllib.error.HTTPError as e: code, txt = e.code, e.read().decode()
+    check(code == 403 and "app do celular" in txt, f"app Android: {path} recusado ({code} {txt[:80]})")
+
 # v6.97: Início — as últimas mensagens dos servidores (só de quem pode ver; nada de quem você bloqueou)
 _, chans = call("GET", f"/api/servers/{sid}/channels", token=T("alice"), expect=200)
 txt = next(c for c in chans if c["type"] == "Text")

@@ -65,10 +65,16 @@ public sealed class BillingController(AppDbContext db, IConfiguration cfg, PlanC
     /// <summary>Data no formato que o Mercado Pago aceita: 2026-10-15T21:10:19.000-03:00.</summary>
     static string MpDate(DateTimeOffset t) => t.ToOffset(TimeSpan.FromHours(-3)).ToString("yyyy-MM-dd'T'HH:mm:ss.fff", CultureInfo.InvariantCulture) + "-03:00";
 
+    /// <summary>v7.22: pedido feito de dentro do app Android (Google Play): a regra de pagamentos da Play não deixa vender
+    /// itens digitais com outro meio de pagamento dentro do app. O Premium e as pérolas compradas fora valem no app.</summary>
+    bool FromPlayApp => Request.Headers.UserAgent.ToString().Contains("VYRON-Android/", StringComparison.Ordinal);
+    const string StoreMsg = "Compras não estão disponíveis no app do celular. O que já está na sua conta vale em todos os aparelhos.";
+
     // ── v7.04: pacote de pérolas ───────────────────────────────
     [Authorize, HttpPost("api/billing/pearls/{packId}"), EnableRateLimiting("upload")]
     public async Task<IActionResult> PearlCheckout(string packId)
     {
+        if (FromPlayApp) return StatusCode(403, StoreMsg);   // v7.22: app da Google Play não vende nada com dinheiro
         var c = pearlCfg.Current;
         if (!c.Enabled || !c.ShopEnabled) return BadRequest("A venda de pérolas está desligada no momento.");
         if (!Configured) return StatusCode(503, "Pagamentos ainda não configurados no servidor (falta o token do Mercado Pago).");
@@ -86,6 +92,7 @@ public sealed class BillingController(AppDbContext db, IConfiguration cfg, PlanC
     [Authorize, HttpPost("api/billing/checkout"), EnableRateLimiting("upload")]
     public async Task<IActionResult> Checkout([FromBody] CheckoutRequest req)
     {
+        if (FromPlayApp) return StatusCode(403, StoreMsg);   // v7.22: app da Google Play não vende nada com dinheiro
         var p = plans.Current;
         if (!p.PremiumEnabled) return BadRequest("Os planos estão desligados no momento.");
         if (!Configured) return StatusCode(503, "Pagamentos ainda não configurados no servidor (falta o token do Mercado Pago).");

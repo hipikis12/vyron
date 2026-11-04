@@ -2657,18 +2657,24 @@
       [!!t.themes, "Visual personalizado (cores e fonte)"], [!!t.hideIp, "Ocultar o IP em todas as chamadas de DM (no app)"]   // v6.3
     ].map(([on, txt]) => "<li class='" + (on ? "on" : "off") + "'>" + (on ? "✔" : "✖") + " " + txt + "</li>").join("") + "</ul>";
   }
+  /**
+   * v7.22: app Android da Google Play — nada de compra com dinheiro dentro do app (regra de pagamentos da Play para
+   * itens digitais). O Premium e as pérolas compradas em outro lugar continuam valendo aqui; só os botões de compra somem.
+   */
+  const storeApp = () => !!(window.VyNative && VyNative.isApp && VyNative.platform === "android");
   async function openPremium() {
     await loadBilling();
     const b = S.billing; if (!b) { toast("Não foi possível carregar os planos agora."); return; }
     const me = b.me || {};
     const status = me.premium && me.premiumUntil ? '<div class="note ok">💎 Você é <b>Premium</b> até <b>' + esc(fmtDate(me.premiumUntil, false)) + "</b>. Comprar de novo soma os dias.</div>"
       : '<div class="note">Você está no plano <b>Grátis</b>.</div>';
-    const buy = (k, o, label, sub) => o ? '<button class="plan-buy" data-plan="' + k + '"' + (b.purchasable ? "" : " disabled") + '><b>' + label + "</b><span>" + brl(o.price) + "</span><small>" + sub + "</small></button>" : "";
+    const buy = (k, o, label, sub) => storeApp() ? "" : o ? '<button class="plan-buy" data-plan="' + k + '"' + (b.purchasable ? "" : " disabled") + '><b>' + label + "</b><span>" + brl(o.price) + "</span><small>" + sub + "</small></button>" : "";
     const html = status +
       '<div class="plans"><div class="plan"><h3>Grátis</h3>' + tierList(b.free) + '<p class="muted small">Salas de voz quando há lugar nos servidores (o Premium tem prioridade). Câmera e tela no servidor do VYRON quando houver capacidade.</p></div>' +
       '<div class="plan hi"><h3>💎 Premium</h3>' + tierList(b.premium) + '<p class="muted small">✔ Prioridade nas salas de voz: entra mesmo quando os servidores estão cheios. Transmite e assiste em alta qualidade, também quando a sala vai para o Tencent.</p>' +
       '<div class="buy">' + buy("monthly", b.monthly, "Mensal", "30 dias") + buy("annual", b.annual, "Anual", "365 dias" + (b.monthly && b.annual ? " • economize " + Math.max(0, Math.round(100 - b.annual.price / (b.monthly.price * 12) * 100)) + "%" : "")) + "</div>" +
-      (b.purchasable ? '<p class="muted small">Pagamento pelo Mercado Pago (PIX, cartão ou boleto). Aprovado, o Premium liga sozinho.</p>' : '<p class="muted small">Pagamentos ainda não liberados neste servidor.</p>') + "</div></div>" +
+      (storeApp() ? '<p class="muted small">Neste app não há compras. O Premium da sua conta vale em todos os aparelhos.</p>'
+        : b.purchasable ? '<p class="muted small">Pagamento pelo Mercado Pago (PIX, cartão ou boleto). Aprovado, o Premium liga sozinho.</p>' : '<p class="muted small">Pagamentos ainda não liberados neste servidor.</p>') + "</div></div>" +
       (b.serverTencent ? '<div class="plan" style="margin-top:12px"><h3>🖥️ Servidor com Tencent próprio</h3><p class="muted small">Dono de servidor? Use o seu próprio Tencent (SDKAppID + chave) e as salas do seu servidor rodam 100% no Tencent, pagas por você. Configure em Configurações do servidor → Tencent próprio' + (b.serverTencentRequiresPremium ? " (precisa do Premium)" : "") + ".</p>" + tierList(b.serverTencent) + "</div>" : "") +
       ((b.payments || []).length ? '<h3 style="margin-top:16px">Seus pagamentos</h3><table class="pays">' + b.payments.map(p => "<tr><td>" + esc(fmtDate(p.createdAt, true)) + "</td><td>" + esc(p.admin ? "cortesia" : p.plan === "annual" ? "Anual" : "Mensal") + "</td><td>" + (p.admin ? p.days + " dias" : brl(p.amount)) + "</td><td>" + esc({ approved: "aprovado", pending: "aguardando", granted: "cortesia", rejected: "recusado", cancelled: "cancelado", refunded: "estornado", in_process: "em análise" }[p.status] || p.status) + "</td><td>" + (p.status === "pending" || p.status === "in_process" ? '<a data-check="' + p.id + '">Já paguei</a>' : "") + "</td></tr>").join("") + "</table>" : "");
     const back = modal("Planos do VYRON", html, [], { wide: true });
@@ -2698,6 +2704,7 @@
   window.addEventListener("appinstalled", () => { installPrompt = null; });
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/app/sw.js", { scope: "/app/" }).catch(() => {});
   window.VyApp = {
+    storeApp,   // v7.22
     S, openPremium, loadBilling, PERM, can, toast, modal, confirmBox, avatar, color, openCtx, closeCtx, initials, skel, skelBlock, sectionNav,
     get rt() { return rt; },
     decoChanged, decoOf, openArsenal, openSettings,   // v7.16: openSettings (Steam)

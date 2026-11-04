@@ -1,0 +1,21 @@
+VYRON 7.22 — App Android 7.22.0 para a Google Play
+
+• Versão nova do app Android: 7.22.0 (código 72200 — maior que o 7.7.0/70700 que já foi para a Play).
+  Traz tudo o que a web ganhou até a 7.21 (Arsenal, Steam, tela assistida em 3 tamanhos, primeiros passos, e-mail
+  confirmado, economia de bateria nas telas em segundo plano...).
+• Regra de pagamentos da Google Play: dentro do app Android não há compra com dinheiro (Premium pelo Mercado Pago e
+  pacotes de pérolas). Os botões somem no app e o servidor também recusa esses pedidos vindos do app
+  (User-Agent VYRON-Android). O Premium e as pérolas que a pessoa já tem valem normalmente no celular; pérolas ganhas
+  usando o app e o "Premium com pérolas" continuam. Web, Windows, Linux e Mac seguem vendendo como antes.
+  Atenção: vale também para APKs antigos instalados por fora da loja (eles também usam o mesmo app).
+• Servidor 7.22.0 (web ?v=7220). O app para Windows não mudou (7.21.0).
+
+Google Play
+• Arquivo que vai para a loja: o .aab (Android App Bundle) do artefato "vyron-android-release" do GitHub.
+  Só sai com os 4 Secrets da chave de envio (VYRON_KEYSTORE_B64, VYRON_KEYSTORE_PASSWORD, VYRON_KEY_ALIAS,
+  VYRON_KEY_PASSWORD) — use a MESMA chave do .aab que já foi enviado.
+• Notas da versão (pt-BR) em VYRON.Mobile/store/notas-7.22.txt.
+
+Publicar
+1. Servidor:  .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR
+2. Play Console › Teste fechado (ou Produção) › Criar nova versão › enviar o .aab › colar as notas.

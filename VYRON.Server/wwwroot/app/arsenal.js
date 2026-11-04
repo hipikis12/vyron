@@ -33,7 +33,8 @@
   function render() {
     const box = $("#ars"); if (!box || !st.me) return;
     const chip = $("#arsChip"); if (chip) chip.innerHTML = pearlsChip();
-    const top = $("#arsTopup"); if (top) { top.hidden = !(st.me.shop && st.me.shop.length); top.onclick = topUp; }   // v7.10
+    const noBuy = !!(A().storeApp && A().storeApp());   // v7.22: app da Google Play — sem compra de pérolas com dinheiro
+    const top = $("#arsTopup"); if (top) { top.hidden = noBuy || !(st.me.shop && st.me.shop.length); top.onclick = topUp; }   // v7.10
     if (!st.me.enabled) { box.innerHTML = '<div class="empty">O Arsenal está fechado no momento. Volte mais tarde 🌊</div>'; return; }
     const tabs = [["loja", "🛒 Loja"], ["inventario", "🎒 Inventário"], ["extrato", "📜 Extrato"]];
     box.innerHTML = earnHtml() +
@@ -54,7 +55,7 @@
       '<div class="ars-today"><button class="btn primary" id="arsDaily"' + (t.dailyTaken ? " disabled" : "") + ">" + (t.dailyTaken ? "✓ Pérolas do dia pegas" : "🎁 Pegar " + (t.daily || 0) + " pérolas do dia") + "</button>" +
       '<div class="ars-prog"><span>🎙️ Voz</span>' + bar(t.voice, t.voiceCap) + "<small>" + (t.voice || 0) + "/" + (t.voiceCap || 0) + "</small></div>" +
       '<div class="ars-prog"><span>💬 Mensagens</span>' + bar(t.msgs, t.msgsCap) + "<small>" + (t.msgs || 0) + "/" + (t.msgsCap || 0) + "</small></div></div></div>";
-    if (st.me.shop && st.me.shop.length)
+    if (st.me.shop && st.me.shop.length && !(A().storeApp && A().storeApp()))   // v7.22: no app da Google Play não aparece
       h += '<div class="ars-packs"><span class="muted small">➕ Colocar saldo (Mercado Pago: PIX, cartão ou boleto · maiores de 18 anos):</span>' +
         st.me.shop.map(p => '<button class="btn" data-pack="' + esc(p.id) + '">' + PEARL + " " + p.pearls.toLocaleString("pt-BR") + " · " + brl(p.price) + "</button>").join("") + "</div>";
     const g = st.gift;
@@ -69,6 +70,7 @@
   }
   /** v7.10: escolher um pacote de pérolas (Mercado Pago abre no navegador). */
   function topUp() {
+    if (A().storeApp && A().storeApp()) return;   // v7.22
     const back = A().modal("Colocar saldo", '<p class="muted" style="margin-top:0">Escolha quantas pérolas. O pagamento é pelo Mercado Pago (PIX, cartão ou boleto) e as pérolas entram sozinhas quando for aprovado. Só para maiores de 18 anos.</p>' +
       '<div class="ars-packgrid">' + st.me.shop.map(p => '<button class="ars-pack" data-pk="' + esc(p.id) + '"><span class="pearl"></span><b>' + p.pearls.toLocaleString("pt-BR") + "</b><small>pérolas</small><em>" + brl(p.price) + "</em></button>").join("") + "</div>", [{ text: "Fechar", cls: "link" }]);
     $$("[data-pk]", back).forEach(b => b.onclick = async () => { await buyPack(b.dataset.pk, b); back.remove(); });
@@ -104,6 +106,7 @@
       } }]);
   }
   async function buyPack(id, b) {
+    if (A().storeApp && A().storeApp()) return;   // v7.22: sem compra com dinheiro no app da Google Play
     b.disabled = true;
     try { const r = await Api.post("/api/billing/pearls/" + encodeURIComponent(id)); window.open(r.url, "_blank", "noopener"); A().toast("Abrimos o Mercado Pago em outra aba. As pérolas entram assim que o pagamento for aprovado.", true); }
     catch (ex) { A().toast(ex.message); }
