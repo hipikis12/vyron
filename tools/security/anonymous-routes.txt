@@ -31,6 +31,8 @@ anon POST /api/cam/pairs/{id}/offer
 anon GET /api/cam/pairs/{id}/answer
 # chamadas de fora assinadas por segredo próprio (Mercado Pago, webhooks do servidor, VPS de voz)
 anon POST /api/billing/mercadopago/webhook
+# v7.15: volta do "Entrar com a Steam" — só vale com o código de uso único da conta que pediu + conferência com a Steam; limite "steam"; só redireciona
+anon GET /api/steam/callback
 anon POST /api/webhooks/{id:int}/{token}
 anon POST /api/webhooks/{id:int}/{token}/{format}
 anon POST /api/usage/report

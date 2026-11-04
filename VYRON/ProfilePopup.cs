@@ -390,10 +390,10 @@ internal sealed class ProfilePopup : Form
             }
             iy += ShowH;
         }
-        if (_card?.Steam is SteamCard sc)   // v7.15: Steam
+        if (_card?.Steam is SteamCard stc)   // v7.15: Steam
         {
             ModernTheme.DrawText(g, "STEAM", cap, new Rectangle(x, iy, tw, 18), ModernTheme.Text);
-            var lvl = "Nível " + sc.Level.ToString("N0", Br);
+            var lvl = "Nível " + stc.Level.ToString("N0", Br);
             int lw = TextRenderer.MeasureText(lvl, ModernTheme.Bold(8f)).Width + 14;
             ModernTheme.FillRound(g, Color.FromArgb(27, 40, 56), new RectangleF(x + tw - lw, iy - 1, lw, 18), 9);
             ModernTheme.DrawCenter(g, lvl, ModernTheme.Bold(8f), new Rectangle(x + tw - lw, iy - 1, lw, 18), Color.FromArgb(102, 192, 244));
