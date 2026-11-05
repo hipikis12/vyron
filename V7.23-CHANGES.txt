@@ -1,0 +1,26 @@
+VYRON 7.23 — As VPS de voz não "caem" mais quando quem falhou foi o app
+
+O que aconteceu em 05/11: o servidor do app reiniciou (502 e tempo real derrubado às 15:50 de Brasília). Na volta,
+todo mundo reconectou ao mesmo tempo; com o app sobrecarregado, a conferência rápida das VPS passou do tempo e
+UMA falha bastava para dar a VPS como fora do ar — as duas "caíram" no mesmo segundo, as salas foram para o Tencent
+(que está suspenso, -100013) e quebraram. As VPS estavam no ar o tempo todo.
+
+• Uma VPS só é dada como fora do ar depois de 3 falhas seguidas, com 8 s ou mais entre elas (~30 s).
+  A conferência rápida de quem reconecta não derruba mais sozinha.
+• A falha não conta quando a culpa é do app:
+  – o app está desligando (atualização);
+  – nos primeiros 90 s depois de o app ligar (as salas seguem nas VPS, que não reiniciam junto);
+  – a resposta "falhou" mas o app só percebeu bem depois do limite (estava travado);
+  – o agente de uso da VPS mandou medição há menos de 30 s (ela está viva);
+  – NENHUMA VPS respondeu ao mesmo tempo (problema do lado do app) — por até 2 min; depois disso vale como queda.
+• Painel › Servidores de voz: estado "em dúvida: <motivo>" quando a VPS não respondeu mas não contou.
+  Relatórios de erro: "voz:app-sem-vps" (o app não alcançou as VPS) separado de "voz:vps-fora" (queda confirmada).
+• Tencent suspenso: quando um app logado relata -100013, por 10 min nenhuma sala vai para o Tencent como reserva
+  (nem a reserva automática de câmera/tela, nem sala nova de Premium); quem tentaria recebe "os servidores de voz estão
+  se reconectando — tente de novo em instantes". Aviso no painel: "voz:tencent-suspenso".
+• Servidor 7.23.0. App para Windows e web não mudaram (Windows 7.21.0, web ?v=7220).
+
+Publicar
+  .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR
+
+Lembretes: recarregar a conta da Tencent Cloud; deixar o repositório privado e trocar o jwt.key.

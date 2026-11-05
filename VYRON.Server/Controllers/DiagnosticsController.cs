@@ -36,6 +36,8 @@ public sealed class DiagnosticsController(AppDbContext db, IConfiguration cfg, L
         {
             if (string.IsNullOrWhiteSpace(r.Message) && string.IsNullOrWhiteSpace(r.Stack)) continue;
             var source = r.Source is "page" or "manual" ? r.Source : "app";   // "server" só o próprio servidor grava
+            // v7.23: conta do Tencent suspensa (só vale aviso de quem está logado): para de mandar salas para lá por 10 min
+            if (Uid != null && TencentHealth.LooksSuspended(r.Message)) TencentHealth.Suspend();
             sink.Enqueue(new ErrorReport
             {
                 Source = source, Kind = r.Kind ?? "", Area = r.Area ?? "", Message = r.Message ?? "", Stack = r.Stack ?? "",

@@ -50,6 +50,8 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
             // v6.5: em qual VPS de voz (a da sala, ou a mais folgada para sala nova). Premium tem prioridade; Grátis entra no que sobra.
             bool already = VoiceTracker.UserStillIn(Uid, channelId);
             var place = await livekit.Place(channelId, Uid, ent.Premium, already);
+            if (place.Node == null && place.NoneUp && TencentHealth.Suspended)
+                return StatusCode(503, "Os servidores de voz estão se reconectando — tente de novo em instantes.");   // v7.23: o Tencent está suspenso
             if (place.Node == null && place.NoneUp)
             {
                 // nenhuma VPS de voz no ar: a sala vai para o Tencent (como sempre foi) e volta sozinha quando alguma responder
@@ -60,7 +62,7 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
             else if (place.Node == null)
             {
                 // Premium sem lugar numa sala nova: abre no Tencent do VYRON (se o plano deixar). Senão: cheio, tenta daqui a pouco.
-                if (ent.Premium && ent.CanUseVyronTencent && VoiceTracker.ChannelCount(channelId) == 0)
+                if (ent.Premium && ent.CanUseVyronTencent && !TencentHealth.Suspended && VoiceTracker.ChannelCount(channelId) == 0)
                 {
                     await VoiceModes.PinCapacity(channelId);
                     mode = VoiceModes.Video;

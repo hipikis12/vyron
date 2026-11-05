@@ -36,6 +36,10 @@ public sealed class MediaNode
     // ── saúde ──
     internal DateTime CheckedAt = DateTime.MinValue;
     internal int Failures;
+    // v7.23: última resposta boa / última falha / última falha que contou (no máximo uma a cada 8 s)
+    internal DateTime LastOkAt = DateTime.MinValue, LastFailAt = DateTime.MinValue, LastCountedFail = DateTime.MinValue;
+    /// <summary>v7.23: não respondeu, mas a falha não contou (o motivo aparece no painel).</summary>
+    public string? Doubt { get; internal set; }
     public bool Healthy { get; internal set; }
     public DateTime? DownSince { get; internal set; }
     public (int Rooms, int Participants, int Video, int Audio) LastLoad { get; internal set; }
@@ -82,10 +86,21 @@ public sealed class LiveKitService
     readonly SemaphoreSlim _placeGate = new(1, 1);
     readonly object _optGate = new();
     volatile bool _discovered;
+    // v7.23: quando o app liga/desliga ou fica sobrecarregado, as VPS não são culpadas
+    static readonly DateTime ProcStart = StartOfProcess();
+    static DateTime StartOfProcess() { try { return System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime(); } catch { return DateTime.UtcNow; } }
+    /// <summary>Calma depois de o app ligar: as salas continuam nas VPS (elas não reiniciam junto com o app).</summary>
+    public static readonly TimeSpan Calm = TimeSpan.FromSeconds(90);
+    /// <summary>Falhas seguidas (uma a cada 8 s ou mais) para dar uma VPS como fora do ar.</summary>
+    public const int DownAfter = 3;
+    readonly CancellationToken _stopping;
+    DateTime? _allFailSince;
+    DateTime _blamedAt = DateTime.MinValue;
 
     public LiveKitService(IConfiguration cfg, ILogger<LiveKitService> log, SiteConfig site, IServiceProvider sp)
     {
         _log = log; _site = site; _sp = sp;
+        try { _stopping = (sp.GetService(typeof(IHostApplicationLifetime)) as IHostApplicationLifetime)?.ApplicationStopping ?? default; } catch { }
         _nodes = ReadNodes(cfg);
         LoadOptions();
         if (_nodes.Count > 1) log.LogInformation("Servidores de voz: {Nodes}", string.Join(", ", _nodes.Select(n => n.Name + (n.PremiumOnly ? " (só Premium)" : ""))));
@@ -298,43 +313,101 @@ public sealed class LiveKitService
 
     // ── saúde ──────────────────────────────────────────────────
     /// <summary>
-    /// A VPS está no ar? Consulta no máximo a cada 15 s (fresh: 3 s). Só conta como fora do ar depois de 2 falhas seguidas
-    /// (uma resposta perdida não muda a sala de lugar).
+    /// A VPS está no ar? Consulta no máximo a cada 8 s (fresh: 3 s).
+    /// v7.23 — antes, uma falha na conferência rápida (todo mundo reconectando depois de o app reiniciar) já derrubava a VPS,
+    /// e com o app sobrecarregado as duas VPS "caíam" no mesmo segundo. Agora:
+    ///  • só conta como fora do ar depois de 3 falhas seguidas, com 8 s ou mais entre elas (~30 s);
+    ///  • a falha NÃO conta quando a culpa é do app: desligando, nos primeiros 90 s depois de ligar, resposta que chegou
+    ///    atrasada porque o app estava travado, a VPS mandou a medição do agente de uso há menos de 30 s (ela está viva),
+    ///    ou nenhuma VPS respondeu ao mesmo tempo (até 2 min — depois disso vale como queda de verdade).
     /// </summary>
     public async Task<bool> Check(MediaNode n, bool fresh = false)
     {
         if (!n.Valid) return false;
-        if (DateTime.UtcNow - n.CheckedAt < TimeSpan.FromSeconds(fresh ? 3 : 15)) return n.Healthy;
+        if (DateTime.UtcNow - n.CheckedAt < TimeSpan.FromSeconds(fresh ? 3 : 8)) return n.Healthy;
         bool first = n.CheckedAt == DateTime.MinValue;
-        bool ok = await Ping(n);
-        if (!ok && fresh) { await Task.Delay(400); ok = await Ping(n); }
-        n.CheckedAt = DateTime.UtcNow;
+        var (ok, slow) = await Ping(n);
+        if (!ok && fresh && !slow) { await Task.Delay(400); (ok, slow) = await Ping(n); }
+        var now = DateTime.UtcNow;
+        n.CheckedAt = now;
         if (ok)
         {
             if (!n.Healthy && n.DownSince != null) _log.LogInformation("Servidor de voz {Node} voltou", n.Name);
-            n.Failures = 0; n.Healthy = true; n.DownSince = null;
+            n.LastOkAt = now; n.Failures = 0; n.Healthy = true; n.DownSince = null; n.Doubt = null;
+            _allFailSince = null;
+            return true;
         }
-        else if (++n.Failures >= 2 || fresh || n.DownSince != null || first)
+        n.LastFailAt = now;
+        if (Excuse(n, slow, now) is { } why)
         {
-            if (n.Healthy || n.DownSince == null)
-            {
-                _log.LogWarning("Servidor de voz {Node} fora do ar", n.Name);
-                if (n.Healthy) ErrorSink.CaptureMessage("Voz", "voz:vps-fora", $"Servidor de voz {n.Name} parou de responder" + (_nodes.Count(x => x.Valid) > 1 ? " — as salas dele vão para outro" : " — salas novas vão para o Tencent"));
-            }
-            n.Healthy = false; n.DownSince ??= DateTime.UtcNow;
+            if (n.Doubt != why) _log.LogInformation("Servidor de voz {Node} não respondeu, mas não conta: {Why}", n.Name, why);
+            n.Doubt = why;
+            if (first) n.Healthy = true;   // sem notícia ruim de verdade: as salas continuam onde estão
+            return n.Healthy;
         }
-        return n.Healthy;
+        if (n.Healthy && !first)
+        {
+            if (now - n.LastCountedFail >= TimeSpan.FromSeconds(8)) { n.Failures++; n.LastCountedFail = now; }
+            if (n.Failures < DownAfter) { n.Doubt = $"sem resposta ({n.Failures} de {DownAfter})"; return true; }
+        }
+        n.Doubt = null;
+        if (n.Healthy || n.DownSince == null)
+        {
+            _log.LogWarning("Servidor de voz {Node} fora do ar", n.Name);
+            if (n.Healthy) ErrorSink.CaptureMessage("Voz", "voz:vps-fora", $"Servidor de voz {n.Name} parou de responder (confirmado: {DownAfter} falhas seguidas em ~30 s)" + (_nodes.Count(x => x.Valid) > 1 ? " — as salas dele vão para outro" : " — salas novas vão para o Tencent"));
+        }
+        n.Healthy = false; n.DownSince ??= now;
+        return false;
     }
 
-    static async Task<bool> Ping(MediaNode n)
+    /// <summary>v7.23: a falha é culpa do app (não da VPS)? Devolve o motivo, ou null se a falha conta.</summary>
+    string? Excuse(MediaNode n, bool slow, DateTime now)
     {
+        if (_stopping.IsCancellationRequested) return "o app está desligando";
+        if (now - ProcStart < Calm) return "o app acabou de ligar";
+        if (slow) { BlameApp("o app demorou para receber a resposta das VPS (estava sobrecarregado)"); return "o app estava lento"; }
+        if (AgentSeen(n) is { } ago && ago < TimeSpan.FromSeconds(30)) return "a VPS mandou medição há poucos segundos (está viva)";
+        var valid = _nodes.Where(x => x.Valid).ToList();
+        if (valid.Count >= 2 && valid.All(x => x.LastFailAt > x.LastOkAt && now - x.LastFailAt < TimeSpan.FromSeconds(30)))
+        {
+            _allFailSince ??= now;
+            if (now - _allFailSince.Value < TimeSpan.FromMinutes(2))
+            {
+                BlameApp("nenhuma VPS de voz respondeu ao app ao mesmo tempo — o problema é do lado do app (rede ou sobrecarga); as salas ficaram onde estavam");
+                return "nenhuma VPS respondeu ao app (problema do lado do app)";
+            }
+        }
+        return null;
+    }
+
+    void BlameApp(string msg)
+    {
+        if (DateTime.UtcNow - _blamedAt < TimeSpan.FromMinutes(10)) return;
+        _blamedAt = DateTime.UtcNow;
+        _log.LogWarning("Voz: {Msg}", msg);
+        ErrorSink.CaptureMessage("Voz", "voz:app-sem-vps", "O app não alcançou as VPS de voz: " + msg);
+    }
+
+    /// <summary>Há quanto tempo o agente de uso desta VPS mandou medição (null = sem agente).</summary>
+    TimeSpan? AgentSeen(MediaNode n)
+    {
+        // a VPS local é medida pelo próprio app: não prova que o LiveKit dela está de pé
+        if (n.Local || n.UsageName.Length == 0 || _sp.GetService(typeof(UsageMonitor)) is not UsageMonitor um) return null;
+        var node = um.Nodes.FirstOrDefault(x => !x.Local && x.Name.Equals(n.UsageName, StringComparison.OrdinalIgnoreCase));
+        return node?.Latest == null ? null : DateTime.UtcNow - node.LastSeen;
+    }
+
+    /// <summary>slow = a resposta não veio E o app só percebeu bem depois do limite (estava travado, não a VPS).</summary>
+    static async Task<(bool Ok, bool Slow)> Ping(MediaNode n)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
             using var r = await Http.GetAsync(n.InternalUrl + "/", cts.Token);
-            return r.IsSuccessStatusCode;
+            return (r.IsSuccessStatusCode, false);
         }
-        catch { return false; }
+        catch { return (false, sw.Elapsed > TimeSpan.FromSeconds(4.5)); }
     }
 
     /// <summary>Alguma VPS de voz no ar? (fora do ar → as salas novas usam o Tencent)</summary>
@@ -512,6 +585,7 @@ public sealed class LiveKitService
     public async Task<List<int>> Watch()
     {
         var orphans = new List<int>();
+        if (_stopping.IsCancellationRequested) return orphans;
         foreach (var n in _nodes.Where(x => x.Valid))
         {
             if (await Check(n)) continue;
@@ -545,11 +619,11 @@ public sealed class LiveKitService
             bool freeFull = n.MaxPeople > 0 && people >= Math.Floor(n.MaxPeople * (1 - ReservePct / 100.0));
             return new
             {
-                n.Name, Url = n.PublicUrl, n.Valid, n.Healthy, n.DownSince, n.Draining, n.PremiumOnly, n.MaxPeople, n.ConfigMaxPeople, n.ConfigPremiumOnly,
+                n.Name, Url = n.PublicUrl, n.Valid, n.Healthy, n.DownSince, n.Doubt, n.Draining, n.PremiumOnly, n.MaxPeople, n.ConfigMaxPeople, n.ConfigPremiumOnly,
                 n.UsageName, People = people, Rooms = _rooms.Count(r => r.Value == n.Name && VoiceTracker.ChannelCount(r.Key) > 0),
                 Media = new { Rooms = n.LastLoad.Rooms, Participants = n.LastLoad.Participants, Video = n.LastLoad.Video, Audio = n.LastLoad.Audio },
                 Busy = Math.Round(Busy(n) * 100), HasUsage = SampleOf(n) != null,
-                State = !n.Valid ? "não configurado" : !n.Healthy ? (n.CheckedAt == DateTime.MinValue ? "conferindo..." : "fora do ar") : n.Draining ? "não recebe salas novas"
+                State = !n.Valid ? "não configurado" : !n.Healthy ? (n.CheckedAt == DateTime.MinValue ? "conferindo..." : "fora do ar") : n.Doubt != null ? "em dúvida: " + n.Doubt : n.Draining ? "não recebe salas novas"
                       : over || (n.MaxPeople > 0 && people >= n.MaxPeople) ? "cheio" + (why != null ? " (" + why + ")" : "")
                       : freeOver || freeFull ? "só Premium agora" + (whyFree != null ? " (" + whyFree + ")" : "") : "recebendo todos"
             };
@@ -753,7 +827,7 @@ public sealed class MediaNodeWatch(LiveKitService livekit, SiteConfig site, ISer
                             if (conns.Count > 0) await hub.Clients.Clients(conns).SendAsync("VoiceRefresh", ch, stop);
                         }
                     }
-                    if (site.VideoOnOwnServer && site.Current.AutoFallback)
+                    if (site.VideoOnOwnServer && site.Current.AutoFallback && !TencentHealth.Suspended)
                         foreach (var ch in livekit.VideoRoomsOnHotNodes())
                             if (VoiceModes.Get(ch, true) == VoiceModes.Audio) await VoiceModes.Set(ch, VoiceModes.Video);
                     if (++tick % 6 == 0 && livekit.Nodes.Count > 1) await livekit.Discover();   // a cada 1 min
