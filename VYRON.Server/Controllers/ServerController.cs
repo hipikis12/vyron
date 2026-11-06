@@ -109,7 +109,7 @@ public sealed class ServerController(AppDbContext db, ServerPermissionService pe
         await db.SaveChangesAsync();
         FileRules.Forget(serverId);
         if (daysChanged || !execChanged) await audit.Add(serverId, Uid, "Mudou o prazo dos arquivos", null, r.RetentionDays == 0 ? "nunca apagar" : $"{r.RetentionDays} dia(s)");
-        if (execChanged) await audit.Add(serverId, Uid, s.BlockExecutables ? "Bloqueou o envio de arquivos executáveis" : "Liberou o envio de arquivos executáveis (com aviso)", null, null);   // v7.25
+        if (execChanged) await audit.Add(serverId, Uid, s.BlockExecutables ? "Bloqueou o envio de arquivos executáveis" : "Liberou o envio de arquivos executáveis (com aviso)", null, "canais do servidor");   // v7.25
         await events.ServerUpdated(serverId);
         return Ok(new { retentionDays = s.FileRetentionDays, blockExecutables = s.BlockExecutables });
     }
