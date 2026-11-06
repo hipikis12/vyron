@@ -446,4 +446,112 @@ public sealed class SiteAdminController(AppDbContext db, IConfiguration cfg, Mem
         log.LogWarning("Admin {Admin} excluiu o servidor {Server} (#{Id})", Uid, name, id);
         return NoContent();
     }
+
+    // ── v7.30: servidor geral (aberto a todos) ─────────────────
+    public sealed record PublicServerBody(string? Name, string? Owner);
+
+    [HttpGet("public-server")]
+    public async Task<IActionResult> GetPublicServer()
+    {
+        if (!await Allowed(StaffRole.Owner)) return Denied();
+        var st = PublicServer.Current;
+        var s = st == null ? null : await db.Servers.AsNoTracking().FirstOrDefaultAsync(x => x.Id == st.ServerId);
+        if (st != null && s == null) { PublicServer.Forget(st.ServerId); st = null; }
+        if (st == null || s == null) return Ok(new { exists = false });
+        var owner = await db.Users.AsNoTracking().Where(u => u.Id == s.OwnerUserId).Select(u => u.Username).FirstOrDefaultAsync();
+        int members = await db.ServerMembers.CountAsync(m => m.ServerId == s.Id);
+        return Ok(new { exists = true, serverId = s.Id, s.Name, s.IconUrl, owner, members, left = st.Left.Count, inviteCode = st.InviteCode, st.CreatedAt });
+    }
+
+    [HttpPost("public-server")]
+    public async Task<IActionResult> CreatePublicServer([FromBody] PublicServerBody body)
+    {
+        if (!await Allowed(StaffRole.Owner)) return Denied();
+        if (PublicServer.Current is { } cur && await db.Servers.AnyAsync(x => x.Id == cur.ServerId)) return Conflict("Já existe um servidor geral. Encerre o atual antes de criar outro.");
+        var name = (body.Name ?? "").Trim(); if (name.Length == 0) name = "VYRON — Geral"; if (name.Length > 100) name = name[..100];
+        int ownerId = Uid;
+        if (!string.IsNullOrWhiteSpace(body.Owner))
+        {
+            var who = body.Owner.Trim().TrimStart('@').ToLowerInvariant();
+            var u = await db.Users.AsNoTracking().Where(x => x.Username.ToLower() == who && !x.Disabled).Select(x => (int?)x.Id).FirstOrDefaultAsync();
+            if (u == null) return BadRequest("Pessoa não encontrada para ser a dona do servidor.");
+            ownerId = u.Value;
+        }
+        // igual a um servidor novo (categorias com "geral" de texto e de voz + sala Ausente), com a imagem do VYRON
+        var s = new ChatServer { Name = name, OwnerUserId = ownerId, IconUrl = VyronIcon() };
+        db.Servers.Add(s); await db.SaveChangesAsync();
+        db.ServerMembers.Add(new ServerMember { ServerId = s.Id, UserId = ownerId, Role = "Owner" });
+        if (ownerId != Uid) db.ServerMembers.Add(new ServerMember { ServerId = s.Id, UserId = Uid, Role = "Admin" });   // o dono do VYRON também cuida
+        var text = new ChannelCategory { ServerId = s.Id, Name = "Canais de texto", Position = 0 };
+        var voice = new ChannelCategory { ServerId = s.Id, Name = "Canais de voz", Position = 1 };
+        db.ChannelCategories.AddRange(text, voice); await db.SaveChangesAsync();
+        db.Channels.Add(new Channel { ServerId = s.Id, Name = "geral", Type = "Text", CategoryId = text.Id, Position = 0 });
+        db.Channels.Add(new Channel { ServerId = s.Id, Name = "Geral", Type = "Voice", CategoryId = voice.Id, Position = 0 });
+        var afk = new Channel { ServerId = s.Id, Name = "Ausente", Type = "Voice", CategoryId = voice.Id, Position = 1 };
+        db.Channels.Add(afk); await db.SaveChangesAsync();
+        s.AfkChannelId = afk.Id;
+        // convite permanente (para quem saiu voltar, e para divulgar)
+        string code;
+        do code = "geral-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(3)).ToLowerInvariant();
+        while (await db.ServerInvites.AnyAsync(x => x.Code == code));
+        db.ServerInvites.Add(new ServerInvite { ServerId = s.Id, Code = code, CreatedByUserId = Uid, ExpiresAt = null, MaxUses = 0 });
+        await db.SaveChangesAsync();
+        PublicServer.Set(s.Id, code);
+        log.LogWarning("Admin {Admin} criou o servidor geral {Server} (#{Id})", Uid, name, s.Id);
+        return await GetPublicServer();
+    }
+
+    /// <summary>Cópia do ícone do VYRON (wwwroot/shared/icon-512.png) como ícone de servidor comum (/media/icons/…), para o app e a web.</summary>
+    string VyronIcon()
+    {
+        try
+        {
+            var web = HttpContext.RequestServices.GetRequiredService<IWebHostEnvironment>().WebRootPath ?? "wwwroot";
+            var src = Path.Combine(web, "shared", "icon-512.png");
+            if (!System.IO.File.Exists(src)) return "";
+            var dir = Path.Combine(Path.GetFullPath(cfg["Storage:Root"] ?? "Uploads"), "icons"); Directory.CreateDirectory(dir);
+            var file = $"{Guid.NewGuid():N}.png";
+            System.IO.File.Copy(src, Path.Combine(dir, file));
+            return "/media/icons/" + file;
+        }
+        catch { return ""; }
+    }
+
+    [HttpDelete("public-server")]
+    public async Task<IActionResult> ClosePublicServer()
+    {
+        if (!await Allowed(StaffRole.Owner)) return Denied();
+        var st = PublicServer.Current; if (st == null) return NotFound();
+        var s = await db.Servers.FirstOrDefaultAsync(x => x.Id == st.ServerId);
+        if (s != null) await membership.DeleteServer(s, "a administração do VYRON (o servidor geral foi encerrado)");
+        PublicServer.Forget(st.ServerId);
+        log.LogWarning("Admin {Admin} encerrou o servidor geral (#{Id})", Uid, st.ServerId);
+        return NoContent();
+    }
+
+    // ── v7.30: VPS de voz fixa por servidor ────────────────────
+    public sealed record VoicePinBody(string? Node, string? OnDown);
+
+    [HttpGet("voice-pins")]
+    public async Task<IActionResult> GetVoicePins()
+    {
+        if (!await Allowed(StaffRole.Tech)) return Denied();
+        var ids = livekit.Pins.Keys.ToList();
+        var names = await db.Servers.AsNoTracking().Where(s => ids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name);
+        return Ok(new
+        {
+            nodes = livekit.Nodes.Where(n => n.Valid).Select(n => new { n.Name, n.Healthy }).ToList(),
+            pins = livekit.Pins.OrderBy(p => p.Key).Select(p => new { serverId = p.Key, serverName = names.GetValueOrDefault(p.Key, "(servidor excluído)"), node = p.Value.Node, onDown = p.Value.OnDown }).ToList()
+        });
+    }
+
+    [HttpPut("voice-pins/{serverId:int}")]
+    public async Task<IActionResult> PutVoicePin(int serverId, [FromBody] VoicePinBody body)
+    {
+        if (!await Allowed(StaffRole.Tech)) return Denied();
+        if (!string.IsNullOrWhiteSpace(body.Node) && !await db.Servers.AnyAsync(s => s.Id == serverId)) return NotFound("Servidor não encontrado.");
+        if (livekit.SetPin(serverId, body.Node, body.OnDown) is string err) return BadRequest(err);
+        log.LogInformation("Admin {Uid} fixou a VPS de voz do servidor #{Server}: {Node} ({OnDown})", Uid, serverId, string.IsNullOrWhiteSpace(body.Node) ? "nenhuma" : body.Node, body.OnDown);
+        return await GetVoicePins();
+    }
 }

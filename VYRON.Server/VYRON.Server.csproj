@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
-  <PropertyGroup><AssemblyName>VYRON.Server</AssemblyName><RootNamespace>Vyron.Server</RootNamespace><TargetFramework>net8.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><Version>7.29.0</Version></PropertyGroup>
+  <PropertyGroup><AssemblyName>VYRON.Server</AssemblyName><RootNamespace>Vyron.Server</RootNamespace><TargetFramework>net8.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><Version>7.30.0</Version></PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Security\senhas-comuns.txt.gz" LogicalName="senhas-comuns.txt.gz" />   <!-- v7.25: senhas comuns/vazadas (SecLists, MIT — Security/LEIA-ME.txt) -->
   </ItemGroup>

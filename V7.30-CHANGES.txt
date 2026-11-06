@@ -1,0 +1,24 @@
+VYRON 7.30 — Servidor geral aberto a todos e VPS de voz fixa por servidor
+
+Servidor geral (painel /admin › Servidores › 🌐 Servidor geral — só o dono do VYRON)
+• "Criar servidor geral": nome (padrão "VYRON — Geral") e dono (vazio = você; se for outra pessoa, você entra como Admin).
+  Vem igual a um servidor novo: "geral" (texto), "Geral" (voz) e a sala "Ausente", com a imagem do VYRON como ícone
+  (o dono pode trocar como em qualquer servidor).
+• Aparece para TODO mundo: ao abrir o VYRON (app do Windows, web, celular), a pessoa entra sozinha no servidor — sem
+  mensagem de "entrou" no canal. Banidos do servidor não entram.
+• Quem sai (ou é expulso) não volta sozinho; volta pelo convite permanente (geral-xxxxxx, mostrado no painel).
+• Encerrar: o dono exclui o servidor como sempre, ou "Encerrar servidor geral" no painel. Só existe um por vez.
+• Fica em Data/public-server.json; o servidor em si é um servidor comum — nada muda nos outros servidores.
+
+VPS de voz fixa por servidor (painel /admin › Servidores › 🎙️ VPS de voz fixa — equipe técnica)
+• Escolha o nº do servidor, a VPS de voz e o que fazer se ela cair:
+  – "As salas vão para outra VPS" (como hoje), ou
+  – "Ninguém entra": quem tenta entrar na voz recebe "Servidor privado indisponível no momento" — nunca vai para o Tencent.
+• As salas desse servidor abrem sempre na VPS escolhida (sem "só Premium", "não receber salas novas" e reserva; vale só
+  o máximo de pessoas). Uma sala que já estava aberta em outra VPS no ar continua lá até esvaziar (a sala não se divide).
+• Os outros servidores seguem a escolha de sempre. Guardado em Data/voice-pins.json. "Soltar" devolve o servidor ao normal.
+
+Versões: servidor 7.30.0 • web ?v=7300. App para Windows não mudou (7.27.0).
+
+Publicar
+  .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR

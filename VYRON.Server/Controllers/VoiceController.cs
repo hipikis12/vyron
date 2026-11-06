@@ -49,7 +49,8 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
         {
             // v6.5: em qual VPS de voz (a da sala, ou a mais folgada para sala nova). Premium tem prioridade; Grátis entra no que sobra.
             bool already = VoiceTracker.UserStillIn(Uid, channelId);
-            var place = await livekit.Place(channelId, Uid, ent.Premium, already);
+            var place = await livekit.Place(channelId, Uid, ent.Premium, already, channel.ServerId);
+            if (place.Node == null && place.Problem == LiveKitService.PinnedDown) return StatusCode(503, place.Problem);   // v7.30: VPS fixa do servidor fora do ar
             if (place.Node == null && place.NoneUp && TencentHealth.Suspended)
                 return StatusCode(503, "Os servidores de voz estão se reconectando — tente de novo em instantes.");   // v7.23: o Tencent está suspenso
             if (place.Node == null && place.NoneUp)
@@ -129,7 +130,7 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
         var identity = TrtcController.TrtcId(user.Id, user.Username);
         var mod = VoiceTracker.GetModeration(member.ServerId, Uid);
         // v6.5: na mesma VPS da sala (sala no Tencent sem VPS ainda: escolhe uma, com a prioridade de quem já está na sala)
-        var place = await livekit.Place(channelId, Uid, premium: true, alreadyIn: true);
+        var place = await livekit.Place(channelId, Uid, premium: true, alreadyIn: true, serverId: member.ServerId);
         if (place.Node == null) return StatusCode(503, "Servidor de som das telas sem lugar agora.");
         return Ok(new { url = place.Node.PublicUrl, identity, token = livekit.ScreenAudioToken(place.Node, channelId, identity, member.Name, mod.Mute, mod.Deaf), vendor = VendorVersion() });
     }

@@ -135,6 +135,7 @@ public sealed class ServerController(AppDbContext db, ServerPermissionService pe
         PermCache.Bump();   // v6.18: voltar por convite não devolve canais privados
         await db.SaveChangesAsync();
         await membership.Detach(serverId, Uid);   // v5.6.1: para de receber as mensagens do servidor e sai da voz
+        PublicServer.MarkLeft(serverId, Uid);   // v7.30: quem sai do servidor geral não volta sozinho
         await events.RolesChanged(serverId);
         return NoContent();
     }

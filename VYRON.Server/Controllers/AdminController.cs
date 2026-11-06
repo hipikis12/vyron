@@ -49,6 +49,7 @@ namespace Vyron.Server.Controllers;
   if(i==null||i.Revoked||(i.ExpiresAt!=null&&i.ExpiresAt<DateTime.UtcNow)||(i.MaxUses>0&&i.Uses>=i.MaxUses))return BadRequest("Convite inválido ou expirado.");
   if(await db.ServerBans.AnyAsync(x=>x.ServerId==i.ServerId&&x.UserId==Uid))return StatusCode(403,"Usuário banido deste servidor.");
   if(!await db.ServerMembers.AnyAsync(x=>x.ServerId==i.ServerId&&x.UserId==Uid)){db.ServerMembers.Add(new ServerMember{ServerId=i.ServerId,UserId=Uid,Role="Member"});i.Uses++;}
+  PublicServer.MarkBack(i.ServerId,Uid);   // v7.30: voltou ao servidor geral pelo convite
   Channel? channel=null;
   if(i.ChannelId!=null)
   {

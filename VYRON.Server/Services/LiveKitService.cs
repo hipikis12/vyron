@@ -76,6 +76,8 @@ public sealed class LiveKitService
     public const string FullRoomFree = "Esta sala de voz está no limite agora. Assinantes Premium têm prioridade — tente de novo em alguns instantes.";
     public const string FullAll = "Todos os servidores de voz do VYRON estão no limite agora. Tente de novo em alguns instantes.";
     public const string FullRoom = "Esta sala de voz está no limite de pessoas do servidor dela. Tente de novo em alguns instantes.";
+    /// <summary>v7.30: servidor com VPS de voz fixa, ela caiu e o painel mandou não usar outra.</summary>
+    public const string PinnedDown = "Servidor privado indisponível no momento: o servidor de voz dele está fora do ar. Tente de novo em alguns instantes.";
 
     readonly IServiceProvider _sp;
     readonly SiteConfig _site;
@@ -103,6 +105,7 @@ public sealed class LiveKitService
         try { _stopping = (sp.GetService(typeof(IHostApplicationLifetime)) as IHostApplicationLifetime)?.ApplicationStopping ?? default; } catch { }
         _nodes = ReadNodes(cfg);
         LoadOptions();
+        LoadPins();   // v7.30
         if (_nodes.Count > 1) log.LogInformation("Servidores de voz: {Nodes}", string.Join(", ", _nodes.Select(n => n.Name + (n.PremiumOnly ? " (só Premium)" : ""))));
     }
 
@@ -135,6 +138,51 @@ public sealed class LiveKitService
 
     // ── ajustes do painel ──────────────────────────────────────
     sealed record NodeOptions(bool Draining, bool? PremiumOnly, int? MaxPeople);
+
+    // ── v7.30: VPS de voz fixa para um servidor (painel › Servidores de voz) ─────────────────
+    // Só muda onde as salas de voz DESTE servidor abrem; os outros servidores seguem a escolha de sempre.
+    // OnDown: "other" = se a VPS fixa cair, as salas vão para outra VPS (como hoje); "unavailable" = não vão para lugar
+    // nenhum (nem Tencent): quem tenta entrar recebe "Servidor privado indisponível".
+    public sealed record ServerPin(string Node, string OnDown);
+    public static readonly string[] PinModes = { "other", "unavailable" };
+    static string PinsPath => Path.Combine("Data", "voice-pins.json");
+    readonly ConcurrentDictionary<int, ServerPin> _pins = new();
+    public IReadOnlyDictionary<int, ServerPin> Pins => _pins;
+
+    void LoadPins()
+    {
+        try
+        {
+            if (!File.Exists(PinsPath)) return;
+            var map = JsonSerializer.Deserialize<Dictionary<int, ServerPin>>(File.ReadAllText(PinsPath), Json) ?? new();
+            foreach (var (sid, p) in map) if (p != null && p.Node.Length > 0) _pins[sid] = p with { OnDown = PinModes.Contains(p.OnDown) ? p.OnDown : "other" };
+        }
+        catch (Exception ex) { _log.LogWarning("VPS fixas dos servidores ignoradas: {Error}", ex.Message); }
+    }
+
+    /// <summary>Fixa (node) ou solta (node vazio) a VPS de voz de um servidor. Devolve o erro, ou null.</summary>
+    public string? SetPin(int serverId, string? node, string? onDown)
+    {
+        lock (_optGate)
+        {
+            if (string.IsNullOrWhiteSpace(node)) _pins.TryRemove(serverId, out _);
+            else
+            {
+                var n = Find(node.Trim());
+                if (n == null || !n.Valid) return "VPS de voz não encontrada.";
+                _pins[serverId] = new ServerPin(n.Name, PinModes.Contains(onDown ?? "") ? onDown! : "other");
+            }
+            try
+            {
+                Directory.CreateDirectory("Data");
+                var tmp = PinsPath + ".tmp";
+                File.WriteAllText(tmp, JsonSerializer.Serialize(_pins.ToDictionary(x => x.Key, x => x.Value), Json));
+                File.Move(tmp, PinsPath, overwrite: true);
+            }
+            catch (Exception ex) { _log.LogWarning("Não foi possível guardar as VPS fixas: {Error}", ex.Message); }
+        }
+        return null;
+    }
 
     void LoadOptions()
     {
@@ -500,13 +548,37 @@ public sealed class LiveKitService
     ///  • sala nova → a VPS mais folgada que aceite (Premium prefere as VPS "só Premium").
     /// alreadyIn: a pessoa já está na sala (reconectando, troca de modo): nunca fica de fora da própria sala.
     /// </summary>
-    public async Task<Placement> Place(int channelId, int userId, bool premium, bool alreadyIn)
+    public async Task<Placement> Place(int channelId, int userId, bool premium, bool alreadyIn, int? serverId = null)
     {
         if (!Enabled) return new(null, FullAll);
         await EnsureDiscovered();
         await _placeGate.WaitAsync();
         try
         {
+            // v7.30: servidor com VPS de voz fixa
+            if (serverId is int sid && _pins.TryGetValue(sid, out var pin) && Find(pin.Node) is { Valid: true } pn)
+            {
+                var cur0 = NodeOfChannel(channelId);
+                bool keepElsewhere = cur0 != null && cur0 != pn && await Check(cur0);   // sala já aberta em outra VPS no ar: não divide a sala
+                if (!keepElsewhere)
+                {
+                    if (await Check(pn, fresh: alreadyIn))
+                    {
+                        // a VPS é deste servidor: sem "só Premium", "não recebe salas novas" nem reserva — só o máximo de pessoas
+                        if (!alreadyIn && pn.MaxPeople > 0 && People(pn) + 1 > pn.MaxPeople) return new(null, FullRoom);
+                        bool movedPin = cur0 != null && cur0 != pn && VoiceTracker.ChannelCount(channelId) > (alreadyIn ? 1 : 0);
+                        _rooms[channelId] = pn.Name;
+                        Hold(channelId, userId, pn);
+                        return new(pn, null, movedPin);
+                    }
+                    if (pin.OnDown == "unavailable")
+                    {
+                        if (cur0 == pn) _rooms.TryRemove(channelId, out _);
+                        return new(null, PinnedDown);   // NoneUp = false: não vai para o Tencent
+                    }
+                    // "other": segue a escolha normal (a VPS fixa está fora do ar, então não é escolhida)
+                }
+            }
             bool moved = false;
             if (NodeOfChannel(channelId) is { } cur)
             {

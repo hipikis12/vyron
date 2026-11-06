@@ -1026,7 +1026,67 @@
     pg.innerHTML = "<h1>Servidores</h1><p class='lead'>Todos os servidores criados no VYRON.</p><div class='toolbar'><input class='input' id='sq' placeholder='Buscar pelo nome' value='" + esc(q.q) + "'><button class='btn primary' id='sgo'>Buscar</button></div><div class='panel scroll-x' id='slist'><p class='muted'>Carregando...</p></div>";
     const go = () => { q.q = $("#sq").value.trim(); q.skip = 0; loadServers(); };
     $("#sgo").onclick = go; $("#sq").addEventListener("keydown", e => { if (e.key === "Enter") go(); });
-    loadServers();
+    $(".toolbar", pg).insertAdjacentHTML("beforebegin", '<div id="pubBox"></div><div id="pinBox"></div>');   // v7.30
+    loadServers(); loadPublic(); loadPins();
+  }
+
+  // ── v7.30: servidor geral (aberto a todos) ─────────────────
+  async function loadPublic() {
+    const box = $("#pubBox"); if (!box) return;
+    let r;
+    try { r = await Api.get("/api/admin/public-server"); }
+    catch (e) { box.innerHTML = ""; return; }   // só o dono do VYRON vê este quadro
+    if (!r.exists) {
+      box.innerHTML = '<div class="panel"><h2>🌐 Servidor geral</h2><p class="muted">Um servidor aberto que aparece para <b>todo mundo</b>: cada pessoa entra sozinha ao abrir o VYRON ' +
+        '(sem aviso de "entrou" no canal). Vem com os canais <b>geral</b> (texto), <b>Geral</b> (voz) e <b>Ausente</b>, e a imagem do VYRON. Quem sair não volta sozinho — volta pelo convite permanente. ' +
+        'O dono pode encerrar (excluir) como qualquer servidor; você também encerra por aqui.</p><div class="form-grid">' +
+        '<div class="field"><label>Nome</label><input class="input" id="pubName" maxlength="100" value="VYRON — Geral"></div>' +
+        '<div class="field"><label>Dono (usuário)</label><input class="input" id="pubOwner" placeholder="vazio = você"><small class="muted">Se for outra pessoa, você entra como Admin.</small></div></div>' +
+        '<div class="error-text" id="pubErr"></div><button class="btn primary" id="pubCreate">Criar servidor geral</button></div>';
+      $("#pubCreate").onclick = async () => {
+        $("#pubErr").textContent = "";
+        if (!await confirmBox("Servidor geral", "Todas as contas do VYRON vão ver e entrar neste servidor. Criar agora?", "Criar")) return;
+        try { await Api.post("/api/admin/public-server", { name: $("#pubName").value.trim(), owner: $("#pubOwner").value.trim() }); toast("Servidor geral criado.", true); loadPublic(); loadServers(); }
+        catch (e) { $("#pubErr").textContent = e.message; }
+      };
+      return;
+    }
+    box.innerHTML = '<div class="panel"><h2>🌐 Servidor geral <span class="tag good">aberto a todos</span></h2><div class="u">' + avatar(r.serverId, r.name, r.iconUrl) +
+      '<div class="nm"><b>' + esc(r.name) + "</b><small>nº " + r.serverId + " • dono @" + esc(r.owner || "?") + " • " + num(r.members) + " membro(s)" + (r.left ? " • " + num(r.left) + " saíram" : "") + "</small></div></div>" +
+      '<p class="muted small">Convite permanente (para quem saiu voltar): <code>' + esc(r.inviteCode) + "</code></p>" +
+      '<button class="btn danger sm" id="pubClose">Encerrar servidor geral</button></div>';
+    $("#pubClose").onclick = async () => {
+      if (!await confirmBox("Encerrar servidor geral", "Isso exclui o servidor geral para todo mundo (canais, mensagens e arquivos). Não dá para desfazer.", "Encerrar", true)) return;
+      try { await Api.del("/api/admin/public-server"); toast("Servidor geral encerrado.", true); loadPublic(); loadServers(); } catch (e) { toast(e.message); }
+    };
+  }
+
+  // ── v7.30: VPS de voz fixa para um servidor ────────────────
+  async function loadPins() {
+    const box = $("#pinBox"); if (!box) return;
+    let r;
+    try { r = await Api.get("/api/admin/voice-pins"); } catch (e) { box.innerHTML = ""; return; }
+    if (!r.nodes.length) { box.innerHTML = ""; return; }   // sem VPS de voz própria: nada para fixar
+    const onDownTxt = { other: "vai para outra VPS", unavailable: '"Servidor privado indisponível"' };
+    const nodeOpts = sel => r.nodes.map(n => '<option value="' + esc(n.name) + '"' + (n.name === sel ? " selected" : "") + ">" + esc(n.name) + (n.healthy ? "" : " (fora do ar)") + "</option>").join("");
+    box.innerHTML = '<div class="panel"><h2>🎙️ VPS de voz fixa por servidor</h2><p class="muted">As salas de voz do servidor escolhido abrem sempre nesta VPS (sem as regras de "só Premium", "não receber salas novas" e reserva — só o máximo de pessoas). ' +
+      'Os outros servidores continuam como sempre. Se ela cair: as salas vão para outra VPS, ou ninguém entra e aparece <i>"Servidor privado indisponível"</i> (nunca vai para o Tencent).</p>' +
+      (r.pins.length ? '<table class="grid"><thead><tr><th>Servidor</th><th>VPS</th><th>Se cair</th><th></th></tr></thead><tbody>' +
+        r.pins.map(p => '<tr data-sid="' + p.serverId + '"><td><b>' + esc(p.serverName) + "</b><small class='muted'> nº " + p.serverId + "</small></td><td>" + esc(p.node) + "</td><td>" + onDownTxt[p.onDown] + '</td><td><button class="btn sm" data-pin="del">Soltar</button></td></tr>').join("") + "</tbody></table>" : '<p class="muted small">Nenhum servidor com VPS fixa.</p>') +
+      '<div class="form-grid" style="margin-top:12px"><div class="field"><label>Servidor (nº)</label><input class="input" id="pinSid" type="number" min="1" placeholder="ex.: 12"><small class="muted">O número aparece na lista abaixo.</small></div>' +
+      '<div class="field"><label>VPS de voz</label><select class="input" id="pinNode">' + nodeOpts("") + "</select></div>" +
+      '<div class="field"><label>Se a VPS cair</label><select class="input" id="pinDown"><option value="other">As salas vão para outra VPS</option><option value="unavailable">Ninguém entra: "Servidor privado indisponível"</option></select></div></div>' +
+      '<div class="error-text" id="pinErr"></div><button class="btn primary" id="pinSave">Fixar VPS</button></div>';
+    $("#pinSave").onclick = async () => {
+      $("#pinErr").textContent = "";
+      const sid = +$("#pinSid").value; if (!sid) { $("#pinErr").textContent = "Informe o número do servidor."; return; }
+      try { await Api.put("/api/admin/voice-pins/" + sid, { node: $("#pinNode").value, onDown: $("#pinDown").value }); toast("VPS de voz fixada.", true); loadPins(); }
+      catch (e) { $("#pinErr").textContent = e.message; }
+    };
+    $$("[data-pin=del]", box).forEach(b => b.onclick = async () => {
+      const sid = +b.closest("tr").dataset.sid;
+      try { await Api.put("/api/admin/voice-pins/" + sid, { node: "", onDown: "other" }); toast("O servidor voltou a usar qualquer VPS.", true); loadPins(); } catch (e) { toast(e.message); }
+    });
   }
   async function loadServers() {
     const q = st.servers, box = $("#slist"); if (!box) return;

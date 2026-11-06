@@ -19,6 +19,7 @@ public sealed class Membership(AppDbContext db, IHubContext<ChatHub> hub, LiveKi
     /// </summary>
     public async Task Detach(int serverId, int userId, IReadOnlyCollection<int>? onlyChannels = null, bool notifyRemoved = false, string by = "um moderador")
     {
+        if (onlyChannels == null) PublicServer.MarkLeft(serverId, userId);   // v7.30: saiu/expulso do servidor geral não volta sozinho
         try
         {
             var channels = onlyChannels ?? await db.Channels.AsNoTracking().Where(c => c.ServerId == serverId).Select(c => c.Id).ToListAsync();
@@ -78,6 +79,7 @@ public sealed class Membership(AppDbContext db, IHubContext<ChatHub> hub, LiveKi
         db.Servers.Remove(s);
         await db.SaveChangesAsync();
         Controllers.EmojiController.DeleteFiles(cfg, emojiUrls);
+        PublicServer.Forget(serverId);   // v7.30: o servidor geral foi encerrado
         await DeleteChannelContent(channelIds);   // mensagens e arquivos do servidor também vão embora
     }
 

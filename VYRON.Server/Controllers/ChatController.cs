@@ -4,6 +4,7 @@ namespace Vyron.Server.Controllers;
  int Uid=>int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
  [HttpGet("servers")] public async Task<object> Servers()
  {
+  if(await PublicServer.EnsureMember(db,Uid)&&PublicServer.Id is int pubId)await events.RolesChanged(pubId);   // v7.30: servidor geral aparece para todo mundo
   var list=await db.ServerMembers.AsNoTracking().Where(m=>m.UserId==Uid).Join(db.Servers.AsNoTracking(),m=>m.ServerId,s=>s.Id,(m,s)=>new{s.Id,s.Name,m.Role,s.IconUrl,s.AfkChannelId,s.AfkTimeoutMinutes,s.VoiceAlerts,s.FileRetentionDays}).ToListAsync();
   var modes=await db.VoiceAlertPrefs.AsNoTracking().Where(p=>p.UserId==Uid).ToDictionaryAsync(p=>p.ServerId,p=>p.Mode);   // v6.22: como você quer o aviso de sala em cada servidor
   return list.Select(x=>new{x.Id,x.Name,x.Role,x.IconUrl,x.AfkChannelId,x.AfkTimeoutMinutes,x.VoiceAlerts,x.FileRetentionDays,AlertMode=modes.GetValueOrDefault(x.Id,"open")}).ToList();
