@@ -1,13 +1,17 @@
 package br.com.vyronbr.app;
 
+import android.app.PictureInPictureParams;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.os.Build;
+import android.util.Rational;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 
+import androidx.activity.EdgeToEdge;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -20,6 +24,7 @@ import com.getcapacitor.JSObject;
  * capacitor.config.json). Nenhuma chave nem segredo fica aqui: tudo que é secreto continua só no servidor.
  * Copiado para android/app/src/main/java/br/com/vyronbr/app/ pelo scripts/patch-android.mjs.
  * v6.82: canais de aviso. v6.83: chamada recebida — abre por cima da tela bloqueada e repassa Atender para a página.
+ * v7.24: ponta a ponta em todas as versões (EdgeToEdge.enable) e janelinha (picture-in-picture) quando a página pede.
  */
 public class MainActivity extends BridgeActivity {
     private static volatile boolean visible;
@@ -35,6 +40,9 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(VyronNativePlugin.class);   // anexos, avisos, sala em segundo plano (antes do super.onCreate)
+        // v7.24: de ponta a ponta do Android 10 ao 16 (o Android 15+ já força isso; assim fica igual em todos). As barras
+        // do sistema ficam transparentes e os recuos continuam com o Capacitor (SystemBars) e com o teclado abaixo.
+        EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         CallNotifier.ensureChannels(this);
 
@@ -86,6 +94,58 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onPause() { visible = false; appState(false); super.onPause(); }
+
+    // ── v7.24: janelinha (picture-in-picture) ──
+    // A página liga quando há vídeo para assistir (tela de alguém na sala, chamada de vídeo) e desliga quando não há.
+    // Ligada: ao sair do app (Início, outro app) o vídeo vira uma janelinha; no Android 12+ o sistema faz isso sozinho.
+    private volatile boolean pipWanted;
+    private volatile Rational pipAspect = new Rational(16, 9);
+
+    static MainActivity current() { return current; }
+
+    static boolean pipSupported(MainActivity m) {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && m != null
+            && m.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
+    }
+
+    /** w × h = proporção do vídeo (o Android aceita de 1:2,39 a 2,39:1) */
+    void setPip(boolean on, int w, int h) {
+        pipWanted = on;
+        if (w > 0 && h > 0) {
+            float r = (float) w / h;
+            if (r > 2.39f) { w = 239; h = 100; } else if (r < 1 / 2.39f) { w = 100; h = 239; }
+            pipAspect = new Rational(w, h);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && pipSupported(this)) {
+            try { setPictureInPictureParams(pipParams()); } catch (Exception ignored) { }
+        }
+    }
+
+    boolean enterPip() {
+        if (!pipSupported(this)) return false;
+        try { return enterPictureInPictureMode(pipParams()); } catch (Exception e) { return false; }
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
+    private PictureInPictureParams pipParams() {
+        PictureInPictureParams.Builder b = new PictureInPictureParams.Builder().setAspectRatio(pipAspect);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) b.setAutoEnterEnabled(pipWanted).setSeamlessResizeEnabled(true);
+        return b.build();
+    }
+
+    /** Android 8 a 11: entrar na janelinha ao apertar Início (do 12 em diante o sistema entra sozinho) */
+    @Override
+    public void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (pipWanted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) enterPip();
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean inPip, Configuration cfg) {
+        super.onPictureInPictureModeChanged(inPip, cfg);
+        JSObject d = new JSObject(); d.put("on", inPip);
+        VyronNativePlugin.emit("pipMode", d, false);   // a página mostra só o vídeo enquanto estiver na janelinha
+    }
 
     private static void appState(boolean fg) { JSObject d = new JSObject(); d.put("foreground", fg); VyronNativePlugin.emit("appState", d, false); }
 

@@ -1,0 +1,12 @@
+<pt-BR>
+• Janelinha: continue vendo a tela de alguém ou a chamada de vídeo enquanto usa outro app
+• Tela inteira de ponta a ponta no Android 15 e 16
+• App menor e mais rápido
+• Correções e melhorias
+</pt-BR>
+<en-US>
+• Picture-in-picture: keep watching a shared screen or video call while using another app
+• Edge-to-edge display on Android 15 and 16
+• Smaller, faster app
+• Bug fixes and improvements
+</en-US>

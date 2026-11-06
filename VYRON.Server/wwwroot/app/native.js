@@ -13,6 +13,7 @@
 //    canvas → canvas.captureStream(). A sala (LiveKit ou Tencent) recebe uma faixa de vídeo como a do PC.
 //  • v6.94: tela nativa (liveScreen: o Android entra na sala como "….tela" com um passe só de tela e codifica no chip;
 //    as salas do Tencent continuam pelo caminho da v6.84) e saída do som (audio.routes/route: alto-falante, fone, Bluetooth).
+//  • v7.24: janelinha (pip.want/enter; html.vy-pip enquanto o vídeo está na janelinha).
 //  • v6.96: voz nativa (nativeVoice, teste): o app entra na sala com o seu nome (microfone, som, câmera) e a página
 //    assiste escondida ("….app"); liga em Configurações › Notificações e som.
 // Nenhuma chave nem segredo passa por aqui: o identificador do aparelho não é secreto; quem manda avisos é o servidor.
@@ -351,12 +352,37 @@
     on: cb => { nvCb = cb; }   // { state: connected | reconnecting | disconnected, reason }
   });
 
+  // ── v7.24: janelinha (picture-in-picture) — a sala e a chamada dizem quando há vídeo para assistir ──
+  const canPip = isApp && has("pip");
+  const pipWants = new Map();   // quem pediu ("voice", "call") → { w, h }
+  let pipSent = "";
+  function pipWant(who, on, w, h) {
+    if (!canPip) return;
+    if (on) pipWants.set(who, { w: w || 16, h: h || 9 }); else pipWants.delete(who);
+    const cur = pipWants.get("call") || pipWants.get("voice");   // a chamada tem a vez
+    const key = cur ? cur.w + "x" + cur.h : "";
+    if (key === pipSent) return;
+    pipSent = key;
+    Native.pip({ on: !!cur, width: cur ? Math.round(cur.w) : 16, height: cur ? Math.round(cur.h) : 9 }).catch(() => {});
+  }
+  if (canPip && Native.addListener) {
+    try {
+      Native.addListener("pipMode", d => {
+        const on = !!(d && d.on);
+        document.documentElement.classList.toggle("vy-pip", on);   // app.css: só o vídeo aparece na janelinha
+        window.dispatchEvent(new CustomEvent("vy-pip", { detail: { on } }));
+      });
+    } catch (e) {}
+  }
+  const pip = Object.freeze({ can: canPip, want: pipWant, enter: () => canPip ? Native.pipEnter().catch(() => {}) : Promise.resolve(),
+    get active() { return document.documentElement.classList.contains("vy-pip"); } });
+
   window.VyNative = Object.freeze({ isApp, platform: isApp ? "android" : "web", canSave: has("saveStart"), saveBlob, canShareScreen, secure, lockStatus, lockSet,
     has, appVersion, canHaptic: has("haptic"), canLock: has("lockStatus"), canAlert: has("showAlert"),
     haptic, hapticsOn, setHaptics,
     pushAvailable, pushRegister, pushUnregister, onPushAction, clearNotifications, screenStats, alert,
     get foreground() { return foreground; },
     session, onSession, onCallAction, callDismiss, lockScreen,
-    canLiveScreen, liveScreen, canAudioRoute, audio, canNativeVoice, nativeVoice });
+    canLiveScreen, liveScreen, canAudioRoute, audio, canNativeVoice, nativeVoice, pip });
   if (isApp) document.documentElement.classList.add("vy-android");
 })();

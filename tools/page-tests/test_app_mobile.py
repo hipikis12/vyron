@@ -191,7 +191,8 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
 """ % json.dumps(methods)
     for label, methods in [("APK antigo (6.84)", OLD), ("APK novo", OLD + ["haptic", "isForeground", "showAlert", "lockStatus", "lockSet", "setSecure", "screenConfig",
                                                               "liveScreenAvailable", "liveScreenStart", "liveScreenStop", "audioRoutes", "audioRoute", "voiceVolumeKeys",
-                                                              "nativeVoiceStart", "nativeVoiceStop", "nativeVoiceMic", "nativeVoiceDeaf", "nativeVoiceVolume", "nativeVoiceCamera", "nativeVoiceSwitchCamera"])]:
+                                                              "nativeVoiceStart", "nativeVoiceStop", "nativeVoiceMic", "nativeVoiceDeaf", "nativeVoiceVolume", "nativeVoiceCamera", "nativeVoiceSwitchCamera",
+                                                              "pip", "pipEnter"])]:
         c = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, user_agent="Mozilla/5.0 (Linux; Android 14) VYRON-Android/6.84")
         c.add_init_script("localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
         c.add_init_script(fake(methods))
@@ -217,6 +218,11 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
         check(hp == (not old), f"{label}: opção de vibração {'escondida' if old else 'aparece'}")
         check(("VyronNative.haptic" in calls) == (not old), f"{label}: vibração {'não chamada' if old else 'chamada ao enviar'}")
         # v6.94: tela nativa e saída do som só com o APK novo; com o APK antigo nada quebra (e nada aparece)
+        # v7.24: janelinha só no APK novo; pedir duas vezes a mesma coisa manda um pedido só
+        q.evaluate("VyNative.pip.want('voice', true, 1920, 1080); VyNative.pip.want('voice', true, 1920, 1080); VyNative.pip.want('call', true, 720, 1280)")
+        q.wait_for_timeout(100)
+        pc = q.evaluate("__calls.filter(c => c === 'VyronNative.pip').length")
+        check(q.evaluate("VyNative.pip.can") == (not old) and pc == (0 if old else 2), f"{label}: janelinha {'desligada' if old else 'pedida 2x (sala e depois a chamada)'} ({pc})")
         caps = q.evaluate("[VyNative.canLiveScreen, VyNative.canAudioRoute]")
         check(caps == [not old, not old], f"{label}: tela nativa e saída do som {'desligadas' if old else 'disponíveis'} ({caps})")
         if not old:

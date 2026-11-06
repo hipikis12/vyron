@@ -395,6 +395,7 @@
     if (idle) { idle.stop(); idle = null; }
     if (V.screenPub && V.screenPub.native && window.VyNative && VyNative.liveScreen) VyNative.liveScreen.stop();   // v6.94: a tela nativa sai junto
     V.liveScreenOff = false;
+    if (window.VyNative && VyNative.pip) VyNative.pip.want("voice", false);   // v7.24: sem sala, sem janelinha
     if (V.nv) { VyNative.nativeVoice.stop(); V.nv = null; }   // v6.96: o app sai da sala junto
     V.camPub = V.screenPub = V.screenAudioPub = null; V.cams.clear(); V.screens.clear(); V.screenAudios.clear(); V.watching.clear(); V.focus = null; V.video = false; V.framed.clear(); V.screenStarting = false; if (V.solo) setSolo(null, true);
     try { if (V.room) V.room.disconnect(); } catch (e) {}
@@ -1127,6 +1128,7 @@
       (vid ? '<button class="vbtn" id="vCam" title="Ligar câmera"' + (V.ent && V.ent.camera === false ? ' disabled title="Câmera no Premium 💎"' : "") + '>📷</button>' +
              (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && (!VyMedia.touch() || (window.VyNative && VyNative.canShareScreen)) ? '<button class="vbtn" id="vScr" title="Compartilhar tela"' + (V.ent && V.ent.screen === false ? ' disabled title="Tela no Premium 💎"' : "") + '>🖥️</button>' : "")   // v6.8: celular não transmite a tela
            : '<button class="vbtn" disabled title="Câmera e tela: use o app para Windows">📷</button><button class="vbtn" disabled title="Câmera e tela: use o app para Windows">🖥️</button>') +
+      (window.VyNative && VyNative.pip && VyNative.pip.can ? '<button class="vbtn" id="vPip" title="Janelinha (continua vendo em outro app)">⧉</button>' : "") +   // v7.24
       (window.VyNative && VyNative.canAudioRoute ? '<button class="vbtn" id="vOut" title="Saída do som (alto-falante, fone, Bluetooth)">🔈</button>' : "") +   // v6.94
       '<button class="vbtn" id="vFlip" title="Trocar câmera (frente/traseira)" hidden>🔄</button>' +
       '<button class="vbtn" id="vGridBtn" title="Ver todos (grade)" hidden>⊞</button>' +
@@ -1140,7 +1142,8 @@
     } }
     if ($("#vCam")) $("#vCam").onclick = toggleCamera;
     if ($("#vScr")) $("#vScr").onclick = toggleScreen;
-    if ($("#vOut")) $("#vOut").onclick = () => VyMedia.audioOutDialog();   // v6.94
+    if ($("#vOut")) $("#vOut").onclick = () => VyMedia.audioOutDialog();
+    if ($("#vPip")) $("#vPip").onclick = () => { syncPip(); VyNative.pip.enter(); };   // v7.24   // v6.94
     // v6.8: trocar câmera, voltar à grade, tela cheia e controles que somem sozinhos no celular
     $("#vFlip").onclick = switchCamera;
     $("#vGridBtn").onclick = () => { V.focus = "grid"; V.fill = false; render(); };
@@ -1194,7 +1197,21 @@
     return list;
   }
   function decoAv(html, d) { return d && d.frame && window.VyItems ? '<span class="vdeco">' + VyItems.wrap(html, d.frame, 72) + "</span>" : html; }   // v7.04
+  /**
+   * v7.24: janelinha do app Android — ligada quando há vídeo de outra pessoa na tela (a tela que você assiste ou uma
+   * câmera em destaque). A proporção vem do próprio vídeo.
+   */
+  function syncPip() {
+    const N = window.VyNative; if (!N || !N.pip || !N.pip.can) return;
+    const v = V.channel && document.querySelector('#vView .vmain .vtile video, #vView .vtile[data-screen]:not([data-screen="me"]) video');
+    if (!v) { N.pip.want("voice", false); return; }
+    let w = v.videoWidth, h = v.videoHeight;
+    if (!w || !h) { const t = v.srcObject && v.srcObject.getVideoTracks && v.srcObject.getVideoTracks()[0], st = t && t.getSettings ? t.getSettings() : {}; w = st.width || 16; h = st.height || 9; }
+    N.pip.want("voice", true, w, h);
+    if (!v._vyPip) { v._vyPip = 1; v.addEventListener("resize", () => syncPip()); }
+  }
   function render() {
+    setTimeout(syncPip, 300);   // v7.24: depois que os vídeos foram colocados
     const grid = $("#vGrid");
     const mic = $("#vMic"), deaf = $("#vDeaf");
     if (mic) { mic.classList.toggle("off", V.muted || V.deaf); mic.title = V.muted ? "Ativar microfone" : "Silenciar"; }

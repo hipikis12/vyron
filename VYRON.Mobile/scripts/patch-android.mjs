@@ -190,6 +190,12 @@ for (const [name, xml] of Object.entries(comps)) {
   if (man.includes('android:name="' + name + '"')) continue;
   man = man.replace(/(\n[ \t]*)<\/application>/, "\n        " + xml + "$1</application>");
 }
+// v7.24: janelinha (picture-in-picture) na tela principal — sala de voz assistindo uma tela e chamada de vídeo
+man = man.replace(/<activity\b([^>]*android:name="\.MainActivity"[^>]*)>/, (m, attrs) => {
+  if (/supportsPictureInPicture/.test(attrs)) return m;
+  return "<activity" + attrs + ' android:supportsPictureInPicture="true" android:resizeableActivity="true">';
+});
+if (!/supportsPictureInPicture="true"/.test(man)) fail("Não consegui ligar a janelinha (picture-in-picture) no MainActivity do manifesto");
 writeFileSync(manPath, man);
 ok("manifesto: microfone, câmera, sem backup, só HTTPS");
 
@@ -266,6 +272,39 @@ if (!rootGradle.includes("jitpack.io")) {
         maven { url 'https://jitpack.io'; content { includeGroup 'com.github.davidliu' } }`);
 }
 writeFileSync(rootGradlePath, rootGradle);
+
+// v7.24: R8 na versão de lançamento (o Google pede ofuscação ≥ 25%) + símbolos do código nativo dentro do .aab
+gradle = gradle.replace(/getDefaultProguardFile\('proguard-android\.txt'\)/g, "getDefaultProguardFile('proguard-android-optimize.txt')");   // o antigo desliga as otimizações
+const R8_MARK = "// VYRON: R8 e símbolos nativos";
+if (!gradle.includes(R8_MARK)) {
+  gradle += `
+${R8_MARK} (só a versão de lançamento; o APK de teste continua sem)
+android {
+    defaultConfig {
+        ndk { debugSymbolLevel 'SYMBOL_TABLE' }   // os símbolos vão dentro do .aab (aviso "código nativo" da Play)
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro', 'vyron-rules.pro'
+        }
+    }
+}
+`;
+}
+copyFileSync(join(root, "native", "proguard", "vyron-rules.pro"), join(android, "app", "vyron-rules.pro"));
+// v7.24: sem a chave (testes do GitHub): a versão de lançamento sai assinada com a chave de TESTE, só para conferir o R8
+// no emulador. Ela nunca vai para a loja (o job só publica o "vyron-android-release" com os Secrets).
+const TEST_MARK = "// VYRON: lançamento de teste";
+if (!gradle.includes(TEST_MARK)) {
+  gradle += `
+${TEST_MARK} (sem VYRON_KEYSTORE e com VYRON_RELEASE_TEST=1: assina com a chave de debug)
+if (!System.getenv("VYRON_KEYSTORE") && System.getenv("VYRON_RELEASE_TEST") == "1") {
+    android { buildTypes { release { signingConfig signingConfigs.debug } } }
+}
+`;
+}
 
 const MARK = "// VYRON: assinatura da versão de lançamento";
 if (!gradle.includes(MARK)) {

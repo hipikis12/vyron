@@ -51,6 +51,7 @@ import java.util.regex.Pattern;
  * v6.84: transmitir a tela do celular (screenAvailable, screenStart → pergunta do Android → ScreenCaptureService, screenStop).
  * v6.94: tela nativa (liveScreenStart/Stop → LiveScreen: SDK do LiveKit, H.264 do chip) e saída do som (audioRoutes,
  *        audioRoute, voiceVolumeKeys — AudioRoute).
+ * v7.24: janelinha (pip, pipEnter; evento "pipMode").
  * v6.96: voz nativa (nativeVoiceStart/Stop/Mic/Deaf/Volume/Camera/SwitchCamera → NativeVoice).
  *
  * A página já baixou o anexo com a sessão dela (cookie HttpOnly que só o WebView conhece) e manda os bytes para cá
@@ -408,6 +409,27 @@ public class VyronNativePlugin extends Plugin {
 
     @PluginMethod
     public void nativeVoiceSwitchCamera(PluginCall call) { NativeVoice.switchCamera(call.getString("facing", "user")); call.resolve(); }
+
+    // ── v7.24: janelinha (picture-in-picture) ──
+    /** { on, width, height } — liga/desliga a janelinha automática ao sair do app e a proporção do vídeo */
+    @PluginMethod
+    public void pip(PluginCall call) {
+        MainActivity m = MainActivity.current();
+        JSObject r = new JSObject(); r.put("supported", MainActivity.pipSupported(m));
+        if (m == null) { call.resolve(r); return; }
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        int w = call.getInt("width", 16), h = call.getInt("height", 9);
+        m.runOnUiThread(() -> m.setPip(on, w, h));
+        call.resolve(r);
+    }
+
+    /** entra na janelinha agora (botão da página) */
+    @PluginMethod
+    public void pipEnter(PluginCall call) {
+        MainActivity m = MainActivity.current();
+        if (m == null || !MainActivity.pipSupported(m)) { call.reject("Este celular não tem janelinha (picture-in-picture).", "UNSUPPORTED"); return; }
+        m.runOnUiThread(() -> { if (m.enterPip()) call.resolve(); else call.reject("O Android não deixou abrir a janelinha agora.", "FAILED"); });
+    }
 
     // ── v6.94: saída do som (alto-falante, fone, Bluetooth) — vale para a voz do WebView também ──
     @PluginMethod

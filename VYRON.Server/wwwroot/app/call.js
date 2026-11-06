@@ -92,6 +92,7 @@
     [C.mic, C.cam, C.screen, C.screenAudio].forEach(t => { try { t && t.stop(); } catch (e) {} });
     C.mic = C.cam = C.screen = C.screenAudio = null;
     C.remoteCam = C.remoteScreen = C.remoteAudio = C.remoteScreenAudio = null;
+    if (window.VyNative && VyNative.pip) VyNative.pip.want("call", false);   // v7.24
     M().keepAwake("call", false);
     if (window.VyNative && VyNative.isApp) VyNative.lockScreen(false);   // v6.83: chamada acabou → não aparece mais por cima da tela bloqueada
     if (C.idle) { C.idle.stop(); C.idle = null; }
@@ -332,6 +333,11 @@
     mainEl.classList.toggle("mirror", !!mainIsSelf && C.facing !== "environment");
     selfEl.classList.toggle("mirror", !!cornerIsSelf && C.facing !== "environment");
     mainEl.style.display = main ? "" : "none";
+    // v7.24: janelinha do app Android quando há vídeo da outra pessoa
+    if (window.VyNative && VyNative.pip && VyNative.pip.can) {
+      const t = peerVideo && peerVideo.getVideoTracks()[0], st = t && t.getSettings ? t.getSettings() : {};
+      VyNative.pip.want("call", !!peerVideo, mainEl.videoWidth || st.width || 16, mainEl.videoHeight || st.height || 9);
+    }
     mainEl.style.objectFit = C.peerState.screen && main === peerVideo ? "contain" : (C.fill ? "cover" : "contain");
     $("#cSelf").style.display = corner ? "" : "none";
     $("#cSwap").hidden = !(selfStream && peerVideo);

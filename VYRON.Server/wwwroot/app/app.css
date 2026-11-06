@@ -974,3 +974,11 @@ table.pays{width:100%;border-collapse:collapse;font-size:13px}table.pays td{padd
 .stm-last{font-size:13px;margin:10px 0;color:var(--text-normal)}
 .stm-srv .note{margin-bottom:12px}
 .empty-mini{padding:18px;text-align:center;color:var(--muted);background:var(--panel);border-radius:12px;margin-bottom:10px}
+/* v7.24: janelinha (picture-in-picture) do app Android — só o vídeo aparece */
+html.vy-pip .tabbar,html.vy-pip .rail,html.vy-pip .sidebar,html.vy-pip .side-shade,html.vy-pip .main-head,html.vy-pip .voice-bar,
+html.vy-pip .vstrip,html.vy-pip .voice-status,html.vy-pip .vtile .vctl,html.vy-pip .vtile .vx,html.vy-pip .vtile .vn,html.vy-pip .vtile .live,
+html.vy-pip .vtile .inq,html.vy-pip .vtile .watch,html.vy-pip .c-top,html.vy-pip .c-bar,html.vy-pip .c-self,html.vy-pip .toast,html.vy-pip .banner{display:none!important}
+html.vy-pip #vView .vmain{position:fixed;inset:0;z-index:9999;background:#000;padding:0;margin:0}
+html.vy-pip #vView .vmain .vtile{width:100%!important;height:100%!important;border-radius:0;border:0;margin:0}
+html.vy-pip #vView .vmain video,html.vy-pip #cMain{width:100%!important;height:100%!important;object-fit:contain!important}
+html.vy-pip .call-view .c-stage{position:fixed;inset:0;z-index:9999;background:#000}

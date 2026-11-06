@@ -1,0 +1,21 @@
+VYRON 7.24 — App Android 7.24.0: R8 (ofuscação), ponta a ponta e janelinha
+
+Os 3 avisos da Play Console (versão 72200)
+1) Ofuscação (estava 1%, o Google pede ≥ 25% até fev/2027)
+   • A versão de lançamento passa pelo R8: o código fica menor e embaralhado (minifyEnabled + shrinkResources,
+     proguard-android-optimize). Regras do VYRON em VYRON.Mobile/native/proguard/vyron-rules.pro.
+   • O .aab leva o mapping (desofuscação) e os símbolos do código nativo (ndk.debugSymbolLevel SYMBOL_TABLE):
+     os dois avisos amarelos somem. O mapping.txt também vai no artefato vyron-android-release.
+   • Conferido no GitHub: os comandos do plugin (a página chama pelo nome) e os serviços continuam com o nome de sempre
+     depois do R8; o app de lançamento abre num emulador Android 15 e Android 10 sem fechar (com print da tela).
+2) Ponta a ponta (Android 15+)
+   • EdgeToEdge.enable() no MainActivity: igual do Android 10 ao 16; os recuos continuam com o Capacitor e o teclado.
+3) Janelinha (picture-in-picture)
+   • Assistindo a tela de alguém na sala, com uma câmera em destaque ou numa chamada de vídeo: ao sair do app o vídeo vira
+     uma janelinha (Android 12+ sozinho; 8 a 11 ao apertar Início) e o botão ⧉ na sala abre na hora.
+   • Na janelinha só o vídeo aparece; o som continua como sempre. Sem vídeo na tela, sair do app é como antes.
+   • APK antigo com a web nova: sem janelinha e sem erro.
+
+Versões: app Android 7.24.0 (72400) • servidor 7.24.0 • web ?v=7240. O app para Windows não mudou.
+Notas da versão (Play): VYRON.Mobile/store/notas-7.24.txt.
+Publicar: .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR  e o .aab do artefato vyron-android-release na Play Console.
