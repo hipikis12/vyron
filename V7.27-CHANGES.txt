@@ -1,0 +1,11 @@
+VYRON 7.27 — Avatar com moldura da loja de volta no lugar (app do Windows)
+
+• Chat do app para Windows: na 7.25 a foto passou a cobrir o círculo inteiro, mas quem usa moldura do Arsenal ficou com a
+  foto deslocada para a direita e para baixo (o avatar herdava o recuo de 16 px da mensagem dentro da moldura).
+  Agora a foto fica exatamente dentro da moldura; sem moldura nada muda.
+
+Versões: app para Windows 7.27.0. Servidor e web não mudaram (servidor 7.26.0).
+
+Publicar
+  .\publish-release.ps1 -Version 7.27.0 -NoObfuscate -Msix   (o .msix vai pelo Partner Center)
+  .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases   (só para levar o instalador novo)
