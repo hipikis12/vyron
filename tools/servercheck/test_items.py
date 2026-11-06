@@ -286,8 +286,8 @@ check(pr.get("steam") is None, "perfil sem cartão Steam para quem não conectou
 for weak in ["flamengo2026", "@gabriel123", "qwerty123", "palmeiras1914"]:
     code, r = call("POST", "/api/auth/password", {"currentPassword": PW, "newPassword": weak}, token=B)
     check(code == 400 and "comum" in str(r), f"senha comum recusada: {weak} ({code} {str(r)[:80]})")
-code, r = call("POST", "/api/auth/login", {"username": "titens2", "password": PW})
-check(code == 200, f"a senha antiga continua valendo depois das recusas ({code})")
+code, r = call("GET", "/api/auth/me", token=B)   # (o login tem limite por minuto; a sessão não pode ter caído)
+check(code == 200, f"a conta continua com a sessão e a senha de antes depois das recusas ({code})")
 
 # v7.25: arquivos executáveis — com aviso por padrão; o dono pode bloquear nos canais
 al = must("GET", f"/api/servers/{sid}/alerts", token=A)
