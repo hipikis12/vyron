@@ -315,9 +315,10 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
 
     // ── botões dos cartões ─────────────────────────────────────
     /// <summary>Clique num botão de cartão. Devolve { openChannelId, serverId } quando o app deve abrir um canal (o ticket).</summary>
-    [HttpPost("/api/messages/{id:long}/card/{action}"), EnableRateLimiting("write")]
-    public async Task<IActionResult> CardAction(long id, string action)
+    [HttpPost("/api/messages/{id:long}/card/{act}"), EnableRateLimiting("write")]   // ("{action}" é reservado no ASP.NET)
+    public async Task<IActionResult> CardAction(long id, string act)
     {
+        var action = act;
         var m = await db.Messages.FirstOrDefaultAsync(x => x.Id == id); if (m == null || m.CardJson == null) return NotFound();
         if (!await perms.CanAccessChannel(m.ChannelId, Uid)) return Forbid();
         string kind = "", reff = "";
