@@ -306,6 +306,9 @@ r = must("PUT", f"/api/servers/{sid}/files", {"retentionDays": 0}, token=A)
 check(r.get("blockExecutables") is True, "salvar só o prazo não desliga o bloqueio (app antigo)")
 
 # v7.30: servidor geral (aberto a todos) e VPS de voz fixa por servidor
+def has_web():
+    try: urllib.request.urlopen(BASE + "/robots.txt", timeout=5); return True
+    except Exception: return False
 ids_of = lambda tok: [s["id"] for s in must("GET", "/api/servers", token=tok)]
 code, r = call("POST", "/api/admin/public-server", {"name": "Geral teste"}, token=A)
 check(code == 403, f"só o dono do VYRON cria o servidor geral ({code})")
@@ -313,7 +316,7 @@ st = must("GET", "/api/admin/public-server", token=adm)
 if st.get("exists"): must("DELETE", "/api/admin/public-server", token=adm, expect=204)
 pub = must("POST", "/api/admin/public-server", {"name": "Geral teste", "owner": ""}, token=adm)
 psid = pub.get("serverId")
-check(pub.get("exists") is True and pub.get("inviteCode", "").startswith("geral-") and (pub.get("iconUrl") or "").startswith("/media/icons/"), f"servidor geral criado com convite permanente e a imagem do VYRON ({pub})")
+check(pub.get("exists") is True and pub.get("inviteCode", "").startswith("geral-") and ((pub.get("iconUrl") or "").startswith("/media/icons/") or not has_web()), f"servidor geral criado com convite permanente e a imagem do VYRON ({pub})")   # (sem wwwroot no teste: sem a imagem)
 pch = must("GET", f"/api/servers/{psid}/channels", token=adm)
 check(sorted((c["name"], c["type"]) for c in pch) == [("Ausente", "Voice"), ("Geral", "Voice"), ("geral", "Text")], f"canais geral (texto), Geral (voz) e Ausente ({[(c['name'], c['type']) for c in pch]})")
 code, _ = call("POST", "/api/admin/public-server", {"name": "Outro"}, token=adm)
