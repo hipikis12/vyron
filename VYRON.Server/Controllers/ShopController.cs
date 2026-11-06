@@ -27,7 +27,7 @@ namespace Vyron.Server.Controllers;
 /// </summary>
 [Authorize, ApiController, Route("api/shop")]
 public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, ServerPermissionService perms, ServerEvents events, AuditLog audit,
-    Membership membership, SiteConfig site, IConfiguration cfg, ILogger<ShopController> log) : ControllerBase
+    Membership membership, SiteConfig site, IConfiguration cfg, ILogger<ShopController> log, SecretBox box, IHttpClientFactory http, IServiceProvider sp) : ControllerBase
 {
     int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -52,7 +52,14 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
         {
             enabled = s?.Enabled == true, manager, staff = await Staff(serverId),
             settings = s == null ? null : new { s.Name, s.About, s.Hours, s.IsOpen, s.ShowcaseChannelId, s.ReviewsChannelId, s.TicketCategoryId, s.LegalEnabled, LegalText = manager ? s.LegalText : null },
-            products = products.Select(p => new { p.Id, p.Name, p.Description, p.PriceCents, Price = Money(p.PriceCents), p.ImageUrl, p.Stock, p.Active, p.Position }),
+            products = products.Select(p => new
+            {
+                p.Id, p.Name, p.Description, p.PriceCents, Price = Money(p.PriceCents), p.ImageUrl, p.Stock, p.Active, p.Position,
+                // v7.33: entrega automática (o conteúdo não volta para a tela; só se existe e quantas linhas restam)
+                hasDelivery = manager ? p.DeliveryEnc != null : (bool?)null, deliveryMode = manager ? p.DeliveryMode : null, deliveryRoleId = manager ? p.DeliveryRoleId : null,
+                deliveryLeft = manager ? ShopPay.Remaining(box, p) : 0
+            }),
+            payment = s == null ? null : new { pix = s.PixKey.Length > 0, mp = s.MpTokenEnc != null, pixKey = manager ? s.PixKey : null, pixName = manager ? s.PixName : null, pixCity = manager ? s.PixCity : null },
             reviews = new { count = rv?.N ?? 0, average = rv == null ? 0 : Math.Round(rv.Avg, 1) },
             // v7.32: confiança — selo, reputação do dono (todas as lojas dele) e o pedido de verificação (só para o dono)
             verified = await ShopTrust.Verified(db, serverId), suspended = await SuspendedShop(serverId), isOwner = await IsOwner(serverId),
@@ -122,7 +129,8 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
     }
 
     // ── configuração (dono / Gerenciar servidor) ───────────────
-    public sealed record SettingsBody(bool Enabled, string? Name, string? About, string? Hours, bool IsOpen, bool LegalEnabled, string? LegalText);
+    public sealed record SettingsBody(bool Enabled, string? Name, string? About, string? Hours, bool IsOpen, bool LegalEnabled, string? LegalText,
+        string? PixKey = null, string? PixName = null, string? PixCity = null, string? MpToken = null);   // v7.33: null = não muda; "" = tira
 
     [HttpPut("{serverId:int}")]
     public async Task<IActionResult> Put(int serverId, SettingsBody b)
@@ -138,6 +146,25 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
         s.LegalEnabled = b.LegalEnabled;
         s.LegalText = Clip(b.LegalText, 20000);
         if (await this.Filter().NameProblem(s.Name, serverId) is string np) return BadRequest(np);
+        // v7.33: pagamento da própria loja
+        if (b.PixKey != null)
+        {
+            var key = b.PixKey.Trim();
+            if (ShopPay.KeyProblem(key) is string kp) return BadRequest(kp);
+            s.PixKey = key; s.PixName = Clip(b.PixName, 25); s.PixCity = Clip(b.PixCity, 15);
+            if (key.Length > 0 && s.PixName.Length < 2) return BadRequest("Informe o nome de quem recebe o Pix (como aparece no banco).");
+        }
+        if (b.MpToken != null)
+        {
+            var tk = b.MpToken.Trim();
+            if (tk.Length == 0) s.MpTokenEnc = null;
+            else
+            {
+                if (!(tk.StartsWith("APP_USR-") || tk.StartsWith("TEST-")) || tk.Length > 200) return BadRequest("Isso não parece um Access Token do Mercado Pago (começa com APP_USR-).");
+                if (!await ShopPay.MpTokenOk(http, tk)) return BadRequest("O Mercado Pago não aceitou este Access Token.");
+                s.MpTokenEnc = box.Protect(tk);
+            }
+        }
         await db.SaveChangesAsync();
         if (s.Enabled) await EnsureChannels(s);
         await audit.Add(serverId, Uid, turningOn ? "Ligou a loja" : s.Enabled ? "Mudou a loja" : "Desligou a loja", null, s.Name);
@@ -172,7 +199,8 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
     }
 
     // ── produtos ───────────────────────────────────────────────
-    public sealed record ProductBody(string? Name, string? Description, int PriceCents, int? Stock, bool Active = true, int Position = 0);
+    public sealed record ProductBody(string? Name, string? Description, int PriceCents, int? Stock, bool Active = true, int Position = 0,
+        string? Delivery = null, string? DeliveryMode = null, int? DeliveryRoleId = null, bool ClearDeliveryRole = false);   // v7.33: entrega automática (null = não muda)
 
     [HttpPost("{serverId:int}/products"), EnableRateLimiting("write")]
     public async Task<IActionResult> CreateProduct(int serverId, ProductBody b)
@@ -191,9 +219,23 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
     {
         if (!await Manager(serverId)) return Forbid();
         var p = await db.ShopProducts.FirstOrDefaultAsync(x => x.Id == id && x.ServerId == serverId); if (p == null) return NotFound();
+        int? oldStock = p.Stock; int oldPrice = p.PriceCents;
         if (await Apply(p, b, serverId) is string err) return BadRequest(err);
         await db.SaveChangesAsync();
         await RefreshProductCards(p);
+        // v7.33: "avise-me" — voltou ao estoque ou baixou de preço
+        bool back = oldStock == 0 && p.Stock != 0, cheaper = p.PriceCents < oldPrice;
+        if (p.Active && (back || cheaper))
+        {
+            var watch = await db.ShopWatches.Where(w => w.ProductId == p.Id).ToListAsync();
+            var notify = watch.Where(w => back || p.PriceCents < w.PriceCents).ToList();
+            if (notify.Count > 0)
+            {
+                var shopName = await db.ShopSettings.AsNoTracking().Where(x => x.ServerId == serverId).Select(x => x.Name).FirstOrDefaultAsync() ?? "";
+                await hub.Clients.Users(notify.Select(w => w.UserId.ToString()).ToList()).SendAsync("ShopRestock", new { serverId, productId = p.Id, name = p.Name, price = Money(p.PriceCents), shop = shopName, reason = back ? "voltou ao estoque" : "baixou de preço" });
+                db.ShopWatches.RemoveRange(notify); await db.SaveChangesAsync();
+            }
+        }
         return Ok(new { p.Id });
     }
 
@@ -207,6 +249,17 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
         if (await f.NameProblem(name, serverId) is string np) return np;
         var fr = await f.Check(desc, serverId); if (fr.Blocked) return fr.BlockMessage;
         p.Name = name; p.Description = fr.Text; p.PriceCents = b.PriceCents; p.Stock = b.Stock; p.Active = b.Active; p.Position = Math.Clamp(b.Position, 0, 10000);
+        // v7.33: entrega automática
+        if (b.DeliveryMode is "same" or "each") p.DeliveryMode = b.DeliveryMode;
+        if (b.Delivery != null) { var dtext = b.Delivery.Replace("\r", "").Trim(); if (dtext.Length > 50000) return "Entrega longa demais (até 50 mil caracteres)."; p.DeliveryEnc = dtext.Length == 0 ? null : box.Protect(dtext); }
+        if (b.ClearDeliveryRole) p.DeliveryRoleId = null;
+        else if (b.DeliveryRoleId is int rid)
+        {
+            var role = await db.ServerRoles.AsNoTracking().FirstOrDefaultAsync(r => r.Id == rid && r.ServerId == serverId);
+            if (role == null) return "Cargo não encontrado.";
+            if (role.Permissions != 0) return "Escolha um cargo sem permissões (ex.: \"Cliente\") — a entrega automática não dá poderes no servidor.";
+            p.DeliveryRoleId = rid;
+        }
         return null;
     }
 
@@ -296,7 +349,9 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
         {
             kind = "product", @ref = "product:" + p.Id, title = p.Name, text = p.Description, image = p.ImageUrl, price = Money(p.PriceCents),
             stock = p.Stock is int st && st > 0 ? (st == 1 ? "Último disponível" : st + " disponíveis") : null, footer,
-            buttons = new[] { Btn("buy", label, "success", disabled: off || soldOut) }.Concat(s.LegalEnabled ? new[] { Btn("terms", "Termos da loja") } : Array.Empty<object>())
+            buttons = new[] { Btn("buy", label, "success", disabled: off || soldOut) }
+                .Concat(soldOut && !off ? new[] { Btn("watch", "🔔 Avise-me") } : Array.Empty<object>())   // v7.33
+                .Concat(s.LegalEnabled ? new[] { Btn("terms", "Termos da loja") } : Array.Empty<object>())
         }, Json);
         var content = "🛒 **" + p.Name + "** — " + Money(p.PriceCents) + (p.Description.Length > 0 ? "\n" + p.Description : "") + "\n_(atualize o VYRON para comprar pelo botão)_";
         return (content, card);
@@ -311,6 +366,7 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
         if (t.Status == "open")
         {
             if (!t.Sold) buttons.Add(Btn("sold", "Marcar como vendido", "success", staff: true));
+            if (!t.Sold && t.AmountCents > 0 && (s.PixKey.Length > 0 || s.MpTokenEnc != null)) buttons.Insert(0, Btn("pix", "Pagar com Pix", "primary"));   // v7.33
             buttons.Add(Btn("close", "Fechar ticket", "danger"));
             if (!t.Disputed) buttons.Add(Btn("dispute", "Abrir disputa"));   // v7.32: chama a equipe do VYRON (a conversa fica congelada como prova)
         }
@@ -319,7 +375,7 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
         {
             kind = "ticket", @ref = "ticket:" + t.Id, title = "🎫 Ticket nº " + t.Number.ToString("0000") + (t.ProductName.Length > 0 ? " — " + t.ProductName : ""),
             text = string.Join("\n", lines),
-            fields = new[] { new[] { "Produto", t.ProductName.Length > 0 ? t.ProductName : "—" }, new[] { "Valor", t.AmountCents > 0 ? Money(t.AmountCents) : "a combinar" }, new[] { "Situação", t.Status == "closed" ? "fechado" : t.Disputed ? "em disputa (equipe do VYRON avisada)" : t.Sold ? "vendido ✓" : "em atendimento" } },
+            fields = new[] { new[] { "Produto", t.ProductName.Length > 0 ? t.ProductName : "—" }, new[] { "Valor", t.AmountCents > 0 ? Money(t.AmountCents) : "a combinar" }, new[] { "Situação", t.Status == "closed" ? "fechado" : t.Disputed ? "em disputa (equipe do VYRON avisada)" : t.DeliveredAt != null ? "vendido e entregue ✓" : t.PaidAt != null ? "pago ✓" : t.Sold ? "vendido ✓" : "em atendimento" } },
             footer = s.Name, buttons
         }, Json);
         var content = "🎫 Ticket nº " + t.Number.ToString("0000") + " — @" + customerUsername + (t.ProductName.Length > 0 ? " quer: " + t.ProductName : " abriu um ticket");
@@ -333,7 +389,7 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
         return (stars + " " + customer + (product.Length > 0 ? " (" + product + ")" : "") + (r.Comment.Length > 0 ? ": " + r.Comment : ""), card);
     }
 
-    ChatController Chat() => ActivatorUtilities.CreateInstance<ChatController>(HttpContext.RequestServices);
+    ChatController Chat() => ActivatorUtilities.CreateInstance<ChatController>(HttpContext?.RequestServices ?? sp);   // v7.33: também fora de um pedido (Pix aprovado)
 
     /// <summary>Mensagem da loja (aparece com o nome da loja, como um bot) num canal.</summary>
     async Task<Message> Post(int channelId, string shopName, string content, string card)
@@ -387,6 +443,9 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
             ("ticket", "sold") => await TicketSold(refId, m),
             ("ticket", "close") => await TicketClose(refId),
             ("ticket", "dispute") => await TicketDispute(refId, m, body?.Reason),
+            ("ticket", "pix") => await TicketPix(refId),                 // v7.33
+            ("delivery", "reveal") => await Reveal(refId),               // v7.33
+            ("product", "watch") => await Watch(serverId, refId),       // v7.33
             _ => BadRequest("Ação desconhecida.")
         };
     }
@@ -470,17 +529,155 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
         var t = await db.ShopTickets.FirstOrDefaultAsync(x => x.Id == ticketId); if (t == null) return NotFound();
         if (!await Staff(t.ServerId)) return StatusCode(403, "Só a equipe da loja marca a venda.");
         if (t.Status != "open" || t.Sold) return Ok(new { });
+        await MarkSold(t, Uid, paid: false);
+        return Ok(new { sold = true });
+    }
+
+    /// <summary>v7.33: Pix do Mercado Pago aprovado (chamado pela vigia, sem pedido de ninguém).</summary>
+    internal async Task ConfirmPaid(int ticketId)
+    {
+        var t = await db.ShopTickets.FirstOrDefaultAsync(x => x.Id == ticketId);
+        if (t == null || t.PaidAt != null || t.Status != "open") return;
+        t.PaidAt = DateTime.UtcNow;
+        if (t.Sold) { await db.SaveChangesAsync(); await RefreshTicketCard(t); return; }
+        await MarkSold(t, 0, paid: true);
+    }
+
+    /// <summary>Vendido: estoque baixa, cartões atualizam e a entrega automática acontece (cargo + conteúdo).</summary>
+    async Task MarkSold(ShopTicket t, int actorId, bool paid)
+    {
         t.Sold = true; t.SoldAt = DateTime.UtcNow;
         var p = t.ProductId is int pid ? await db.ShopProducts.FirstOrDefaultAsync(x => x.Id == pid) : null;
         if (p?.Stock is int st && st > 0) p.Stock = st - 1;   // estoque baixa sozinho
         await db.SaveChangesAsync();
         if (p != null) await RefreshProductCards(p);
+        await audit.Add(t.ServerId, actorId, paid ? "Pix aprovado (venda automática)" : "Marcou venda", t.CustomerUserId, "ticket nº " + t.Number.ToString("0000"));
+        await Deliver(t, p);
+        await RefreshTicketCard(t);
+    }
+
+    async Task RefreshTicketCard(ShopTicket t)
+    {
+        if (t.ChannelId is not int cid) return;
+        var key = "\"ref\":\"ticket:" + t.Id + "\"";
+        var card = await db.Messages.Where(m => m.ChannelId == cid && m.CardJson != null && m.CardJson.Contains(key)).OrderBy(m => m.Id).FirstOrDefaultAsync();
+        if (card == null) return;
         var s = await db.ShopSettings.AsNoTracking().FirstAsync(x => x.ServerId == t.ServerId);
         var who = await db.Users.AsNoTracking().Where(u => u.Id == t.CustomerUserId).Select(u => u.Username).FirstOrDefaultAsync() ?? "cliente";
         var (content, cj) = TicketCard(t, s, who);
         await UpdateCardMessage(card, content, cj);
-        await audit.Add(t.ServerId, Uid, "Marcou venda", t.CustomerUserId, "ticket nº " + t.Number.ToString("0000"));
-        return Ok(new { sold = true });
+    }
+
+    // ── v7.33: entrega automática ──────────────────────────────
+    async Task Deliver(ShopTicket t, ShopProduct? p)
+    {
+        if (t.DeliveredAt != null || p == null) return;
+        var s = await db.ShopSettings.AsNoTracking().FirstAsync(x => x.ServerId == t.ServerId);
+        string? text = null; bool ranOut = false;
+        var all = box.Unprotect(p.DeliveryEnc);
+        if (!string.IsNullOrWhiteSpace(all))
+        {
+            if (p.DeliveryMode == "each")
+            {
+                var lines = all.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+                if (lines.Count > 0) { text = lines[0]; lines.RemoveAt(0); p.DeliveryEnc = lines.Count > 0 ? box.Protect(string.Join("\n", lines)) : null; ranOut = lines.Count == 0; }
+            }
+            else text = all;
+        }
+        string? roleName = null;
+        if (p.DeliveryRoleId is int rid && await db.ServerRoles.AsNoTracking().FirstOrDefaultAsync(r => r.Id == rid && r.ServerId == t.ServerId && r.Permissions == 0) is { } role
+            && await db.ServerMembers.AnyAsync(m => m.ServerId == t.ServerId && m.UserId == t.CustomerUserId))
+        {
+            if (!await db.MemberRoles.AnyAsync(m => m.ServerId == t.ServerId && m.UserId == t.CustomerUserId && m.RoleId == rid))
+                db.MemberRoles.Add(new MemberRole { ServerId = t.ServerId, UserId = t.CustomerUserId, RoleId = rid });
+            roleName = role.Name;
+        }
+        if (text == null && roleName == null) { await db.SaveChangesAsync(); return; }
+        var who = await db.Users.AsNoTracking().Where(u => u.Id == t.CustomerUserId).Select(u => u.Username).FirstOrDefaultAsync() ?? "cliente";
+        if (text != null)   // marca d'água: de quem é a entrega (contra revenda)
+            text += "\n\n— Entregue a @" + who + " em " + DateTime.UtcNow.AddHours(-3).ToString("dd/MM/yyyy HH:mm") + " • ticket nº " + t.Number.ToString("0000") + " • " + s.Name + ". Uso pessoal; não repasse.";
+        t.DeliveredAt = DateTime.UtcNow; t.DeliveredEnc = text == null ? null : box.Protect(text);
+        await db.SaveChangesAsync();
+        if (roleName != null) { PermCache.Bump(); await events.RolesChanged(t.ServerId); }
+        if (t.ChannelId is int cid)
+        {
+            var card = JsonSerializer.Serialize(new
+            {
+                kind = "delivery", @ref = "delivery:" + t.Id, title = "📦 Entrega pronta",
+                text = (text != null ? "O conteúdo aparece só para @" + who + " no botão abaixo e fica guardado em Minhas compras." : "") + (roleName != null ? (text != null ? "\n" : "") + "Cargo liberado: " + roleName : ""),
+                footer = s.Name, buttons = text != null ? new[] { Btn("reveal", "Ver entrega", "primary") } : Array.Empty<object>()
+            }, Json);
+            await Post(cid, s.Name, "📦 Entrega pronta para @" + who + " (abra no VYRON atualizado)", card);
+        }
+        await hub.Clients.User(t.CustomerUserId.ToString()).SendAsync("ShopDelivered", new { serverId = t.ServerId, channelId = t.ChannelId, ticket = t.Number, product = t.ProductName, role = roleName });
+        if (ranOut && t.ChannelId is int c2)
+        {
+            var audience = (await perms.ChannelAudience(c2)).Where(x => x != t.CustomerUserId).Select(x => x.ToString()).ToList();
+            if (audience.Count > 0) await hub.Clients.Users(audience).SendAsync("ShopScamAlert", new { serverId = t.ServerId, text = "As linhas de entrega do produto \"" + p.Name + "\" acabaram. Adicione mais na Loja para as próximas vendas." });
+        }
+    }
+
+    /// <summary>"Ver entrega": só o comprador.</summary>
+    async Task<IActionResult> Reveal(int ticketId)
+    {
+        var t = await db.ShopTickets.FirstOrDefaultAsync(x => x.Id == ticketId); if (t == null) return NotFound();
+        if (t.CustomerUserId != Uid) return StatusCode(403, "Só quem comprou vê a entrega.");
+        var text = box.Unprotect(t.DeliveredEnc); if (text == null) return NotFound("Nada para mostrar.");
+        t.DeliverySeenAt ??= DateTime.UtcNow; await db.SaveChangesAsync();
+        return Ok(new { text, product = t.ProductName });
+    }
+
+    [HttpGet("tickets/{id:int}/delivery")]
+    public async Task<IActionResult> Delivery(int id) => await Reveal(id);
+
+    // ── v7.33: Pix da própria loja ─────────────────────────────
+    async Task<IActionResult> TicketPix(int ticketId)
+    {
+        var t = await db.ShopTickets.FirstOrDefaultAsync(x => x.Id == ticketId); if (t == null) return NotFound();
+        if (t.CustomerUserId != Uid && !await Staff(t.ServerId)) return Forbid();
+        if (t.Status != "open" || t.ChannelId is not int cid) return BadRequest("Este ticket já foi fechado.");
+        if (t.Sold) return BadRequest("Esta venda já foi confirmada.");
+        if (t.AmountCents <= 0) return BadRequest("Este produto não tem valor definido: combine com a loja.");
+        if (t.PixAt is DateTime last && DateTime.UtcNow - last < TimeSpan.FromMinutes(10)) return Conflict("O Pix já foi gerado há pouco — use o da mensagem acima.");
+        var s = await db.ShopSettings.AsNoTracking().FirstAsync(x => x.ServerId == t.ServerId);
+        string code, qr = "", how;
+        var token = box.Unprotect(s.MpTokenEnc);
+        if (token != null)
+        {
+            var host = Uri.TryCreate(cfg["App:PublicUrl"], UriKind.Absolute, out var pu) ? pu.Host : "vyronbr.com.br";
+            var mp = await ShopPay.MpCreate(http, token, t.AmountCents, Clip(s.Name + " — " + t.ProductName, 120), "vyron-loja-" + t.ServerId + "-ticket-" + t.Id, "comprador.ticket" + t.Id + "@" + host);
+            if (mp == null) return StatusCode(502, "O Mercado Pago da loja não gerou o Pix agora. Tente de novo ou combine com a equipe.");
+            t.MpPaymentId = mp.Id; code = mp.Code; qr = mp.QrBase64; how = "Assim que o pagamento entrar, a venda é confirmada sozinha e a entrega acontece aqui.";
+        }
+        else if (s.PixKey.Length > 0)
+        {
+            code = ShopPay.BrCode(s.PixKey, s.PixName, s.PixCity, t.AmountCents, "VYRON" + t.ServerId + "T" + t.Number);
+            how = "Depois de pagar, mande o comprovante aqui: a equipe confirma e a entrega acontece.";
+        }
+        else return BadRequest("Esta loja ainda não configurou o Pix.");
+        t.PixAt = DateTime.UtcNow; await db.SaveChangesAsync();
+        var card = JsonSerializer.Serialize(new
+        {
+            kind = "pix", @ref = "pix:" + t.Id, title = "Pagar com Pix", price = Money(t.AmountCents),
+            text = "Pague para a loja " + s.Name + " (o dinheiro vai direto para ela; o VYRON não recebe nada). " + how,
+            pix = new { code, qr = qr.Length > 0 ? "data:image/png;base64," + qr : "" },
+            footer = "Confira o nome de quem recebe no app do seu banco antes de pagar.",
+            buttons = new[] { Btn("copypix", "Copiar código Pix", "success") }
+        }, Json);
+        await Post(cid, s.Name, "Pix para pagar " + Money(t.AmountCents) + ": " + code, card);
+        return Ok(new { pix = true });
+    }
+
+    // ── v7.33: avise-me ────────────────────────────────────────
+    async Task<IActionResult> Watch(int serverId, int productId)
+    {
+        var p = await db.ShopProducts.AsNoTracking().FirstOrDefaultAsync(x => x.Id == productId && x.ServerId == serverId); if (p == null) return NotFound();
+        var w = await db.ShopWatches.FirstOrDefaultAsync(x => x.ProductId == productId && x.UserId == Uid);
+        if (w != null) { db.ShopWatches.Remove(w); await db.SaveChangesAsync(); return Ok(new { watching = false }); }
+        if (await db.ShopWatches.CountAsync(x => x.UserId == Uid) >= 100) return BadRequest("Você já acompanha 100 produtos.");
+        db.ShopWatches.Add(new ShopWatch { ProductId = productId, ServerId = serverId, UserId = Uid, PriceCents = p.PriceCents });
+        try { await db.SaveChangesAsync(); } catch (DbUpdateException) { }
+        return Ok(new { watching = true });
     }
 
     async Task<IActionResult> TicketClose(int ticketId)
@@ -558,7 +755,8 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
             t.Id, t.ServerId, t.Number, t.ProductName, Amount = t.AmountCents > 0 ? Money(t.AmountCents) : "", t.Status, t.Sold, t.CreatedAt, t.SoldAt, t.ClosedAt, t.ChannelId,
             server = servers.TryGetValue(t.ServerId, out var sv) ? sv.Name : "(servidor excluído)", serverIcon = sv?.IconUrl ?? "",
             shop = shops.GetValueOrDefault(t.ServerId, ""), review = reviews.GetValueOrDefault(t.Id), canReview = t.Sold && !reviews.ContainsKey(t.Id) && servers.ContainsKey(t.ServerId),
-            hasTranscript = t.Transcript.Length > 0
+            hasTranscript = t.Transcript.Length > 0,
+            delivered = t.DeliveredEnc != null, paid = t.PaidAt != null   // v7.33: "Ver entrega" em Minhas compras
         }));
     }
 

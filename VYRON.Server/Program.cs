@@ -66,6 +66,7 @@ b.Services.AddHostedService<AfkMover>();   // v5.2: sala Ausente
 b.Services.AddHostedService<VoiceSync>();   // v5.9.2: estado das salas sobrevive ao reinício + ninguém fica em sala partida
 b.Services.AddHostedService<VoiceRoomGuard>();   // v5.3: ninguém fica ouvindo escondido nas salas do LiveKit
 b.Services.AddHostedService<MediaNodeWatch>();   // v6.5: várias VPS de voz — a que cair passa as salas para outra
+b.Services.AddHostedService<ShopPayWatch>();   // v7.33: Pix do Mercado Pago das lojas (aprovado → vendido + entrega automática)
 b.Services.AddHostedService<MessageExpiry>();   // v5.5: mensagens temporárias
 b.Services.AddSingleton<FcmSender>();     // v6.82: avisos do app Android (Firebase; a conta de serviço fica só no servidor)
 b.Services.AddSingleton<PushSender>();    // v6.22: notificações push (celular e navegador fechado)

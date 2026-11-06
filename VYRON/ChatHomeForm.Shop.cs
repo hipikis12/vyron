@@ -30,6 +30,8 @@ public sealed partial class ChatHomeForm
         static string Txt(JsonElement d, string k) => d.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
         hub.On<JsonElement>("ScamWarning", d => BeginInvoke(new Action(() => { var t = Txt(d, "text"); if (t.Length > 0) ModernDialog.ShowError(this, "Cuidado", t); })));
         hub.On<JsonElement>("ShopScamAlert", d => BeginInvoke(new Action(() => { var t = Txt(d, "text"); if (t.Length > 0) ModernDialog.ShowError(this, "Alerta da equipe do VYRON", t); })));
+        hub.On<JsonElement>("ShopDelivered", d => BeginInvoke(new Action(() => ModernDialog.ShowInfo(this, "Entrega", "📦 Sua entrega de " + Txt(d, "product") + " chegou. Veja no ticket (botão Ver entrega) ou em 🛍️ Minhas compras."))));   // v7.33
+        hub.On<JsonElement>("ShopRestock", d => BeginInvoke(new Action(() => ModernDialog.ShowInfo(this, "Avise-me", "🔔 " + Txt(d, "name") + " " + Txt(d, "reason") + " em " + Txt(d, "shop") + " — " + Txt(d, "price")))));   // v7.33
         hub.On<JsonElement>("ShopDisputeUpdated", d => BeginInvoke(new Action(() => ModernDialog.ShowInfo(this, "Disputa resolvida", "A equipe do VYRON resolveu a disputa: " + Txt(d, "resolution")))));
         hub.On<JsonElement>("ShopVerificationDecided", d => BeginInvoke(new Action(() =>
         {
@@ -46,6 +48,14 @@ public sealed partial class ChatHomeForm
         try
         {
             var r = await _api.CardAction(id, action);
+            if (action == "reveal")   // v7.33: entrega (só o comprador) — também vai para a área de transferência
+            {
+                var text = r?["text"]?.GetValue<string>() ?? "";
+                try { Clipboard.SetText(text); } catch { }
+                ModernDialog.ShowInfo(this, "Sua entrega (já copiada)", text);
+                return;
+            }
+            if (action == "watch") { ModernDialog.ShowInfo(this, "Avise-me", r?["watching"]?.GetValue<bool>() == true ? "Pronto! Você recebe um aviso quando voltar ao estoque ou baixar de preço." : "Aviso desligado."); return; }
             if (action == "terms")
             {
                 ModernDialog.ShowInfo(this, "Termos da loja — " + (r?["name"]?.GetValue<string>() ?? ""), r?["text"]?.GetValue<string>() ?? "");

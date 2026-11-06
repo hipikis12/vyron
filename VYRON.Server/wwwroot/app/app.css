@@ -1018,3 +1018,7 @@ html.vy-pip .call-view .c-stage{position:fixed;inset:0;z-index:9999;background:#
 .buy .tag.good{background:rgba(35,165,90,.2);color:#7fe0a5}.buy .tag.off,.prod .tag.off{background:#4e5058;color:#fff}
 .transcript{display:flex;flex-direction:column;gap:10px;max-height:60vh;overflow:auto}.transcript .tr small{color:var(--muted);margin-right:8px}
 .terms-text{white-space:normal;max-height:60vh;overflow:auto;line-height:1.5}
+
+/* v7.33: Pix da loja e entrega */
+.vc-qr{width:180px;height:180px;background:#fff;border-radius:8px;padding:6px;box-sizing:border-box;image-rendering:pixelated}
+.vc-code{font-family:Consolas,"Cascadia Mono",monospace;font-size:12px;background:var(--bg);border-radius:6px;padding:8px 10px;overflow-wrap:anywhere;user-select:all;max-height:200px;overflow:auto}

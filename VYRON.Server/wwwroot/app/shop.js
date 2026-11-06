@@ -21,9 +21,13 @@
     if (c.title) h += '<div class="vc-title' + (kind === "review" ? " stars" : "") + '">' + esc(c.title) + "</div>";
     if (c.price) h += '<div class="vc-price">' + esc(c.price) + (c.stock ? ' <small>' + esc(c.stock) + "</small>" : "") + "</div>";
     if (c.text) h += '<div class="vc-text">' + txt(c.text) + "</div>";
+    if (c.pix && c.pix.code) {   // v7.33: Pix da própria loja (QR do Mercado Pago, quando houver, e o "copia e cola")
+      if (/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(c.pix.qr || "")) h += '<img class="vc-qr" src="' + c.pix.qr + '" alt="QR Code Pix">';
+      h += '<div class="vc-code">' + esc(c.pix.code) + "</div>";
+    }
     if (Array.isArray(c.fields) && c.fields.length) h += '<div class="vc-fields">' + c.fields.slice(0, 10).map(f => '<div><small>' + esc(f[0]) + "</small><b>" + esc(f[1]) + "</b></div>").join("") + "</div>";
     const btns = (Array.isArray(c.buttons) ? c.buttons : []).filter(b => b && (!b.staff || staff)).slice(0, 5);
-    if (btns.length) h += '<div class="vc-btns">' + btns.map(b => '<button class="vbtn ' + (STYLES[b.style] ? b.style : "secondary") + '" data-act="cardBtn" data-mid="' + (+m.id) + '" data-a="' + esc(String(b.a || "")) + '"' + (b.disabled ? " disabled" : "") + ">" + esc(b.label || "") + "</button>").join("") + "</div>";
+    if (btns.length) h += '<div class="vc-btns">' + btns.map(b => '<button class="vbtn ' + (STYLES[b.style] ? b.style : "secondary") + '" data-act="cardBtn" data-mid="' + (+m.id) + '" data-a="' + esc(String(b.a || "")) + '"' + (b.a === "copypix" && c.pix ? ' data-code="' + esc(c.pix.code || "") + '"' : "") + (b.disabled ? " disabled" : "") + ">" + esc(b.label || "") + "</button>").join("") + "</div>";
     if (c.footer) h += '<div class="vc-foot">' + esc(c.footer) + "</div>";
     h += "</div>";
     const img = mediaUrl(c.image);
@@ -34,6 +38,7 @@
   async function cardClick(btn) {
     const mid = +btn.dataset.mid, a = btn.dataset.a;
     if (!mid || !a) return;
+    if (a === "copypix") { copyText(btn.dataset.code || ""); btn.textContent = "Copiado!"; setTimeout(() => btn.textContent = "Copiar código Pix", 1500); return; }   // v7.33
     if (a === "close" && !(await A().confirmBox("Fechar ticket", "A conversa fica guardada em \"Minhas compras\" e o canal do ticket some. Fechar?", "Fechar ticket", true))) return;
     let body = {};
     if (a === "dispute") {   // v7.32: a conversa fica congelada como prova e a equipe do VYRON é avisada
@@ -47,12 +52,27 @@
       const r = await Api.post("/api/messages/" + mid + "/card/" + encodeURIComponent(a), body);
       if (a === "dispute") { A().toast("Disputa aberta. A equipe do VYRON vai analisar a conversa.", true); return; }
       if (a === "terms") { showTerms(r); return; }
+      if (a === "reveal") { showDelivery(r); return; }   // v7.33
+      if (a === "watch") { A().toast(r && r.watching ? "Pronto! Você recebe um aviso quando voltar ao estoque ou baixar de preço." : "Aviso desligado.", true); return; }
+      if (a === "pix") { A().toast("Pix gerado logo abaixo.", true); return; }
       if (r && r.openChannelId) { await A().openServer(r.serverId, r.openChannelId); if (!r.existing) A().toast("Ticket aberto! A equipe da loja responde por aqui.", true); return; }
       if (a === "sold") A().toast("Venda marcada. O cliente já pode avaliar.", true);
       if (a === "close") A().toast("Ticket fechado.", true);
     } catch (e) { A().toast(e.message); }
     finally { btn.disabled = false; }
   }
+
+  function copyText(t) {
+    try { navigator.clipboard.writeText(t); }
+    catch (e) { const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); } catch (x) {} ta.remove(); }
+  }
+  // v7.33: entrega (só o comprador vê)
+  function showDelivery(r) {
+    const back = A().modal("Sua entrega" + (r && r.product ? " — " + r.product : ""), '<div class="vc-code" style="white-space:pre-wrap">' + esc(r && r.text) + '</div><p class="muted small">Fica guardada em Minhas compras. Não mostre para ninguém.</p>',
+      [{ text: "Copiar", cls: "", onClick: () => { copyText(r.text || ""); A().toast("Copiado.", true); return false; } }, { text: "Fechar", cls: "primary" }]);
+    return back;
+  }
+  async function openDelivery(id) { try { showDelivery(await Api.get("/api/shop/tickets/" + id + "/delivery")); } catch (e) { A().toast(e.message); } }
 
   function showTerms(r) {
     A().modal("Termos da loja", '<div class="terms-text">' + txt(r && r.text) + '</div><p class="muted small">Texto publicado pela loja. O VYRON não vende nem cobra pelos produtos das lojas.</p>', [{ text: "Fechar", cls: "primary" }], { wide: true, sub: r && r.name });
@@ -92,12 +112,14 @@
         (t.review ? ' <span class="tag">' + "★".repeat(t.review.stars) + "</span>" : "") + '</div><div class="buy-a">' +
         (t.status === "open" && t.channelId ? (embed() ? '<span class="muted small">Ticket aberto: canal #ticket-' + String(t.number).padStart(4, "0") + " no servidor</span>" : '<button class="btn sm primary" data-b="open">Abrir ticket</button>') : "") +
         (t.hasTranscript ? '<button class="btn sm" data-b="tr">Ver conversa</button>' : "") +
+        (t.delivered ? '<button class="btn sm primary" data-b="dl">Ver entrega</button>' : "") +   // v7.33
         (t.canReview ? '<button class="btn sm success" data-b="rv">Avaliar</button>' : "") + "</div></div>").join("") + "</div>"
         : '<div class="empty">Você ainda não comprou em nenhuma loja. Quando um servidor tiver loja, é só apertar "Comprar" no cartão do produto.</div>');
     $$(".buy [data-b]", box).forEach(b => b.onclick = () => {
       const t = rows.find(x => x.id === +b.closest(".buy").dataset.id); if (!t) return;
       if (b.dataset.b === "open") { const back = b.closest(".modal-back"); if (back) back.remove(); A().openServer(t.serverId, t.channelId); }
       else if (b.dataset.b === "tr") transcriptModal(t.id);
+      else if (b.dataset.b === "dl") openDelivery(t.id);
       else reviewModal(t, () => purchases(box));
     });
   }
@@ -129,6 +151,7 @@
       '<small class="muted">Modelo com o direito de arrependimento de 7 dias (Código de Defesa do Consumidor, art. 49) e a privacidade dos dados (LGPD). Aparece no botão "Termos da loja" dos cartões. Edite à vontade — não é aconselhamento jurídico.</small>' +
       '<textarea class="input" id="shLegalText" rows="8" maxlength="20000" style="margin-top:8px' + (s.legalEnabled ? "" : ";display:none") + '"' + dis + ">" + esc(s.legalText || d.legalDefault || "") + "</textarea></div>" +
       '<div class="error-text" id="shErr"></div>' + (ok ? '<button class="btn success" id="shSave">Salvar loja</button>' : '<p class="muted">Você precisa da permissão Gerenciar servidor para mudar a loja.</p>') +
+      (d.enabled && ok ? payHtml(d) : "") +   // v7.33
       (d.enabled ? trustHtml(d) : "") +
       (d.enabled ? '<h3 style="margin-top:22px">Produtos</h3>' + (ok ? '<button class="btn primary sm" id="pNew">+ Novo produto</button>' : "") + '<div id="pList" class="prod-list"></div>' +
         '<p class="muted small">Avaliações: <b>' + (d.reviews.count ? d.reviews.average.toLocaleString("pt-BR") + " ★ (" + d.reviews.count + ")" : "nenhuma ainda") + "</b>" + (d.staff ? ' • <a href="#" id="tkList">Tickets abertos</a>' : "") + "</p>" : "");
@@ -144,6 +167,16 @@
       };
     }
     const tl = $("#tkList", box); if (tl) tl.onclick = e => { e.preventDefault(); ticketList(serverId); };
+    const ps = $("#paySave", box);   // v7.33: Pix da própria loja
+    if (ps) ps.onclick = async () => {
+      $("#payErr", box).textContent = "";
+      const tok = $("#payMp", box).value.trim();
+      const body = Object.assign({}, curSettings(d), { pixKey: $("#payKey", box).value.trim(), pixName: $("#payName", box).value.trim(), pixCity: $("#payCity", box).value.trim() });
+      if (tok) body.mpToken = tok;
+      try { await Api.put("/api/shop/" + serverId, body); A().toast("Pagamento salvo.", true); manage(box, serverId); } catch (e) { $("#payErr", box).textContent = e.message; }
+    };
+    const pr = $("#payMpDel", box);
+    if (pr) pr.onclick = async () => { try { await Api.put("/api/shop/" + serverId, Object.assign({}, curSettings(d), { mpToken: "" })); manage(box, serverId); } catch (e) { A().toast(e.message); } };
     const vb = $("#vfSend", box);   // v7.32: pedir o selo de loja verificada
     if (vb) vb.onclick = async () => {
       $("#vfErr", box).textContent = "";
@@ -179,6 +212,22 @@
     });
   }
 
+  // v7.33: o que já está salvo (para salvar só o pagamento sem mexer no resto)
+  function curSettings(d) { const s = d.settings || {}; return { enabled: d.enabled, name: s.name, about: s.about, hours: s.hours, isOpen: s.isOpen !== false, legalEnabled: !!s.legalEnabled, legalText: s.legalText || "" }; }
+  function payHtml(d) {
+    const p = d.payment || {};
+    return '<div class="card" style="margin-top:16px"><b>💸 Pix da loja</b><p class="muted small">O dinheiro vai <b>direto para a loja</b>: o VYRON não recebe, não guarda e não cobra nada. ' +
+      'No ticket aparece o botão "Pagar com Pix" com o valor do produto.</p>' +
+      '<div class="form-grid"><div class="field"><label>Chave Pix</label><input class="input" id="payKey" maxlength="77" value="' + esc(p.pixKey || "") + '" placeholder="e-mail, +55..., CPF/CNPJ ou aleatória"></div>' +
+      '<div class="field"><label>Nome de quem recebe</label><input class="input" id="payName" maxlength="25" value="' + esc(p.pixName || "") + '"></div>' +
+      '<div class="field"><label>Cidade</label><input class="input" id="payCity" maxlength="15" value="' + esc(p.pixCity || "") + '"></div></div>' +
+      '<small class="muted">Só com a chave: o cliente paga pelo "copia e cola" e a equipe confirma ("Marcar como vendido").</small>' +
+      '<div class="field" style="margin-top:10px"><label>Mercado Pago da loja (opcional) — confirmação automática</label><input class="input" id="payMp" type="password" autocomplete="off" placeholder="' + (p.mp ? "configurado — cole outro para trocar" : "Access Token de produção (APP_USR-...)") + '"></div>' +
+      '<small class="muted">Com o Access Token da conta da loja, o Pix sai com QR Code e a venda é confirmada sozinha quando o pagamento entra (com entrega automática). O token fica cifrado no servidor e nunca volta para a tela. ' +
+      'Pegue em mercadopago.com.br/developers › Suas integrações › Credenciais de produção.</small>' +
+      '<div class="error-text" id="payErr"></div><button class="btn primary sm" id="paySave">Salvar pagamento</button>' + (p.mp ? ' <button class="btn sm danger" id="payMpDel">Tirar Mercado Pago</button>' : "") + "</div>";
+  }
+
   // v7.32: selo, reputação do dono e o pedido de verificação
   function trustHtml(d) {
     const o = d.owner || {}, v = d.verification;
@@ -202,21 +251,36 @@
 
   function productModal(serverId, p, after) {
     p = p || { name: "", description: "", priceCents: 0, stock: null, active: true, position: 0 };
-    A().modal(p.id ? "Editar produto" : "Novo produto",
+    const back = A().modal(p.id ? "Editar produto" : "Novo produto",
       '<div class="field"><label>Nome</label><input class="input" id="pmN" maxlength="100" value="' + esc(p.name) + '"></div>' +
       '<div class="field"><label>Descrição</label><textarea class="input" id="pmD" maxlength="2000" rows="4">' + esc(p.description || "") + "</textarea></div>" +
       '<div class="form-grid"><div class="field"><label>Preço (R$)</label><input class="input" id="pmP" inputmode="decimal" value="' + ((p.priceCents || 0) / 100).toFixed(2).replace(".", ",") + '"></div>' +
       '<div class="field"><label>Estoque</label><input class="input" id="pmS" type="number" min="0" placeholder="vazio = sem controle" value="' + (p.stock ?? "") + '"></div></div>' +
       '<label class="check"><input type="checkbox" id="pmA"' + (p.active ? " checked" : "") + "> Disponível na vitrine</label>" +
+      // v7.33: entrega automática quando a venda é confirmada
+      '<div class="card" style="margin-top:10px"><b>📦 Entrega automática</b> <small class="muted">' + (p.hasDelivery ? "configurada" + (p.deliveryMode === "each" ? " • " + p.deliveryLeft + " restando" : "") : "nenhuma") + '</small>' +
+      '<div class="field"><label>O que entregar (só o comprador vê; fica cifrado)</label><textarea class="input" id="pmDel" rows="3" maxlength="50000" placeholder="' + (p.hasDelivery ? "deixe vazio para manter o que já está salvo" : "chave, link, instruções...") + '"></textarea></div>' +
+      '<div class="form-grid"><div class="field"><label>Modo</label><select class="input" id="pmDm"><option value="same"' + (p.deliveryMode !== "each" ? " selected" : "") + '>O mesmo texto para todos</option><option value="each"' + (p.deliveryMode === "each" ? " selected" : "") + ">Uma linha por venda (lista de chaves)</option></select></div>" +
+      '<div class="field"><label>Cargo dado ao comprador</label><select class="input" id="pmRole"><option value="">nenhum</option></select></div></div>' +
+      (p.hasDelivery ? '<label class="check"><input type="checkbox" id="pmDelClear"> Apagar a entrega salva</label>' : "") + "</div>" +
       '<p class="muted small">O preço é só para exibir: o pagamento é combinado no ticket, direto com a loja. O estoque baixa sozinho quando a equipe marca "vendido".</p><div class="error-text"></div>',
       [{ text: "Cancelar", cls: "link" }, { text: "Salvar", cls: "primary", onClick: async back => {
         const price = Math.round(parseFloat(($("#pmP", back).value || "0").replace(/\./g, "").replace(",", ".")) * 100);
         if (!(price >= 0)) throw new Error("Preço inválido.");
         const stockV = $("#pmS", back).value.trim();
         const body = { name: $("#pmN", back).value.trim(), description: $("#pmD", back).value.trim(), priceCents: price, stock: stockV === "" ? null : Math.max(0, +stockV), active: $("#pmA", back).checked, position: p.position || 0 };
+        const dv = $("#pmDel", back).value, clr = $("#pmDelClear", back);   // v7.33
+        if (clr && clr.checked) body.delivery = ""; else if (dv.trim()) body.delivery = dv;
+        body.deliveryMode = $("#pmDm", back).value;
+        const rv = $("#pmRole", back).value; if (rv) body.deliveryRoleId = +rv; else body.clearDeliveryRole = true;
         if (p.id) await Api.put("/api/shop/" + serverId + "/products/" + p.id, body); else await Api.post("/api/shop/" + serverId + "/products", body);
         A().toast("Produto salvo.", true); if (after) after();
       } }]);
+    // v7.33: cargos sem permissões (ex.: "Cliente") para a entrega automática
+    Api.get("/api/servers/" + serverId + "/roles").then(roles => {
+      const sel = $("#pmRole", back); if (!sel) return;
+      (roles || []).filter(r => !+r.permissions && r.name !== "@everyone").forEach(r => { const o = document.createElement("option"); o.value = r.id; o.textContent = r.name; if (r.id === p.deliveryRoleId) o.selected = true; sel.appendChild(o); });
+    }).catch(() => {});
   }
 
   async function ticketList(serverId) {
@@ -232,5 +296,9 @@
   function disputeUpdated(d) { if (d) A().modal("Disputa resolvida", "<p>A equipe do VYRON resolveu a disputa" + (d.ticket ? " do ticket nº " + String(d.ticket).padStart(4, "0") : "") + ":</p><p><b>" + esc(d.resolution || "") + "</b></p>", [{ text: "Fechar", cls: "primary" }]); }
   function verificationDecided(d) { if (d) A().toast(d.approved ? "Sua loja agora é verificada ✔" : "O pedido de selo da sua loja foi recusado" + (d.note ? ": " + d.note : "."), !!d.approved); }
 
-  window.VyShop = { cardHtml, cardClick, purchases, ticketClosed, manage, openTerms, reviewModal, money, scamWarning, scamAlert, disputeUpdated, verificationDecided };
+  // v7.33
+  function delivered(d) { if (d) A().toast("📦 Sua entrega de " + (d.product || "compra") + " chegou" + (d.role ? " (cargo " + d.role + " liberado)" : "") + ". Veja no ticket ou em Minhas compras.", true); }
+  function restock(d) { if (d) A().toast("🔔 " + (d.name || "Produto") + " " + (d.reason || "") + " em " + (d.shop || "uma loja") + " — " + (d.price || ""), true); }
+
+  window.VyShop = { delivered, restock, cardHtml, cardClick, purchases, ticketClosed, manage, openTerms, reviewModal, money, scamWarning, scamAlert, disputeUpdated, verificationDecided };
 })();

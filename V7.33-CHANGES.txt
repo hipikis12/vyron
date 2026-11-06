@@ -1,0 +1,25 @@
+VYRON 7.33 — Lojas, fase 3 de 4: Pix da própria loja, entrega automática e segura, "avise-me"
+
+(Sem teste no GitHub nesta versão, como combinado: o teste completo roda na fase 4.)
+
+O dinheiro vai DIRETO para a loja: o VYRON não recebe, não guarda e não cobra nada.
+
+• Pix da loja (Loja › 💸 Pix da loja):
+  – Só a chave Pix (+ nome de quem recebe e cidade): no ticket, "Pagar com Pix" gera o "copia e cola" com o valor do
+    produto (padrão BR Code do Banco Central). A equipe confere e aperta "Marcar como vendido".
+  – Mercado Pago da loja (opcional): a loja cola o Access Token de produção da conta DELA (fica cifrado com
+    Data/secrets.key e nunca volta para a tela; o VYRON confere com o Mercado Pago antes de salvar). O Pix sai com QR Code e
+    o VYRON consulta o pagamento a cada 30 s: aprovado → "pago ✓", vendido e entrega automática. O e-mail do comprador não
+    vai para o Mercado Pago (vai um endereço técnico do ticket).
+  – Um Pix novo a cada 10 min por ticket, no máximo; o Pix do Mercado Pago vence em 24 h.
+• Entrega automática (Editar produto › 📦 Entrega automática): quando a venda é confirmada (Pix aprovado ou "Marcar como
+  vendido"), o VYRON entrega sozinho:
+  – texto (chave, link, instruções) — o mesmo para todos, ou "uma linha por venda" (lista de chaves; avisa a equipe quando
+    acabar). Fica cifrado; ninguém vê na tela da loja depois de salvo;
+  – e/ou um cargo (só cargos sem permissões, ex.: "Cliente").
+• Entrega segura: no ticket aparece "📦 Entrega pronta" com o botão "Ver entrega", que só o comprador abre. O texto leva a
+  marca d'água "Entregue a @fulano em dd/mm • ticket nº • loja. Uso pessoal; não repasse." e fica guardado em
+  🛍️ Minhas compras (botão "Ver entrega").
+• 🔔 Avise-me: produto esgotado mostra "Avise-me"; a pessoa recebe um aviso quando ele voltar ao estoque ou baixar de preço.
+
+Versões: app para Windows 7.33.0 • servidor 7.33.0 • web ?v=7330.

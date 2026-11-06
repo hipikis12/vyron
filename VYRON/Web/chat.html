@@ -117,6 +117,8 @@ video.media{cursor:default;background:#000}
 .vbtn:hover:not(:disabled){filter:brightness(1.12)}.vbtn:disabled{opacity:.5;cursor:default}
 .vc-foot{font-size:12px;color:#949ba4}
 .vc-img{width:96px;height:96px;object-fit:cover;border-radius:8px;flex:none}
+.vc-qr{width:180px;height:180px;background:#fff;border-radius:8px;padding:6px;box-sizing:border-box}
+.vc-code{font-family:Consolas,"Cascadia Mono",monospace;font-size:12px;background:#1e1f22;border-radius:6px;padding:8px 10px;overflow-wrap:anywhere;user-select:all;max-height:200px;overflow:auto}
 .file{display:flex;align-items:center;gap:10px;margin-top:4px;width:432px;max-width:100%;background:var(--panel);border:1px solid #232428;border-radius:8px;padding:10px 12px}
 .file .ficon{font-family:var(--icons);font-size:28px;color:var(--int);width:30px;text-align:center}
 .file .fmeta{min-width:0;flex:1}
@@ -660,6 +662,10 @@ function cardHtml(m) {
   if (c.title) h += '<div class="vc-title' + (kind === "review" ? " stars" : "") + '">' + esc(c.title) + "</div>";
   if (c.price) h += '<div class="vc-price">' + esc(c.price) + (c.stock ? "<small>" + esc(c.stock) + "</small>" : "") + "</div>";
   if (c.text) h += '<div class="vc-text">' + br(c.text) + "</div>";
+  if (c.pix && c.pix.code) {   // v7.33: Pix da própria loja
+    if (/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(c.pix.qr || "")) h += '<img class="vc-qr" src="' + c.pix.qr + '" alt="QR Code Pix">';
+    h += '<div class="vc-code">' + esc(c.pix.code) + "</div>";
+  }
   if (Array.isArray(c.fields) && c.fields.length) h += '<div class="vc-fields">' + c.fields.slice(0, 10).map(f => "<div><small>" + esc(f[0]) + "</small><b>" + esc(f[1]) + "</b></div>").join("") + "</div>";
   const btns = (Array.isArray(c.buttons) ? c.buttons : []).filter(b => b && (!b.staff || staff)).slice(0, 5);
   if (btns.length) h += '<div class="vc-btns">' + btns.map(b => '<button class="vbtn ' + (CARD_STYLES[b.style] ? b.style : "secondary") + '" data-act="cardBtn" data-a="' + esc(String(b.a || "")) + '"' + (b.disabled ? " disabled" : "") + ">" + esc(b.label || "") + "</button>").join("") + "</div>";
@@ -1381,7 +1387,9 @@ document.addEventListener("click", e => {
       break;
     }
     case "copy": if (m) post({ type: "copy", id: m.id }); break;
-    case "cardBtn": if (m && !act.disabled) post({ type: "cardAction", id: m.id, action: act.dataset.a }); break;   // v7.31
+    case "cardBtn":
+      if (m && act.dataset.a === "copypix" && m.card && m.card.pix) { post({ type: "copyText", text: m.card.pix.code || "" }); act.textContent = "Copiado!"; setTimeout(() => act.textContent = "Copiar código Pix", 1500); break; }   // v7.33
+      if (m && !act.disabled) post({ type: "cardAction", id: m.id, action: act.dataset.a }); break;   // v7.31
     case "pins": post({ type: "openPins" }); break;
     case "page": if (!act.disabled) post({ type: "page", skip: Math.max(0, +act.dataset.skip) }); break;
     case "more": if (m) openMenu(act, m); break;

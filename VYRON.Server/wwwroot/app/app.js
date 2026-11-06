@@ -583,6 +583,8 @@
     on("ShopScamAlert", d => { if (window.VyShop) VyShop.scamAlert(d); });                 // v7.32: golpista abriu ticket (só a equipe)
     on("ShopDisputeUpdated", d => { if (window.VyShop) VyShop.disputeUpdated(d); });       // v7.32
     on("ShopVerificationDecided", d => { if (window.VyShop) VyShop.verificationDecided(d); });   // v7.32
+    on("ShopDelivered", d => { if (window.VyShop) VyShop.delivered(d); });   // v7.33: entrega automática chegou
+    on("ShopRestock", d => { if (window.VyShop) VyShop.restock(d); });       // v7.33: avise-me
     on("SessionRevoked", () => logout("Sua sessão foi encerrada (senha trocada ou saída de todos os dispositivos)."));
     rt.start().catch(() => { /* tenta de novo sozinho */ });
   }
