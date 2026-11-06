@@ -166,7 +166,7 @@
     el.innerHTML = A().skelBlock(4);
     let d; try { d = await Api.get("/api/servers/" + sv.sid + "/steam/games"); } catch (e) { el.innerHTML = '<p class="error-text">' + esc(e.message) + "</p>"; return; }
     if (!d.games.length) { el.innerHTML = '<div class="empty-mini">Ninguém deste servidor mostrou os jogos ainda. Quem conectar a Steam (Configurações › 🎮 Steam) aparece aqui.</div>'; return; }
-    const S = A().S, voice = S.serverId === sv.sid ? (S.voice || []) : [];
+    const S = A().S, voice = S.serverId === sv.sid && Array.isArray(S.voice) ? S.voice : [];
     const room = uid => { const v = voice.find(x => x.userId === uid); if (!v) return ""; const c = (S.channels || []).find(x => x.id === v.channelId); return c ? c.name : "sala de voz"; };
     el.innerHTML = '<p class="muted small" style="margin:0 0 10px">' + num(d.linked) + (d.linked === 1 ? " pessoa conectou" : " pessoas conectaram") + " a Steam neste servidor. Toque num jogo para ver quem joga.</p>" +
       d.games.map((g, i) => '<details class="stm-gg"' + (i < 2 ? " open" : "") + '><summary><img class="stm-cov" alt="" loading="lazy" src="' + cover(g.appId) + '"><span class="stm-gi"><b>' + esc(g.name) + "</b><small>" +

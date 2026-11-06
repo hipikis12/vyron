@@ -19,6 +19,7 @@ API = {
     "/api/social/me": {"displayName": "Charles", "avatarUrl": "", "status": "Online", "bio": ""},
     "/api/config": {"steam": True}, "/api/billing/me": {}, "/api/billing/plans": {}, "/api/me/theme": {},
     "/api/servers": [],
+    "/api/servers/7/voice": [],   # v7.26: o app abre direto no último servidor
     "/api/servers/7/steam": {"enabled": True, "serverName": "Turma do Charles", "finder": True, "ranking": True, "rankingOff": False, "rankingSite": True, "challenges": True, "canManage": True,
                              "linked": True, "inRanking": True, "season": {"key": "2026-11", "label": "Novembro de 2026", "endsAt": "2026-12-01T03:00:00Z"}, "prizes": [1500, 800, 400], "minPlayers": 10},
     "/api/servers/7/steam/games": {"linked": 4, "games": [
