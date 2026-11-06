@@ -264,6 +264,19 @@
       if (window.VySteam && S.limits.steam) VySteam.openServer(+ej[1], $("#setSec")); else $("#setSec").innerHTML = '<h3>🎮 Jogos</h3><p class="muted">A integração com a Steam não está disponível agora.</p>';
       return;
     }
+    // v7.31: Minhas compras e a loja do servidor dentro do app para Windows
+    if (/[?&]embed=compras\b/.test(location.search)) {
+      document.body.classList.add("embed");
+      root.innerHTML = '<div id="app" class="embed-steam"><main class="main" id="main"><div class="settings"><section id="setSec"></section></div></main></div>';
+      if (window.VyShop) VyShop.purchases($("#setSec")); return;
+    }
+    const el = /[?&]embed=loja&s=(\d+)/.exec(location.search);
+    if (el) {
+      document.body.classList.add("embed");
+      root.innerHTML = '<div id="app" class="embed-steam"><main class="main" id="main"><div class="settings"><section id="setSec"></section></div></main></div>';
+      try { S.channels = await Api.get("/api/servers/" + el[1] + "/channels"); } catch (e) { S.channels = []; }
+      if (window.VyShop) VyShop.manage($("#setSec"), +el[1]); return;
+    }
     if (/[?&]embed=steam\b/.test(location.search)) {   // v7.15: Steam dentro do app para Windows (conectar e escolher o que aparece)
       document.body.classList.add("embed");
       root.innerHTML = '<div id="app" class="embed-steam"><main class="main" id="main"><div class="settings"><section id="setSec"></section></div></main></div>';
@@ -565,6 +578,7 @@
     on("DirectRing", (conv, from, name, ringing) => { if (window.VyCall) window.VyCall.onRing(conv, from, name, ringing); });
     on("CallSignal", (conv, from, kind, payload) => { if (window.VyCall) window.VyCall.onSignal(conv, from, kind, payload); });
     for (const ev of ["VoiceModeChanged", "VoiceKicked", "VoiceMoveTo", "VoiceModerated", "VoiceRefresh", "VoiceMediaDenied", "VoiceElsewhere"]) on(ev, (...args) => { if (window.VyVoice) window.VyVoice.hubEvent(ev, args); });
+    on("ShopTicketClosed", d => { if (window.VyShop) VyShop.ticketClosed(d); });   // v7.31: ticket da loja fechado (vendido → avaliar)
     on("SessionRevoked", () => logout("Sua sessão foi encerrada (senha trocada ou saída de todos os dispositivos)."));
     rt.start().catch(() => { /* tenta de novo sozinho */ });
   }
@@ -1454,7 +1468,8 @@
       authorName: m.displayName || m.username || ("Usuário " + m.userId), username: m.username || "", avatarUrl: m.avatarUrl || "",
       reply: m.reply || null, edited: !!m.editedAt, reactions: m.reactions || [], attachment: att || m.attachment || null,
       threadId: m.threadId || null, threadCount: m.threadCount || 0, threadLastAt: m.threadLastAt || null, bot: !!m.bot, dm: false, expiresAt: m.expiresAt || null,
-      pinned: !!m.pinnedAt, deco: m.deco || null   // v7.04: itens (moldura, nome, selo, bolha)
+      pinned: !!m.pinnedAt, deco: m.deco || null,   // v7.04: itens (moldura, nome, selo, bolha)
+      card: m.card || null   // v7.31: cartão com botões (loja)
     };
   }
   function normDm(m) {
@@ -1511,6 +1526,7 @@
   }
 
   function bodyHtml(m) {
+    if (m.card && window.VyShop) return VyShop.cardHtml(m, !m.dm && can(PERM.ManageMessages));   // v7.31: cartão da loja (produto, ticket, avaliação)
     const a = m.attachment;
     if (a && (m.type || "") === "Voice" && window.VyAudioMsg) { voiceMsgs.set(a.id, m); return VyAudioMsg.html(a, voiceCtx(m)); }   // v6.21
     if (a && a.deleteMode) return fileCard(m, a) + deleteTag(m, a);   // v6.22: some depois de baixado — sem prévia
@@ -2214,7 +2230,7 @@
   // ── configurações ──────────────────────────────────────────
   function openSettings(sec) {
     const back = modal("Configurações", '<div class="settings"><nav><button data-sec="account">Minha conta</button><button data-sec="profile">Perfil</button><button data-sec="messages">Mensagens</button><button data-sec="voice">🎙️ Voz e áudio</button><button data-sec="notify">Notificações</button>' +
-      '<button data-sec="theme">🌊 Aparência</button><button data-sec="look">💎 Visual</button>' + (S.limits.steam && window.VySteam ? '<button data-sec="steam">🎮 Steam</button>' : "") +   // v7.15
+      '<button data-sec="purchases">🛍️ Minhas compras</button><button data-sec="theme">🌊 Aparência</button><button data-sec="look">💎 Visual</button>' + (S.limits.steam && window.VySteam ? '<button data-sec="steam">🎮 Steam</button>' : "") +   // v7.15
       '<button data-sec="welcome">🚀 Primeiros passos</button>' + (window.VyNative && VyNative.canLock ? '<button data-sec="security">🔒 Segurança</button>' : "") + '<button data-sec="help">Ajuda e termos</button>' +
       '<hr style="border:0;border-top:1px solid var(--sep)"><button data-sec="logout" style="color:var(--red)">Sair</button></nav><button class="set-back" type="button">‹ Configurações</button><section id="setSec"></section></div>', [], { wide: true, cls: "settings-modal" });
     const show = s => {
@@ -2225,6 +2241,7 @@
       if (s === "security") { securitySection(box); return; }   // v6.90: só no app
       if (s === "look") { themeEditor(box, back); return; }
       if (s === "steam") { VySteam.settings(box); return; }   // v7.15
+      if (s === "purchases") { if (window.VyShop) VyShop.purchases(box); return; }   // v7.31: Minhas compras
       if (s === "welcome") { box.innerHTML = "<h3>🚀 Primeiros passos</h3>" + welcomeHtml(); bindWelcome(box, () => back.remove()); return; }   // v7.15
       if (s === "theme") {   // v7.03: tema Mergulho Cósmico (vale neste aparelho; o visual 💎 personalizado fica por cima)
         const VT = window.VyTheme, cur = VT.base();
@@ -2573,6 +2590,7 @@
       case "voiceRec": recordVoice(); break;   // v6.21
       case "emoji": if (picker) closePicker(); else openPicker(a, e2 => insertAtCaret(e2), !!S.dmId); break;
       case "send": { sendMessage(); const ta = $("#input"); if (ta) ta.focus(); break; }   // v7.29
+      case "cardBtn": if (window.VyShop) VyShop.cardClick(a); break;   // v7.31: botão de cartão (Comprar, vendido, fechar ticket, termos)
       case "cancelReply": S.replyTo = null; renderComposer(); break;
       case "cancelThreadReply": if (S.thread) { S.thread.replyTo = null; renderThread(); } break;
       case "closeThread": closeThread(); break;

@@ -1,0 +1,526 @@
+using System.Globalization;
+using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
+using Vyron.Server.Data;
+using Vyron.Server.Hubs;
+using Vyron.Server.Models;
+using Vyron.Server.Services;
+
+namespace Vyron.Server.Controllers;
+
+/// <summary>
+/// v7.31 — Lojas nos servidores (fase 1).
+///  • O dono liga a loja em Configurações do servidor › Loja: nome, sobre, horário, aberta/fechada, termos (opcional).
+///    Ao ligar, o VYRON cria (se faltar) a categoria "Tickets", o canal #vitrine e o canal #avaliações.
+///  • Produtos: nome, descrição, preço (só exibição), imagem e estoque. "Publicar" põe o cartão do produto num canal, com o botão
+///    "Comprar". O cartão se atualiza sozinho quando o produto muda (preço, estoque, esgotado).
+///  • Comprar → abre um ticket: canal privado só com a pessoa e a equipe (moderadores / quem gerencia canais). O cartão do ticket
+///    tem "Marcar como vendido" e "Fechar ticket". Fechar guarda a conversa (transcrição) e apaga o canal.
+///  • Depois de vendido, o cliente avalia (1 a 5 estrelas + comentário) em "Minhas compras"; a avaliação vai para #avaliações.
+///    Só quem comprou avalia (uma vez por ticket) — sem avaliação falsa.
+///  • O VYRON não cobra nem recebe nada: o pagamento é combinado direto com a loja.
+/// </summary>
+[Authorize, ApiController, Route("api/shop")]
+public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, ServerPermissionService perms, ServerEvents events, AuditLog audit,
+    Membership membership, SiteConfig site, IConfiguration cfg, ILogger<ShopController> log) : ControllerBase
+{
+    int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    static readonly CultureInfo Br = CultureInfo.GetCultureInfo("pt-BR");
+    public static string Money(int cents) => (cents / 100m).ToString("C", Br);
+
+    // ── leitura ────────────────────────────────────────────────
+    async Task<bool> Member(int serverId) => await db.ServerMembers.AnyAsync(m => m.ServerId == serverId && m.UserId == Uid);
+    async Task<bool> Manager(int serverId) => await perms.Has(serverId, Uid, Perm.ManageServer);
+    /// <summary>Equipe que atende os tickets: quem pode gerenciar mensagens (moderadores para cima).</summary>
+    async Task<bool> Staff(int serverId) => await perms.Has(serverId, Uid, Perm.ManageMessages);
+
+    [HttpGet("{serverId:int}")]
+    public async Task<IActionResult> Get(int serverId)
+    {
+        if (!await Member(serverId)) return Forbid();
+        var s = await db.ShopSettings.AsNoTracking().FirstOrDefaultAsync(x => x.ServerId == serverId);
+        bool manager = await Manager(serverId);
+        var products = await db.ShopProducts.AsNoTracking().Where(p => p.ServerId == serverId && (manager || p.Active)).OrderBy(p => p.Position).ThenBy(p => p.Id).ToListAsync();
+        var rv = await db.ShopReviews.AsNoTracking().Where(r => r.ServerId == serverId).GroupBy(r => 1).Select(g => new { N = g.Count(), Avg = g.Average(r => r.Stars) }).FirstOrDefaultAsync();
+        return Ok(new
+        {
+            enabled = s?.Enabled == true, manager, staff = await Staff(serverId),
+            settings = s == null ? null : new { s.Name, s.About, s.Hours, s.IsOpen, s.ShowcaseChannelId, s.ReviewsChannelId, s.TicketCategoryId, s.LegalEnabled, LegalText = manager ? s.LegalText : null },
+            products = products.Select(p => new { p.Id, p.Name, p.Description, p.PriceCents, Price = Money(p.PriceCents), p.ImageUrl, p.Stock, p.Active, p.Position }),
+            reviews = new { count = rv?.N ?? 0, average = rv == null ? 0 : Math.Round(rv.Avg, 1) },
+            legalDefault = manager ? LegalTemplate(s?.Name is { Length: > 0 } n ? n : (await ServerName(serverId))) : null
+        });
+    }
+
+    async Task<string> ServerName(int serverId) => await db.Servers.AsNoTracking().Where(x => x.Id == serverId).Select(x => x.Name).FirstOrDefaultAsync() ?? "";
+
+    /// <summary>Termos da loja (só quando o dono ligou o kit legal).</summary>
+    [HttpGet("{serverId:int}/terms")]
+    public async Task<IActionResult> Terms(int serverId)
+    {
+        if (!await Member(serverId)) return Forbid();
+        var s = await db.ShopSettings.AsNoTracking().FirstOrDefaultAsync(x => x.ServerId == serverId);
+        if (s == null || !s.Enabled || !s.LegalEnabled) return NotFound("Esta loja não publicou termos de venda.");
+        return Ok(new { name = s.Name, text = s.LegalText.Length > 0 ? s.LegalText : LegalTemplate(s.Name) });
+    }
+
+    [HttpGet("{serverId:int}/reviews")]
+    public async Task<IActionResult> Reviews(int serverId)
+    {
+        if (!await Member(serverId)) return Forbid();
+        var rows = await db.ShopReviews.AsNoTracking().Where(r => r.ServerId == serverId).OrderByDescending(r => r.Id).Take(50).ToListAsync();
+        var names = await Names(rows.Select(r => r.CustomerUserId));
+        var prods = await db.ShopProducts.AsNoTracking().Where(p => p.ServerId == serverId).ToDictionaryAsync(p => p.Id, p => p.Name);
+        return Ok(rows.Select(r => new { r.Id, r.Stars, r.Comment, r.CreatedAt, customer = names.GetValueOrDefault(r.CustomerUserId, "alguém"), product = r.ProductId is int pid ? prods.GetValueOrDefault(pid, "") : "" }));
+    }
+
+    async Task<Dictionary<int, string>> Names(IEnumerable<int> ids)
+    {
+        var list = ids.Distinct().ToList();
+        return await (from u in db.Users.AsNoTracking() where list.Contains(u.Id) join p in db.UserProfiles.AsNoTracking() on u.Id equals p.UserId into pp from p in pp.DefaultIfEmpty()
+                      select new { u.Id, u.Username, D = p == null ? null : p.DisplayName }).ToDictionaryAsync(x => x.Id, x => string.IsNullOrWhiteSpace(x.D) ? x.Username : x.D!);
+    }
+
+    // ── configuração (dono / Gerenciar servidor) ───────────────
+    public sealed record SettingsBody(bool Enabled, string? Name, string? About, string? Hours, bool IsOpen, bool LegalEnabled, string? LegalText);
+
+    [HttpPut("{serverId:int}")]
+    public async Task<IActionResult> Put(int serverId, SettingsBody b)
+    {
+        if (!await Manager(serverId)) return Forbid();
+        var server = await db.Servers.FirstOrDefaultAsync(x => x.Id == serverId); if (server == null) return NotFound();
+        var s = await db.ShopSettings.FirstOrDefaultAsync(x => x.ServerId == serverId);
+        if (s == null) { s = new ShopSettings { ServerId = serverId }; db.ShopSettings.Add(s); }
+        bool turningOn = b.Enabled && !s.Enabled;
+        s.Enabled = b.Enabled;
+        s.Name = Clip(b.Name, 80) is { Length: > 0 } n ? n : server.Name;
+        s.About = Clip(b.About, 1000); s.Hours = Clip(b.Hours, 120); s.IsOpen = b.IsOpen;
+        s.LegalEnabled = b.LegalEnabled;
+        s.LegalText = Clip(b.LegalText, 20000);
+        if (await this.Filter().NameProblem(s.Name, serverId) is string np) return BadRequest(np);
+        await db.SaveChangesAsync();
+        if (s.Enabled) await EnsureChannels(s);
+        await audit.Add(serverId, Uid, turningOn ? "Ligou a loja" : s.Enabled ? "Mudou a loja" : "Desligou a loja", null, s.Name);
+        if (s.Enabled) await RefreshAllCards(serverId);   // nome da loja / aberta-fechada aparecem nos cartões
+        return await Get(serverId);
+    }
+
+    static string Clip(string? s, int max) { s = (s ?? "").Trim(); return s.Length > max ? s[..max] : s; }
+
+    /// <summary>Cria o que faltar: categoria "Tickets" (privada na prática: os canais de ticket são privados), #vitrine e #avaliações.</summary>
+    async Task EnsureChannels(ShopSettings s)
+    {
+        bool changed = false;
+        int sid = s.ServerId;
+        if (s.TicketCategoryId == null || !await db.ChannelCategories.AnyAsync(c => c.Id == s.TicketCategoryId && c.ServerId == sid))
+        {
+            var pos = (await db.ChannelCategories.Where(c => c.ServerId == sid).MaxAsync(c => (int?)c.Position) ?? -1) + 1;
+            var cat = new ChannelCategory { ServerId = sid, Name = "Tickets", Position = pos };
+            db.ChannelCategories.Add(cat); await db.SaveChangesAsync();
+            s.TicketCategoryId = cat.Id; changed = true;
+        }
+        int? textCat = await db.Channels.Where(c => c.ServerId == sid && c.Type == "Text").OrderBy(c => c.Position).Select(c => c.CategoryId).FirstOrDefaultAsync();
+        async Task<int> MakeText(string name)
+        {
+            var pos = (await db.Channels.Where(x => x.ServerId == sid && x.CategoryId == textCat).MaxAsync(x => (int?)x.Position) ?? -1) + 1;
+            var c = new Channel { ServerId = sid, Name = name, Type = "Text", CategoryId = textCat, Position = pos };
+            db.Channels.Add(c); await db.SaveChangesAsync(); return c.Id;
+        }
+        if (s.ShowcaseChannelId == null || !await db.Channels.AnyAsync(c => c.Id == s.ShowcaseChannelId && c.ServerId == sid)) { s.ShowcaseChannelId = await MakeText("vitrine"); changed = true; }
+        if (s.ReviewsChannelId == null || !await db.Channels.AnyAsync(c => c.Id == s.ReviewsChannelId && c.ServerId == sid)) { s.ReviewsChannelId = await MakeText("avaliações"); changed = true; }
+        if (changed) { await db.SaveChangesAsync(); PermCache.Bump(); await events.ChannelsChanged(sid); }
+    }
+
+    // ── produtos ───────────────────────────────────────────────
+    public sealed record ProductBody(string? Name, string? Description, int PriceCents, int? Stock, bool Active = true, int Position = 0);
+
+    [HttpPost("{serverId:int}/products"), EnableRateLimiting("write")]
+    public async Task<IActionResult> CreateProduct(int serverId, ProductBody b)
+    {
+        if (!await Manager(serverId)) return Forbid();
+        if (await db.ShopProducts.CountAsync(p => p.ServerId == serverId) >= 200) return BadRequest("Limite de 200 produtos por loja.");
+        var p = new ShopProduct { ServerId = serverId };
+        if (await Apply(p, b, serverId) is string err) return BadRequest(err);
+        db.ShopProducts.Add(p); await db.SaveChangesAsync();
+        await audit.Add(serverId, Uid, "Criou produto", null, p.Name);
+        return Ok(new { p.Id });
+    }
+
+    [HttpPut("{serverId:int}/products/{id:int}"), EnableRateLimiting("write")]
+    public async Task<IActionResult> UpdateProduct(int serverId, int id, ProductBody b)
+    {
+        if (!await Manager(serverId)) return Forbid();
+        var p = await db.ShopProducts.FirstOrDefaultAsync(x => x.Id == id && x.ServerId == serverId); if (p == null) return NotFound();
+        if (await Apply(p, b, serverId) is string err) return BadRequest(err);
+        await db.SaveChangesAsync();
+        await RefreshProductCards(p);
+        return Ok(new { p.Id });
+    }
+
+    async Task<string?> Apply(ShopProduct p, ProductBody b, int serverId)
+    {
+        var name = Clip(b.Name, 100); if (name.Length == 0) return "Dê um nome ao produto.";
+        if (b.PriceCents < 0 || b.PriceCents > 100_000_000) return "Preço inválido.";
+        if (b.Stock is int st && (st < 0 || st > 1_000_000)) return "Estoque inválido.";
+        var desc = Clip(b.Description, 2000);
+        var f = this.Filter();
+        if (await f.NameProblem(name, serverId) is string np) return np;
+        var fr = await f.Check(desc, serverId); if (fr.Blocked) return fr.BlockMessage;
+        p.Name = name; p.Description = fr.Text; p.PriceCents = b.PriceCents; p.Stock = b.Stock; p.Active = b.Active; p.Position = Math.Clamp(b.Position, 0, 10000);
+        return null;
+    }
+
+    [HttpDelete("{serverId:int}/products/{id:int}")]
+    public async Task<IActionResult> DeleteProduct(int serverId, int id)
+    {
+        if (!await Manager(serverId)) return Forbid();
+        var p = await db.ShopProducts.FirstOrDefaultAsync(x => x.Id == id && x.ServerId == serverId); if (p == null) return NotFound();
+        p.Active = false;   // os cartões já publicados viram "indisponível" antes de sumir o produto
+        await RefreshProductCards(p);
+        db.ShopProducts.Remove(p); await db.SaveChangesAsync();
+        DeleteImage(p.ImageUrl);
+        await audit.Add(serverId, Uid, "Excluiu produto", null, p.Name);
+        return NoContent();
+    }
+
+    // imagem do produto (mesmas regras dos ícones: confere pelos primeiros bytes)
+    string ImgRoot() { var d = Path.Combine(Path.GetFullPath(cfg["Storage:Root"] ?? "Uploads"), "products"); Directory.CreateDirectory(d); return d; }
+    void DeleteImage(string? url)
+    {
+        if (string.IsNullOrEmpty(url) || !url.StartsWith("/media/products/")) return;
+        var file = url["/media/products/".Length..];
+        if (System.Text.RegularExpressions.Regex.IsMatch(file, "^[a-f0-9]{32}\\.(png|jpg|gif|webp)$")) try { System.IO.File.Delete(Path.Combine(ImgRoot(), file)); } catch { }
+    }
+
+    [HttpPost("{serverId:int}/products/{id:int}/image"), RequestSizeLimit(50L * 1024 * 1024 + 65536), EnableRateLimiting("upload")]
+    public async Task<IActionResult> ProductImage(int serverId, int id, IFormFile file)
+    {
+        if (!await Manager(serverId)) return Forbid();
+        var p = await db.ShopProducts.FirstOrDefaultAsync(x => x.Id == id && x.ServerId == serverId); if (p == null) return NotFound();
+        if (file == null || file.Length <= 0) return BadRequest("Escolha uma imagem.");
+        if (file.Length > site.MaxImageBytes) return BadRequest($"Imagem maior que {site.Current.MaxImageMB} MB.");
+        using var ms = new MemoryStream(); await file.CopyToAsync(ms); var bytes = ms.ToArray();
+        var ext = MediaController.ImageExtension(bytes.Take(16).ToArray()); if (ext == null) return BadRequest("Formato não suportado. Use PNG, JPG, GIF ou WEBP.");
+        var name = $"{Guid.NewGuid():N}.{ext}";
+        await System.IO.File.WriteAllBytesAsync(Path.Combine(ImgRoot(), name), bytes);
+        DeleteImage(p.ImageUrl); p.ImageUrl = "/media/products/" + name; await db.SaveChangesAsync();
+        await RefreshProductCards(p);
+        return Ok(new { p.ImageUrl });
+    }
+
+    public sealed record PublishBody(int ChannelId);
+
+    /// <summary>Põe o cartão do produto (com o botão Comprar) num canal de texto do servidor.</summary>
+    [HttpPost("{serverId:int}/products/{id:int}/publish"), EnableRateLimiting("write")]
+    public async Task<IActionResult> Publish(int serverId, int id, PublishBody b)
+    {
+        if (!await Manager(serverId)) return Forbid();
+        var s = await db.ShopSettings.AsNoTracking().FirstOrDefaultAsync(x => x.ServerId == serverId);
+        if (s == null || !s.Enabled) return BadRequest("Ligue a loja antes de publicar.");
+        var p = await db.ShopProducts.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.ServerId == serverId); if (p == null) return NotFound();
+        var ch = await db.Channels.AsNoTracking().FirstOrDefaultAsync(c => c.Id == b.ChannelId && c.ServerId == serverId && c.Type == "Text");
+        if (ch == null) return BadRequest("Escolha um canal de texto deste servidor.");
+        var (content, card) = ProductCard(p, s);
+        await Post(ch.Id, s.Name, content, card);
+        return Ok();
+    }
+
+    // ── cartões ────────────────────────────────────────────────
+    static object Btn(string a, string label, string style = "secondary", bool staff = false, bool disabled = false) => new { a, label, style, staff, disabled };
+
+    static (string Content, string Card) ProductCard(ShopProduct p, ShopSettings s)
+    {
+        bool soldOut = p.Stock == 0, off = !p.Active || !s.Enabled;
+        var label = off ? "Indisponível" : soldOut ? "Esgotado" : "Comprar";
+        var footer = s.Name + (s.IsOpen ? "" : " • loja fechada agora: a resposta pode demorar") + (s.Hours.Length > 0 ? " • " + s.Hours : "") + " • pagamento combinado direto com a loja";
+        var card = JsonSerializer.Serialize(new
+        {
+            kind = "product", @ref = "product:" + p.Id, title = p.Name, text = p.Description, image = p.ImageUrl, price = Money(p.PriceCents),
+            stock = p.Stock is int st && st > 0 ? (st == 1 ? "Último disponível" : st + " disponíveis") : null, footer,
+            buttons = new[] { Btn("buy", label, "success", disabled: off || soldOut) }.Concat(s.LegalEnabled ? new[] { Btn("terms", "Termos da loja") } : Array.Empty<object>())
+        }, Json);
+        var content = "🛒 **" + p.Name + "** — " + Money(p.PriceCents) + (p.Description.Length > 0 ? "\n" + p.Description : "") + "\n_(atualize o VYRON para comprar pelo botão)_";
+        return (content, card);
+    }
+
+    static (string Content, string Card) TicketCard(ShopTicket t, ShopSettings s, string customerUsername)
+    {
+        var lines = new List<string> { "Olá, @" + customerUsername + "! A equipe da loja responde por aqui." };
+        if (!s.IsOpen) lines.Add("A loja está fechada agora" + (s.Hours.Length > 0 ? " (atendimento: " + s.Hours + ")" : "") + " — a resposta pode demorar.");
+        lines.Add("O VYRON não cobra nem recebe pagamentos: combine com a loja só por aqui e desconfie de quem pedir pagamento fora do ticket.");
+        var buttons = new List<object>();
+        if (t.Status == "open")
+        {
+            if (!t.Sold) buttons.Add(Btn("sold", "Marcar como vendido", "success", staff: true));
+            buttons.Add(Btn("close", "Fechar ticket", "danger"));
+        }
+        if (s.LegalEnabled) buttons.Add(Btn("terms", "Termos da loja"));
+        var card = JsonSerializer.Serialize(new
+        {
+            kind = "ticket", @ref = "ticket:" + t.Id, title = "🎫 Ticket nº " + t.Number.ToString("0000") + (t.ProductName.Length > 0 ? " — " + t.ProductName : ""),
+            text = string.Join("\n", lines),
+            fields = new[] { new[] { "Produto", t.ProductName.Length > 0 ? t.ProductName : "—" }, new[] { "Valor", t.AmountCents > 0 ? Money(t.AmountCents) : "a combinar" }, new[] { "Situação", t.Status == "closed" ? "fechado" : t.Sold ? "vendido ✓" : "em atendimento" } },
+            footer = s.Name, buttons
+        }, Json);
+        var content = "🎫 Ticket nº " + t.Number.ToString("0000") + " — @" + customerUsername + (t.ProductName.Length > 0 ? " quer: " + t.ProductName : " abriu um ticket");
+        return (content, card);
+    }
+
+    static (string Content, string Card) ReviewCard(ShopReview r, string customer, string product)
+    {
+        var stars = new string('★', r.Stars) + new string('☆', 5 - r.Stars);
+        var card = JsonSerializer.Serialize(new { kind = "review", @ref = "review:" + r.Id, title = stars, text = r.Comment, footer = "Compra verificada • " + customer + (product.Length > 0 ? " • " + product : ""), stars = r.Stars, buttons = Array.Empty<object>() }, Json);
+        return (stars + " " + customer + (product.Length > 0 ? " (" + product + ")" : "") + (r.Comment.Length > 0 ? ": " + r.Comment : ""), card);
+    }
+
+    ChatController Chat() => ActivatorUtilities.CreateInstance<ChatController>(HttpContext.RequestServices);
+
+    /// <summary>Mensagem da loja (aparece com o nome da loja, como um bot) num canal.</summary>
+    async Task<Message> Post(int channelId, string shopName, string content, string card)
+    {
+        var m = new Message { ChannelId = channelId, UserId = 0, WebhookId = 0, BotName = Clip(shopName, 80) is { Length: > 0 } n ? n : "Loja", Type = "Text", Content = content, CardJson = card };
+        db.Messages.Add(m); await db.SaveChangesAsync();
+        var chat = Chat();
+        await hub.Clients.Group($"channel:{channelId}").SendAsync("MessageCreated", await chat.Dto(m));
+        await chat.NotifyActivity(channelId, m);
+        return m;
+    }
+
+    async Task UpdateCardMessage(Message m, string content, string card)
+    {
+        m.Content = content; m.CardJson = card; await db.SaveChangesAsync();
+        await hub.Clients.Group($"channel:{m.ChannelId}").SendAsync("MessageUpdated", await Chat().Dto(m));
+    }
+
+    async Task RefreshProductCards(ShopProduct p)
+    {
+        var s = await db.ShopSettings.AsNoTracking().FirstOrDefaultAsync(x => x.ServerId == p.ServerId); if (s == null) return;
+        var key = "\"ref\":\"product:" + p.Id + "\"";
+        var serverChannels = db.Channels.Where(c => c.ServerId == p.ServerId).Select(c => c.Id);
+        var msgs = await db.Messages.Where(m => m.CardJson != null && m.CardJson.Contains(key) && serverChannels.Contains(m.ChannelId)).OrderByDescending(m => m.Id).Take(50).ToListAsync();
+        var (content, card) = ProductCard(p, s);
+        foreach (var m in msgs) await UpdateCardMessage(m, content, card);
+    }
+
+    async Task RefreshAllCards(int serverId)
+    {
+        foreach (var p in await db.ShopProducts.AsNoTracking().Where(x => x.ServerId == serverId).ToListAsync()) await RefreshProductCards(p);
+    }
+
+    // ── botões dos cartões ─────────────────────────────────────
+    /// <summary>Clique num botão de cartão. Devolve { openChannelId, serverId } quando o app deve abrir um canal (o ticket).</summary>
+    [HttpPost("/api/messages/{id:long}/card/{action}"), EnableRateLimiting("write")]
+    public async Task<IActionResult> CardAction(long id, string action)
+    {
+        var m = await db.Messages.FirstOrDefaultAsync(x => x.Id == id); if (m == null || m.CardJson == null) return NotFound();
+        if (!await perms.CanAccessChannel(m.ChannelId, Uid)) return Forbid();
+        string kind = "", reff = "";
+        try { using var doc = JsonDocument.Parse(m.CardJson); kind = doc.RootElement.GetProperty("kind").GetString() ?? ""; reff = doc.RootElement.GetProperty("ref").GetString() ?? ""; } catch { return BadRequest(); }
+        var refId = int.TryParse(reff.Split(':').LastOrDefault(), out var rid) ? rid : 0;
+        var serverId = await db.Channels.AsNoTracking().Where(c => c.Id == m.ChannelId).Select(c => c.ServerId).FirstOrDefaultAsync();
+        if (action == "terms") return await Terms(serverId);
+        return (kind, action) switch
+        {
+            ("product", "buy") => await Buy(serverId, refId),
+            ("ticket", "sold") => await TicketSold(refId, m),
+            ("ticket", "close") => await TicketClose(refId),
+            _ => BadRequest("Ação desconhecida.")
+        };
+    }
+
+    async Task<IActionResult> Buy(int serverId, int productId)
+    {
+        var s = await db.ShopSettings.FirstOrDefaultAsync(x => x.ServerId == serverId);
+        if (s == null || !s.Enabled) return BadRequest("A loja deste servidor está desligada.");
+        var p = await db.ShopProducts.AsNoTracking().FirstOrDefaultAsync(x => x.Id == productId && x.ServerId == serverId);
+        if (p == null || !p.Active) return BadRequest("Produto indisponível.");
+        if (p.Stock == 0) return BadRequest("Produto esgotado.");
+        if (await Discipline.WriteBlock(db, Uid, serverId) is string wb) return StatusCode(403, wb);
+        // já tem um ticket aberto deste produto: volta para ele
+        var open = await db.ShopTickets.AsNoTracking().Where(t => t.ServerId == serverId && t.CustomerUserId == Uid && t.Status == "open" && t.ChannelId != null).OrderByDescending(t => t.Id).ToListAsync();
+        var same = open.FirstOrDefault(t => t.ProductId == productId);
+        if (same != null && await db.Channels.AnyAsync(c => c.Id == same.ChannelId)) return Ok(new { openChannelId = same.ChannelId, serverId, existing = true });
+        if (open.Count >= 3) return BadRequest("Você já tem 3 tickets abertos nesta loja. Termine um antes de abrir outro.");
+        await EnsureChannels(s);
+        var me = await db.Users.AsNoTracking().Where(u => u.Id == Uid).Select(u => u.Username).FirstAsync();
+        int number = s.NextTicket; s.NextTicket++;
+        var pos = (await db.Channels.Where(x => x.ServerId == serverId && x.CategoryId == s.TicketCategoryId).MaxAsync(x => (int?)x.Position) ?? -1) + 1;
+        var ch = new Channel { ServerId = serverId, Name = "ticket-" + number.ToString("0000") + "-" + me, Type = "Text", IsPrivate = true, CategoryId = s.TicketCategoryId, Position = pos };
+        db.Channels.Add(ch); await db.SaveChangesAsync();
+        db.ChannelAccesses.Add(new ChannelAccess { ChannelId = ch.Id, UserId = Uid });
+        var t = new ShopTicket { ServerId = serverId, Number = number, ProductId = p.Id, ProductName = p.Name, AmountCents = p.PriceCents, CustomerUserId = Uid, ChannelId = ch.Id };
+        db.ShopTickets.Add(t);
+        await db.SaveChangesAsync();
+        PermCache.Bump();
+        await events.ChannelsChanged(serverId);
+        var (content, card) = TicketCard(t, s, me);
+        await Post(ch.Id, s.Name, content, card);
+        await audit.Add(serverId, Uid, "Abriu ticket", Uid, "nº " + number.ToString("0000") + " • " + p.Name);
+        return Ok(new { openChannelId = ch.Id, serverId, ticket = t.Number });
+    }
+
+    async Task<IActionResult> TicketSold(int ticketId, Message card)
+    {
+        var t = await db.ShopTickets.FirstOrDefaultAsync(x => x.Id == ticketId); if (t == null) return NotFound();
+        if (!await Staff(t.ServerId)) return StatusCode(403, "Só a equipe da loja marca a venda.");
+        if (t.Status != "open" || t.Sold) return Ok(new { });
+        t.Sold = true; t.SoldAt = DateTime.UtcNow;
+        var p = t.ProductId is int pid ? await db.ShopProducts.FirstOrDefaultAsync(x => x.Id == pid) : null;
+        if (p?.Stock is int st && st > 0) p.Stock = st - 1;   // estoque baixa sozinho
+        await db.SaveChangesAsync();
+        if (p != null) await RefreshProductCards(p);
+        var s = await db.ShopSettings.AsNoTracking().FirstAsync(x => x.ServerId == t.ServerId);
+        var who = await db.Users.AsNoTracking().Where(u => u.Id == t.CustomerUserId).Select(u => u.Username).FirstOrDefaultAsync() ?? "cliente";
+        var (content, cj) = TicketCard(t, s, who);
+        await UpdateCardMessage(card, content, cj);
+        await audit.Add(t.ServerId, Uid, "Marcou venda", t.CustomerUserId, "ticket nº " + t.Number.ToString("0000"));
+        return Ok(new { sold = true });
+    }
+
+    async Task<IActionResult> TicketClose(int ticketId)
+    {
+        var t = await db.ShopTickets.FirstOrDefaultAsync(x => x.Id == ticketId); if (t == null) return NotFound();
+        if (t.CustomerUserId != Uid && !await Staff(t.ServerId)) return Forbid();
+        if (t.Status == "closed") return Ok(new { });
+        // transcrição: a conversa inteira do ticket (até 2000 mensagens), sem anexos (só o nome do arquivo)
+        if (t.ChannelId is int cid)
+        {
+            var msgs = await db.Messages.AsNoTracking().Where(x => x.ChannelId == cid).OrderBy(x => x.Id).Take(2000).ToListAsync();
+            var names = await Names(msgs.Where(x => x.WebhookId == null).Select(x => x.UserId));
+            var mids = msgs.Select(x => x.Id).ToList();
+            var atts = (await db.Attachments.AsNoTracking().Where(a => a.Scope == "c" && mids.Contains(a.MessageId)).Select(a => new { a.MessageId, a.OriginalName }).ToListAsync())
+                .GroupBy(a => a.MessageId).ToDictionary(g => g.Key, g => g.First().OriginalName);
+            t.Transcript = JsonSerializer.Serialize(msgs.Select(x => new
+            {
+                at = x.CreatedAt, user = x.WebhookId != null ? (x.BotName ?? "Loja") : names.GetValueOrDefault(x.UserId, "alguém"),
+                text = x.CardJson != null ? CardText(x.CardJson) : x.Content, file = atts.GetValueOrDefault(x.Id)
+            }), Json);
+            var ch = await db.Channels.FirstOrDefaultAsync(c => c.Id == cid);
+            t.ChannelId = null;
+            if (ch != null)
+            {
+                await membership.KickFromVoice(t.ServerId, new[] { cid }, null, "a loja (o ticket foi fechado)");
+                db.ChannelAccesses.RemoveRange(db.ChannelAccesses.Where(a => a.ChannelId == cid));
+                db.ChannelReadStates.RemoveRange(db.ChannelReadStates.Where(a => a.ChannelId == cid));
+                db.Channels.Remove(ch);
+            }
+            t.Status = "closed"; t.ClosedAt = DateTime.UtcNow; t.ClosedByUserId = Uid;
+            await db.SaveChangesAsync();
+            if (ch != null) { await membership.DeleteChannelContent(new[] { cid }); PermCache.Bump(); await events.ChannelsChanged(t.ServerId); }
+        }
+        else { t.Status = "closed"; t.ClosedAt = DateTime.UtcNow; t.ClosedByUserId = Uid; await db.SaveChangesAsync(); }
+        await audit.Add(t.ServerId, Uid, "Fechou ticket", t.CustomerUserId, "nº " + t.Number.ToString("0000") + (t.Sold ? " (vendido)" : ""));
+        var serverName = await ServerName(t.ServerId);
+        await hub.Clients.User(t.CustomerUserId.ToString()).SendAsync("ShopTicketClosed", new { ticketId = t.Id, serverId = t.ServerId, serverName, number = t.Number, sold = t.Sold, product = t.ProductName });
+        return Ok(new { closed = true });
+    }
+
+    static string CardText(string cardJson)
+    {
+        try
+        {
+            using var d = JsonDocument.Parse(cardJson); var r = d.RootElement;
+            string S(string k) => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+            return (S("title") + "\n" + S("text")).Trim();
+        }
+        catch { return ""; }
+    }
+
+    // ── tickets da equipe e "Minhas compras" ───────────────────
+    [HttpGet("{serverId:int}/tickets")]
+    public async Task<IActionResult> Tickets(int serverId, [FromQuery] string status = "open")
+    {
+        if (!await Staff(serverId)) return Forbid();
+        var q = db.ShopTickets.AsNoTracking().Where(t => t.ServerId == serverId);
+        q = status == "closed" ? q.Where(t => t.Status == "closed") : q.Where(t => t.Status == "open");
+        var rows = await q.OrderByDescending(t => t.Id).Take(100).ToListAsync();
+        var names = await Names(rows.Select(t => t.CustomerUserId));
+        return Ok(rows.Select(t => new { t.Id, t.Number, t.ProductName, Amount = Money(t.AmountCents), t.Status, t.Sold, t.CreatedAt, t.ClosedAt, t.ChannelId, customer = names.GetValueOrDefault(t.CustomerUserId, "?") }));
+    }
+
+    [HttpGet("me/purchases")]
+    public async Task<IActionResult> MyPurchases()
+    {
+        var rows = await db.ShopTickets.AsNoTracking().Where(t => t.CustomerUserId == Uid).OrderByDescending(t => t.Id).Take(200).ToListAsync();
+        var sids = rows.Select(t => t.ServerId).Distinct().ToList();
+        var servers = await db.Servers.AsNoTracking().Where(s => sids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => new { s.Name, s.IconUrl });
+        var shops = await db.ShopSettings.AsNoTracking().Where(s => sids.Contains(s.ServerId)).ToDictionaryAsync(s => s.ServerId, s => s.Name);
+        var tids = rows.Select(t => t.Id).ToList();
+        var reviews = await db.ShopReviews.AsNoTracking().Where(r => tids.Contains(r.TicketId)).ToDictionaryAsync(r => r.TicketId, r => new { r.Stars, r.Comment });
+        return Ok(rows.Select(t => new
+        {
+            t.Id, t.ServerId, t.Number, t.ProductName, Amount = t.AmountCents > 0 ? Money(t.AmountCents) : "", t.Status, t.Sold, t.CreatedAt, t.SoldAt, t.ClosedAt, t.ChannelId,
+            server = servers.TryGetValue(t.ServerId, out var sv) ? sv.Name : "(servidor excluído)", serverIcon = sv?.IconUrl ?? "",
+            shop = shops.GetValueOrDefault(t.ServerId, ""), review = reviews.GetValueOrDefault(t.Id), canReview = t.Sold && !reviews.ContainsKey(t.Id) && servers.ContainsKey(t.ServerId),
+            hasTranscript = t.Transcript.Length > 0
+        }));
+    }
+
+    [HttpGet("tickets/{id:int}/transcript")]
+    public async Task<IActionResult> Transcript(int id)
+    {
+        var t = await db.ShopTickets.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id); if (t == null) return NotFound();
+        if (t.CustomerUserId != Uid && !await Staff(t.ServerId)) return Forbid();
+        return Content(t.Transcript.Length > 0 ? t.Transcript : "[]", "application/json");
+    }
+
+    public sealed record ReviewBody(int Stars, string? Comment);
+
+    [HttpPost("tickets/{id:int}/review"), EnableRateLimiting("write")]
+    public async Task<IActionResult> Review(int id, ReviewBody b)
+    {
+        var t = await db.ShopTickets.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id); if (t == null) return NotFound();
+        if (t.CustomerUserId != Uid) return Forbid();
+        if (!t.Sold) return BadRequest("Só dá para avaliar uma compra marcada como vendida pela loja.");
+        if (b.Stars is < 1 or > 5) return BadRequest("Escolha de 1 a 5 estrelas.");
+        if (await db.ShopReviews.AnyAsync(r => r.TicketId == id)) return Conflict("Você já avaliou esta compra.");
+        var comment = Clip(b.Comment, 1000);
+        var fr = await this.Filter().Check(comment, t.ServerId); if (fr.Blocked) return BadRequest(fr.BlockMessage);
+        var r = new ShopReview { ServerId = t.ServerId, TicketId = id, CustomerUserId = Uid, ProductId = t.ProductId, Stars = b.Stars, Comment = fr.Text };
+        db.ShopReviews.Add(r);
+        try { await db.SaveChangesAsync(); } catch (DbUpdateException) { return Conflict("Você já avaliou esta compra."); }
+        var s = await db.ShopSettings.AsNoTracking().FirstOrDefaultAsync(x => x.ServerId == t.ServerId);
+        if (s?.ReviewsChannelId is int rc && await db.Channels.AnyAsync(c => c.Id == rc))
+        {
+            var who = (await Names(new[] { Uid })).GetValueOrDefault(Uid, "cliente");
+            var (content, card) = ReviewCard(r, who, t.ProductName);
+            var msg = await Post(rc, s.Name, content, card);
+            r.MessageId = msg.Id; await db.SaveChangesAsync();
+        }
+        return Ok(new { r.Id });
+    }
+
+    // ── v7.31 item 17: kit legal (opcional) ─────────────────────
+    /// <summary>Modelo de termos de venda (o dono edita). Não é aconselhamento jurídico.</summary>
+    public static string LegalTemplate(string shop) =>
+$@"TERMOS DE VENDA — {shop}
+
+1. Quem vende
+Esta loja é de responsabilidade do dono do servidor ""{shop}"" no VYRON. O VYRON é só a plataforma de conversa: não vende, não cobra, não recebe pagamentos e não entrega os produtos desta loja.
+
+2. Como funciona a compra
+O pedido é feito pelo botão ""Comprar"", que abre um ticket privado com a equipe da loja. Preço, forma de pagamento e prazo de entrega são combinados no ticket. Não pague fora do ticket nem para quem não for da equipe da loja.
+
+3. Direito de arrependimento (Código de Defesa do Consumidor, art. 49)
+Em compras feitas pela internet, você pode desistir em até 7 (sete) dias corridos a contar da compra ou do recebimento do produto/serviço, com devolução integral dos valores pagos. Para desistir, peça no próprio ticket ou fale com a equipe da loja.
+
+4. Produtos digitais
+Chaves, contas, arquivos e serviços digitais são entregues pelo ticket. Guarde o que receber: a conversa do ticket fica salva em ""Minhas compras"".
+
+5. Trocas, defeitos e suporte
+Problemas com o produto devem ser informados no ticket. A loja responde no horário de atendimento informado na vitrine.
+
+6. Privacidade (Lei Geral de Proteção de Dados — LGPD)
+A loja usa os dados que você informar no ticket (nome, contato e dados de entrega, quando houver) só para concluir a compra e cumprir obrigações legais. Você pode pedir acesso, correção ou exclusão desses dados à equipe da loja a qualquer momento.
+
+7. Proibições
+É proibido vender produtos ilegais, pirateados, contas roubadas ou qualquer item que viole os Termos de Uso do VYRON. Denúncias podem levar ao fechamento da loja.
+
+Última atualização: {DateTime.UtcNow.AddHours(-3):dd/MM/yyyy}";
+}

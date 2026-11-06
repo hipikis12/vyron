@@ -13,7 +13,8 @@ namespace Vyron;
 /// </summary>
 internal sealed class ArsenalForm : Form
 {
-    static ArsenalForm? _open, _steamOpen, _gamesOpen;
+    static ArsenalForm? _open, _steamOpen, _gamesOpen, _buyOpen, _shopOpen;
+    string? _embedPath;   // v7.31: Minhas compras (?embed=compras) e a loja do servidor (?embed=loja&s=N)
     readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = ModernTheme.Bg };
     readonly string _tab;
     readonly bool _steam;
@@ -46,6 +47,24 @@ internal sealed class ArsenalForm : Form
         _gamesOpen = new ArsenalForm("", true, serverId) { Text = "🎮 Jogos — " + serverName + " — VYRON" };
         Center(_gamesOpen, owner);
         _gamesOpen.Show();
+    }
+
+    /// <summary>v7.31: 🛍️ Minhas compras (pedidos nas lojas, conversa do ticket, avaliar).</summary>
+    public static void OpenPurchases(IWin32Window? owner)
+    {
+        if (_buyOpen is { IsDisposed: false }) { if (_buyOpen.WindowState == FormWindowState.Minimized) _buyOpen.WindowState = FormWindowState.Normal; _buyOpen.Activate(); return; }
+        _buyOpen = new ArsenalForm("", true) { Text = "🛍️ Minhas compras — VYRON", _embedPath = "app/?embed=compras" };
+        Center(_buyOpen, owner);
+        _buyOpen.Show();
+    }
+
+    /// <summary>v7.31: 🛍️ Loja de um servidor (ligar, produtos, publicar, termos, tickets abertos).</summary>
+    public static void OpenShop(IWin32Window? owner, int serverId, string serverName)
+    {
+        try { _shopOpen?.Close(); } catch { }
+        _shopOpen = new ArsenalForm("", true) { Text = "🛍️ Loja — " + serverName + " — VYRON", _embedPath = "app/?embed=loja&s=" + serverId };
+        Center(_shopOpen, owner);
+        _shopOpen.Show();
     }
 
     static void Center(Form w, IWin32Window? owner)
@@ -104,7 +123,7 @@ internal sealed class ArsenalForm : Form
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
                 "(function(){try{if(location.origin!==" + origin + ")return;var k='vyron.session';var o=null;try{o=JSON.parse(sessionStorage.getItem(k)||'null')}catch(e){}" +
                 "if(!o||o.userId!==" + ClientSession.UserId + "){localStorage.removeItem(k);sessionStorage.setItem(k," + JsonSerializer.Serialize(session) + ");}}catch(e){}})();");
-            core.Navigate(new Uri(Base, _gamesServer > 0 ? "app/?embed=jogos&s=" + _gamesServer : _steam ? "app/?embed=steam" : "app/?embed=arsenal#/arsenal/" + _tab).AbsoluteUri);
+            core.Navigate(new Uri(Base, _embedPath != null ? _embedPath : _gamesServer > 0 ? "app/?embed=jogos&s=" + _gamesServer : _steam ? "app/?embed=steam" : "app/?embed=arsenal#/arsenal/" + _tab).AbsoluteUri);
         }
         catch (Exception ex)
         {

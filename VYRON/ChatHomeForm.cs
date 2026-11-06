@@ -157,6 +157,7 @@ public sealed partial class ChatHomeForm : Form
         InitHome();
         InitMessageActions();
         InitThreads();   // v5.7: tópicos, emojis do servidor
+        InitShop();      // v7.31: botões dos cartões da loja
         InitAccountReminder();   // v5.8: contas sem e-mail
         InitGameSaver();   // v7.17: economia com o VYRON atrás de um jogo ou minimizado (a voz não muda)
         InitSearch();
@@ -229,6 +230,7 @@ public sealed partial class ChatHomeForm : Form
             RegisterNotificationHandlers(_hub);
             RegisterItemHandlers(_hub);   // v7.13: itens ao vivo, presentes, pérolas e pedidos de amizade
             RegisterServerHandlers(_hub);
+            RegisterShopHandlers(_hub);   // v7.31
             RegisterSecurityHandlers(_hub);
             RegisterResilienceHandlers(_hub);   // v5.6
             RegisterThreadHandlers(_hub);   // v5.7
@@ -483,7 +485,7 @@ public sealed partial class ChatHomeForm : Form
 
     ViewMessage ToView(RichMessage m) =>
         ToView(new ChatMessage(m.Id, m.ChannelId, m.UserId, m.Type, m.Content, m.CreatedAt, m.Username, m.DisplayName, m.AvatarUrl, m.ReplyToId, m.Reply, m.EditedAt, m.Reactions, m.PinnedAt, m.ExpiresAt,
-            m.ThreadId, m.ThreadCount, m.ThreadLastAt, m.Bot, m.Deco), m.Attachment);   // v7.04: itens
+            m.ThreadId, m.ThreadCount, m.ThreadLastAt, m.Bot, m.Deco, m.Card), m.Attachment);   // v7.04: itens; v7.31: cartão
 
     ViewMessage ToView(ChatMessage m, AttachmentItem? a)
     {
@@ -499,7 +501,7 @@ public sealed partial class ChatHomeForm : Form
         return new ViewMessage(m.Id, m.UserId, m.AuthorName, username, avatar, ColorTranslator.ToHtml(Color.FromArgb(color.R, color.G, color.B)), m.Type, m.Content, m.CreatedAt, a,
             m.Reply, m.EditedAt != null, m.Reactions, CanEdit: mine && !isFile && !system, CanDelete: CanDeleteChannelMessage(m.UserId), ReplyColor: reply.Item1, ReplyAvatar: reply.Item2,
             Pinned: m.PinnedAt != null, CanPin: canPin && m.ThreadId == null, ChannelId: m.ChannelId, ExpiresAt: m.ExpiresAt,
-            ThreadId: m.ThreadId, ThreadCount: m.ThreadCount, ThreadLastAt: m.ThreadLastAt, Bot: m.Bot, Deco: m.Deco);   // v7.04
+            ThreadId: m.ThreadId, ThreadCount: m.ThreadCount, ThreadLastAt: m.ThreadLastAt, Bot: m.Bot, Deco: m.Deco, Card: m.Card);   // v7.04; v7.31: cartão
     }
 
     void AddMessage(ChatMessage m, AttachmentItem? a = null)
@@ -874,6 +876,7 @@ public sealed partial class ChatHomeForm : Form
             ModernTheme.Item(m, "Criar categoria", async (_, __) => { if (_server?.Id != s.Id) await SelectServer(s); await CreateCategory(); });
         }
         if (ServerLimits.SteamEnabled) ModernTheme.Item(m, "🎮 Jogos e ranking (Steam)", (_, __) => ArsenalForm.OpenGames(this, s.Id, s.Name));   // v7.16
+        if ((perms & (Perm.ManageServer | Perm.ManageMessages)) != 0) ModernTheme.Item(m, "🛍️ Loja do servidor", (_, __) => ArsenalForm.OpenShop(this, s.Id, s.Name));   // v7.31
         AddAlertMenu(m, _serverList.FirstOrDefault(x => x.Id == s.Id) ?? s);   // v6.22
         if (m.Items.Count > 0) m.Items.Add(new ToolStripSeparator());
         ModernTheme.Item(m, "Entrar com convite", async (_, __) => await JoinInvite());
@@ -926,6 +929,7 @@ public sealed partial class ChatHomeForm : Form
         ModernTheme.Item(m, "🔱 Arsenal Abissal (loja de itens e pérolas)", (_, __) => OpenArsenal());   // v7.06: dentro do app
         ModernTheme.Item(m, "🎒 Meus itens (equipar)", (_, __) => OpenArsenal("inventario"));
         if (ServerLimits.SteamEnabled) ModernTheme.Item(m, "🎮 Steam (jogos no meu perfil)", (_, __) => OpenSteam());   // v7.15
+        ModernTheme.Item(m, "🛍️ Minhas compras", (_, __) => ArsenalForm.OpenPurchases(this));   // v7.31
         ModernTheme.Item(m, "Estúdio (gravar tela e câmera)", (_, __) => OpenStudio());   // v6.26
         if (_voice is IPhoneCamTarget) ModernTheme.Item(m, "Usar o celular como câmera na chamada", (_, __) => OpenPhoneCam());   // v6.31
         if (_reliefLevel > 0 && _voice is IVoiceRelief rv) ModernTheme.Item(m, "Voltar à qualidade anterior da transmissão", (_, __) => rv.RestoreQuality());   // v6.39

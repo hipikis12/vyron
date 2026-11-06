@@ -305,6 +305,58 @@ check(code == 200, f"com bloqueio, imagem continua passando ({code})")
 r = must("PUT", f"/api/servers/{sid}/files", {"retentionDays": 0}, token=A)
 check(r.get("blockExecutables") is True, "salvar só o prazo não desliga o bloqueio (app antigo)")
 
+# v7.31: loja no servidor — vitrine com cartão e botão, ticket privado, venda, avaliação, Minhas compras e termos opcionais
+code, _ = call("PUT", f"/api/shop/{sid}", {"enabled": True, "name": "Loja Teste", "isOpen": True, "legalEnabled": False}, token=B)
+check(code == 403, f"só quem gerencia o servidor liga a loja ({code})")
+shop = must("PUT", f"/api/shop/{sid}", {"enabled": True, "name": "Loja Teste", "about": "", "hours": "9h–18h", "isOpen": True, "legalEnabled": False, "legalText": ""}, token=A)
+check(shop["enabled"] and shop["settings"]["showcaseChannelId"] and shop["settings"]["reviewsChannelId"] and shop["settings"]["ticketCategoryId"], f"loja ligada cria #vitrine, #avaliações e a categoria Tickets ({shop.get('settings')})")
+prod = must("POST", f"/api/shop/{sid}/products", {"name": "Chave de teste", "description": "Entrega no ticket", "priceCents": 1990, "stock": 2, "active": True}, token=A)
+must("POST", f"/api/shop/{sid}/products/{prod['id']}/publish", {"channelId": ch}, token=A)
+hist = must("GET", f"/api/channels/{ch}/messages", token=B)
+cardmsg = [x for x in hist if (x.get("card") or {}).get("kind") == "product"]
+check(len(cardmsg) == 1 and cardmsg[0]["card"]["price"].startswith("R$") and cardmsg[0]["bot"] and "Chave de teste" in cardmsg[0]["content"], f"cartão do produto no canal, com preço e texto para apps antigos ({cardmsg[:1]})")
+code, r = call("POST", f"/api/shop/{sid}/products", {"name": "x", "priceCents": 1}, token=B)
+check(code == 403, f"membro comum não cria produto ({code})")
+tk = must("POST", f"/api/messages/{cardmsg[0]['id']}/card/buy", {}, token=B)
+tch = tk.get("openChannelId")
+check(bool(tch) and tk.get("serverId") == sid, f"Comprar abre um ticket ({tk})")
+again = must("POST", f"/api/messages/{cardmsg[0]['id']}/card/buy", {}, token=B)
+check(again.get("openChannelId") == tch and again.get("existing"), "Comprar de novo volta para o mesmo ticket aberto")
+chans_b = [c["id"] for c in must("GET", f"/api/servers/{sid}/channels", token=B)]
+check(tch in chans_b, "o cliente vê o canal do ticket")
+tmsgs = must("GET", f"/api/channels/{tch}/messages", token=B)
+tcard = [x for x in tmsgs if (x.get("card") or {}).get("kind") == "ticket"]
+check(len(tcard) == 1 and any(b["a"] == "sold" and b["staff"] for b in tcard[0]["card"]["buttons"]), f"cartão do ticket com 'Marcar como vendido' só para a equipe ({tcard[:1]})")
+code, _ = call("POST", f"/api/messages/{tcard[0]['id']}/card/sold", {}, token=B)
+check(code == 403, f"o cliente não marca a própria venda ({code})")
+must("POST", f"/api/channels/{tch}/messages", {"content": "paguei pelo pix", "type": "Text"}, token=B)
+must("POST", f"/api/messages/{tcard[0]['id']}/card/sold", {}, token=A)
+p2 = [p for p in must("GET", f"/api/shop/{sid}", token=A)["products"] if p["id"] == prod["id"]][0]
+check(p2["stock"] == 1, f"estoque baixou com a venda ({p2['stock']})")
+mine = must("GET", "/api/shop/me/purchases", token=B)
+t0 = [t for t in mine if t["serverId"] == sid][0]
+check(t0["sold"] and t0["canReview"] and t0["status"] == "open", f"Minhas compras mostra a venda e libera a avaliação ({t0})")
+code, _ = call("POST", f"/api/shop/tickets/{t0['id']}/review", {"stars": 5, "comment": "ok"}, token=A)
+check(code == 403, f"só quem comprou avalia ({code})")
+must("POST", f"/api/shop/tickets/{t0['id']}/review", {"stars": 4, "comment": "Entrega rápida"}, token=B)
+code, _ = call("POST", f"/api/shop/tickets/{t0['id']}/review", {"stars": 1}, token=B)
+check(code == 409, f"avaliação é uma só por compra ({code})")
+rch = shop["settings"]["reviewsChannelId"]
+rv = [x for x in must("GET", f"/api/channels/{rch}/messages", token=B) if (x.get("card") or {}).get("kind") == "review"]
+check(len(rv) == 1 and rv[0]["card"]["stars"] == 4, f"avaliação publicada em #avaliações ({rv[:1]})")
+must("POST", f"/api/messages/{tcard[0]['id']}/card/close", {}, token=B)
+chans_a = [c["id"] for c in must("GET", f"/api/servers/{sid}/channels", token=A)]
+check(tch not in chans_a, "fechar o ticket apaga o canal")
+tr = must("GET", f"/api/shop/tickets/{t0['id']}/transcript", token=B)
+check(any("paguei pelo pix" in (x.get("text") or "") for x in tr), "a conversa do ticket fica guardada")
+code, _ = call("GET", f"/api/shop/tickets/{t0['id']}/transcript", token=adm)
+check(code == 403, f"a conversa do ticket não é de quem é de fora ({code})")
+code, _ = call("GET", f"/api/shop/{sid}/terms", token=B)
+check(code == 404, f"sem termos quando o dono não ligou o kit legal ({code})")
+must("PUT", f"/api/shop/{sid}", {"enabled": True, "name": "Loja Teste", "isOpen": True, "legalEnabled": True, "legalText": ""}, token=A)
+terms = must("GET", f"/api/shop/{sid}/terms", token=B)
+check("art. 49" in terms["text"] and "LGPD" in terms["text"], "termos opcionais com arrependimento (CDC art. 49) e LGPD")
+
 # v7.30: servidor geral (aberto a todos) e VPS de voz fixa por servidor
 def has_web():
     try: urllib.request.urlopen(BASE + "/robots.txt", timeout=5); return True

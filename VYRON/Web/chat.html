@@ -103,6 +103,20 @@ pre .lang{position:absolute;bottom:4px;right:8px;font-size:11px;color:var(--mute
 .media{margin-top:4px;max-width:min(400px,100%);max-height:300px;border-radius:8px;display:block;cursor:pointer;background:var(--panel)}
 .deltag{font-size:12px;color:#faa81a;margin:4px 0 2px}
 video.media{cursor:default;background:#000}
+/* v7.31: cartão com botões (loja) */
+.vcard{display:flex;gap:14px;margin-top:4px;width:460px;max-width:100%;box-sizing:border-box;background:var(--panel);border:1px solid #232428;border-left:4px solid var(--accent,#5865f2);border-radius:8px;padding:12px 14px}
+.vcard.k-ticket{border-left-color:#f0b232}.vcard.k-review{border-left-color:#23a55a}
+.vc-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.vc-title{font-weight:700;color:var(--head);font-size:15px;overflow-wrap:anywhere}.vc-title.stars{color:#f0b232;font-size:18px;letter-spacing:1px}
+.vc-price{font-weight:800;font-size:18px;color:#23a55a}.vc-price small{font-weight:500;font-size:12px;color:#949ba4;margin-left:6px}
+.vc-text{overflow-wrap:anywhere;line-height:1.4}
+.vc-fields{display:flex;flex-wrap:wrap;gap:6px 18px}.vc-fields div{display:flex;flex-direction:column}.vc-fields small{color:#949ba4;font-size:11px;text-transform:uppercase;font-weight:700}
+.vc-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:2px}
+.vbtn{border:0;border-radius:4px;padding:7px 14px;font:inherit;font-weight:600;cursor:pointer;color:#fff;background:#4e5058}
+.vbtn.success{background:#248046}.vbtn.danger{background:#da373c}.vbtn.primary{background:var(--accent,#5865f2)}
+.vbtn:hover:not(:disabled){filter:brightness(1.12)}.vbtn:disabled{opacity:.5;cursor:default}
+.vc-foot{font-size:12px;color:#949ba4}
+.vc-img{width:96px;height:96px;object-fit:cover;border-radius:8px;flex:none}
 .file{display:flex;align-items:center;gap:10px;margin-top:4px;width:432px;max-width:100%;background:var(--panel);border:1px solid #232428;border-radius:8px;padding:10px 12px}
 .file .ficon{font-family:var(--icons);font-size:28px;color:var(--int);width:30px;text-align:center}
 .file .fmeta{min-width:0;flex:1}
@@ -637,7 +651,27 @@ function inviteHtml(code) {
     d.memberCount + " membro" + (d.memberCount === 1 ? "" : "s") + '</span></div></div><button class="btn green" data-act="join" data-code="' + code + '">' + label + "</button></div></div>";
 }
 
+// v7.31: cartão com botões (loja: produto, ticket, avaliação). "staff" = pode gerenciar mensagens (vê "Marcar como vendido").
+const CARD_STYLES = { success: 1, danger: 1, primary: 1, secondary: 1 };
+function cardHtml(m) {
+  const c = m.card; if (!c || typeof c !== "object") return "";
+  const kind = String(c.kind || "").replace(/[^a-z]/g, ""), staff = !!m.canPin, br = s => esc(s || "").replace(/\n/g, "<br>");
+  let h = '<div class="vcard k-' + kind + '"><div class="vc-main">';
+  if (c.title) h += '<div class="vc-title' + (kind === "review" ? " stars" : "") + '">' + esc(c.title) + "</div>";
+  if (c.price) h += '<div class="vc-price">' + esc(c.price) + (c.stock ? "<small>" + esc(c.stock) + "</small>" : "") + "</div>";
+  if (c.text) h += '<div class="vc-text">' + br(c.text) + "</div>";
+  if (Array.isArray(c.fields) && c.fields.length) h += '<div class="vc-fields">' + c.fields.slice(0, 10).map(f => "<div><small>" + esc(f[0]) + "</small><b>" + esc(f[1]) + "</b></div>").join("") + "</div>";
+  const btns = (Array.isArray(c.buttons) ? c.buttons : []).filter(b => b && (!b.staff || staff)).slice(0, 5);
+  if (btns.length) h += '<div class="vc-btns">' + btns.map(b => '<button class="vbtn ' + (CARD_STYLES[b.style] ? b.style : "secondary") + '" data-act="cardBtn" data-a="' + esc(String(b.a || "")) + '"' + (b.disabled ? " disabled" : "") + ">" + esc(b.label || "") + "</button>").join("") + "</div>";
+  if (c.footer) h += '<div class="vc-foot">' + esc(c.footer) + "</div>";
+  h += "</div>";
+  const img = proxied(m.cardImg);
+  if (img) h += '<img class="vc-img" src="' + esc(img) + '" alt="">';
+  return h + "</div>";
+}
+
 function bodyHtml(m) {
+  if (m.card) return cardHtml(m);   // v7.31
   if ((m.type || "") === "Voice" && m.attachment && window.VyAudioMsg) return VyAudioMsg.html(m.attachment, voiceCtx(m)) + (m._head ? "" : expiryHtml(m));   // v6.21
   if (m.attachment || ["file","image","video"].includes((m.type || "").toLowerCase())) return attachmentHtml(m);
   return '<div class="content' + (jumbo(m.content) ? " jumbo" : "") + '">' + markdown(m.content) + (m.edited ? '<span class="edited" title="Editada">(editado)</span>' : "") + (m._head ? "" : expiryHtml(m)) + "</div>" + embedsHtml(m);
@@ -1347,6 +1381,7 @@ document.addEventListener("click", e => {
       break;
     }
     case "copy": if (m) post({ type: "copy", id: m.id }); break;
+    case "cardBtn": if (m && !act.disabled) post({ type: "cardAction", id: m.id, action: act.dataset.a }); break;   // v7.31
     case "pins": post({ type: "openPins" }); break;
     case "page": if (!act.disabled) post({ type: "page", skip: Math.max(0, +act.dataset.skip) }); break;
     case "more": if (m) openMenu(act, m); break;

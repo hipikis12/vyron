@@ -198,6 +198,7 @@
     if (me && (rank(me.role) >= 2 || can(P.ManageServer) || can(P.KickMembers) || can(P.BanMembers) || can(P.ManageRoles))) secs.push(["audit", "Registro de auditoria"]);
     if (can(P.ManageMessages)) secs.push(["reports", "⚑ Denúncias"], ["sanctions", "⏱ Punições"]);          // v6.3: moderação
     if (can(P.ManageServer)) secs.push(["filter", "🛡️ Filtro de palavras"]);
+    if (window.VyShop && (can(P.ManageServer) || can(P.ManageMessages))) secs.push(["shop", "🛍️ Loja"]);   // v7.31
     if (s.role === "Owner" && S.billing && S.billing.serverTencent) secs.push(["tencent", "Tencent próprio"]);   // v6.0: só na web
     if (s.role === "Owner") secs.push(["delete", "Excluir servidor"]);
     const back = A().modal("Configurações do servidor", '<div class="settings"><nav>' + secs.map(([k, t]) => '<button data-sec="' + k + '"' + (k === "delete" ? ' style="color:var(--red)"' : "") + ">" + esc(t) + "</button>").join("") +
@@ -205,7 +206,7 @@
     const show = k => {
       $$("nav button", back).forEach(b => b.classList.toggle("active", b.dataset.sec === k));
       const box = $("#ssSec", back);
-      ({ overview, roles, members, emojis, alerts, audit, tencent, reports, sanctions, filter, delete: del })[k](box, back);
+      ({ overview, roles, members, emojis, alerts, audit, tencent, reports, sanctions, filter, shop: b2 => window.VyShop.manage(b2, s.id), delete: del })[k](box, back);
     };
     A().sectionNav(back, show, secs.some(x => x[0] === section) ? section : null, "overview");   // v6.88: no celular, lista → página (como as Configurações)
   }

@@ -17,7 +17,7 @@ public record UnreadItem(int ServerId,int ChannelId,int Mentions);
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record ChatMessage(long Id,int ChannelId,int UserId,string Type,string Content,DateTime CreatedAt,string Username="",string DisplayName="",string AvatarUrl="",
     long? ReplyToId=null,ReplyItem? Reply=null,DateTime? EditedAt=null,List<ReactionItem>? Reactions=null,DateTime? PinnedAt=null,DateTime? ExpiresAt=null,
-    long? ThreadId=null,int ThreadCount=0,DateTime? ThreadLastAt=null,bool Bot=false,ItemDeco? Deco=null)   // v5.7: tópicos e bots (v7.04: itens)
+    long? ThreadId=null,int ThreadCount=0,DateTime? ThreadLastAt=null,bool Bot=false,ItemDeco? Deco=null,System.Text.Json.JsonElement? Card=null)   // v5.7: tópicos e bots (v7.04: itens; v7.31: cartão da loja)
 {
     public string AuthorName => !string.IsNullOrWhiteSpace(DisplayName) ? DisplayName : !string.IsNullOrWhiteSpace(Username) ? Username : $"Usuário {UserId}";
 }
@@ -55,7 +55,7 @@ public record ItemDeco(string? Frame=null,string? Name=null,string? Badge=null,s
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record RichMessage(long Id,int ChannelId,int UserId,string Type,string Content,DateTime CreatedAt,AttachmentItem? Attachment,string Username="",string DisplayName="",string AvatarUrl="",
     long? ReplyToId=null,ReplyItem? Reply=null,DateTime? EditedAt=null,List<ReactionItem>? Reactions=null,DateTime? PinnedAt=null,DateTime? ExpiresAt=null,
-    long? ThreadId=null,int ThreadCount=0,DateTime? ThreadLastAt=null,bool Bot=false,ItemDeco? Deco=null);   // v5.7 (v7.04: itens)
+    long? ThreadId=null,int ThreadCount=0,DateTime? ThreadLastAt=null,bool Bot=false,ItemDeco? Deco=null,System.Text.Json.JsonElement? Card=null);   // v5.7 (v7.04: itens; v7.31: cartão)
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record MemberItem(int UserId,string Username,string Role,string DisplayName="",string AvatarUrl="",string Status="Offline",List<int>? RoleIds=null,long Permissions=0,ItemDeco? Deco=null)   // v7.13: itens
 {

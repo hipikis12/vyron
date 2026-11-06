@@ -23,7 +23,9 @@ internal sealed record ViewMessage(long Id, int UserId, string AuthorName, strin
     // v5.7: tópicos (ThreadId = resposta dentro do tópico da mensagem informada) e mensagens de bots/webhooks
     long? ThreadId = null, int ThreadCount = 0, DateTime? ThreadLastAt = null, bool Bot = false,
     // v7.04: itens do Arsenal (moldura, efeito no nome, selo, bolha)
-    ItemDeco? Deco = null);
+    ItemDeco? Deco = null,
+    // v7.31: cartão com botões (loja: produto, ticket, avaliação)
+    System.Text.Json.JsonElement? Card = null);
 
 /// <summary>Ajudantes de arquivos de código / tipos de mídia (compartilhados entre canal e DM).</summary>
 internal static class CodeFiles
@@ -86,6 +88,8 @@ internal sealed class MessageView : UserControl
     public event Action<AttachmentItem>? OpenCodeRequested;
     public event Action<string>? JoinInviteRequested;
     public event Action<int>? UserClicked;
+    /// <summary>v7.31: botão de um cartão (loja) — id da mensagem e a ação (buy, sold, close, terms).</summary>
+    public event Action<long, string>? CardActionRequested;
     public event Action<string>? MentionClicked;
     public event Action<string>? QuoteRequested;
     public event Action<string>? TypeToComposer;
@@ -483,6 +487,7 @@ internal sealed class MessageView : UserControl
                 case "closeResults": ResultsClosed?.Invoke(); break;
                 // v5.7: tópicos
                 case "openThread": ThreadRequested?.Invoke(d.GetProperty("id").GetInt64()); break;
+                case "cardAction": CardActionRequested?.Invoke(d.GetProperty("id").GetInt64(), d.GetProperty("action").GetString() ?? ""); break;   // v7.31
                 case "insertEmoji": { var em = d.GetProperty("text").GetString() ?? ""; if (em.Length is > 0 and <= 40) EmojiInsertRequested?.Invoke(em); break; }
                 case "threadSend":
                     var tc = d.GetProperty("content").GetString() ?? "";
@@ -699,7 +704,13 @@ internal sealed class MessageView : UserControl
             pinned = m.Pinned, canPin = m.CanPin, channelId = m.ChannelId,
             expiresAt = m.ExpiresAt is DateTime ex ? Utc(ex).ToString("o") : null,
             threadId = m.ThreadId, threadCount = m.ThreadCount, threadLastAt = m.ThreadLastAt is DateTime tl ? Utc(tl).ToString("o") : null, bot = m.Bot,
-            deco = DecoDto(m.Deco) };
+            deco = DecoDto(m.Deco), card = m.Card, cardImg = CardImage(m.Card) };   // v7.31: cartão (a imagem com o endereço completo do servidor)
+    }
+
+    static string CardImage(System.Text.Json.JsonElement? c)
+    {
+        try { if (c is { ValueKind: System.Text.Json.JsonValueKind.Object } o && o.TryGetProperty("image", out var i) && i.ValueKind == System.Text.Json.JsonValueKind.String) return ClientSession.MediaUrl(i.GetString()); } catch { }
+        return "";
     }
 
     static DateTime Utc(DateTime d) => d.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(d, DateTimeKind.Utc) : d.ToUniversalTime();
