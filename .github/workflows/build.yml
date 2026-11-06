@@ -824,7 +824,7 @@ jobs:
       matrix:
         api: [35, 29]
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v6
         with:
           name: vyron-android-r8-teste
           path: r8
@@ -845,7 +845,7 @@ jobs:
             adb shell am start -W -n br.com.vyronbr.app/.MainActivity
             sleep 40
             adb shell pidof br.com.vyronbr.app || { adb logcat -d | grep -E "FATAL|AndroidRuntime|br.com.vyronbr" | tail -60; echo "::error::o app fechou no Android ${{ matrix.api }}"; exit 1; }
-            ! adb logcat -d | grep -E "FATAL EXCEPTION|ClassNotFoundException|NoSuchMethodException" | grep -v "^--" | head -20 | grep . || { echo "::error::erro do R8/app no logcat (Android ${{ matrix.api }})"; exit 1; }
+            ! adb logcat -d --pid=$(adb shell pidof br.com.vyronbr.app | tr -d '\r') | grep -E "FATAL EXCEPTION|ClassNotFoundException|NoSuchMethodException|NoSuchFieldException" | head -20 | grep . || { echo "::error::erro do R8/app no logcat do VYRON (Android ${{ matrix.api }})"; exit 1; }
             adb exec-out screencap -p > tela-${{ matrix.api }}.png
             echo "::notice::Android ${{ matrix.api }}: app de lançamento (R8) abriu e ficou rodando"
       - uses: actions/upload-artifact@v6
