@@ -44,13 +44,14 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(VyronNativePlugin.class);   // anexos, avisos, sala em segundo plano (antes do super.onCreate)
-        // v7.24: de ponta a ponta do Android 10 ao 16 (o Android 15+ já força isso; assim fica igual em todos). As barras
-        // do sistema ficam transparentes e os recuos continuam com o Capacitor (SystemBars) e com o teclado abaixo.
-        // v7.26: barras do sistema escuras com ícones claros (o fundo do VYRON é escuro) e a faixa embaixo delas pintada
-        // com a cor do app — antes aparecia "lixo" de tela velha (a faixa grande com o logo em cima)
+        super.onCreate(savedInstanceState);
+        // v7.28: de ponta a ponta SÓ DEPOIS do super.onCreate. O BridgeActivity troca o tema de abertura pelo
+        // AppTheme.NoActionBar dentro do super.onCreate; mexer na janela antes (EdgeToEdge.enable/getWindow() montam a
+        // DecorView) prendia a janela no tema de abertura — e aparecia uma barra de título nativa "VYRON" com a imagem
+        // da abertura de fundo (a faixa com os dois "V" embaixo do relógio, v7.24–v7.27).
+        // Barras do sistema transparentes com ícones claros; a faixa embaixo delas fica com a cor do app.
         EdgeToEdge.enable(this, SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT));
         getWindow().setBackgroundDrawable(new ColorDrawable(0xFF0A0B0E));
-        super.onCreate(savedInstanceState);
         CallNotifier.ensureChannels(this);
 
         WebView web = getBridge().getWebView();
