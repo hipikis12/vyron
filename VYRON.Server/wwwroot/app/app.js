@@ -282,8 +282,9 @@
     else if (location.hash === "#/vyron") openInbox();   // v6.3
     else if (location.hash === "#/atividade") openActivity();   // v6.89
     else if (/^#\/?arsenal/.test(location.hash)) openArsenal();   // v7.04 (também a volta do Mercado Pago: #arsenal-ok)
-    else if (location.hash === "#/friends") openFriends();   // v6.97: Amigos tem endereço próprio; o resto abre o Início
-    else openHome();
+    else if (location.hash === "#/friends") openFriends();   // v6.97: Amigos tem endereço próprio
+    else if (location.hash === "#/inicio" || !S.servers.length) openHome();   // v7.26: o Início só quando pedido (ou sem servidor)
+    else await openLastServer();   // v7.26: logado → direto para os servidores (o último que você abriu)
     if (wantSteam) { openSettings(S.limits.steam ? "steam" : "account"); }   // v7.15: volta do "Entrar com a Steam"
     else maybeWelcome();   // v7.15: primeira vez na versão web → primeiros passos
     if (window.VyVoice && window.VyVoice.offerResume) window.VyVoice.offerResume();   // v6.14: estava numa sala → oferece voltar
@@ -869,6 +870,16 @@
     new MutationObserver(updateTabbar).observe(main, { childList: true });
     window.matchMedia("(max-width:640px)").addEventListener("change", updateTabbar);
   }
+  /** v7.26: o último servidor/canal fica guardado neste aparelho (por conta) para abrir direto nele */
+  const lastKey = () => "vyron.last." + (S.me ? S.me.id : 0);
+  function saveLast(sid, cid) { try { localStorage.setItem(lastKey(), JSON.stringify({ s: sid, c: cid || null })); } catch (e) {} }
+  async function openLastServer() {
+    let last = null; try { last = JSON.parse(localStorage.getItem(lastKey()) || "null"); } catch (e) {}
+    const s = (last && S.servers.find(x => x.id === last.s)) || S.servers[0];
+    if (!s) { openHome(); return; }
+    await openServer(s.id, last && last.s === s.id ? last.c : null);
+    if (narrowNow()) $("#app").classList.add("show-side");   // celular: a lista de servidores e canais, como a aba Servidores
+  }
   async function tabServers() {
     if (S.serverId > 0) { $("#app").classList.add("show-side"); return; }   // já num servidor: mostra os canais
     const target = S.servers.find(x => x.id === lastServerId) || S.servers[0];
@@ -903,6 +914,7 @@
     const s = S.servers.find(x => x.id === id); if (!s) return;
     leaveCurrent();
     lastServerId = id;   // v6.89: a aba "Servidores" volta para ele
+    saveLast(id, channelId);   // v7.26
     S.serverId = id; S.dmId = null; S.dm = null; S.view = "chat"; S.thread = null;
     S.channels = []; S.members = []; S.voice = []; S.emojis = new Map();
     renderRail();
@@ -1356,6 +1368,7 @@
     S.channelId = id; S.view = "chat"; S.thread = null;
     S.unread.delete(id);
     location.hash = "#/s/" + S.serverId + "/" + id;
+    saveLast(S.serverId, id);   // v7.26: abre direto aqui da próxima vez
     if (window.VyNative && VyNative.isApp) VyNative.clearNotifications("ch-" + id);   // v6.82
     renderRail(); renderSidebar();
     chatLayout(c.name, c.type === "Tv" ? "📺" : "#", true);

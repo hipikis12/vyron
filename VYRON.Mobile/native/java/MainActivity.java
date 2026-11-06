@@ -11,7 +11,11 @@ import android.view.WindowManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+
 import androidx.activity.EdgeToEdge;
+import androidx.activity.SystemBarStyle;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -42,7 +46,10 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(VyronNativePlugin.class);   // anexos, avisos, sala em segundo plano (antes do super.onCreate)
         // v7.24: de ponta a ponta do Android 10 ao 16 (o Android 15+ já força isso; assim fica igual em todos). As barras
         // do sistema ficam transparentes e os recuos continuam com o Capacitor (SystemBars) e com o teclado abaixo.
-        EdgeToEdge.enable(this);
+        // v7.26: barras do sistema escuras com ícones claros (o fundo do VYRON é escuro) e a faixa embaixo delas pintada
+        // com a cor do app — antes aparecia "lixo" de tela velha (a faixa grande com o logo em cima)
+        EdgeToEdge.enable(this, SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT));
+        getWindow().setBackgroundDrawable(new ColorDrawable(0xFF0A0B0E));
         super.onCreate(savedInstanceState);
         CallNotifier.ensureChannels(this);
 
@@ -57,16 +64,22 @@ public class MainActivity extends BridgeActivity {
         // prioridade alta — sem isso o Android rebaixava a página e a transmissão/voz engasgava
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
 
-        // Teclado: com a tela de ponta a ponta (Android 15+) a janela não encolhe sozinha quando o teclado abre.
-        // A área do app sobe só o que o teclado cobre além da barra de navegação (as barras do sistema ficam com o
-        // Capacitor/SystemBars). Os recuos seguem adiante sem consumir, para o Capacitor também receber.
+        // v7.26: os recuos das barras do sistema ficam TODOS aqui (um lugar só). Antes o Capacitor (SystemBars) e a página
+        // (env(safe-area-inset-top)) somavam o recuo de cima duas vezes em alguns celulares — a faixa grande no topo.
+        // Agora: a área do app começa logo abaixo da barra de status e termina acima da barra de navegação (ou do teclado),
+        // e a página recebe recuo 0 (não soma de novo). capacitor.config.json: SystemBars.insetsHandling = "disable".
         View content = findViewById(android.R.id.content);
+        content.setBackgroundColor(0xFF0A0B0E);
         ViewCompat.setOnApplyWindowInsetsListener(content, (v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
-            Insets nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
-            int bottom = Math.max(0, ime.bottom - nav.bottom);
-            if (v.getPaddingBottom() != bottom) v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), bottom);
-            return insets;
+            int bottom = Math.max(bars.bottom, ime.bottom);   // teclado aberto: a área sobe só até o teclado
+            if (v.getPaddingLeft() != bars.left || v.getPaddingTop() != bars.top || v.getPaddingRight() != bars.right || v.getPaddingBottom() != bottom)
+                v.setPadding(bars.left, bars.top, bars.right, bottom);
+            return new WindowInsetsCompat.Builder(insets)
+                .setInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout(), Insets.NONE)
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+                .build();
         });
 
         // v6.90: bloqueio com digital/senha do celular (se ligado, cobre tudo antes do primeiro quadro)

@@ -12,13 +12,13 @@
   "android": {
     "allowMixedContent": false,
     "captureInput": false,
-    "appendUserAgent": "VYRON-Android/7.24",
+    "appendUserAgent": "VYRON-Android/7.26",
     "backgroundColor": "#0a0b0e",
     "useLegacyBridge": false
   },
   "plugins": {
     "SystemBars": {
-      "insetsHandling": "native",
+      "insetsHandling": "disable",
       "style": "DARK"
     },
     "CapacitorHttp": {

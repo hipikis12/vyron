@@ -86,6 +86,13 @@ with sync_playwright() as p:
     pg.goto(BASE + "/app/")
     pg.wait_for_selector("#tabbar .tb", timeout=15000)
     pg.wait_for_timeout(800)
+    # v7.26: logado, abre direto nos servidores (o primeiro, na 1ª vez) com a lista de servidores e canais aberta
+    check(pg.evaluate("location.hash") == "#/s/5/11" and pg.evaluate("document.getElementById('app').classList.contains('show-side')"),
+          "logado: abre direto no servidor (#/s/5/11) com a lista de servidores e canais (" + pg.evaluate("location.hash") + ")")
+    pg.evaluate("location.hash = '#/s/6/21'"); pg.reload(); pg.wait_for_selector("#tabbar .tb", timeout=15000); pg.wait_for_timeout(800)
+    pg.goto(BASE + "/app/"); pg.wait_for_selector("#sideList", timeout=15000); pg.wait_for_timeout(800)
+    check(pg.evaluate("location.hash") == "#/s/6/21", "da próxima vez abre no último servidor e canal (" + pg.evaluate("location.hash") + ")")
+    pg.goto(BASE + "/app/#/inicio"); pg.reload(); pg.wait_for_selector("#tabbar .tb", timeout=15000); pg.wait_for_timeout(800)
 
     vis = lambda sel: pg.evaluate("s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); return getComputedStyle(e).display !== 'none' && r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth; }", sel)
     rect = lambda sel: pg.evaluate("s => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }", sel)
@@ -102,7 +109,7 @@ with sync_playwright() as p:
     check(not vis("#rail"), "servidores escondidos (ficam na gaveta)")
     # v6.97: Início — faixa de pessoas (de lado) e as últimas novidades
     pg.wait_for_selector("#homePeople .hp[data-uid]", timeout=8000); pg.wait_for_selector("#homeFeed .hf", timeout=8000); pg.wait_for_timeout(300)
-    check(pg.evaluate("location.hash") == "#/inicio" and pg.evaluate("document.querySelector('#tabbar .tb.on span').textContent") == "Início", "o app abre no Início (aba Início marcada)")
+    check(pg.evaluate("location.hash") == "#/inicio" and pg.evaluate("document.querySelector('#tabbar .tb.on span').textContent") == "Início", "#/inicio abre o Início (aba Início marcada)")
     order = pg.eval_on_selector_all("#homePeople .hp[data-uid]", "els => els.map(e => e.title)")
     check(order[:2] == ["Ana", "Fábio Lima"] and len(order) == 9 and order.count("Ana") == 1, "faixa: amigos + conversas, sem repetir, online e com mensagem primeiro → " + ", ".join(order))
     check(pg.evaluate("document.querySelector('#homePeople .hp-badge').textContent") == "3", "faixa: a Ana com 3 mensagens não lidas")
