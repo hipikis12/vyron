@@ -241,7 +241,8 @@ public static class SchemaUpgrade
    "CREATE UNIQUE INDEX IF NOT EXISTS IX_SteamAwards_ServerId_Season_Place ON SteamAwards (ServerId, Season, Place)",
    "CREATE INDEX IF NOT EXISTS IX_SteamAwards_UserId ON SteamAwards (UserId)"})
    await db.Database.ExecuteSqlRawAsync(sql5);
-  foreach(var alter in new[]{"ALTER TABLE Users ADD COLUMN EmailConfirmedAt TEXT NULL","ALTER TABLE Users ADD COLUMN EmailIssue TEXT NOT NULL DEFAULT ''","ALTER TABLE Servers ADD COLUMN SteamRankingOff INTEGER NOT NULL DEFAULT 0"})
+  foreach(var alter in new[]{"ALTER TABLE Users ADD COLUMN EmailConfirmedAt TEXT NULL","ALTER TABLE Users ADD COLUMN EmailIssue TEXT NOT NULL DEFAULT ''","ALTER TABLE Servers ADD COLUMN SteamRankingOff INTEGER NOT NULL DEFAULT 0",
+   "ALTER TABLE Servers ADD COLUMN BlockExecutables INTEGER NOT NULL DEFAULT 0"})   // v7.25
    try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ }
   // v7.01: índices das buscas "por pessoa"
   foreach(var ix in new[]{"CREATE INDEX IF NOT EXISTS IX_ServerMembers_UserId ON ServerMembers (UserId)","CREATE INDEX IF NOT EXISTS IX_Channels_ServerId ON Channels (ServerId)",

@@ -60,10 +60,11 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);overflow:h
 .msg.pending{opacity:.5}
 .avatar{position:absolute;left:16px;top:4px;width:40px;height:40px;border-radius:50%;cursor:pointer;display:flex;align-items:center;
   justify-content:center;color:#fff;font-weight:600;font-size:15px;overflow:hidden;user-select:none}
-.avatar img{width:100%;height:100%;object-fit:cover}
+.avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}   /* v7.25: a foto cobre o círculo inteiro (antes dividia o espaço com a inicial e aparecia um pedaço da letra no canto) */
+.avatar img+.ini{display:none}
 /* v7.04: moldura do Arsenal (items.js) */
 .msg>.vyf{position:absolute;left:16px;top:4px}
-.msg>.vyf>.avatar{position:static}
+.msg>.vyf>.avatar{position:relative}
 .header .vyb{margin-left:6px}
 .avatar:active{transform:translateY(1px)}
 .header{display:flex;align-items:baseline;gap:8px;line-height:22px}
@@ -107,6 +108,8 @@ video.media{cursor:default;background:#000}
 .file .fmeta{min-width:0;flex:1}
 .file .fname{color:var(--link);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
 .file .fname:hover{text-decoration:underline}
+.file.exec{border-color:#f0b232}
+.file .fwarn{color:#f0b232;font-size:12px;line-height:16px;margin-top:4px;white-space:normal}
 .file .fsize{font-size:12px;color:var(--muted)}
 .icon-btn{font-family:var(--icons);font-size:18px;color:var(--int);background:none;border:0;cursor:pointer;width:32px;height:32px;border-radius:4px}
 .icon-btn:hover{color:var(--head);background:rgba(78,80,88,.4)}
@@ -531,7 +534,7 @@ function avatarHtml(m) {
   if (m.bot) return '<div class="avatar bot" style="background:var(--accent)">' + I.bot + "</div>";   // v5.7: bot/webhook
   const src = proxied(m.avatarUrl);
   const html = '<div class="avatar" data-act="user" style="background:' + avatarColor(m.userId) + '">' +
-    (src ? '<img src="' + esc(src) + '" alt="" onerror="this.remove()">' : "") + esc(initials(m.authorName)) + "</div>";
+    (src ? '<img src="' + esc(src) + '" alt="" onerror="this.remove()">' : "") + '<span class="ini">' + esc(initials(m.authorName)) + "</span></div>";
   return m.deco && m.deco.frame && window.VyItems ? VyItems.wrap(html, m.deco.frame, 40) : html;   // v7.04
 }
 
@@ -565,9 +568,15 @@ function deleteTag(m, a) {
   const st = n ? (a.deleteMode === "first" || S.kind === "dm" ? " • já baixado — vai sumir" : " • baixado por " + n) : mine ? " • ninguém baixou ainda" : "";
   return '<div class="deltag">⏱ ' + esc(what + st) + "</div>";
 }
+// v7.25: arquivo que roda programa ao abrir (a mesma lista do servidor: SecurityPolicy.ExecutableExtensions)
+const EXEC = new Set(["exe","msi","msix","msixbundle","appx","appxbundle","bat","cmd","ps1","psm1","js","jar","dll","sys","reg","apk","xapk","sh","run","appimage","deb","rpm","dmg","pkg","command","iso","img","vhd","vhdx","docm","xlsm","pptm","scr","pif","com","hta","lnk","vbs","vbe","jse","wsf","wsh","cpl","msc"]);
+function isExec(name) { const m = /\.([a-z0-9]+)$/i.exec(name || ""); return !!m && EXEC.has(m[1].toLowerCase()); }
 function fileCard(a) {
-  return '<div class="file"><span class="ficon">' + I.file + '</span><div class="fmeta"><a class="fname" data-act="download" data-att="' + a.id + '">' +
-    esc(a.name) + '</a><div class="fsize">' + fmtBytes(a.size) + '</div></div><button class="icon-btn" title="Baixar" data-act="download" data-att="' + a.id + '">' + I.download + "</button></div>";
+  const ex = isExec(a.name);
+  return '<div class="file' + (ex ? " exec" : "") + '"><span class="ficon">' + I.file + '</span><div class="fmeta"><a class="fname" data-act="download" data-att="' + a.id + '">' +
+    esc(a.name) + '</a><div class="fsize">' + fmtBytes(a.size) + "</div>" +
+    (ex ? '<div class="fwarn">⚠ Arquivo executável: pode instalar ou rodar um programa. Só abra se confiar em quem mandou.</div>' : "") +
+    '</div><button class="icon-btn" title="Baixar" data-act="download" data-att="' + a.id + '">' + I.download + "</button></div>";
 }
 
 function embedsHtml(m) {

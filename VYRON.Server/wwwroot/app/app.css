@@ -120,6 +120,8 @@
 .file-card{display:flex;align-items:center;gap:10px;margin-top:4px;width:420px;max-width:100%;background:var(--panel);border:1px solid var(--userbar);border-radius:8px;padding:10px 12px}
 .file-card .fi{font-size:28px}
 .file-card .fm{flex:1;min-width:0}
+.file-card.exec{border-color:#f0b232}
+.file-card .fwarn{display:block;color:#f0b232;line-height:16px;margin-top:4px}
 .file-card a{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .file-card small{color:var(--muted)}
 /* v7.01: prévia de links (como no Discord) */

@@ -1,0 +1,27 @@
+VYRON 7.25 — Senhas comuns recusadas, aviso de arquivo executável e avatares sem o canto cortado
+
+Senhas (NIST SP 800-63B-4 / OWASP A07)
+• Ao criar ou trocar a senha, o servidor recusa as ~98 mil senhas mais comuns e vazadas (listas públicas do SecLists,
+  incluindo a do português, + palavras comuns no Brasil: times, cidades, "senha", "brasil", nomes...). A lista fica dentro
+  do servidor (VYRON.Server/Security/senhas-comuns.txt.gz) — nenhum serviço de fora é consultado.
+• Também recusa "palavra comum + números/símbolos" (flamengo2026, @gabriel123, palmeiras1914) e a troca de letras por
+  números (s3nh4 → senha). O mínimo continua 8 caracteres.
+• Quem já tem conta continua entrando com a senha de hoje; só vale para senha nova.
+
+Arquivos executáveis
+• .exe, .msi, .bat, .cmd, .ps1, .js, .jar, .apk, .dmg, .iso, documentos com macro (.docm/.xlsm/.pptm) e parecidos aparecem no
+  chat (app do Windows e web/celular) com borda amarela e o aviso "Arquivo executável: pode instalar ou rodar um programa.
+  Só abra se confiar em quem mandou."
+• Configurações do servidor › Avisos e arquivos › "Bloquear arquivos executáveis nos canais" (desligado por padrão).
+  Ligado, o servidor recusa o envio desses arquivos nos canais (as mensagens diretas continuam só com o aviso).
+  Fica no registro de auditoria do servidor.
+
+App do Windows
+• Chat: a foto do avatar não divide mais o espaço com a inicial do nome — some o pedaço de letra/cor no canto direito
+  do círculo (acontecia com quem tem foto, com ou sem moldura).
+
+Versões: app para Windows 7.25.0 • servidor 7.25.0 • web ?v=7250.
+
+Publicar
+1. App:       .\publish-release.ps1 -Version 7.25.0 -NoObfuscate -Msix   (o .msix vai pelo Partner Center)
+2. Servidor:  .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases

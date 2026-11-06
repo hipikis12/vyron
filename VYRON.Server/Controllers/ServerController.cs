@@ -56,7 +56,7 @@ public sealed class ServerController(AppDbContext db, ServerPermissionService pe
     // ── v6.22: aviso de sala de voz e prazo dos arquivos ────────────────
     public sealed record AlertSettingsRequest(bool Enabled, List<int>? ChannelIds);
     public sealed record AlertModeRequest(string? Mode);
-    public sealed record FileSettingsRequest(int RetentionDays);
+    public sealed record FileSettingsRequest(int RetentionDays, bool? BlockExecutables = null);
     public static readonly int[] RetentionChoices = [0, 1, 3, 7, 15, 30, 60, 90, 180, 365];
 
     /// <summary>O que o dono ligou (aviso de sala, salas, prazo dos arquivos) e como você quer o aviso neste servidor.</summary>
@@ -66,7 +66,7 @@ public sealed class ServerController(AppDbContext db, ServerPermissionService pe
         if (!await db.ServerMembers.AnyAsync(m => m.ServerId == serverId && m.UserId == Uid)) return Forbid();
         var s = await db.Servers.AsNoTracking().FirstOrDefaultAsync(x => x.Id == serverId); if (s == null) return NotFound();
         var mode = await db.VoiceAlertPrefs.AsNoTracking().Where(p => p.ServerId == serverId && p.UserId == Uid).Select(p => p.Mode).FirstOrDefaultAsync() ?? "open";
-        return Ok(new { enabled = s.VoiceAlerts, channelIds = VoiceAlerts.ParseChannels(s.VoiceAlertChannels).ToList(), mode, retentionDays = s.FileRetentionDays, retentionChoices = RetentionChoices });
+        return Ok(new { enabled = s.VoiceAlerts, channelIds = VoiceAlerts.ParseChannels(s.VoiceAlertChannels).ToList(), mode, retentionDays = s.FileRetentionDays, retentionChoices = RetentionChoices, blockExecutables = s.BlockExecutables });
     }
 
     [HttpPut("alerts")]
@@ -102,12 +102,16 @@ public sealed class ServerController(AppDbContext db, ServerPermissionService pe
         if (!await perms.Has(serverId, Uid, Perm.ManageServer)) return Forbid();
         if (!RetentionChoices.Contains(r.RetentionDays)) return BadRequest("Prazo inválido.");
         var s = await db.Servers.FirstOrDefaultAsync(x => x.Id == serverId); if (s == null) return NotFound();
+        bool daysChanged = s.FileRetentionDays != r.RetentionDays;
+        bool execChanged = r.BlockExecutables is bool be && be != s.BlockExecutables;
         s.FileRetentionDays = r.RetentionDays;
+        if (r.BlockExecutables is bool b) s.BlockExecutables = b;
         await db.SaveChangesAsync();
         FileRules.Forget(serverId);
-        await audit.Add(serverId, Uid, "Mudou o prazo dos arquivos", null, r.RetentionDays == 0 ? "nunca apagar" : $"{r.RetentionDays} dia(s)");
+        if (daysChanged || !execChanged) await audit.Add(serverId, Uid, "Mudou o prazo dos arquivos", null, r.RetentionDays == 0 ? "nunca apagar" : $"{r.RetentionDays} dia(s)");
+        if (execChanged) await audit.Add(serverId, Uid, s.BlockExecutables ? "Bloqueou o envio de arquivos executáveis" : "Liberou o envio de arquivos executáveis (com aviso)", null, null);   // v7.25
         await events.ServerUpdated(serverId);
-        return Ok(new { retentionDays = s.FileRetentionDays });
+        return Ok(new { retentionDays = s.FileRetentionDays, blockExecutables = s.BlockExecutables });
     }
 
     [HttpDelete("")]

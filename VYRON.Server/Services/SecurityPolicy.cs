@@ -48,13 +48,71 @@ public static class SecurityPolicy
     {
         if (string.IsNullOrEmpty(password) || password.Length < 8) return "A senha precisa ter pelo menos 8 caracteres.";
         if (Encoding.UTF8.GetByteCount(password) > 72) return "A senha pode ter no máximo 72 caracteres.";   // limite do BCrypt
-        if (Common.Contains(password)) return "Essa senha é muito comum. Escolha outra.";
+        if (Common.Contains(password) || CommonPasswords.IsCommon(password)) return CommonPasswords.Message;
         if (password.Equals(username, StringComparison.OrdinalIgnoreCase)) return "A senha não pode ser igual ao nome de usuário.";
         if (password.Distinct().Count() < 4) return "Use uma senha com mais variedade de caracteres.";
         return null;
     }
 
     public const int BcryptWorkFactor = 12;
+
+    /// <summary>
+    /// v7.25 — Senhas comuns e vazadas (NIST SP 800-63B-4 / OWASP A07): ~98 mil senhas das listas públicas do SecLists
+    /// (inclui a do português) + palavras comuns no Brasil, dentro do próprio servidor (nenhum serviço de fora é consultado).
+    /// Recusa também "palavra comum + números/símbolos" (flamengo2026, @gabriel123, s3nha!) — o jeito mais comum de
+    /// "fortalecer" uma senha fraca. Vale só ao criar ou trocar a senha: quem já tem conta continua entrando normalmente.
+    /// </summary>
+    public static class CommonPasswords
+    {
+        public const string Message = "Essa senha é muito comum ou fácil de adivinhar (aparece nas listas de senhas vazadas). Use uma frase com 3 ou 4 palavras, ou misture palavras que não combinam.";
+        static readonly Lazy<HashSet<string>> List = new(Load);
+
+        static HashSet<string> Load()
+        {
+            var set = new HashSet<string>(StringComparer.Ordinal);
+            try
+            {
+                using var s = typeof(CommonPasswords).Assembly.GetManifestResourceStream("senhas-comuns.txt.gz");
+                if (s == null) return set;
+                using var gz = new System.IO.Compression.GZipStream(s, System.IO.Compression.CompressionMode.Decompress);
+                using var rd = new StreamReader(gz, Encoding.UTF8);
+                string? line;
+                while ((line = rd.ReadLine()) != null) if (line.Length > 0) set.Add(line);
+            }
+            catch { }
+            return set;
+        }
+
+        /// <summary>Quantas senhas a lista tem (0 = a lista não carregou).</summary>
+        public static int Count => List.Value.Count;
+
+        public static bool IsCommon(string password)
+        {
+            var set = List.Value;
+            if (set.Count == 0) return false;
+            var p = password.Trim().ToLowerInvariant();
+            if (set.Contains(p)) return true;
+            // núcleo: tira números/símbolos do começo e do fim ("@gabriel123!" → "gabriel")
+            int a = 0, b = p.Length;
+            while (a < b && !char.IsLetter(p[a])) a++;
+            while (b > a && !char.IsLetter(p[b - 1])) b--;
+            if (b - a < 4) return false;   // só números/símbolos: a lista já pega as sequências conhecidas (12345678...)
+            var core = p[a..b];
+            if (core.Length < p.Length && set.Contains(core)) return true;
+            var leet = Leet(core);                          // s3nh4 → senha
+            if (leet != core && set.Contains(leet)) return true;
+            var whole = Leet(p);
+            return whole != p && set.Contains(whole);
+        }
+
+        static string Leet(string s)
+        {
+            var c = s.ToCharArray();
+            for (int i = 0; i < c.Length; i++)
+                c[i] = c[i] switch { '4' or '@' => 'a', '3' => 'e', '1' or '!' => 'i', '0' => 'o', '5' or '$' => 's', '7' => 't', _ => c[i] };
+            return new string(c);
+        }
+    }
     /// <summary>Hash fixo para comparar quando o usuário não existe (o tempo de resposta não revela se a conta existe).</summary>
     public static readonly string DummyHash = BCrypt.Net.BCrypt.HashPassword("dummy-password-for-timing", BcryptWorkFactor);
 
@@ -101,6 +159,24 @@ public static class SecurityPolicy
     }
 
     static readonly string[] DefaultBlocked = { ".scr", ".pif", ".com", ".hta", ".lnk", ".vbs", ".vbe", ".jse", ".wsf", ".wsh", ".cpl", ".msc" };
+
+    /// <summary>
+    /// v7.25 — Arquivos que rodam programa ao abrir (ou documento com macro). Não são proibidos: o chat mostra o aviso
+    /// "só abra se confiar em quem mandou" e o dono do servidor pode bloquear o envio nos canais (Avisos e arquivos).
+    /// A mesma lista está em wwwroot/app/app.js e VYRON/Web/chat.html (EXEC).
+    /// </summary>
+    public static readonly HashSet<string> ExecutableExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".exe", ".msi", ".msix", ".msixbundle", ".appx", ".appxbundle", ".bat", ".cmd", ".ps1", ".psm1", ".js", ".jar", ".dll", ".sys", ".reg",
+        ".apk", ".xapk", ".sh", ".run", ".appimage", ".deb", ".rpm", ".dmg", ".pkg", ".command", ".iso", ".img", ".vhd", ".vhdx",
+        ".docm", ".xlsm", ".pptm", ".scr", ".pif", ".com", ".hta", ".lnk", ".vbs", ".vbe", ".jse", ".wsf", ".wsh", ".cpl", ".msc"
+    };
+    public static bool IsExecutable(string fileName) => ExecutableExtensions.Contains(Path.GetExtension(fileName ?? ""));
+    public const string ExecutableBlocked = "Este servidor não aceita arquivos executáveis (.exe, .msi, .bat, .ps1, .apk...). Mande compactado só se o dono permitir, ou por mensagem direta.";
+
+    /// <summary>O dono bloqueou executáveis neste servidor?</summary>
+    public static async Task<bool> ServerBlocksExecutables(AppDbContext db, int? serverId) =>
+        serverId is int sid && await db.Servers.AsNoTracking().AnyAsync(s => s.Id == sid && s.BlockExecutables);
 
     public static bool BlockedExtension(IConfiguration cfg, string fileName)
     {

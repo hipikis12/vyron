@@ -3,6 +3,9 @@
 "use strict";
 (function () {
   const { Session, Api, esc, fmtDate, fmtBytes, mediaUrl, pad } = window.Vy;
+  // v7.25: arquivo que roda programa ao abrir (a mesma lista do servidor: SecurityPolicy.ExecutableExtensions) → aviso no chat
+  const EXEC = new Set(["exe","msi","msix","msixbundle","appx","appxbundle","bat","cmd","ps1","psm1","js","jar","dll","sys","reg","apk","xapk","sh","run","appimage","deb","rpm","dmg","pkg","command","iso","img","vhd","vhdx","docm","xlsm","pptm","scr","pif","com","hta","lnk","vbs","vbe","jse","wsf","wsh","cpl","msc"]);
+  const isExecFile = name => { const m = /\.([a-z0-9]+)$/i.exec(name || ""); return !!m && EXEC.has(m[1].toLowerCase()); };
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
   const root = $("#root");
@@ -1558,7 +1561,9 @@
     }
   }
   function fileCard(m, a) {
-    return '<div class="file-card"><span class="fi">📄</span><div class="fm"><a data-act="download" data-att="' + a.id + '" data-scope="' + (m.dm ? "d" : "c") + '" data-name="' + esc(a.originalName) + '">' + esc(a.originalName) + "</a><small>" + fmtBytes(a.size) + "</small></div></div>";
+    const ex = isExecFile(a.originalName);   // v7.25
+    return '<div class="file-card' + (ex ? " exec" : "") + '"><span class="fi">' + (ex ? "⚠️" : "📄") + '</span><div class="fm"><a data-act="download" data-att="' + a.id + '" data-scope="' + (m.dm ? "d" : "c") + '" data-name="' + esc(a.originalName) + '">' + esc(a.originalName) + "</a><small>" + fmtBytes(a.size) + "</small>" +
+      (ex ? '<small class="fwarn">Arquivo executável: pode instalar ou rodar um programa. Só abra se confiar em quem mandou.</small>' : "") + "</div></div>";
   }
   function emojiHtml(e, dm) {
     const c = /^:([a-z0-9_]{2,32}):$/.exec(e || "");

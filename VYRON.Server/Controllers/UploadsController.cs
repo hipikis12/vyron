@@ -15,7 +15,7 @@ namespace Vyron.Server.Controllers;
 /// Depois: o envio normal do canal ou da DM com o campo "staged" = id (no lugar do arquivo).
 /// </summary>
 [Authorize, ApiController, Route("api/uploads")]
-public sealed class UploadsController(MessageExtras extras, Entitlements ents, IConfiguration cfg) : ControllerBase
+public sealed class UploadsController(MessageExtras extras, Entitlements ents, IConfiguration cfg, Vyron.Server.Data.AppDbContext db) : ControllerBase
 {
     int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
@@ -28,6 +28,7 @@ public sealed class UploadsController(MessageExtras extras, Entitlements ents, I
         if (r.Size <= 0) return BadRequest("Arquivo vazio.");
         if (SecurityPolicy.BlockedExtension(cfg, name)) return BadRequest("Esse tipo de arquivo não é permitido por segurança.");
         int? server = r.ChannelId is int cid ? await ents.ServerOfChannel(cid) : null;
+        if (SecurityPolicy.IsExecutable(name) && await SecurityPolicy.ServerBlocksExecutables(db, server)) return BadRequest(SecurityPolicy.ExecutableBlocked);   // v7.25: antes de mandar os pedaços
         var maxUp = await ents.MaxUploadBytes(Uid, server);
         if (r.Size > maxUp) return BadRequest($"Arquivo maior que o limite de {maxUp / 1048576} MB" + (maxUp < extras.MaxUploadBytes ? " do seu plano (o Premium envia arquivos maiores)." : "."));
         var (id, err) = StagedUploads.Create(extras.StorageRoot, Uid, name, string.IsNullOrWhiteSpace(r.ContentType) ? "application/octet-stream" : r.ContentType!, r.Size);

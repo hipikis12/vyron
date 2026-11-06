@@ -226,6 +226,9 @@
       (voices.length ? '<div class="muted small" style="margin:8px 0 4px">Salas com aviso (nenhuma marcada = todas):</div>' + voices.map(v => '<label class="check"><input type="checkbox" class="alCh" value="' + v.id + '"' + (only.has(v.id) ? " checked" : "") + dis + "> 🔊 " + esc(v.name) + "</label>").join("") : "") + "</div>" +
       '<div class="field"><label>Prazo dos arquivos</label><select class="input" id="flDays"' + dis + ">" + days.map(n => '<option value="' + n + '"' + (n === (d.retentionDays || 0) ? " selected" : "") + ">" + dl(n) + "</option>").join("") + "</select>" +
       '<small class="muted">Fotos, vídeos, áudios e arquivos mais velhos que isso são apagados de todos os canais (o texto fica). Quem envia também pode escolher um prazo menor ou "apagar depois que baixarem".</small></div>' +
+      // v7.25: executáveis — sempre com aviso no chat; o dono pode bloquear o envio nos canais
+      '<div class="field"><label class="check"><input type="checkbox" id="flExec"' + (d.blockExecutables ? " checked" : "") + dis + "> <b>Bloquear arquivos executáveis nos canais</b></label>" +
+      '<small class="muted">.exe, .msi, .bat, .ps1, .apk e parecidos. Desligado, eles podem ser enviados, mas aparecem com o aviso "só abra se confiar em quem mandou". Não vale para mensagens diretas.</small></div>' +
       '<div class="error-text" id="alErr"></div>' + (ok ? '<button class="btn success" id="alSave">Salvar alterações</button>' : '<p class="muted">Você precisa da permissão Gerenciar servidor para mudar estas opções.</p>');
     if (!ok) return;
     $("#alSave", box).onclick = async () => {
@@ -234,8 +237,9 @@
         const ids = $$(".alCh", box).filter(x => x.checked).map(x => +x.value);
         await Api.put("/api/servers/" + s.id + "/alerts", { enabled: $("#alOn", box).checked, channelIds: ids });
         const nd = +$("#flDays", box).value;
-        if (nd !== (d.retentionDays || 0)) await Api.put("/api/servers/" + s.id + "/files", { retentionDays: nd });
-        d.retentionDays = nd;
+        const nx = $("#flExec", box).checked;
+        if (nd !== (d.retentionDays || 0) || nx !== !!d.blockExecutables) await Api.put("/api/servers/" + s.id + "/files", { retentionDays: nd, blockExecutables: nx });
+        d.retentionDays = nd; d.blockExecutables = nx;
         await A().loadServers(); A().toast("Alterações salvas.", true);
       } catch (e) { err.textContent = e.message; }
     };

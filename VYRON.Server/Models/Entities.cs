@@ -54,7 +54,9 @@ public class ChatServer { public int Id {get;set;} public string Name {get;set;}
   /// <summary>v6.1: o dono ligou o controle avançado de permissões no console do TRTC (cada entrada leva o PrivateMapKey).</summary>
   public bool TencentStrict {get;set;}
   /* v6.22: aviso "alguém entrou numa sala de voz" (ligado pelo dono; salas = ids separados por vírgula, vazio = todas) e prazo dos arquivos (dias; 0 = nunca apaga) */
-  public bool VoiceAlerts {get;set;} public string VoiceAlertChannels {get;set;}=""; public int FileRetentionDays {get;set;} }
+  public bool VoiceAlerts {get;set;} public string VoiceAlertChannels {get;set;}=""; public int FileRetentionDays {get;set;}
+  /* v7.25: o dono bloqueou o envio de executáveis (.exe, .msi, .bat, .apk...) nos canais (falso = só o aviso no chat) */
+  public bool BlockExecutables {get;set;} }
 /// <summary>v6.0: pagamento do Premium pelo Mercado Pago (um por compra; aprovado = dias somados ao Premium).</summary>
 public class Payment { public int Id {get;set;} public int UserId {get;set;} public string Plan {get;set;}="monthly"; public decimal Amount {get;set;} public int Days {get;set;}
  public string Status {get;set;}="pending"; public string ExternalRef {get;set;}=""; public string? PreferenceId {get;set;} public string? ProviderPaymentId {get;set;} public string? Method {get;set;}

@@ -97,6 +97,7 @@ namespace Vyron.Server.Controllers;
   if(upServer is int usid&&await ServerStorage.Check(db,plansCfg,usid,file.Length) is string full)return BadRequest(full);   // v6.11: espaço do servidor
   var name=SecurityPolicy.CleanFileName(file.FileName);
   if(SecurityPolicy.BlockedExtension(cfg,name))return BadRequest("Esse tipo de arquivo não é permitido por segurança.");
+  if(SecurityPolicy.IsExecutable(name)&&await SecurityPolicy.ServerBlocksExecutables(db,upServer))return BadRequest(SecurityPolicy.ExecutableBlocked);   // v7.25
   var ct=SecurityPolicy.SafeContentType(file.ContentType);   // v3.5: SVG/HTML viram download, nunca são mostrados
   bool voice=voiceMs>0;   // v6.21: mensagem de áudio (gravada no app/web)
   if(voice&&MessageExtras.VoiceCheck(file,voiceMs,waveform,ct) is string verr)return BadRequest(verr);

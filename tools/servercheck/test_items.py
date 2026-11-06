@@ -282,6 +282,29 @@ must("PUT", "/api/admin/steam", {"enabled": False, "refreshHours": 3, "dailyCall
 pr = must("GET", f"/api/social/users/{must('GET', '/api/auth/me', token=A)['userId']}/profile", token=A)
 check(pr.get("steam") is None, "perfil sem cartão Steam para quem não conectou")
 
+# v7.25: senhas comuns/vazadas recusadas ao trocar a senha (a conta continua com a senha de antes)
+for weak in ["flamengo2026", "@gabriel123", "qwerty123", "palmeiras1914"]:
+    code, r = call("POST", "/api/auth/password", {"currentPassword": PW, "newPassword": weak}, token=B)
+    check(code == 400 and "comum" in str(r), f"senha comum recusada: {weak} ({code} {str(r)[:80]})")
+code, r = call("POST", "/api/auth/login", {"username": "titens2", "password": PW})
+check(code == 200, f"a senha antiga continua valendo depois das recusas ({code})")
+
+# v7.25: arquivos executáveis — com aviso por padrão; o dono pode bloquear nos canais
+al = must("GET", f"/api/servers/{sid}/alerts", token=A)
+check(al.get("blockExecutables") is False, f"executáveis liberados (com aviso) por padrão ({al.get('blockExecutables')})")
+code, r = call("POST", "/api/uploads", {"fileName": "setup.exe", "size": 100, "contentType": "application/octet-stream", "channelId": ch}, token=A)
+check(code == 200, f"sem bloqueio, .exe pode ser enviado ({code} {str(r)[:80]})")
+code, r = call("PUT", f"/api/servers/{sid}/files", {"retentionDays": 0, "blockExecutables": True}, token=B)
+check(code == 403, f"só quem gerencia o servidor bloqueia executáveis ({code})")
+r = must("PUT", f"/api/servers/{sid}/files", {"retentionDays": 0, "blockExecutables": True}, token=A)
+check(r.get("blockExecutables") is True, "dono bloqueia executáveis")
+code, r = call("POST", "/api/uploads", {"fileName": "setup.exe", "size": 100, "contentType": "application/octet-stream", "channelId": ch}, token=A)
+check(code == 400 and "executáveis" in str(r), f"com bloqueio, .exe é recusado no canal ({code} {str(r)[:80]})")
+code, r = call("POST", "/api/uploads", {"fileName": "foto.png", "size": 100, "contentType": "image/png", "channelId": ch}, token=A)
+check(code == 200, f"com bloqueio, imagem continua passando ({code})")
+r = must("PUT", f"/api/servers/{sid}/files", {"retentionDays": 0}, token=A)
+check(r.get("blockExecutables") is True, "salvar só o prazo não desliga o bloqueio (app antigo)")
+
 # v7.11: página inicial para buscadores e IAs (não redireciona mais para /app/)
 def raw(path):
     try:

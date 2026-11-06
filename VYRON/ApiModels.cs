@@ -40,7 +40,7 @@ public record TvListInfo(string Name="",string Url="");   // v6.23: lista públi
 public record TvConfigInfo(bool HideAdult=true,List<TvListInfo>? Lists=null,bool CanManage=false,bool CanUse=false);   // v6.25: CanUse = permissão "Usar a TV"
 /// <summary>v6.22: o que o dono ligou no servidor e como você quer o aviso de sala.</summary>
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
-public record ServerAlertsInfo(bool Enabled=false,List<int>? ChannelIds=null,string Mode="open",int RetentionDays=0,List<int>? RetentionChoices=null);
+public record ServerAlertsInfo(bool Enabled=false,List<int>? ChannelIds=null,string Mode="open",int RetentionDays=0,List<int>? RetentionChoices=null,bool BlockExecutables=false);   // v7.25: executáveis bloqueados nos canais
 /// <summary>v6.22: "alguém entrou numa sala de voz do servidor".</summary>
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record VoiceAlertEvent(int ServerId,string ServerName,string ServerIcon,int ChannelId,string ChannelName,int UserId,string UserName,string AvatarUrl,bool First,string Title,string Body);
