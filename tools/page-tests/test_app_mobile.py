@@ -205,7 +205,7 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
         c.add_init_script(fake(methods))
         q = c.new_page(); errs = []; q.on("pageerror", lambda e, errs=errs: errs.append(str(e)))
         q.goto(BASE + "/app/#/s/5/11"); q.wait_for_selector("#msgs .msg", timeout=15000); q.wait_for_timeout(400)
-        q.fill("#input", "teste da vibração"); q.press("#input", "Enter"); q.wait_for_timeout(300)   # enviar = vibração
+        q.fill("#input", "teste da vibração"); q.click('#composer [data-act="send"]'); q.wait_for_timeout(300)   # enviar (v7.29: botão; Enter quebra a linha) = vibração
         q.evaluate("document.getElementById('app').classList.add('show-side')"); q.wait_for_timeout(200)
         q.click("[data-act=settings].tb"); q.wait_for_selector('nav button[data-sec="notify"]', timeout=5000)
         q.click('nav button[data-sec="notify"]'); q.wait_for_timeout(600)

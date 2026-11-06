@@ -167,6 +167,10 @@
 .reply-bar+.box{border-radius:0 0 8px 8px}
 .box textarea{flex:1;min-height:36px;max-height:240px;background:none;border:0;outline:none;resize:none;padding:8px 6px;color:var(--text-normal);line-height:1.375}
 .box .icon-btn{height:36px}
+/* v7.29: botão Enviar (Enter quebra a linha) */
+.box .send-btn{color:var(--accent);flex:none}
+.box .send-btn:hover{color:var(--accent-text);background:var(--accent)}
+.box textarea:placeholder-shown~.send-btn{color:var(--muted);opacity:.55}   /* campo vazio: botão apagado */
 .upload-progress{height:3px;background:var(--accent);width:0;transition:width .2s;border-radius:2px;margin-bottom:4px}
 
 /* membros */
@@ -692,6 +696,8 @@ table.pays{width:100%;border-collapse:collapse;font-size:13px}table.pays td{padd
    depois que ela aparece, sem pulos ao rolar) */
 #msgs > .msg, #msgs > .day{content-visibility:auto;contain-intrinsic-size:auto 56px}
 #msgs > .day{contain-intrinsic-size:auto 40px}
+/* v7.29: content-visibility recorta o que sai da mensagem — a barra Reagir/Responder (top:-14px) saía cortada em cima */
+#msgs > .msg:hover,#msgs > .msg:focus-within{content-visibility:visible}
 @media (max-width:640px){
   /* v6.89: gaveta fechada some de vez (antes a coluna de servidores cobria a beirada dela; agora a coluna também esconde) */
   .sidebar{transform:translateX(calc(-100% - 100px))}

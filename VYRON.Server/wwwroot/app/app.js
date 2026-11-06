@@ -5,6 +5,8 @@
   const { Session, Api, esc, fmtDate, fmtBytes, mediaUrl, pad } = window.Vy;
   // v7.25: arquivo que roda programa ao abrir (a mesma lista do servidor: SecurityPolicy.ExecutableExtensions) → aviso no chat
   const EXEC = new Set(["exe","msi","msix","msixbundle","appx","appxbundle","bat","cmd","ps1","psm1","js","jar","dll","sys","reg","apk","xapk","sh","run","appimage","deb","rpm","dmg","pkg","command","iso","img","vhd","vhdx","docm","xlsm","pptm","scr","pif","com","hta","lnk","vbs","vbe","jse","wsf","wsh","cpl","msc"]);
+  // v7.29: avião de papel do botão Enviar (desenhado, não depende de fonte de emoji)
+  const SEND_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3.4 20.4 21.5 12.6c.8-.4.8-1.5 0-1.9L3.4 2.9c-.7-.3-1.4.2-1.4.9L2 9.1c0 .5.4 1 .9 1l12.6 1.9-12.6 1.9c-.5.1-.9.5-.9 1l.01 5.3c0 .8.7 1.3 1.4 1z"/></svg>';
   const isExecFile = name => { const m = /\.([a-z0-9]+)$/i.exec(name || ""); return !!m && EXEC.has(m[1].toLowerCase()); };
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
@@ -1745,12 +1747,16 @@
     el.innerHTML = '<div class="upload-progress" id="upl"></div>' + (S.replyTo ? '<div class="reply-bar"><span>Respondendo a <b>' + esc(S.replyTo.authorName) + '</b></span><button class="icon-btn" data-act="cancelReply" style="width:22px;height:22px;font-size:12px">✕</button></div>' : "") +
       '<div class="box"><button class="icon-btn" data-act="attach" title="Enviar arquivo">➕</button><textarea id="input" rows="1" maxlength="4000" placeholder="Conversar em ' + esc(target) + '"></textarea>' +
       (window.VyAudioMsg && VyAudioMsg.supported() ? '<button class="icon-btn" data-act="voiceRec" title="Mensagem de áudio (dá para escolher &quot;temporário&quot; antes de enviar)">🎙</button>' : "") +
-      '<button class="icon-btn" data-act="emoji" title="Emojis">😊</button></div><input type="file" id="file" multiple class="hidden">';
+      '<button class="icon-btn" data-act="emoji" title="Emojis">😊</button>' +
+      '<button class="icon-btn send-btn" data-act="send" title="Enviar (Ctrl+Enter) — Enter quebra a linha" aria-label="Enviar">' + SEND_ICON + "</button></div>" +   // v7.29
+      '<input type="file" id="file" multiple class="hidden">';
     const ta = $("#input");
     if (S.channelId) attachMentions(ta, S.channelId);   // v6.60: "@" mostra quem tem acesso ao canal
     ta.addEventListener("input", () => { fit(ta); sendTyping(); });
+    $('[data-act="send"]', el).addEventListener("mousedown", e => e.preventDefault());   // v7.29: o campo não perde o foco (o teclado do celular não fecha)
     ta.addEventListener("keydown", e => {
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+      // v7.29: Enter quebra a linha; envia pelo botão ➤ ou Ctrl+Enter (⌘+Enter no Mac)
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendMessage(); }
       else if (e.key === "Escape" && S.replyTo) { S.replyTo = null; renderComposer(); }
       else if (e.key === "ArrowUp" && !ta.value) { const mine = [...S.messages].reverse().find(m => m.userId === S.me.id && !m.attachment && (m.type || "Text") === "Text"); if (mine) { e.preventDefault(); startEdit(mine); } }
     });
@@ -1952,21 +1958,25 @@
     let prev = null;
     for (const m of t.messages) { h += msgHtml(m, startsGroup(m, prev), true); prev = m; }
     h += '</div><div class="composer">' + (t.replyTo ? '<div class="reply-bar"><span>Respondendo a <b>' + esc(t.replyTo.authorName) + '</b></span><button class="icon-btn" data-act="cancelThreadReply" style="width:22px;height:22px;font-size:12px">✕</button></div>' : "") +
-      '<div class="box"><textarea id="threadInput" rows="1" maxlength="4000" placeholder="Responder no tópico"></textarea></div></div>';
+      '<div class="box"><textarea id="threadInput" rows="1" maxlength="4000" placeholder="Responder no tópico"></textarea>' +
+      '<button class="icon-btn send-btn" data-act="threadSend" title="Enviar (Ctrl+Enter) — Enter quebra a linha" aria-label="Enviar">' + SEND_ICON + "</button></div></div>";   // v7.29
     p.innerHTML = h;
     hydrateMedia(p);
     const list = $("#threadMsgs"); if (toBottom || wasBottom) list.scrollTop = list.scrollHeight;
     const ta = $("#threadInput"); ta.value = draft; fit(ta);
     ta.addEventListener("input", () => fit(ta));
-    ta.addEventListener("keydown", async e => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
+    const sendThread = async () => {
         const text = ta.value.trim(); if (!text || !S.thread) return;
         const reply = S.thread.replyTo ? S.thread.replyTo.id : null;
         ta.value = ""; fit(ta);
         try { await Api.post("/api/messages/" + S.thread.root.id + "/thread", { content: text, type: "Text", replyToId: reply }); if (S.thread && S.thread.replyTo) { S.thread.replyTo = null; renderThread(true); } }
         catch (ex) { toast(ex.message); ta.value = text; }
-      } else if (e.key === "Escape") { if (S.thread.replyTo) { S.thread.replyTo = null; renderThread(); } else closeThread(); }
+    };
+    $('[data-act="threadSend"]', p).onclick = () => { sendThread(); ta.focus(); };
+    ta.addEventListener("keydown", e => {
+      // v7.29: Enter quebra a linha; envia pelo botão ➤ ou Ctrl+Enter
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendThread(); }
+      else if (e.key === "Escape") { if (S.thread.replyTo) { S.thread.replyTo = null; renderThread(); } else closeThread(); }
     });
   }
 
@@ -2562,6 +2572,7 @@
       case "attach": $("#file").click(); break;
       case "voiceRec": recordVoice(); break;   // v6.21
       case "emoji": if (picker) closePicker(); else openPicker(a, e2 => insertAtCaret(e2), !!S.dmId); break;
+      case "send": { sendMessage(); const ta = $("#input"); if (ta) ta.focus(); break; }   // v7.29
       case "cancelReply": S.replyTo = null; renderComposer(); break;
       case "cancelThreadReply": if (S.thread) { S.thread.replyTo = null; renderThread(); } break;
       case "closeThread": closeThread(); break;
