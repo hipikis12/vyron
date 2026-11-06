@@ -1026,8 +1026,8 @@
     pg.innerHTML = "<h1>Servidores</h1><p class='lead'>Todos os servidores criados no VYRON.</p><div class='toolbar'><input class='input' id='sq' placeholder='Buscar pelo nome' value='" + esc(q.q) + "'><button class='btn primary' id='sgo'>Buscar</button></div><div class='panel scroll-x' id='slist'><p class='muted'>Carregando...</p></div>";
     const go = () => { q.q = $("#sq").value.trim(); q.skip = 0; loadServers(); };
     $("#sgo").onclick = go; $("#sq").addEventListener("keydown", e => { if (e.key === "Enter") go(); });
-    $(".toolbar", pg).insertAdjacentHTML("beforebegin", '<div id="pubBox"></div><div id="pinBox"></div>');   // v7.30
-    loadServers(); loadPublic(); loadPins();
+    $(".toolbar", pg).insertAdjacentHTML("beforebegin", '<div id="pubBox"></div><div id="pinBox"></div><div id="trustBox"></div>');   // v7.30; v7.32: confiança das lojas
+    loadServers(); loadPublic(); loadPins(); loadTrust();
   }
 
   // ── v7.30: servidor geral (aberto a todos) ─────────────────
@@ -1059,6 +1059,50 @@
       if (!await confirmBox("Encerrar servidor geral", "Isso exclui o servidor geral para todo mundo (canais, mensagens e arquivos). Não dá para desfazer.", "Encerrar", true)) return;
       try { await Api.del("/api/admin/public-server"); toast("Servidor geral encerrado.", true); loadPublic(); loadServers(); } catch (e) { toast(e.message); }
     };
+  }
+
+  // ── v7.32: confiança das lojas — selo, disputas (com a conversa congelada) e golpistas ──
+  async function loadTrust() {
+    const box = $("#trustBox"); if (!box) return;
+    let r;
+    try { r = await Api.get("/api/admin/shop-trust"); } catch (e) { box.innerHTML = ""; return; }
+    const pend = r.verifications.filter(v => v.status === "pending"), open = r.disputes.filter(d => d.status === "open");
+    box.innerHTML = '<div class="panel"><h2>🛍️ Confiança das lojas' + (pend.length + open.length ? ' <span class="tag bad">' + (pend.length + open.length) + " para analisar</span>" : "") + "</h2>" +
+      "<h3>Pedidos de selo</h3>" + (r.verifications.length ? '<table class="grid"><thead><tr><th>Loja</th><th>Dono</th><th>Documento</th><th>Nome / razão social</th><th>Contato</th><th>Situação</th><th></th></tr></thead><tbody>' +
+        r.verifications.map(v => '<tr data-v="' + v.id + '"><td>' + esc(v.server) + "<small class='muted'> nº " + v.serverId + "</small></td><td>@" + esc(v.owner) + "</td><td>" + esc(v.docType.toUpperCase()) + " " + esc(v.docShown) +
+          (v.otherAccounts && v.otherAccounts.length ? '<div class="tag bad">mesmo documento: @' + v.otherAccounts.map(esc).join(", @") + "</div>" : "") + "</td><td>" + esc(v.legalName) + "</td><td>" + esc(v.contact) + "</td><td>" + esc(v.status) + (v.note ? "<div class='muted small'>" + esc(v.note) + "</div>" : "") + "</td><td>" +
+          (v.status === "pending" ? '<button class="btn sm primary" data-va="1">Aprovar</button> <button class="btn sm danger" data-va="0">Recusar</button>' : "") + "</td></tr>").join("") + "</tbody></table>" : '<p class="muted">Nenhum pedido.</p>') +
+      '<p class="muted small">CNPJ: confira em <a href="https://solucoes.receita.fazenda.gov.br/servicos/cnpjreva/cnpjreva_solicitacao.asp" target="_blank" rel="noopener">consulta da Receita</a>. CPF: o VYRON guarda só os últimos dígitos — confirme pelo contato informado.</p>' +
+      "<h3>Disputas</h3>" + (r.disputes.length ? r.disputes.map(d => '<div class="card" data-d="' + d.id + '"><b>' + esc(d.server) + "</b> • ticket nº " + (d.ticket ? String(d.ticket.number).padStart(4, "0") + " (" + esc(d.ticket.productName) + ", cliente @" + esc(d.ticket.customer) + (d.ticket.sold ? ", marcado vendido" : "") + ")" : "?") +
+        " • dono @" + esc(d.shopOwner) + " • aberta por @" + esc(d.openedBy) + " em " + esc(fmtDate(d.createdAt, true)) + "<p>" + esc(d.reason || "(sem motivo escrito)") + "</p>" +
+        (d.status === "open" ? '<button class="btn sm" data-da="tr">Ver conversa congelada</button> <button class="btn sm primary" data-da="res">Resolver</button>' : '<p class="muted small">Resolvida: ' + esc(d.resolution) + "</p>") + "</div>").join("") : '<p class="muted">Nenhuma disputa.</p>') +
+      '<h3>Golpistas confirmados</h3><p class="muted small">A loja recebe um alerta quando a conta abre ticket; quem recebe DM dela é avisado; loja de um golpista fica suspensa.</p>' +
+      '<div class="toolbar"><input class="input" id="scU" placeholder="usuário"><input class="input" id="scR" placeholder="motivo (fica no registro)" style="flex:1"><button class="btn danger" id="scAdd">Marcar</button></div>' +
+      (r.scammers.length ? '<table class="grid"><tbody>' + r.scammers.map(s => '<tr data-s="' + s.id + '"><td>@' + esc(s.username) + "</td><td>" + esc(s.reason) + "</td><td>" + esc(fmtDate(s.createdAt, false)) + '</td><td><button class="btn sm" data-sd>Tirar a marca</button></td></tr>').join("") + "</tbody></table>" : '<p class="muted">Ninguém marcado.</p>') + "</div>";
+    $$("[data-va]", box).forEach(b => b.onclick = async () => {
+      const id = +b.closest("tr").dataset.v, ok = b.dataset.va === "1";
+      const note = ok ? "" : (prompt("Motivo da recusa (o dono vê):") || "");
+      try { await Api.post("/api/admin/shop-verifications/" + id, { approve: ok, note }); toast(ok ? "Selo aprovado." : "Pedido recusado.", true); loadTrust(); } catch (e) { toast(e.message); }
+    });
+    $$("[data-da]", box).forEach(b => b.onclick = () => {
+      const d = r.disputes.find(x => x.id === +b.closest("[data-d]").dataset.d); if (!d) return;
+      if (b.dataset.da === "tr") {
+        let rows = []; try { rows = JSON.parse(d.transcript || "[]"); } catch (e) {}
+        modal("Conversa congelada — disputa nº " + d.id, '<div style="max-height:60vh;overflow:auto">' + rows.map(x => "<p><small class='muted'>" + esc(fmtDate(x.at, true)) + "</small> <b>" + esc(x.user) + "</b><br>" + esc(x.text || "").replace(/\n/g, "<br>") + (x.file ? "<br><small>📎 " + esc(x.file) + "</small>" : "") + "</p>").join("") + "</div>", [{ text: "Fechar", cls: "primary" }]);
+        return;
+      }
+      modal("Resolver disputa nº " + d.id, '<div class="field"><label>Decisão (vai para o cliente e para a loja)</label><textarea class="input" id="dsRes" rows="3" maxlength="1000"></textarea></div>' +
+        '<label class="check"><input type="radio" name="dsF" value="0" checked> Não marcar ninguém</label>' +
+        (d.ticket ? '<label class="check"><input type="radio" name="dsF" value="' + d.ticket.customerId + '"> Marcar o cliente @' + esc(d.ticket.customer) + " como golpista</label>" : "") +
+        (d.shopOwnerId ? '<label class="check"><input type="radio" name="dsF" value="' + d.shopOwnerId + '"> Marcar o dono da loja @' + esc(d.shopOwner) + " como golpista (a loja fica suspensa)</label>" : "") + '<div class="error-text"></div>',
+        [{ text: "Cancelar", cls: "link" }, { text: "Resolver", cls: "primary", onClick: async back => {
+          const f = +($('input[name="dsF"]:checked', back) || {}).value || 0;
+          await Api.post("/api/admin/shop-disputes/" + d.id + "/resolve", { resolution: $("#dsRes", back).value.trim(), flagScammer: f > 0, scammerUserId: f || null });
+          toast("Disputa resolvida.", true); loadTrust();
+        } }]);
+    });
+    $("#scAdd", box).onclick = async () => { try { await Api.post("/api/admin/scam-flags", { username: $("#scU", box).value.trim(), reason: $("#scR", box).value.trim() }); toast("Conta marcada.", true); loadTrust(); } catch (e) { toast(e.message); } };
+    $$("[data-sd]", box).forEach(b => b.onclick = async () => { try { await Api.del("/api/admin/scam-flags/" + b.closest("tr").dataset.s); loadTrust(); } catch (e) { toast(e.message); } });
   }
 
   // ── v7.30: VPS de voz fixa para um servidor ────────────────

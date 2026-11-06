@@ -35,9 +35,17 @@
     const mid = +btn.dataset.mid, a = btn.dataset.a;
     if (!mid || !a) return;
     if (a === "close" && !(await A().confirmBox("Fechar ticket", "A conversa fica guardada em \"Minhas compras\" e o canal do ticket some. Fechar?", "Fechar ticket", true))) return;
+    let body = {};
+    if (a === "dispute") {   // v7.32: a conversa fica congelada como prova e a equipe do VYRON é avisada
+      const reason = await new Promise(res => A().modal("Abrir disputa", '<p>A conversa deste ticket fica <b>guardada como prova</b> e a equipe do VYRON é avisada para mediar. Use quando houver golpe, cobrança indevida ou produto não entregue.</p><div class="field"><label>O que aconteceu?</label><textarea class="input" id="dsR" rows="3" maxlength="1000"></textarea></div>',
+        [{ text: "Cancelar", cls: "link", onClick: () => res(null) }, { text: "Abrir disputa", cls: "danger", onClick: b => res($("#dsR", b).value.trim()) }]));
+      if (reason === null) return;
+      body = { reason };
+    }
     btn.disabled = true;
     try {
-      const r = await Api.post("/api/messages/" + mid + "/card/" + encodeURIComponent(a), {});
+      const r = await Api.post("/api/messages/" + mid + "/card/" + encodeURIComponent(a), body);
+      if (a === "dispute") { A().toast("Disputa aberta. A equipe do VYRON vai analisar a conversa.", true); return; }
       if (a === "terms") { showTerms(r); return; }
       if (r && r.openChannelId) { await A().openServer(r.serverId, r.openChannelId); if (!r.existing) A().toast("Ticket aberto! A equipe da loja responde por aqui.", true); return; }
       if (a === "sold") A().toast("Venda marcada. O cliente já pode avaliar.", true);
@@ -121,6 +129,7 @@
       '<small class="muted">Modelo com o direito de arrependimento de 7 dias (Código de Defesa do Consumidor, art. 49) e a privacidade dos dados (LGPD). Aparece no botão "Termos da loja" dos cartões. Edite à vontade — não é aconselhamento jurídico.</small>' +
       '<textarea class="input" id="shLegalText" rows="8" maxlength="20000" style="margin-top:8px' + (s.legalEnabled ? "" : ";display:none") + '"' + dis + ">" + esc(s.legalText || d.legalDefault || "") + "</textarea></div>" +
       '<div class="error-text" id="shErr"></div>' + (ok ? '<button class="btn success" id="shSave">Salvar loja</button>' : '<p class="muted">Você precisa da permissão Gerenciar servidor para mudar a loja.</p>') +
+      (d.enabled ? trustHtml(d) : "") +
       (d.enabled ? '<h3 style="margin-top:22px">Produtos</h3>' + (ok ? '<button class="btn primary sm" id="pNew">+ Novo produto</button>' : "") + '<div id="pList" class="prod-list"></div>' +
         '<p class="muted small">Avaliações: <b>' + (d.reviews.count ? d.reviews.average.toLocaleString("pt-BR") + " ★ (" + d.reviews.count + ")" : "nenhuma ainda") + "</b>" + (d.staff ? ' • <a href="#" id="tkList">Tickets abertos</a>' : "") + "</p>" : "");
     if (ok) {
@@ -135,6 +144,12 @@
       };
     }
     const tl = $("#tkList", box); if (tl) tl.onclick = e => { e.preventDefault(); ticketList(serverId); };
+    const vb = $("#vfSend", box);   // v7.32: pedir o selo de loja verificada
+    if (vb) vb.onclick = async () => {
+      $("#vfErr", box).textContent = "";
+      try { await Api.post("/api/shop/" + serverId + "/verification", { docType: $("#vfT", box).value, doc: $("#vfD", box).value, legalName: $("#vfN", box).value.trim(), contact: $("#vfC", box).value.trim() }); A().toast("Pedido enviado. A equipe do VYRON vai analisar.", true); manage(box, serverId); }
+      catch (e) { $("#vfErr", box).textContent = e.message; }
+    };
     if (!d.enabled) return;
     const list = $("#pList", box);
     list.innerHTML = d.products.length ? d.products.map(p => '<div class="prod" data-id="' + p.id + '">' + (p.imageUrl ? '<img src="' + esc(mediaUrl(p.imageUrl)) + '" alt="">' : '<div class="prod-ph">🛒</div>') +
@@ -164,6 +179,27 @@
     });
   }
 
+  // v7.32: selo, reputação do dono e o pedido de verificação
+  function trustHtml(d) {
+    const o = d.owner || {}, v = d.verification;
+    let h = '<div class="card" style="margin-top:16px"><b>' + (d.suspended ? "⛔ Loja suspensa pela equipe do VYRON" : d.verified ? "✔ Loja verificada" : "Selo de loja verificada") + "</b>" +
+      '<p class="muted small">Reputação do dono (todas as lojas dele): <b>' + (o.count ? o.average.toLocaleString("pt-BR") + " ★ em " + o.count + " avaliação(ões)" + (o.shops > 1 ? " de " + o.shops + " lojas" : "") : "sem avaliações ainda") + "</b>" +
+      (o.since ? " • no VYRON desde " + esc(fmtDate(o.since, false)) : "") + ". Apagar o servidor e abrir outro não apaga esse histórico.</p>";
+    if (!d.verified && d.isOwner) {
+      if (v && v.status === "pending") h += '<p class="small">Pedido em análise (' + esc(v.docType.toUpperCase()) + " " + esc(v.docShown) + ").</p>";
+      else if (v === null || v === undefined || v.status === "rejected") {
+        if (v && v.status === "rejected") h += '<p class="small error-text">Pedido anterior recusado' + (v.note ? ": " + esc(v.note) : ".") + "</p>";
+        h += '<p class="muted small">O selo mostra para os clientes que a equipe do VYRON conferiu quem está por trás da loja. O CPF não fica guardado (só os últimos dígitos); CNPJ fica, por ser dado público de empresa.</p>' +
+          '<div class="form-grid"><div class="field"><label>Documento</label><select class="input" id="vfT"><option value="cpf">CPF</option><option value="cnpj">CNPJ</option></select></div>' +
+          '<div class="field"><label>Número</label><input class="input" id="vfD" inputmode="numeric" maxlength="18"></div></div>' +
+          '<div class="form-grid"><div class="field"><label>Nome completo / razão social</label><input class="input" id="vfN" maxlength="150"></div>' +
+          '<div class="field"><label>Contato para a equipe do VYRON</label><input class="input" id="vfC" maxlength="150" placeholder="e-mail ou telefone"></div></div>' +
+          '<div class="error-text" id="vfErr"></div><button class="btn primary sm" id="vfSend">Pedir o selo</button>';
+      }
+    }
+    return h + "</div>";
+  }
+
   function productModal(serverId, p, after) {
     p = p || { name: "", description: "", priceCents: 0, stock: null, active: true, position: 0 };
     A().modal(p.id ? "Editar produto" : "Novo produto",
@@ -190,5 +226,11 @@
     $$("[data-o]", back).forEach(b => b.onclick = () => { const t = rows.find(x => x.id === +b.closest("tr").dataset.id); back.remove(); document.querySelectorAll(".modal-back").forEach(x => x.remove()); A().openServer(serverId, t.channelId); });
   }
 
-  window.VyShop = { cardHtml, cardClick, purchases, ticketClosed, manage, openTerms, reviewModal, money };
+  // v7.32: avisos de confiança (tempo real)
+  function scamWarning(d) { if (d && d.text) A().modal("Cuidado", "<p>" + esc(d.text) + "</p>", [{ text: "Entendi", cls: "primary" }]); }
+  function scamAlert(d) { if (d && d.text) A().modal("Alerta da equipe do VYRON", "<p>" + esc(d.text) + "</p>", [{ text: "Entendi", cls: "primary" }]); }
+  function disputeUpdated(d) { if (d) A().modal("Disputa resolvida", "<p>A equipe do VYRON resolveu a disputa" + (d.ticket ? " do ticket nº " + String(d.ticket).padStart(4, "0") : "") + ":</p><p><b>" + esc(d.resolution || "") + "</b></p>", [{ text: "Fechar", cls: "primary" }]); }
+  function verificationDecided(d) { if (d) A().toast(d.approved ? "Sua loja agora é verificada ✔" : "O pedido de selo da sua loja foi recusado" + (d.note ? ": " + d.note : "."), !!d.approved); }
+
+  window.VyShop = { cardHtml, cardClick, purchases, ticketClosed, manage, openTerms, reviewModal, money, scamWarning, scamAlert, disputeUpdated, verificationDecided };
 })();

@@ -579,6 +579,10 @@
     on("CallSignal", (conv, from, kind, payload) => { if (window.VyCall) window.VyCall.onSignal(conv, from, kind, payload); });
     for (const ev of ["VoiceModeChanged", "VoiceKicked", "VoiceMoveTo", "VoiceModerated", "VoiceRefresh", "VoiceMediaDenied", "VoiceElsewhere"]) on(ev, (...args) => { if (window.VyVoice) window.VyVoice.hubEvent(ev, args); });
     on("ShopTicketClosed", d => { if (window.VyShop) VyShop.ticketClosed(d); });   // v7.31: ticket da loja fechado (vendido → avaliar)
+    on("ScamWarning", d => { if (window.VyShop) VyShop.scamWarning(d); });                 // v7.32: DM de golpista / de quem imita a equipe da loja
+    on("ShopScamAlert", d => { if (window.VyShop) VyShop.scamAlert(d); });                 // v7.32: golpista abriu ticket (só a equipe)
+    on("ShopDisputeUpdated", d => { if (window.VyShop) VyShop.disputeUpdated(d); });       // v7.32
+    on("ShopVerificationDecided", d => { if (window.VyShop) VyShop.verificationDecided(d); });   // v7.32
     on("SessionRevoked", () => logout("Sua sessão foi encerrada (senha trocada ou saída de todos os dispositivos)."));
     rt.start().catch(() => { /* tenta de novo sozinho */ });
   }

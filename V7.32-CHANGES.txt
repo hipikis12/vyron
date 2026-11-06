@@ -1,0 +1,23 @@
+VYRON 7.32 — Lojas, fase 2 de 4: confiança (selo verificado, reputação do dono, golpistas, anti-golpe e disputas)
+
+(Sem teste no GitHub nesta versão, como combinado: o teste completo roda na fase 4.)
+
+• Selo "Loja verificada" (Loja › Selo): o dono manda CPF ou CNPJ (dígitos conferidos), nome/razão social e um contato.
+  A equipe aprova em /admin › Servidores › 🛍️ Confiança das lojas. O CPF não fica guardado (só os últimos dígitos + um HMAC
+  com a chave do servidor em Data/doc.key, para reconhecer o mesmo documento em outra conta); CNPJ fica (dado público de empresa).
+  O painel avisa quando o mesmo documento aparece em outra conta.
+• Reputação que segue o dono: a nota mostrada soma as avaliações de todas as lojas do dono (e de outras contas com o mesmo
+  documento verificado). Aparece no rodapé dos cartões ("✔ Loja verificada • 4,8★ (12 avaliações)") e na Loja.
+• Golpistas confirmados (painel): a equipe marca a conta com o motivo.
+  – Golpista abre ticket → a equipe da loja recebe um alerta.
+  – Golpista manda DM → quem recebe é avisado.
+  – Dono golpista → a loja fica suspensa (cartões "Loja suspensa", não abre ticket).
+• Anti-golpe automático:
+  – DM de alguém que imita a equipe de uma loja onde a pessoa tem ticket aberto (nome parecido com o de alguém da equipe, ou
+    com "suporte", "staff", "loja", o nome da loja...) e não é da equipe → aviso "este perfil NÃO é da equipe da loja".
+  – Link + palavra de pagamento (pix, pagar, boleto...) mandado no ticket por quem não é da equipe → aviso no próprio ticket.
+• Disputa: botão "Abrir disputa" no ticket (cliente ou equipe) — a conversa daquele momento fica congelada como prova e a
+  equipe do VYRON vê em /admin; ao resolver, escreve a decisão (vai para o cliente e para a loja) e pode marcar o cliente ou o
+  dono como golpista.
+
+Versões: app para Windows 7.32.0 • servidor 7.32.0 • web ?v=7320.

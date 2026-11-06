@@ -26,10 +26,22 @@ public sealed partial class ChatHomeForm
             }
             catch { }
         })));
+        // v7.32: confiança das lojas — avisos da equipe do VYRON e do anti-golpe
+        static string Txt(JsonElement d, string k) => d.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+        hub.On<JsonElement>("ScamWarning", d => BeginInvoke(new Action(() => { var t = Txt(d, "text"); if (t.Length > 0) ModernDialog.ShowError(this, "Cuidado", t); })));
+        hub.On<JsonElement>("ShopScamAlert", d => BeginInvoke(new Action(() => { var t = Txt(d, "text"); if (t.Length > 0) ModernDialog.ShowError(this, "Alerta da equipe do VYRON", t); })));
+        hub.On<JsonElement>("ShopDisputeUpdated", d => BeginInvoke(new Action(() => ModernDialog.ShowInfo(this, "Disputa resolvida", "A equipe do VYRON resolveu a disputa: " + Txt(d, "resolution")))));
+        hub.On<JsonElement>("ShopVerificationDecided", d => BeginInvoke(new Action(() =>
+        {
+            bool ok = d.TryGetProperty("approved", out var a) && a.ValueKind == JsonValueKind.True;
+            var note = Txt(d, "note");
+            ModernDialog.ShowInfo(this, "Selo da loja", ok ? "Sua loja agora é verificada ✔" : "O pedido de selo foi recusado" + (note.Length > 0 ? ": " + note : "."));
+        })));
     }
 
     async Task CardAction(long id, string action)
     {
+        if (action == "dispute" && !ModernDialog.Confirm(this, "Abrir disputa", "A conversa deste ticket fica guardada como prova e a equipe do VYRON é avisada para mediar. Use quando houver golpe, cobrança indevida ou produto não entregue.", "Abrir disputa", danger: true)) return;   // v7.32
         if (action == "close" && !ModernDialog.Confirm(this, "Fechar ticket", "A conversa fica guardada em \"Minhas compras\" e o canal do ticket some. Fechar?", "Fechar ticket", danger: true)) return;
         try
         {

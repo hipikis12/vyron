@@ -54,8 +54,42 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
             settings = s == null ? null : new { s.Name, s.About, s.Hours, s.IsOpen, s.ShowcaseChannelId, s.ReviewsChannelId, s.TicketCategoryId, s.LegalEnabled, LegalText = manager ? s.LegalText : null },
             products = products.Select(p => new { p.Id, p.Name, p.Description, p.PriceCents, Price = Money(p.PriceCents), p.ImageUrl, p.Stock, p.Active, p.Position }),
             reviews = new { count = rv?.N ?? 0, average = rv == null ? 0 : Math.Round(rv.Avg, 1) },
+            // v7.32: confiança — selo, reputação do dono (todas as lojas dele) e o pedido de verificação (só para o dono)
+            verified = await ShopTrust.Verified(db, serverId), suspended = await SuspendedShop(serverId), isOwner = await IsOwner(serverId),
+            owner = await OwnerRep(serverId),
+            verification = await IsOwner(serverId) ? await db.ShopVerifications.AsNoTracking().Where(v => v.ServerId == serverId).OrderByDescending(v => v.Id)
+                .Select(v => new { v.DocType, v.DocShown, v.LegalName, v.Status, v.Note, v.CreatedAt }).FirstOrDefaultAsync() : null,
             legalDefault = manager ? LegalTemplate(s?.Name is { Length: > 0 } n ? n : (await ServerName(serverId))) : null
         });
+    }
+
+    async Task<bool> IsOwner(int serverId) => await db.Servers.AnyAsync(s => s.Id == serverId && s.OwnerUserId == Uid);
+    async Task<object> OwnerRep(int serverId) { var r = await ShopTrust.OwnerReputation(db, serverId); return new { average = r.Average, count = r.Count, shops = r.Shops, since = r.Since }; }
+
+    // ── v7.32: selo de loja verificada ─────────────────────────
+    public sealed record VerifyBody(string? DocType, string? Doc, string? LegalName, string? Contact);
+
+    /// <summary>O dono pede o selo: CPF ou CNPJ (com dígitos conferidos), nome/razão social e um contato. A equipe do VYRON aprova.</summary>
+    [HttpPost("{serverId:int}/verification"), EnableRateLimiting("report")]
+    public async Task<IActionResult> RequestVerification(int serverId, VerifyBody b)
+    {
+        if (!await IsOwner(serverId)) return StatusCode(403, "Só o dono do servidor pede o selo.");
+        var s = await db.ShopSettings.AsNoTracking().FirstOrDefaultAsync(x => x.ServerId == serverId);
+        if (s == null || !s.Enabled) return BadRequest("Ligue a loja antes de pedir o selo.");
+        if (await db.ShopVerifications.AnyAsync(v => v.ServerId == serverId && (v.Status == "pending" || (v.Status == "approved" && v.OwnerUserId == Uid)))) return Conflict("Já existe um pedido em análise ou a loja já é verificada.");
+        var type = (b.DocType ?? "").ToLowerInvariant() == "cnpj" ? "cnpj" : "cpf";
+        var d = ShopTrust.Digits(b.Doc);
+        if (type == "cpf" ? !ShopTrust.ValidCpf(d) : !ShopTrust.ValidCnpj(d)) return BadRequest(type == "cpf" ? "CPF inválido." : "CNPJ inválido.");
+        var name = Clip(b.LegalName, 150); if (name.Length < 3) return BadRequest(type == "cpf" ? "Informe o nome completo." : "Informe a razão social.");
+        var contact = Clip(b.Contact, 150); if (contact.Length < 5) return BadRequest("Informe um contato (e-mail ou telefone) para a equipe do VYRON.");
+        db.ShopVerifications.Add(new ShopVerification
+        {
+            ServerId = serverId, OwnerUserId = Uid, DocType = type, DocShown = type == "cnpj" ? ShopTrust.ShowCnpj(d) : ShopTrust.MaskCpf(d),
+            DocHash = ShopTrust.DocHash(d), LegalName = name, Contact = contact
+        });
+        await db.SaveChangesAsync();
+        await audit.Add(serverId, Uid, "Pediu o selo de loja verificada", null, type.ToUpperInvariant());
+        return Ok(new { status = "pending" });
     }
 
     async Task<string> ServerName(int serverId) => await db.Servers.AsNoTracking().Where(x => x.Id == serverId).Select(x => x.Name).FirstOrDefaultAsync() ?? "";
@@ -226,7 +260,7 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
         var p = await db.ShopProducts.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.ServerId == serverId); if (p == null) return NotFound();
         var ch = await db.Channels.AsNoTracking().FirstOrDefaultAsync(c => c.Id == b.ChannelId && c.ServerId == serverId && c.Type == "Text");
         if (ch == null) return BadRequest("Escolha um canal de texto deste servidor.");
-        var (content, card) = ProductCard(p, s);
+        var (content, card) = ProductCard(p, s, await TrustLine(serverId));
         await Post(ch.Id, s.Name, content, card);
         return Ok();
     }
@@ -234,11 +268,30 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
     // ── cartões ────────────────────────────────────────────────
     static object Btn(string a, string label, string style = "secondary", bool staff = false, bool disabled = false) => new { a, label, style, staff, disabled };
 
-    static (string Content, string Card) ProductCard(ShopProduct p, ShopSettings s)
+    /// <summary>v7.32: "✔ Loja verificada • 4,8★ (12 avaliações)" — o selo e a reputação do dono (todas as lojas dele).</summary>
+    async Task<string> TrustLine(int serverId)
     {
-        bool soldOut = p.Stock == 0, off = !p.Active || !s.Enabled;
-        var label = off ? "Indisponível" : soldOut ? "Esgotado" : "Comprar";
-        var footer = s.Name + (s.IsOpen ? "" : " • loja fechada agora: a resposta pode demorar") + (s.Hours.Length > 0 ? " • " + s.Hours : "") + " • pagamento combinado direto com a loja";
+        if (await SuspendedShop(serverId)) return "⛔ loja suspensa pela equipe do VYRON";
+        var rep = await ShopTrust.OwnerReputation(db, serverId);
+        var parts = new List<string>();
+        if (await ShopTrust.Verified(db, serverId)) parts.Add("✔ Loja verificada");
+        if (rep.Count > 0) parts.Add(rep.Average.ToString("0.0", Br) + "★ (" + rep.Count + (rep.Count == 1 ? " avaliação" : " avaliações") + (rep.Shops > 1 ? " em " + rep.Shops + " lojas do dono" : "") + ")");
+        return string.Join(" • ", parts);
+    }
+
+    /// <summary>v7.32: dono marcado como golpista → a loja fica suspensa (não abre tickets).</summary>
+    async Task<bool> SuspendedShop(int serverId)
+    {
+        var owner = await db.Servers.AsNoTracking().Where(s => s.Id == serverId).Select(s => s.OwnerUserId).FirstOrDefaultAsync();
+        return await ShopTrust.IsScammer(db, owner);
+    }
+
+    static (string Content, string Card) ProductCard(ShopProduct p, ShopSettings s, string trust = "")
+    {
+        bool suspended = trust.StartsWith("⛔");
+        bool soldOut = p.Stock == 0, off = !p.Active || !s.Enabled || suspended;
+        var label = suspended ? "Loja suspensa" : off ? "Indisponível" : soldOut ? "Esgotado" : "Comprar";
+        var footer = (trust.Length > 0 ? trust + " • " : "") + s.Name + (s.IsOpen ? "" : " • loja fechada agora: a resposta pode demorar") + (s.Hours.Length > 0 ? " • " + s.Hours : "") + " • pagamento combinado direto com a loja";
         var card = JsonSerializer.Serialize(new
         {
             kind = "product", @ref = "product:" + p.Id, title = p.Name, text = p.Description, image = p.ImageUrl, price = Money(p.PriceCents),
@@ -259,13 +312,14 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
         {
             if (!t.Sold) buttons.Add(Btn("sold", "Marcar como vendido", "success", staff: true));
             buttons.Add(Btn("close", "Fechar ticket", "danger"));
+            if (!t.Disputed) buttons.Add(Btn("dispute", "Abrir disputa"));   // v7.32: chama a equipe do VYRON (a conversa fica congelada como prova)
         }
         if (s.LegalEnabled) buttons.Add(Btn("terms", "Termos da loja"));
         var card = JsonSerializer.Serialize(new
         {
             kind = "ticket", @ref = "ticket:" + t.Id, title = "🎫 Ticket nº " + t.Number.ToString("0000") + (t.ProductName.Length > 0 ? " — " + t.ProductName : ""),
             text = string.Join("\n", lines),
-            fields = new[] { new[] { "Produto", t.ProductName.Length > 0 ? t.ProductName : "—" }, new[] { "Valor", t.AmountCents > 0 ? Money(t.AmountCents) : "a combinar" }, new[] { "Situação", t.Status == "closed" ? "fechado" : t.Sold ? "vendido ✓" : "em atendimento" } },
+            fields = new[] { new[] { "Produto", t.ProductName.Length > 0 ? t.ProductName : "—" }, new[] { "Valor", t.AmountCents > 0 ? Money(t.AmountCents) : "a combinar" }, new[] { "Situação", t.Status == "closed" ? "fechado" : t.Disputed ? "em disputa (equipe do VYRON avisada)" : t.Sold ? "vendido ✓" : "em atendimento" } },
             footer = s.Name, buttons
         }, Json);
         var content = "🎫 Ticket nº " + t.Number.ToString("0000") + " — @" + customerUsername + (t.ProductName.Length > 0 ? " quer: " + t.ProductName : " abriu um ticket");
@@ -304,11 +358,12 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
         var key = "\"ref\":\"product:" + p.Id + "\"";
         var serverChannels = db.Channels.Where(c => c.ServerId == p.ServerId).Select(c => c.Id);
         var msgs = await db.Messages.Where(m => m.CardJson != null && m.CardJson.Contains(key) && serverChannels.Contains(m.ChannelId)).OrderByDescending(m => m.Id).Take(50).ToListAsync();
-        var (content, card) = ProductCard(p, s);
+        var (content, card) = ProductCard(p, s, await TrustLine(p.ServerId));
         foreach (var m in msgs) await UpdateCardMessage(m, content, card);
     }
 
-    async Task RefreshAllCards(int serverId)
+    /// <summary>v7.32: também chamado pelo painel (selo aprovado, loja suspensa).</summary>
+    internal async Task RefreshAllCards(int serverId)
     {
         foreach (var p in await db.ShopProducts.AsNoTracking().Where(x => x.ServerId == serverId).ToListAsync()) await RefreshProductCards(p);
     }
@@ -316,7 +371,7 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
     // ── botões dos cartões ─────────────────────────────────────
     /// <summary>Clique num botão de cartão. Devolve { openChannelId, serverId } quando o app deve abrir um canal (o ticket).</summary>
     [HttpPost("/api/messages/{id:long}/card/{act}"), EnableRateLimiting("write")]   // ("{action}" é reservado no ASP.NET)
-    public async Task<IActionResult> CardAction(long id, string act)
+    public async Task<IActionResult> CardAction(long id, string act, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] CardBody? body = null)
     {
         var action = act;
         var m = await db.Messages.FirstOrDefaultAsync(x => x.Id == id); if (m == null || m.CardJson == null) return NotFound();
@@ -331,8 +386,45 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
             ("product", "buy") => await Buy(serverId, refId),
             ("ticket", "sold") => await TicketSold(refId, m),
             ("ticket", "close") => await TicketClose(refId),
+            ("ticket", "dispute") => await TicketDispute(refId, m, body?.Reason),
             _ => BadRequest("Ação desconhecida.")
         };
+    }
+
+    public sealed record CardBody(string? Reason);
+
+    /// <summary>v7.32: disputa — congela a conversa do ticket agora e avisa a equipe do VYRON (painel › Servidores › Confiança das lojas).</summary>
+    async Task<IActionResult> TicketDispute(int ticketId, Message card, string? reason)
+    {
+        var t = await db.ShopTickets.FirstOrDefaultAsync(x => x.Id == ticketId); if (t == null) return NotFound();
+        if (t.CustomerUserId != Uid && !await Staff(t.ServerId)) return Forbid();
+        if (t.Status != "open" || t.ChannelId is not int cid) return BadRequest("Este ticket já foi fechado.");
+        if (await db.ShopDisputes.AnyAsync(d => d.TicketId == ticketId && d.Status == "open")) return Conflict("Já existe uma disputa aberta neste ticket.");
+        db.ShopDisputes.Add(new ShopDispute { ServerId = t.ServerId, TicketId = t.Id, OpenedByUserId = Uid, Reason = Clip(reason, 1000), Transcript = await TranscriptOf(cid) });
+        t.Disputed = true;
+        await db.SaveChangesAsync();
+        var s = await db.ShopSettings.AsNoTracking().FirstAsync(x => x.ServerId == t.ServerId);
+        var who = await db.Users.AsNoTracking().Where(u => u.Id == t.CustomerUserId).Select(u => u.Username).FirstOrDefaultAsync() ?? "cliente";
+        var (content, cj) = TicketCard(t, s, who);
+        await UpdateCardMessage(card, content, cj);
+        await audit.Add(t.ServerId, Uid, "Abriu disputa", t.CustomerUserId, "ticket nº " + t.Number.ToString("0000"));
+        log.LogWarning("Disputa aberta no ticket {Ticket} do servidor {Server}", t.Id, t.ServerId);
+        return Ok(new { disputed = true });
+    }
+
+    /// <summary>A conversa de um canal (até 2000 mensagens), sem anexos (só o nome do arquivo).</summary>
+    async Task<string> TranscriptOf(int cid)
+    {
+        var msgs = await db.Messages.AsNoTracking().Where(x => x.ChannelId == cid).OrderBy(x => x.Id).Take(2000).ToListAsync();
+        var names = await Names(msgs.Where(x => x.WebhookId == null).Select(x => x.UserId));
+        var mids = msgs.Select(x => x.Id).ToList();
+        var atts = (await db.Attachments.AsNoTracking().Where(a => a.Scope == "c" && mids.Contains(a.MessageId)).Select(a => new { a.MessageId, a.OriginalName }).ToListAsync())
+            .GroupBy(a => a.MessageId).ToDictionary(g => g.Key, g => g.First().OriginalName);
+        return JsonSerializer.Serialize(msgs.Select(x => new
+        {
+            at = x.CreatedAt, user = x.WebhookId != null ? (x.BotName ?? "Loja") : names.GetValueOrDefault(x.UserId, "alguém"),
+            text = x.CardJson != null ? CardText(x.CardJson) : x.Content, file = atts.GetValueOrDefault(x.Id)
+        }), Json);
     }
 
     async Task<IActionResult> Buy(int serverId, int productId)
@@ -343,6 +435,7 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
         if (p == null || !p.Active) return BadRequest("Produto indisponível.");
         if (p.Stock == 0) return BadRequest("Produto esgotado.");
         if (await Discipline.WriteBlock(db, Uid, serverId) is string wb) return StatusCode(403, wb);
+        if (await SuspendedShop(serverId)) return StatusCode(403, "Esta loja está suspensa pela equipe do VYRON.");   // v7.32
         // já tem um ticket aberto deste produto: volta para ele
         var open = await db.ShopTickets.AsNoTracking().Where(t => t.ServerId == serverId && t.CustomerUserId == Uid && t.Status == "open" && t.ChannelId != null).OrderByDescending(t => t.Id).ToListAsync();
         var same = open.FirstOrDefault(t => t.ProductId == productId);
@@ -363,6 +456,12 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
         var (content, card) = TicketCard(t, s, me);
         await Post(ch.Id, s.Name, content, card);
         await audit.Add(serverId, Uid, "Abriu ticket", Uid, "nº " + number.ToString("0000") + " • " + p.Name);
+        // v7.32: cliente marcado como golpista → alerta só para a equipe da loja (quem pode ver o ticket além do cliente)
+        if (await ShopTrust.IsScammer(db, Uid))
+        {
+            var audience = (await perms.ChannelAudience(ch.Id)).Where(x => x != Uid).Select(x => x.ToString()).ToList();
+            if (audience.Count > 0) await hub.Clients.Users(audience).SendAsync("ShopScamAlert", new { serverId, channelId = ch.Id, ticket = number, username = me, text = "⚠ @" + me + " (ticket nº " + number.ToString("0000") + ") foi marcado como golpista pela equipe do VYRON. Cuidado antes de entregar qualquer coisa." });
+        }
         return Ok(new { openChannelId = ch.Id, serverId, ticket = t.Number });
     }
 
@@ -494,6 +593,7 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
             var msg = await Post(rc, s.Name, content, card);
             r.MessageId = msg.Id; await db.SaveChangesAsync();
         }
+        await RefreshAllCards(t.ServerId);   // v7.32: a nota da loja aparece nos cartões
         return Ok(new { r.Id });
     }
 

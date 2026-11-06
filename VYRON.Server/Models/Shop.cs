@@ -62,6 +62,10 @@ public class ShopTicket
     public int? ClosedByUserId { get; set; }
     /// <summary>Cópia da conversa ao fechar (JSON: [{at, user, text}]).</summary>
     public string Transcript { get; set; } = "";
+    /// <summary>v7.32: o aviso "pague só pelo combinado aqui" já foi dado neste ticket.</summary>
+    public bool Warned { get; set; }
+    /// <summary>v7.32: há disputa aberta (a conversa foi congelada para a equipe do VYRON).</summary>
+    public bool Disputed { get; set; }
 }
 
 public class ShopReview

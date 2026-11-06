@@ -529,6 +529,120 @@ public sealed class SiteAdminController(AppDbContext db, IConfiguration cfg, Mem
         return NoContent();
     }
 
+    // ── v7.32: confiança das lojas (selo, disputas, golpistas) ──
+    public sealed record VerifyDecision(bool Approve, string? Note);
+    public sealed record DisputeDecision(string? Resolution, bool FlagScammer, int? ScammerUserId);
+    public sealed record ScamBody(string? Username, string? Reason);
+
+    async Task RefreshShopCards(IEnumerable<int> serverIds)
+    {
+        try
+        {
+            var shop = ActivatorUtilities.CreateInstance<ShopController>(HttpContext.RequestServices);
+            shop.ControllerContext = ControllerContext;
+            foreach (var sid in serverIds.Distinct()) await shop.RefreshAllCards(sid);
+        }
+        catch (Exception ex) { log.LogWarning("Cartões das lojas não atualizados: {Error}", ex.Message); }
+    }
+
+    [HttpGet("shop-trust")]
+    public async Task<IActionResult> ShopTrustList()
+    {
+        if (!await Allowed(StaffRole.Mod)) return Denied();
+        var ver = await db.ShopVerifications.AsNoTracking().OrderBy(v => v.Status == "pending" ? 0 : 1).ThenByDescending(v => v.Id).Take(60).ToListAsync();
+        var dis = await db.ShopDisputes.AsNoTracking().OrderBy(d => d.Status == "open" ? 0 : 1).ThenByDescending(d => d.Id).Take(60).ToListAsync();
+        var flags = await db.ScamFlags.AsNoTracking().Where(f => f.Active).OrderByDescending(f => f.Id).Take(200).ToListAsync();
+        var sids = ver.Select(v => v.ServerId).Concat(dis.Select(d => d.ServerId)).Distinct().ToList();
+        var servers = await db.Servers.AsNoTracking().Where(s => sids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name);
+        var tids = dis.Select(d => d.TicketId).ToList();
+        var tickets = await db.ShopTickets.AsNoTracking().Where(t => tids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => new { t.Number, t.CustomerUserId, t.ProductName, t.Sold, t.Status });
+        var uids = ver.Select(v => v.OwnerUserId).Concat(flags.Select(f => f.UserId)).Concat(dis.Select(d => d.OpenedByUserId)).Concat(tickets.Values.Select(t => t.CustomerUserId)).Distinct().ToList();
+        var owners = await db.Servers.AsNoTracking().Where(s => sids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.OwnerUserId);
+        uids.AddRange(owners.Values);
+        var names = await db.Users.AsNoTracking().Where(u => uids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Username);
+        string N(int id) => names.GetValueOrDefault(id, "#" + id);
+        return Ok(new
+        {
+            verifications = ver.Select(v => new { v.Id, v.ServerId, server = servers.GetValueOrDefault(v.ServerId, "(excluído)"), owner = N(v.OwnerUserId), v.DocType, v.DocShown, v.LegalName, v.Contact, v.Status, v.Note, v.CreatedAt,
+                otherAccounts = ver.Where(x => x.DocHash == v.DocHash && x.OwnerUserId != v.OwnerUserId).Select(x => N(x.OwnerUserId)).Distinct().ToList() }),   // mesmo documento em outra conta
+            disputes = dis.Select(d => new
+            {
+                d.Id, d.ServerId, server = servers.GetValueOrDefault(d.ServerId, "(excluído)"), d.Reason, d.Status, d.Resolution, d.CreatedAt, openedBy = N(d.OpenedByUserId),
+                ticket = tickets.TryGetValue(d.TicketId, out var t) ? new { t.Number, customer = N(t.CustomerUserId), customerId = t.CustomerUserId, t.ProductName, t.Sold, t.Status } : null,
+                shopOwner = owners.TryGetValue(d.ServerId, out var ow) ? N(ow) : "", shopOwnerId = owners.GetValueOrDefault(d.ServerId),
+                d.Transcript
+            }),
+            scammers = flags.Select(f => new { f.Id, f.UserId, username = N(f.UserId), f.Reason, f.CreatedAt })
+        });
+    }
+
+    [HttpPost("shop-verifications/{id:int}")]
+    public async Task<IActionResult> DecideVerification(int id, [FromBody] VerifyDecision b)
+    {
+        if (!await Allowed(StaffRole.Mod)) return Denied();
+        var v = await db.ShopVerifications.FirstOrDefaultAsync(x => x.Id == id); if (v == null) return NotFound();
+        v.Status = b.Approve ? "approved" : "rejected"; v.Note = (b.Note ?? "").Trim(); if (v.Note.Length > 500) v.Note = v.Note[..500];
+        v.ReviewedAt = DateTime.UtcNow; v.ReviewedByUserId = Uid;
+        await db.SaveChangesAsync();
+        log.LogWarning("Admin {Admin} {Acao} o selo da loja do servidor #{Server}", Uid, b.Approve ? "aprovou" : "recusou", v.ServerId);
+        await hub.Clients.User(v.OwnerUserId.ToString()).SendAsync("ShopVerificationDecided", new { serverId = v.ServerId, approved = b.Approve, note = v.Note });
+        await RefreshShopCards(new[] { v.ServerId });
+        return Ok();
+    }
+
+    [HttpPost("shop-disputes/{id:int}/resolve")]
+    public async Task<IActionResult> ResolveDispute(int id, [FromBody] DisputeDecision b)
+    {
+        if (!await Allowed(StaffRole.Mod)) return Denied();
+        var d = await db.ShopDisputes.FirstOrDefaultAsync(x => x.Id == id); if (d == null) return NotFound();
+        var res = (b.Resolution ?? "").Trim(); if (res.Length == 0) return BadRequest("Escreva a decisão (ela vai para o cliente e para a loja).");
+        if (res.Length > 1000) res = res[..1000];
+        d.Status = "resolved"; d.Resolution = res; d.ResolvedAt = DateTime.UtcNow; d.ResolvedByUserId = Uid;
+        var t = await db.ShopTickets.FirstOrDefaultAsync(x => x.Id == d.TicketId);
+        if (t != null) t.Disputed = false;
+        int? flagged = null;
+        if (b.FlagScammer && b.ScammerUserId is int su && su > 0 && !await db.ScamFlags.AnyAsync(f => f.UserId == su && f.Active))
+        {
+            db.ScamFlags.Add(new ScamFlag { UserId = su, Reason = "Disputa nº " + d.Id + ": " + res, ByUserId = Uid });
+            flagged = su;
+        }
+        await db.SaveChangesAsync();
+        var owner = await db.Servers.AsNoTracking().Where(s => s.Id == d.ServerId).Select(s => s.OwnerUserId).FirstOrDefaultAsync();
+        var to = new List<string> { owner.ToString() }; if (t != null) to.Add(t.CustomerUserId.ToString());
+        await hub.Clients.Users(to.Distinct().ToList()).SendAsync("ShopDisputeUpdated", new { serverId = d.ServerId, ticket = t?.Number, resolution = res });
+        if (flagged is int fu) await RefreshShopCards(await db.Servers.AsNoTracking().Where(s => s.OwnerUserId == fu).Select(s => s.Id).ToListAsync());
+        log.LogWarning("Admin {Admin} resolveu a disputa {Id}{Flag}", Uid, d.Id, flagged != null ? " e marcou um golpista" : "");
+        return Ok();
+    }
+
+    [HttpPost("scam-flags")]
+    public async Task<IActionResult> AddScamFlag([FromBody] ScamBody b)
+    {
+        if (!await Allowed(StaffRole.Mod)) return Denied();
+        var who = (b.Username ?? "").Trim().TrimStart('@').ToLowerInvariant();
+        var u = await db.Users.AsNoTracking().Where(x => x.Username.ToLower() == who).Select(x => (int?)x.Id).FirstOrDefaultAsync();
+        if (u == null) return BadRequest("Pessoa não encontrada.");
+        var reason = (b.Reason ?? "").Trim(); if (reason.Length < 5) return BadRequest("Explique o motivo (fica no registro).");
+        if (reason.Length > 1000) reason = reason[..1000];
+        if (await db.ScamFlags.AnyAsync(f => f.UserId == u && f.Active)) return Conflict("Esta conta já está marcada.");
+        db.ScamFlags.Add(new ScamFlag { UserId = u.Value, Reason = reason, ByUserId = Uid });
+        await db.SaveChangesAsync();
+        log.LogWarning("Admin {Admin} marcou a conta #{User} como golpista", Uid, u);
+        await RefreshShopCards(await db.Servers.AsNoTracking().Where(s => s.OwnerUserId == u).Select(s => s.Id).ToListAsync());
+        return Ok();
+    }
+
+    [HttpDelete("scam-flags/{id:int}")]
+    public async Task<IActionResult> RemoveScamFlag(int id)
+    {
+        if (!await Allowed(StaffRole.Mod)) return Denied();
+        var f = await db.ScamFlags.FirstOrDefaultAsync(x => x.Id == id); if (f == null) return NotFound();
+        f.Active = false; await db.SaveChangesAsync();
+        log.LogWarning("Admin {Admin} tirou a marca de golpista da conta #{User}", Uid, f.UserId);
+        await RefreshShopCards(await db.Servers.AsNoTracking().Where(s => s.OwnerUserId == f.UserId).Select(s => s.Id).ToListAsync());
+        return NoContent();
+    }
+
     // ── v7.30: VPS de voz fixa por servidor ────────────────────
     public sealed record VoicePinBody(string? Node, string? OnDown);
 

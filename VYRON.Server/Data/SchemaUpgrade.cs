@@ -243,7 +243,8 @@ public static class SchemaUpgrade
    await db.Database.ExecuteSqlRawAsync(sql5);
   foreach(var alter in new[]{"ALTER TABLE Users ADD COLUMN EmailConfirmedAt TEXT NULL","ALTER TABLE Users ADD COLUMN EmailIssue TEXT NOT NULL DEFAULT ''","ALTER TABLE Servers ADD COLUMN SteamRankingOff INTEGER NOT NULL DEFAULT 0",
    "ALTER TABLE Servers ADD COLUMN BlockExecutables INTEGER NOT NULL DEFAULT 0",   // v7.25
-   "ALTER TABLE Messages ADD COLUMN CardJson TEXT NULL"})   // v7.31
+   "ALTER TABLE Messages ADD COLUMN CardJson TEXT NULL",   // v7.31
+   "ALTER TABLE ShopTickets ADD COLUMN Warned INTEGER NOT NULL DEFAULT 0","ALTER TABLE ShopTickets ADD COLUMN Disputed INTEGER NOT NULL DEFAULT 0"})   // v7.32
    try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ }
   // v7.31: lojas
   foreach(var sql6 in new[]{
@@ -251,7 +252,7 @@ public static class SchemaUpgrade
    "CREATE UNIQUE INDEX IF NOT EXISTS IX_ShopSettings_ServerId ON ShopSettings (ServerId)",
    "CREATE TABLE IF NOT EXISTS ShopProducts (Id INTEGER NOT NULL CONSTRAINT PK_ShopProducts PRIMARY KEY AUTOINCREMENT, ServerId INTEGER NOT NULL, Name TEXT NOT NULL DEFAULT '', Description TEXT NOT NULL DEFAULT '', PriceCents INTEGER NOT NULL DEFAULT 0, ImageUrl TEXT NOT NULL DEFAULT '', Stock INTEGER NULL, Active INTEGER NOT NULL DEFAULT 1, Position INTEGER NOT NULL DEFAULT 0, CreatedAt TEXT NOT NULL)",
    "CREATE INDEX IF NOT EXISTS IX_ShopProducts_ServerId ON ShopProducts (ServerId)",
-   "CREATE TABLE IF NOT EXISTS ShopTickets (Id INTEGER NOT NULL CONSTRAINT PK_ShopTickets PRIMARY KEY AUTOINCREMENT, ServerId INTEGER NOT NULL, Number INTEGER NOT NULL DEFAULT 0, ProductId INTEGER NULL, ProductName TEXT NOT NULL DEFAULT '', AmountCents INTEGER NOT NULL DEFAULT 0, CustomerUserId INTEGER NOT NULL, ChannelId INTEGER NULL, Status TEXT NOT NULL DEFAULT 'open', Sold INTEGER NOT NULL DEFAULT 0, CreatedAt TEXT NOT NULL, SoldAt TEXT NULL, ClosedAt TEXT NULL, ClosedByUserId INTEGER NULL, Transcript TEXT NOT NULL DEFAULT '')",
+   "CREATE TABLE IF NOT EXISTS ShopTickets (Id INTEGER NOT NULL CONSTRAINT PK_ShopTickets PRIMARY KEY AUTOINCREMENT, ServerId INTEGER NOT NULL, Number INTEGER NOT NULL DEFAULT 0, ProductId INTEGER NULL, ProductName TEXT NOT NULL DEFAULT '', AmountCents INTEGER NOT NULL DEFAULT 0, CustomerUserId INTEGER NOT NULL, ChannelId INTEGER NULL, Status TEXT NOT NULL DEFAULT 'open', Sold INTEGER NOT NULL DEFAULT 0, CreatedAt TEXT NOT NULL, SoldAt TEXT NULL, ClosedAt TEXT NULL, ClosedByUserId INTEGER NULL, Transcript TEXT NOT NULL DEFAULT '', Warned INTEGER NOT NULL DEFAULT 0, Disputed INTEGER NOT NULL DEFAULT 0)",
    "CREATE UNIQUE INDEX IF NOT EXISTS IX_ShopTickets_ServerId_Number ON ShopTickets (ServerId, Number)",
    "CREATE INDEX IF NOT EXISTS IX_ShopTickets_CustomerUserId ON ShopTickets (CustomerUserId)",
    "CREATE INDEX IF NOT EXISTS IX_ShopTickets_ChannelId ON ShopTickets (ChannelId)",
@@ -259,6 +260,17 @@ public static class SchemaUpgrade
    "CREATE UNIQUE INDEX IF NOT EXISTS IX_ShopReviews_TicketId ON ShopReviews (TicketId)",
    "CREATE INDEX IF NOT EXISTS IX_ShopReviews_ServerId ON ShopReviews (ServerId)"})
    await db.Database.ExecuteSqlRawAsync(sql6);
+  // v7.32: confiança das lojas
+  foreach(var sql7 in new[]{
+   "CREATE TABLE IF NOT EXISTS ShopVerifications (Id INTEGER NOT NULL CONSTRAINT PK_ShopVerifications PRIMARY KEY AUTOINCREMENT, ServerId INTEGER NOT NULL, OwnerUserId INTEGER NOT NULL, DocType TEXT NOT NULL DEFAULT '', DocShown TEXT NOT NULL DEFAULT '', DocHash TEXT NOT NULL DEFAULT '', LegalName TEXT NOT NULL DEFAULT '', Contact TEXT NOT NULL DEFAULT '', Status TEXT NOT NULL DEFAULT 'pending', Note TEXT NOT NULL DEFAULT '', CreatedAt TEXT NOT NULL, ReviewedAt TEXT NULL, ReviewedByUserId INTEGER NULL)",
+   "CREATE INDEX IF NOT EXISTS IX_ShopVerifications_ServerId ON ShopVerifications (ServerId)",
+   "CREATE INDEX IF NOT EXISTS IX_ShopVerifications_DocHash ON ShopVerifications (DocHash)",
+   "CREATE TABLE IF NOT EXISTS ScamFlags (Id INTEGER NOT NULL CONSTRAINT PK_ScamFlags PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, Reason TEXT NOT NULL DEFAULT '', ByUserId INTEGER NOT NULL, CreatedAt TEXT NOT NULL, Active INTEGER NOT NULL DEFAULT 1)",
+   "CREATE INDEX IF NOT EXISTS IX_ScamFlags_UserId ON ScamFlags (UserId)",
+   "CREATE TABLE IF NOT EXISTS ShopDisputes (Id INTEGER NOT NULL CONSTRAINT PK_ShopDisputes PRIMARY KEY AUTOINCREMENT, ServerId INTEGER NOT NULL, TicketId INTEGER NOT NULL, OpenedByUserId INTEGER NOT NULL, Reason TEXT NOT NULL DEFAULT '', Transcript TEXT NOT NULL DEFAULT '', Status TEXT NOT NULL DEFAULT 'open', Resolution TEXT NOT NULL DEFAULT '', CreatedAt TEXT NOT NULL, ResolvedAt TEXT NULL, ResolvedByUserId INTEGER NULL)",
+   "CREATE INDEX IF NOT EXISTS IX_ShopDisputes_TicketId ON ShopDisputes (TicketId)",
+   "CREATE INDEX IF NOT EXISTS IX_ShopDisputes_Status ON ShopDisputes (Status)"})
+   await db.Database.ExecuteSqlRawAsync(sql7);
   // v7.01: índices das buscas "por pessoa"
   foreach(var ix in new[]{"CREATE INDEX IF NOT EXISTS IX_ServerMembers_UserId ON ServerMembers (UserId)","CREATE INDEX IF NOT EXISTS IX_Channels_ServerId ON Channels (ServerId)",
    "CREATE INDEX IF NOT EXISTS IX_Friendships_AddresseeUserId ON Friendships (AddresseeUserId)","CREATE INDEX IF NOT EXISTS IX_UserBlocks_BlockedUserId ON UserBlocks (BlockedUserId)",
