@@ -357,6 +357,69 @@ must("PUT", f"/api/shop/{sid}", {"enabled": True, "name": "Loja Teste", "isOpen"
 terms = must("GET", f"/api/shop/{sid}/terms", token=B)
 check("art. 49" in terms["text"] and "LGPD" in terms["text"], "termos opcionais com arrependimento (CDC art. 49) e LGPD")
 
+# v7.32–v7.34: lojas fases 2, 3 e 4 (selo, Pix da loja, entrega, avise-me, disputa, painel, indicação, vitrine pública, Steam, chamada e live)
+SHOPB = {"enabled": True, "name": "Loja Teste", "about": "", "hours": "9h–18h", "isOpen": True, "legalEnabled": True, "legalText": ""}
+code, r = call("POST", f"/api/shop/{sid}/verification", {"docType": "cpf", "doc": "111.111.111-11", "legalName": "Teste Dono", "contact": "teste@exemplo.com"}, token=A)
+check(code == 400, f"CPF com dígitos errados é recusado ({code})")
+must("POST", f"/api/shop/{sid}/verification", {"docType": "cpf", "doc": "529.982.247-25", "legalName": "Teste Dono", "contact": "teste@exemplo.com"}, token=A)
+trust = must("GET", "/api/admin/shop-trust", token=adm)
+vf = [v for v in trust["verifications"] if v["serverId"] == sid][0]
+check(vf["status"] == "pending" and "52998224725" not in json.dumps(vf), f"pedido de selo em análise, com o CPF mascarado ({vf['docShown']})")
+must("POST", f"/api/admin/shop-verifications/{vf['id']}", {"approve": True, "note": ""}, token=adm)
+check(must("GET", f"/api/shop/{sid}", token=B).get("verified") is True, "loja verificada depois da aprovação")
+must("PUT", f"/api/shop/{sid}", dict(SHOPB, pixKey="teste@exemplo.com", pixName="Loja Teste", pixCity="Manaus"), token=A)
+p3 = must("POST", f"/api/shop/{sid}/products", {"name": "Chave dois", "description": "", "priceCents": 500, "stock": 1, "active": True, "delivery": "CHAVE-ABC-123", "deliveryMode": "same"}, token=A)
+must("POST", f"/api/shop/{sid}/products/{p3['id']}/publish", {"channelId": ch}, token=A)
+pc = [x for x in must("GET", f"/api/channels/{ch}/messages", token=B) if (x.get("card") or {}).get("ref") == f"product:{p3['id']}"][-1]
+check(any(b["a"] == "ref" for b in pc["card"]["buttons"]), "cartão do produto com o botão Indicar")
+tk2 = must("POST", f"/api/messages/{pc['id']}/card/buy", {}, token=B)
+tch2 = tk2["openChannelId"]
+tcard2 = [x for x in must("GET", f"/api/channels/{tch2}/messages", token=B) if (x.get("card") or {}).get("kind") == "ticket"][0]
+check(any(b["a"] == "pix" for b in tcard2["card"]["buttons"]), "ticket com o botão Pagar com Pix (chave da loja)")
+must("POST", f"/api/messages/{tcard2['id']}/card/pix", {}, token=B)
+pixc = [x for x in must("GET", f"/api/channels/{tch2}/messages", token=B) if ((x.get("card") or {}).get("pix") or {}).get("code", "").startswith("000201")]
+check(len(pixc) >= 1 and "teste@exemplo.com" in pixc[-1]["card"]["pix"]["code"], "Pix copia e cola da loja com a chave dela (BR Code)")
+call_r = must("POST", f"/api/messages/{tcard2['id']}/card/call", {}, token=B)
+vch = [c for c in must("GET", f"/api/servers/{sid}/channels", token=B) if c["id"] == call_r.get("openChannelId")]
+check(len(vch) == 1 and vch[0]["type"] == "Voice" and vch[0]["isPrivate"], f"chamada do ticket: sala de voz privada ({vch})")
+code, _ = call("POST", f"/api/messages/{tcard2['id']}/card/call", {}, token=adm)
+check(code == 403, f"quem é de fora não abre a chamada do ticket ({code})")
+must("POST", f"/api/messages/{tcard2['id']}/card/sold", {}, token=A)
+t2 = [t for t in must("GET", "/api/shop/me/purchases", token=B) if t["serverId"] == sid and t["status"] == "open"][0]
+dl = must("GET", f"/api/shop/tickets/{t2['id']}/delivery", token=B)
+check("CHAVE-ABC-123" in json.dumps(dl), "entrega automática ao marcar a venda (só o comprador vê)")
+code, _ = call("GET", f"/api/shop/tickets/{t2['id']}/delivery", token=A)
+check(code in (403, 404), f"a entrega não aparece para a equipe ({code})")
+pc2 = [x for x in must("GET", f"/api/channels/{ch}/messages", token=B) if (x.get("card") or {}).get("ref") == f"product:{p3['id']}"][-1]
+check(any(b["a"] == "watch" for b in pc2["card"]["buttons"]), "esgotado: botão Avise-me no cartão")
+w = must("POST", f"/api/messages/{pc2['id']}/card/watch", {}, token=B)
+check(w.get("watching") is True, f"avise-me ligado ({w})")
+must("POST", f"/api/messages/{tcard2['id']}/card/dispute", {"reason": "teste de disputa"}, token=B)
+dsp = [d for d in must("GET", "/api/admin/shop-trust", token=adm)["disputes"] if d["serverId"] == sid]
+check(len(dsp) >= 1 and dsp[0]["status"] == "open" and "teste de disputa" in dsp[0]["reason"], "disputa aberta chega para a equipe do VYRON com a conversa guardada")
+st = must("GET", f"/api/shop/{sid}/stats?days=30", token=A)
+check(st["tickets"] >= 2 and st["sold"] >= 2 and len(st["byHour"]) == 24, f"painel da loja ({st['tickets']} tickets, {st['sold']} vendas)")
+code, _ = call("GET", f"/api/shop/{sid}/stats", token=B)
+check(code == 403, f"painel só para a equipe ({code})")
+ref = must("POST", f"/api/messages/{pc2['id']}/card/ref", {}, token=B)
+check(ref.get("code", "").startswith("ind-"), f"convite de indicação ({ref})")
+code, _ = call("GET", f"/api/public/shops/{sid}")
+check(code == 404, f"sem vitrine pública até o dono ligar ({code})")
+must("PUT", f"/api/shop/{sid}", dict(SHOPB, publicPage=True), token=A)
+code, pub = call("GET", f"/api/public/shops/{sid}")
+check(code == 200 and pub["verified"] and pub["invite"].startswith("loja-") and "Teste Dono" not in json.dumps(pub), f"vitrine pública sem login, com selo e convite ({code})")
+must("PUT", f"/api/shop/{sid}/products/{p3['id']}", {"name": "Chave dois", "description": "", "priceCents": 500, "stock": 5, "active": True, "requireSteam": True}, token=A)
+pc3 = [x for x in must("GET", f"/api/channels/{ch}/messages", token=B) if (x.get("card") or {}).get("ref") == f"product:{p3['id']}"][-1]
+code, r = call("POST", f"/api/messages/{pc3['id']}/card/buy", {}, token=B)
+check(code == 400 and "Steam" in str(r), f"produto que pede Steam recusa quem não conectou ({code})")
+gv = [c for c in must("GET", f"/api/servers/{sid}/channels", token=A) if c["type"] == "Voice" and not c["isPrivate"]][0]
+must("POST", f"/api/shop/{sid}/live", {"channelId": gv["id"], "productIds": [prod["id"]]}, token=A)
+live = [x for x in must("GET", f"/api/channels/{shop['settings']['showcaseChannelId']}/messages", token=B) if (x.get("card") or {}).get("kind") == "live"]
+check(len(live) == 1 and any(b["a"] == "join" for b in live[0]["card"]["buttons"]), "live de vendas: cartão AO VIVO na vitrine")
+lj = must("POST", f"/api/messages/{live[0]['id']}/card/join", {}, token=B)
+check(lj.get("openChannelId") == gv["id"], "Entrar na live abre a sala de voz")
+must("DELETE", f"/api/shop/{sid}/live", token=A, expect=204)
+
 # v7.30: servidor geral (aberto a todos) e VPS de voz fixa por servidor
 def has_web():
     try: urllib.request.urlopen(BASE + "/robots.txt", timeout=5); return True

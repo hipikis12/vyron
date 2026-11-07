@@ -8,6 +8,10 @@ Allow: /app/
 Allow: /baixar/
 Allow: /termos/
 Allow: /ajuda/
+Allow: /loja/
+Allow: /api/public/
+Allow: /media/products/
+Allow: /media/icons/
 Allow: /llms.txt
 Disallow: /admin/
 Disallow: /api/

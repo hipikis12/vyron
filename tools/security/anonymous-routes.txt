@@ -42,3 +42,6 @@ anon POST /api/usage/report
 anon POST /api/diagnostics/errors
 anon POST /api/diagnostics/csp
 anon GET /download/desktop/{file}
+# v7.34: vitrine pública das lojas (só lojas com "Vitrine pública" ligada; sem nomes de clientes; limite "embed")
+anon GET /api/public/shops
+anon GET /api/public/shops/{serverId:int}

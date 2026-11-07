@@ -292,7 +292,12 @@
     // volta para onde estava (endereço com #)
     const wantSteam = location.hash === "#/steam";   // v7.15 (o Início troca o endereço)
     const h = location.hash.match(/^#\/(s)\/(\d+)(?:\/(\d+))?$|^#\/dm\/(\d+)$/);
-    if (h && h[1] && S.servers.some(s => s.id === +h[2])) await openServer(+h[2], h[3] ? +h[3] : null);
+    const ent = location.hash.match(/^#\/entrar\/([a-z0-9-]{3,40})$/i);   // v7.34: "Entrar na loja" da vitrine pública
+    if (ent) {
+      try { const r = await Api.post("/api/invites/join", { code: ent[1] }); await loadServers(); history.replaceState(null, "", "#/s/" + r.serverId); await openServer(r.serverId); toast("Você entrou no servidor da loja.", true); }
+      catch (e) { toast(e.message); await openLastServer(); }
+    }
+    else if (h && h[1] && S.servers.some(s => s.id === +h[2])) await openServer(+h[2], h[3] ? +h[3] : null);
     else if (h && h[4]) { const d = S.dms.find(x => x.id === +h[4]); if (d) await openDm(d); else openHome(); }
     else if (location.hash === "#/vyron") openInbox();   // v6.3
     else if (location.hash === "#/atividade") openActivity();   // v6.89
@@ -585,6 +590,7 @@
     on("ShopVerificationDecided", d => { if (window.VyShop) VyShop.verificationDecided(d); });   // v7.32
     on("ShopDelivered", d => { if (window.VyShop) VyShop.delivered(d); });   // v7.33: entrega automática chegou
     on("ShopRestock", d => { if (window.VyShop) VyShop.restock(d); });       // v7.33: avise-me
+    on("ShopReferralReward", d => { if (window.VyShop) VyShop.referralReward(d); });   // v7.34: indicação virou compra
     on("SessionRevoked", () => logout("Sua sessão foi encerrada (senha trocada ou saída de todos os dispositivos)."));
     rt.start().catch(() => { /* tenta de novo sozinho */ });
   }

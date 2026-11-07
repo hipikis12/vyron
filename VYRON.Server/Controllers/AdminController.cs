@@ -48,7 +48,9 @@ namespace Vyron.Server.Controllers;
   var i=await db.ServerInvites.FirstOrDefaultAsync(x=>x.Code==code);
   if(i==null||i.Revoked||(i.ExpiresAt!=null&&i.ExpiresAt<DateTime.UtcNow)||(i.MaxUses>0&&i.Uses>=i.MaxUses))return BadRequest("Convite inválido ou expirado.");
   if(await db.ServerBans.AnyAsync(x=>x.ServerId==i.ServerId&&x.UserId==Uid))return StatusCode(403,"Usuário banido deste servidor.");
-  if(!await db.ServerMembers.AnyAsync(x=>x.ServerId==i.ServerId&&x.UserId==Uid)){db.ServerMembers.Add(new ServerMember{ServerId=i.ServerId,UserId=Uid,Role="Member"});i.Uses++;}
+  if(!await db.ServerMembers.AnyAsync(x=>x.ServerId==i.ServerId&&x.UserId==Uid)){db.ServerMembers.Add(new ServerMember{ServerId=i.ServerId,UserId=Uid,Role="Member"});i.Uses++;
+   // v7.34: entrou pelo convite de indicação de um cliente da loja (a primeira compra dá pérolas para quem indicou)
+   if(i.Code.StartsWith("ind-")&&i.CreatedByUserId!=Uid&&!await db.ShopReferrals.AnyAsync(x=>x.ServerId==i.ServerId&&x.ReferredUserId==Uid))db.ShopReferrals.Add(new ShopReferral{ServerId=i.ServerId,ReferrerUserId=i.CreatedByUserId,ReferredUserId=Uid});}
   PublicServer.MarkBack(i.ServerId,Uid);   // v7.30: voltou ao servidor geral pelo convite
   Channel? channel=null;
   if(i.ChannelId!=null)

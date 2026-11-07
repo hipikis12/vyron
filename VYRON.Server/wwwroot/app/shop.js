@@ -39,6 +39,10 @@
     const mid = +btn.dataset.mid, a = btn.dataset.a;
     if (!mid || !a) return;
     if (a === "copypix") { copyText(btn.dataset.code || ""); btn.textContent = "Copiado!"; setTimeout(() => btn.textContent = "Copiar código Pix", 1500); return; }   // v7.33
+    if (a === "ref") {   // v7.34: convite de indicação desta loja
+      try { const r = await Api.post("/api/messages/" + mid + "/card/ref", {}); referralModal(r); } catch (e) { A().toast(e.message); }
+      return;
+    }
     if (a === "close" && !(await A().confirmBox("Fechar ticket", "A conversa fica guardada em \"Minhas compras\" e o canal do ticket some. Fechar?", "Fechar ticket", true))) return;
     let body = {};
     if (a === "dispute") {   // v7.32: a conversa fica congelada como prova e a equipe do VYRON é avisada
@@ -55,7 +59,12 @@
       if (a === "reveal") { showDelivery(r); return; }   // v7.33
       if (a === "watch") { A().toast(r && r.watching ? "Pronto! Você recebe um aviso quando voltar ao estoque ou baixar de preço." : "Aviso desligado.", true); return; }
       if (a === "pix") { A().toast("Pix gerado logo abaixo.", true); return; }
-      if (r && r.openChannelId) { await A().openServer(r.serverId, r.openChannelId); if (!r.existing) A().toast("Ticket aberto! A equipe da loja responde por aqui.", true); return; }
+      if (r && r.openChannelId) {
+        await A().openServer(r.serverId, r.openChannelId);
+        if (a === "call") A().toast("Sala de atendimento aberta: só você e a equipe. Dá para compartilhar a tela.", true);   // v7.34
+        else if (a !== "join" && !r.existing) A().toast("Ticket aberto! A equipe da loja responde por aqui.", true);
+        return;
+      }
       if (a === "sold") A().toast("Venda marcada. O cliente já pode avaliar.", true);
       if (a === "close") A().toast("Ticket fechado.", true);
     } catch (e) { A().toast(e.message); }
@@ -153,6 +162,7 @@
       '<div class="error-text" id="shErr"></div>' + (ok ? '<button class="btn success" id="shSave">Salvar loja</button>' : '<p class="muted">Você precisa da permissão Gerenciar servidor para mudar a loja.</p>') +
       (d.enabled && ok ? payHtml(d) : "") +   // v7.33
       (d.enabled ? trustHtml(d) : "") +
+      (d.enabled && ok ? growHtml(d) : "") +   // v7.34: atendimento automático, vitrine pública, live e painel
       (d.enabled ? '<h3 style="margin-top:22px">Produtos</h3>' + (ok ? '<button class="btn primary sm" id="pNew">+ Novo produto</button>' : "") + '<div id="pList" class="prod-list"></div>' +
         '<p class="muted small">Avaliações: <b>' + (d.reviews.count ? d.reviews.average.toLocaleString("pt-BR") + " ★ (" + d.reviews.count + ")" : "nenhuma ainda") + "</b>" + (d.staff ? ' • <a href="#" id="tkList">Tickets abertos</a>' : "") + "</p>" : "");
     if (ok) {
@@ -183,6 +193,7 @@
       try { await Api.post("/api/shop/" + serverId + "/verification", { docType: $("#vfT", box).value, doc: $("#vfD", box).value, legalName: $("#vfN", box).value.trim(), contact: $("#vfC", box).value.trim() }); A().toast("Pedido enviado. A equipe do VYRON vai analisar.", true); manage(box, serverId); }
       catch (e) { $("#vfErr", box).textContent = e.message; }
     };
+    bindGrow(box, d, serverId);   // v7.34
     if (!d.enabled) return;
     const list = $("#pList", box);
     list.innerHTML = d.products.length ? d.products.map(p => '<div class="prod" data-id="' + p.id + '">' + (p.imageUrl ? '<img src="' + esc(mediaUrl(p.imageUrl)) + '" alt="">' : '<div class="prod-ph">🛒</div>') +
@@ -211,6 +222,72 @@
       }
     });
   }
+
+  // ── v7.34: fase 4 — atendimento automático, vitrine pública, live de vendas e painel da loja ──
+  function growHtml(d) {
+    const a = d.assistant || {}, voices = (A().S.channels || []).filter(c => c.type === "Voice" && !c.isPrivate);
+    let h = '<div class="card" style="margin-top:16px"><b>🤖 Atendimento automático</b><p class="muted small">Quando a loja está fechada, ou ninguém da equipe respondeu nos últimos 10 min, o cliente recebe uma resposta automática com base nas perguntas frequentes abaixo' +
+      (a.ai ? " (com IA: ela responde só com o que está aqui e no produto; se não souber, diz que a equipe vai responder)." : ' (pela pergunta mais parecida — a resposta com IA aparece quando o VYRON tiver a chave configurada).') +
+      ' Aparece como "resposta automática", nunca como uma pessoa. No máximo 10 por ticket.</p>' +
+      '<label class="check"><input type="checkbox" id="asOn"' + (a.enabled ? " checked" : "") + "> Ligar o atendimento automático</label>" +
+      '<textarea class="input" id="asFaq" rows="6" maxlength="8000" placeholder="P: Quanto tempo demora a entrega?&#10;R: Até 10 minutos depois do pagamento.&#10;&#10;P: Funciona no Brasil?&#10;R: Sim." style="margin-top:8px">' + esc(a.faq || "") + "</textarea>" +
+      '<div class="error-text" id="asErr"></div><button class="btn primary sm" id="asSave">Salvar atendimento</button></div>';
+    h += '<div class="card" style="margin-top:16px"><b>🌐 Vitrine pública na web</b><p class="muted small">Uma página da loja aberta para quem não tem conta e para o Google: produtos, nota e selo, com o botão "Entrar na loja e comprar". Não mostra nomes de clientes nem tickets.</p>' +
+      '<label class="check"><input type="checkbox" id="pubOn"' + (d.publicPage ? " checked" : "") + "> Mostrar a vitrine pública</label>" +
+      (d.publicUrl ? '<p class="small">Endereço: <a href="' + esc(d.publicUrl) + '" target="_blank" rel="noopener">' + esc(location.origin + d.publicUrl) + "</a></p>" : "") + "</div>";
+    h += '<div class="card" style="margin-top:16px"><b>🔴 Live de vendas</b><p class="muted small">Apresente os produtos ao vivo numa sala de voz (com a tela compartilhada). Na vitrine aparece o cartão "AO VIVO" com "Entrar na live" e até 3 botões "Comprar".</p>' +
+      (d.live ? '<p class="small">Live acontecendo agora.</p><button class="btn danger sm" id="lvStop">Encerrar live</button>'
+        : voices.length ? '<div class="field"><label>Sala de voz</label><select class="input" id="lvCh">' + voices.map(v => '<option value="' + v.id + '">🔊 ' + esc(v.name) + "</option>").join("") + "</select></div>" +
+          '<div class="field"><label>Produtos em destaque (até 3)</label>' + d.products.filter(p => p.active).map(p => '<label class="check"><input type="checkbox" class="lvP" value="' + p.id + '"> ' + esc(p.name) + " — " + esc(p.price) + "</label>").join("") + "</div>" +
+          '<div class="error-text" id="lvErr"></div><button class="btn danger sm" id="lvGo">Começar a live</button>' : '<p class="muted small">Crie uma sala de voz aberta para fazer lives.</p>') + "</div>";
+    h += '<div class="card" style="margin-top:16px"><b>📊 Painel da loja</b><p class="muted small">Tickets, vendas, conversão, tempo da primeira resposta, nota, horários de pico e os produtos que mais vendem.</p><button class="btn sm" id="stOpen">Abrir o painel</button></div>';
+    return h;
+  }
+
+  function bindGrow(box, d, serverId) {
+    const as = $("#asSave", box);
+    if (as) as.onclick = async () => {
+      $("#asErr", box).textContent = "";
+      try { await Api.put("/api/shop/" + serverId, Object.assign({}, curSettings(d), { assistantEnabled: $("#asOn", box).checked, faqText: $("#asFaq", box).value })); A().toast("Atendimento salvo.", true); } catch (e) { $("#asErr", box).textContent = e.message; }
+    };
+    const po = $("#pubOn", box);
+    if (po) po.onchange = async () => { try { await Api.put("/api/shop/" + serverId, Object.assign({}, curSettings(d), { publicPage: po.checked })); A().toast(po.checked ? "Vitrine pública ligada." : "Vitrine pública desligada.", true); manage(box, serverId); } catch (e) { A().toast(e.message); po.checked = !po.checked; } };
+    const lg = $("#lvGo", box);
+    if (lg) lg.onclick = async () => {
+      const ids = $$(".lvP", box).filter(x => x.checked).map(x => +x.value);
+      if (ids.length > 3) { $("#lvErr", box).textContent = "Escolha até 3 produtos."; return; }
+      try { await Api.post("/api/shop/" + serverId + "/live", { channelId: +$("#lvCh", box).value, productIds: ids }); A().toast("Live começou! O cartão AO VIVO está na vitrine.", true); manage(box, serverId); } catch (e) { $("#lvErr", box).textContent = e.message; }
+    };
+    const ls = $("#lvStop", box);
+    if (ls) ls.onclick = async () => { try { await Api.del("/api/shop/" + serverId + "/live"); A().toast("Live encerrada.", true); manage(box, serverId); } catch (e) { A().toast(e.message); } };
+    const so = $("#stOpen", box);
+    if (so) so.onclick = () => statsModal(serverId, 30);
+  }
+
+  async function statsModal(serverId, days) {
+    let s;
+    try { s = await Api.get("/api/shop/" + serverId + "/stats?days=" + days); } catch (e) { A().toast(e.message); return; }
+    const max = Math.max(1, ...s.byHour);
+    const bars = '<div class="st-hours">' + s.byHour.map((n, h) => '<div title="' + h + 'h: ' + n + ' ticket(s)"><i style="height:' + Math.round(100 * n / max) + '%"></i><small>' + (h % 3 === 0 ? h : "") + "</small></div>").join("") + "</div>";
+    const card = (k, v, sub) => '<div class="st-c"><small>' + esc(k) + "</small><b>" + esc(v) + "</b>" + (sub ? "<small>" + esc(sub) + "</small>" : "") + "</div>";
+    const back = A().modal("📊 Painel da loja", '<div class="st-range">' + [7, 30, 90].map(n => '<button class="btn sm' + (n === s.days ? " primary" : "") + '" data-d="' + n + '">' + n + " dias</button>").join("") + "</div>" +
+      '<div class="st-grid">' + card("Tickets", String(s.tickets), s.open + " abertos") + card("Vendas", String(s.sold), s.conversion.toLocaleString("pt-BR") + "% de conversão") + card("Vendido", s.revenue, s.paidPix ? s.paidPix + " pelo Pix automático" : "") +
+      card("1ª resposta", s.firstReplyMinutes == null ? "—" : (s.firstReplyMinutes < 1 ? "< 1 min" : s.firstReplyMinutes.toLocaleString("pt-BR") + " min"), "mediana") + card("Nota", s.rating == null ? "—" : s.rating.toLocaleString("pt-BR") + " ★", s.reviews + " avaliação(ões)") + "</div>" +
+      "<h3>Tickets por hora (Brasília)</h3>" + bars +
+      (s.top.length ? '<h3>Mais vendidos</h3><table class="grid"><thead><tr><th>Produto</th><th>Tickets</th><th>Vendas</th></tr></thead><tbody>' + s.top.map(t => "<tr><td>" + esc(t.product) + "</td><td>" + t.tickets + "</td><td>" + t.sold + "</td></tr>").join("") + "</tbody></table>" : '<p class="muted">Sem tickets no período.</p>'),
+      [{ text: "Fechar", cls: "primary" }], { wide: true });
+    $$("[data-d]", back).forEach(b => b.onclick = () => { back.remove(); statsModal(serverId, +b.dataset.d); });
+  }
+
+  function referralModal(r) {
+    const link = location.origin + "/app/#/entrar/" + encodeURIComponent(r.code);
+    A().modal("📣 Indicar esta loja", '<p>Mande o seu link para os amigos. Quando alguém entrar por ele e fizer a <b>primeira compra</b> nesta loja, você ganha <b>' + (+r.pearls) + " pérolas</b> (até 10 indicações por mês).</p>" +
+      '<div class="field"><label>Seu link</label><input class="input" readonly value="' + esc(link) + '"></div><div class="field"><label>Ou o código do convite</label><input class="input" readonly value="' + esc(r.code) + '"></div>' +
+      '<p class="muted small">Entraram pelo seu link: <b>' + (+r.joined) + "</b> • compraram: <b>" + (+r.rewarded) + "</b></p>",
+      [{ text: "Copiar link", cls: "primary", onClick: () => { copyText(link); A().toast("Link copiado.", true); } }]);
+  }
+
+  function referralReward(d) { if (d) A().toast("📣 Indicação: alguém que você indicou comprou em " + (d.server || "uma loja") + " — +" + (d.pearls || 0) + " pérolas!", true); }
 
   // v7.33: o que já está salvo (para salvar só o pagamento sem mexer no resto)
   function curSettings(d) { const s = d.settings || {}; return { enabled: d.enabled, name: s.name, about: s.about, hours: s.hours, isOpen: s.isOpen !== false, legalEnabled: !!s.legalEnabled, legalText: s.legalText || "" }; }
@@ -257,6 +334,7 @@
       '<div class="form-grid"><div class="field"><label>Preço (R$)</label><input class="input" id="pmP" inputmode="decimal" value="' + ((p.priceCents || 0) / 100).toFixed(2).replace(".", ",") + '"></div>' +
       '<div class="field"><label>Estoque</label><input class="input" id="pmS" type="number" min="0" placeholder="vazio = sem controle" value="' + (p.stock ?? "") + '"></div></div>' +
       '<label class="check"><input type="checkbox" id="pmA"' + (p.active ? " checked" : "") + "> Disponível na vitrine</label>" +
+      '<label class="check"><input type="checkbox" id="pmSteam"' + (p.requireSteam ? " checked" : "") + '> Só para quem conectou a Steam <small class="muted">(a equipe vê nível e jogos do comprador no ticket — bom para chaves e itens de jogos)</small></label>' +   // v7.34
       // v7.33: entrega automática quando a venda é confirmada
       '<div class="card" style="margin-top:10px"><b>📦 Entrega automática</b> <small class="muted">' + (p.hasDelivery ? "configurada" + (p.deliveryMode === "each" ? " • " + p.deliveryLeft + " restando" : "") : "nenhuma") + '</small>' +
       '<div class="field"><label>O que entregar (só o comprador vê; fica cifrado)</label><textarea class="input" id="pmDel" rows="3" maxlength="50000" placeholder="' + (p.hasDelivery ? "deixe vazio para manter o que já está salvo" : "chave, link, instruções...") + '"></textarea></div>' +
@@ -268,7 +346,8 @@
         const price = Math.round(parseFloat(($("#pmP", back).value || "0").replace(/\./g, "").replace(",", ".")) * 100);
         if (!(price >= 0)) throw new Error("Preço inválido.");
         const stockV = $("#pmS", back).value.trim();
-        const body = { name: $("#pmN", back).value.trim(), description: $("#pmD", back).value.trim(), priceCents: price, stock: stockV === "" ? null : Math.max(0, +stockV), active: $("#pmA", back).checked, position: p.position || 0 };
+        const body = { name: $("#pmN", back).value.trim(), description: $("#pmD", back).value.trim(), priceCents: price, stock: stockV === "" ? null : Math.max(0, +stockV), active: $("#pmA", back).checked, position: p.position || 0,
+          requireSteam: $("#pmSteam", back).checked };   // v7.34
         const dv = $("#pmDel", back).value, clr = $("#pmDelClear", back);   // v7.33
         if (clr && clr.checked) body.delivery = ""; else if (dv.trim()) body.delivery = dv;
         body.deliveryMode = $("#pmDm", back).value;
@@ -300,5 +379,5 @@
   function delivered(d) { if (d) A().toast("📦 Sua entrega de " + (d.product || "compra") + " chegou" + (d.role ? " (cargo " + d.role + " liberado)" : "") + ". Veja no ticket ou em Minhas compras.", true); }
   function restock(d) { if (d) A().toast("🔔 " + (d.name || "Produto") + " " + (d.reason || "") + " em " + (d.shop || "uma loja") + " — " + (d.price || ""), true); }
 
-  window.VyShop = { delivered, restock, cardHtml, cardClick, purchases, ticketClosed, manage, openTerms, reviewModal, money, scamWarning, scamAlert, disputeUpdated, verificationDecided };
+  window.VyShop = { referralReward, delivered, restock, cardHtml, cardClick, purchases, ticketClosed, manage, openTerms, reviewModal, money, scamWarning, scamAlert, disputeUpdated, verificationDecided };
 })();

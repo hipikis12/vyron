@@ -31,6 +31,17 @@ public class ShopSettings
     public string PixCity { get; set; } = "";
     /// <summary>Access Token do Mercado Pago DA LOJA (cifrado com Data/secrets.key): Pix com QR Code e confirmação automática.</summary>
     public string? MpTokenEnc { get; set; }
+    // v7.34 (fase 4)
+    /// <summary>Atendimento automático (perguntas frequentes; com IA quando o VYRON tem a chave) quando a loja está fechada ou demora.</summary>
+    public bool AssistantEnabled { get; set; }
+    /// <summary>Perguntas frequentes no formato "P: ..." / "R: ...".</summary>
+    public string FaqText { get; set; } = "";
+    /// <summary>Vitrine pública na web (/loja/?s=N), aberta para buscadores, com convite permanente para entrar.</summary>
+    public bool PublicPage { get; set; }
+    public string PublicInvite { get; set; } = "";
+    /// <summary>Live de vendas em andamento: sala de voz e o cartão "AO VIVO".</summary>
+    public int? LiveChannelId { get; set; }
+    public long? LiveMessageId { get; set; }
 }
 
 public class ShopProduct
@@ -54,6 +65,8 @@ public class ShopProduct
     public string DeliveryMode { get; set; } = "same";
     /// <summary>Cargo dado automaticamente ao comprador (só cargos sem permissões, ex.: "Cliente").</summary>
     public int? DeliveryRoleId { get; set; }
+    /// <summary>v7.34: só vende para quem conectou a Steam (a equipe vê o perfil Steam no ticket).</summary>
+    public bool RequireSteam { get; set; }
 }
 
 public class ShopTicket
@@ -88,6 +101,22 @@ public class ShopTicket
     /// <summary>O que foi entregue (cifrado) — o comprador vê de novo em "Minhas compras".</summary>
     public string? DeliveredEnc { get; set; }
     public DateTime? DeliverySeenAt { get; set; }
+    // v7.34
+    public DateTime? FirstReplyAt { get; set; }
+    public int? VoiceChannelId { get; set; }
+    public int AssistantReplies { get; set; }
+    public DateTime? LastAssistantAt { get; set; }
+}
+
+/// <summary>v7.34: indicação — quem entrou no servidor pelo convite de indicação de um cliente.</summary>
+public class ShopReferral
+{
+    public int Id { get; set; }
+    public int ServerId { get; set; }
+    public int ReferrerUserId { get; set; }
+    public int ReferredUserId { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? RewardedAt { get; set; }
 }
 
 /// <summary>v7.33: "Avise-me" — a pessoa quer saber quando o produto voltar ao estoque ou baixar de preço.</summary>

@@ -32,6 +32,7 @@ public sealed partial class ChatHomeForm
         hub.On<JsonElement>("ShopScamAlert", d => BeginInvoke(new Action(() => { var t = Txt(d, "text"); if (t.Length > 0) ModernDialog.ShowError(this, "Alerta da equipe do VYRON", t); })));
         hub.On<JsonElement>("ShopDelivered", d => BeginInvoke(new Action(() => ModernDialog.ShowInfo(this, "Entrega", "📦 Sua entrega de " + Txt(d, "product") + " chegou. Veja no ticket (botão Ver entrega) ou em 🛍️ Minhas compras."))));   // v7.33
         hub.On<JsonElement>("ShopRestock", d => BeginInvoke(new Action(() => ModernDialog.ShowInfo(this, "Avise-me", "🔔 " + Txt(d, "name") + " " + Txt(d, "reason") + " em " + Txt(d, "shop") + " — " + Txt(d, "price")))));   // v7.33
+        hub.On<JsonElement>("ShopReferralReward", d => BeginInvoke(new Action(() => ModernDialog.ShowInfo(this, "Indicação", "📣 Alguém que você indicou comprou em " + Txt(d, "server") + " — você ganhou " + (d.TryGetProperty("pearls", out var pp) && pp.TryGetInt32(out var pv) ? pv : 0) + " pérolas!"))));   // v7.34
         hub.On<JsonElement>("ShopDisputeUpdated", d => BeginInvoke(new Action(() => ModernDialog.ShowInfo(this, "Disputa resolvida", "A equipe do VYRON resolveu a disputa: " + Txt(d, "resolution")))));
         hub.On<JsonElement>("ShopVerificationDecided", d => BeginInvoke(new Action(() =>
         {
@@ -55,6 +56,14 @@ public sealed partial class ChatHomeForm
                 ModernDialog.ShowInfo(this, "Sua entrega (já copiada)", text);
                 return;
             }
+            if (action == "ref")   // v7.34: convite de indicação (o link já vai para a área de transferência)
+            {
+                var code = r?["code"]?.GetValue<string>() ?? "";
+                var link = ClientSession.ServerUrl.TrimEnd('/') + "/app/#/entrar/" + Uri.EscapeDataString(code);
+                try { Clipboard.SetText(link); } catch { }
+                ModernDialog.ShowInfo(this, "📣 Indicar esta loja", "Seu link (já copiado):\n" + link + "\n\nCódigo do convite: " + code + "\n\nQuando alguém entrar por ele e fizer a primeira compra nesta loja, você ganha " + (r?["pearls"]?.GetValue<int>() ?? 0) + " pérolas (até 10 indicações por mês).");
+                return;
+            }
             if (action == "watch") { ModernDialog.ShowInfo(this, "Avise-me", r?["watching"]?.GetValue<bool>() == true ? "Pronto! Você recebe um aviso quando voltar ao estoque ou baixar de preço." : "Aviso desligado."); return; }
             if (action == "terms")
             {
@@ -76,6 +85,8 @@ public sealed partial class ChatHomeForm
         }
         await LoadChannels(serverId, false);
         var c = (await _api.Channels(serverId)).FirstOrDefault(x => x.Id == channelId);
-        if (c != null) await OpenText(c);
+        if (c == null) return;
+        if (c.Type.Equals("Voice", StringComparison.OrdinalIgnoreCase)) await OpenChannel(c);   // v7.34: chamada do ticket / live de vendas
+        else await OpenText(c);
     }
 }

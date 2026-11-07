@@ -299,7 +299,7 @@ app.Use(async (c, next) =>
     if (path.StartsWithSegments("/api") || path.StartsWithSegments("/hubs")) h.CacheControl = "no-store";   // respostas com dados pessoais não ficam em cache
     // v5.8: versão web (/app) e painel (/admin): só scripts e estilos do próprio servidor, tempo real no mesmo endereço
     bool page = path.StartsWithSegments("/app") || path.StartsWithSegments("/admin") || path.StartsWithSegments("/shared")
-        || path.StartsWithSegments("/termos") || path.StartsWithSegments("/ajuda") || path.StartsWithSegments("/baixar")   // v5.9: termos e ajuda; v6.4: página de download
+        || path.StartsWithSegments("/termos") || path.StartsWithSegments("/ajuda") || path.StartsWithSegments("/baixar") || path.StartsWithSegments("/loja")   // v7.34: vitrine pública   // v5.9: termos e ajuda; v6.4: página de download
         || path.StartsWithSegments("/cam")   // v6.33: câmera do celular (sem isto o celular bloqueava o script e ficava em "Preparando…")
         || path == "/" || path.StartsWithSegments("/index.html") || path.StartsWithSegments("/site");   // v7.11: página inicial
     h.ContentSecurityPolicy = page

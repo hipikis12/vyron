@@ -1022,3 +1022,10 @@ html.vy-pip .call-view .c-stage{position:fixed;inset:0;z-index:9999;background:#
 /* v7.33: Pix da loja e entrega */
 .vc-qr{width:180px;height:180px;background:#fff;border-radius:8px;padding:6px;box-sizing:border-box;image-rendering:pixelated}
 .vc-code{font-family:Consolas,"Cascadia Mono",monospace;font-size:12px;background:var(--bg);border-radius:6px;padding:8px 10px;overflow-wrap:anywhere;user-select:all;max-height:200px;overflow:auto}
+/* v7.34: painel da loja */
+.st-range{display:flex;gap:6px;margin-bottom:12px}
+.st-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin-bottom:12px}
+.st-c{background:var(--panel);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}.st-c b{font-size:20px}.st-c small{color:var(--muted)}
+.st-hours{display:flex;align-items:flex-end;gap:3px;height:110px;margin:8px 0 14px}
+.st-hours div{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+.st-hours i{display:block;width:100%;min-height:2px;background:var(--accent);border-radius:3px 3px 0 0}.st-hours small{font-size:10px;color:var(--muted);height:14px}
