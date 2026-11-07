@@ -42,6 +42,15 @@ public class ShopSettings
     /// <summary>Live de vendas em andamento: sala de voz e o cartão "AO VIVO".</summary>
     public int? LiveChannelId { get; set; }
     public long? LiveMessageId { get; set; }
+    // v7.35: "Conectar com Mercado Pago" (autorização da loja — token do VYRON, revogável pela loja, renovado sozinho)
+    /// <summary>"" = token colado (antigo, v7.33), "oauth" = conectado pela autorização do Mercado Pago.</summary>
+    public string MpMode { get; set; } = "";
+    public string? MpRefreshEnc { get; set; }
+    public DateTime? MpExpiresAt { get; set; }
+    public long? MpUserId { get; set; }
+    // v7.35: webhook do próprio sistema da loja (as chaves do Mercado Pago ficam só com a loja)
+    public string ExtUrl { get; set; } = "";
+    public string? ExtSecretEnc { get; set; }
 }
 
 public class ShopProduct

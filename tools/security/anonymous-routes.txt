@@ -45,3 +45,6 @@ anon GET /download/desktop/{file}
 # v7.34: vitrine pública das lojas (só lojas com "Vitrine pública" ligada; sem nomes de clientes; limite "embed")
 anon GET /api/public/shops
 anon GET /api/public/shops/{serverId:int}
+# v7.35: volta do "Conectar com Mercado Pago" (vale o state cifrado) e o aviso assinado do sistema da própria loja
+anon GET /api/shop/mp/callback
+anon POST /api/shop/ext/{serverId:int}/paid

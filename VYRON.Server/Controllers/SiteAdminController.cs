@@ -181,6 +181,36 @@ public sealed class SiteAdminController(AppDbContext db, IConfiguration cfg, Mem
         return Ok(livekit.Status());
     }
 
+    // ── v7.35: liga/desliga das lojas (3 jeitos de receber) e da IA (OpenRouter) ─────────
+    [HttpGet("features")]
+    public async Task<IActionResult> GetFeatures()
+    {
+        if (!await Allowed(StaffRole.Tech)) return Denied();
+        var f = HttpContext.RequestServices.GetRequiredService<Features>().Current;
+        return Ok(new
+        {
+            values = f,
+            openRouter = AiClient.Configured(cfg),
+            mpApp = (cfg["MercadoPago:ShopClientId"] ?? "").Trim().Length > 3 && (cfg["MercadoPago:ShopClientSecret"] ?? "").Trim().Length > 8,
+            mpRedirect = ((cfg["App:PublicUrl"] ?? $"{Request.Scheme}://{Request.Host}").TrimEnd('/')) + "/api/shop/mp/callback",
+            publicServer = PublicServer.Id, guideChannel = await GuideAi.ChannelId(db), guideToday = GuideAi.Today,
+            guideLog = GuideAi.Log.Reverse().Take(20).Select(x => new { at = x.At, q = x.Question, a = x.Answer })
+        });
+    }
+
+    [HttpPut("features")]
+    public async Task<IActionResult> PutFeatures([FromBody] Features.Values body)
+    {
+        if (!await Allowed(StaffRole.Tech)) return Denied();
+        var feats = HttpContext.RequestServices.GetRequiredService<Features>();
+        bool wasGuide = feats.Current.GuideAi;
+        var saved = feats.Save(body);
+        log.LogWarning("Admin {Admin} mudou as chaves das lojas e da IA: lojas {Shops}, Pix {Pix}, Mercado Pago {Mp}, sistema da loja {Ext}, IA das lojas {ShopAi}, IA do geral {Guide}, modelo {Model}",
+            Uid, saved.Shops, saved.ShopPixManual, saved.ShopMpOAuth, saved.ShopExtWebhook, saved.ShopAssistantAi, saved.GuideAi, saved.AiModel);
+        if (saved.GuideAi && !wasGuide) { try { await GuideAi.Announce(HttpContext.RequestServices); } catch { } }   // aviso no canal: as respostas com 🤖 são de IA
+        return await GetFeatures();
+    }
+
     [HttpPut("settings")]
     public async Task<IActionResult> PutSettings([FromBody] SiteConfig.Values body)
     {

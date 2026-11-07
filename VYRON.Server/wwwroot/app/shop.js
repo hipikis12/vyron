@@ -146,6 +146,7 @@
     box.innerHTML = "<h3>🛍️ Loja</h3>" + A().skelBlock(4);
     let d;
     try { d = await Api.get("/api/shop/" + serverId); } catch (e) { box.innerHTML = '<h3>🛍️ Loja</h3><p class="error-text">' + esc(e.message) + "</p>"; return; }
+    if (d.off) { box.innerHTML = '<h3>🛍️ Loja</h3><p class="muted">As lojas estão desligadas no VYRON agora. Os produtos e os pedidos continuam guardados.</p>'; return; }   // v7.35
     const s = d.settings || { name: "", about: "", hours: "", isOpen: true, legalEnabled: false };
     const ok = d.manager, dis = ok ? "" : " disabled";
     const texts = (A().S.channels || []).filter(c => c.type === "Text");
@@ -178,15 +179,31 @@
     }
     const tl = $("#tkList", box); if (tl) tl.onclick = e => { e.preventDefault(); ticketList(serverId); };
     const ps = $("#paySave", box);   // v7.33: Pix da própria loja
+    const payErr = e => { const x = $("#payErr", box); if (x) x.textContent = e.message; };
     if (ps) ps.onclick = async () => {
       $("#payErr", box).textContent = "";
-      const tok = $("#payMp", box).value.trim();
-      const body = Object.assign({}, curSettings(d), { pixKey: $("#payKey", box).value.trim(), pixName: $("#payName", box).value.trim(), pixCity: $("#payCity", box).value.trim() });
-      if (tok) body.mpToken = tok;
-      try { await Api.put("/api/shop/" + serverId, body); A().toast("Pagamento salvo.", true); manage(box, serverId); } catch (e) { $("#payErr", box).textContent = e.message; }
+      try { await Api.put("/api/shop/" + serverId, Object.assign({}, curSettings(d), { pixKey: $("#payKey", box).value.trim(), pixName: $("#payName", box).value.trim(), pixCity: $("#payCity", box).value.trim() })); A().toast("Chave Pix salva.", true); manage(box, serverId); } catch (e) { payErr(e); }
     };
-    const pr = $("#payMpDel", box);
-    if (pr) pr.onclick = async () => { try { await Api.put("/api/shop/" + serverId, Object.assign({}, curSettings(d), { mpToken: "" })); manage(box, serverId); } catch (e) { A().toast(e.message); } };
+    // v7.35: Mercado Pago por autorização (abre o Mercado Pago; a volta mostra "conectado") e o sistema da própria loja
+    const mon = $("#mpOn", box);
+    if (mon) mon.onclick = async () => { try { const r = await Api.post("/api/shop/" + serverId + "/mp/connect", {}); window.open(r.url, "_blank", "noopener"); A().toast("Autorize no Mercado Pago e volte aqui.", true); } catch (e) { payErr(e); } };
+    const moff = $("#mpOff", box);
+    if (moff) moff.onclick = async () => {
+      if (!(await A().confirmBox("Mercado Pago", "Desconectar o Mercado Pago desta loja? O Pix automático para de funcionar até conectar de novo.", "Desconectar", true))) return;
+      try { await Api.post("/api/shop/" + serverId + "/mp/disconnect", {}); manage(box, serverId); } catch (e) { payErr(e); }
+    };
+    const xs = $("#extSave", box);
+    if (xs) xs.onclick = async () => { try { await Api.put("/api/shop/" + serverId, Object.assign({}, curSettings(d), { extUrl: $("#extUrl", box).value.trim() })); A().toast("Endereço salvo.", true); manage(box, serverId); } catch (e) { payErr(e); } };
+    const xk = $("#extSecret", box);
+    if (xk) xk.onclick = async () => {
+      if (d.payment && d.payment.extSecret && !(await A().confirmBox("Segredo novo", "O segredo antigo para de valer na hora: troque também no seu sistema. Continuar?", "Gerar novo", true))) return;
+      try {
+        const r = await Api.post("/api/shop/" + serverId + "/ext/secret", {});
+        A().modal("Segredo do sistema da loja", '<p>Guarde agora no seu sistema — <b>ele não aparece de novo</b>.</p><div class="field"><label>Segredo</label><input class="input" readonly value="' + esc(r.secret) + '"></div><div class="field"><label>Endereço para avisar "pago"</label><input class="input" readonly value="' + esc(r.paidUrl) + '"></div>',
+          [{ text: "Copiar segredo", cls: "primary", onClick: () => { copyText(r.secret); A().toast("Segredo copiado.", true); return false; } }, { text: "Fechar", cls: "link" }]);
+        manage(box, serverId);
+      } catch (e) { payErr(e); }
+    };
     const vb = $("#vfSend", box);   // v7.32: pedir o selo de loja verificada
     if (vb) vb.onclick = async () => {
       $("#vfErr", box).textContent = "";
@@ -291,18 +308,30 @@
 
   // v7.33: o que já está salvo (para salvar só o pagamento sem mexer no resto)
   function curSettings(d) { const s = d.settings || {}; return { enabled: d.enabled, name: s.name, about: s.about, hours: s.hours, isOpen: s.isOpen !== false, legalEnabled: !!s.legalEnabled, legalText: s.legalText || "" }; }
+  // v7.35: os 3 jeitos de receber (cada um só aparece se o VYRON deixou ligado no painel)
   function payHtml(d) {
-    const p = d.payment || {};
-    return '<div class="card" style="margin-top:16px"><b>💸 Pix da loja</b><p class="muted small">O dinheiro vai <b>direto para a loja</b>: o VYRON não recebe, não guarda e não cobra nada. ' +
-      'No ticket aparece o botão "Pagar com Pix" com o valor do produto.</p>' +
-      '<div class="form-grid"><div class="field"><label>Chave Pix</label><input class="input" id="payKey" maxlength="77" value="' + esc(p.pixKey || "") + '" placeholder="e-mail, +55..., CPF/CNPJ ou aleatória"></div>' +
+    const p = d.payment || {}, m = p.modes || { pix: true, oauth: false, ext: false };
+    let h = '<div class="card" style="margin-top:16px"><b>💸 Como a loja recebe</b><p class="muted small">O dinheiro vai <b>direto para a loja</b>: o VYRON não recebe, não guarda e não cobra nada. ' +
+      'No ticket aparece o botão "Pagar com Pix" com o valor do produto. Se a loja tiver mais de um jeito configurado, vale primeiro o sistema da loja, depois o Mercado Pago conectado, depois a chave Pix.</p>';
+    if (m.pix) h += '<h4>1. Chave Pix (simples)</h4><div class="form-grid"><div class="field"><label>Chave Pix</label><input class="input" id="payKey" maxlength="77" value="' + esc(p.pixKey || "") + '" placeholder="e-mail, +55..., CPF/CNPJ ou aleatória"></div>' +
       '<div class="field"><label>Nome de quem recebe</label><input class="input" id="payName" maxlength="25" value="' + esc(p.pixName || "") + '"></div>' +
       '<div class="field"><label>Cidade</label><input class="input" id="payCity" maxlength="15" value="' + esc(p.pixCity || "") + '"></div></div>' +
-      '<small class="muted">Só com a chave: o cliente paga pelo "copia e cola" e a equipe confirma ("Marcar como vendido").</small>' +
-      '<div class="field" style="margin-top:10px"><label>Mercado Pago da loja (opcional) — confirmação automática</label><input class="input" id="payMp" type="password" autocomplete="off" placeholder="' + (p.mp ? "configurado — cole outro para trocar" : "Access Token de produção (APP_USR-...)") + '"></div>' +
-      '<small class="muted">Com o Access Token da conta da loja, o Pix sai com QR Code e a venda é confirmada sozinha quando o pagamento entra (com entrega automática). O token fica cifrado no servidor e nunca volta para a tela. ' +
-      'Pegue em mercadopago.com.br/developers › Suas integrações › Credenciais de produção.</small>' +
-      '<div class="error-text" id="payErr"></div><button class="btn primary sm" id="paySave">Salvar pagamento</button>' + (p.mp ? ' <button class="btn sm danger" id="payMpDel">Tirar Mercado Pago</button>' : "") + "</div>";
+      '<small class="muted">O cliente paga pelo "copia e cola" e a equipe confirma ("Marcar como vendido").</small><div><button class="btn primary sm" id="paySave">Salvar chave Pix</button></div>';
+    if (m.oauth || p.mpMode) {
+      h += '<h4 style="margin-top:14px">2. Mercado Pago (automático)</h4>';
+      if (p.mpMode === "oauth") h += '<p class="small">✔ Conectado pela autorização do Mercado Pago' + (p.mpExpires ? " (renova sozinho; vence em " + esc(fmtDate(p.mpExpires, false)) + ")" : "") + '. Pix com QR Code e confirmação automática.</p><button class="btn sm danger" id="mpOff">Desconectar</button>';
+      else if (p.mpMode === "legacy") h += '<p class="small error-text">Esta loja usa um Access Token colado (jeito antigo, menos seguro).' + (m.oauth ? ' Conecte pelo botão e depois tire o antigo.' : "") + '</p>' + (m.oauth ? '<button class="btn sm primary" id="mpOn">Conectar com Mercado Pago</button> ' : "") + '<button class="btn sm danger" id="mpOff">Tirar o token antigo</button>';
+      else h += '<p class="muted small">Você entra na sua conta do Mercado Pago e autoriza o VYRON. Nenhuma senha ou chave é copiada; dá para desconectar a qualquer momento aqui ou no Mercado Pago. Só o dono do servidor conecta.</p><button class="btn sm primary" id="mpOn">Conectar com Mercado Pago</button>';
+    }
+    if (m.ext) {
+      h += '<h4 style="margin-top:14px">3. Sistema da própria loja (as chaves ficam só com você)</h4><p class="muted small">Para quem não quer dar nenhum acesso ao VYRON: um sistema seu (n8n, Make, Cloudflare Worker, seu site) cria o Pix no seu Mercado Pago e avisa o VYRON quando for pago, com assinatura. ' +
+        '<a href="/ajuda/conector-loja.js" target="_blank" rel="noopener">Baixe o conector pronto (Cloudflare Worker)</a> — as instruções estão no começo do arquivo.</p>' +
+        '<div class="field"><label>Endereço do seu sistema (https)</label><input class="input" id="extUrl" maxlength="500" value="' + esc(p.extUrl || "") + '" placeholder="https://minha-loja.workers.dev/vyron"></div>' +
+        (p.extPaidUrl ? '<small class="muted">Endereço para o seu sistema avisar "pago": <code>' + esc(p.extPaidUrl) + "</code></small>" : "") +
+        '<div class="buy-a"><button class="btn sm primary" id="extSave">Salvar endereço</button>' + (p.extUrl ? '<button class="btn sm" id="extSecret">' + (p.extSecret ? "Gerar segredo novo" : "Gerar segredo") + "</button>" : "") + "</div>" +
+        '<small class="muted">O segredo assina os avisos nos dois sentidos (X-Vyron-Signature, HMAC-SHA256). Ele aparece uma vez só — guarde no seu sistema.</small>';
+    }
+    return h + '<div class="error-text" id="payErr"></div></div>';
   }
 
   // v7.32: selo, reputação do dono e o pedido de verificação

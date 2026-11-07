@@ -38,6 +38,8 @@ public sealed class OutgoingBots(IServiceProvider services, ILogger<OutgoingBots
 
     // ── HTTP protegido ─────────────────────────────────────────
     static readonly HttpClient Http = CreateClient();
+    /// <summary>v7.35: o mesmo cliente protegido (só IP público, sem redirecionar) para o webhook do sistema das lojas.</summary>
+    internal static HttpClient SafeHttp => Http;
 
     static HttpClient CreateClient()
     {

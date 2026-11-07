@@ -50,6 +50,7 @@ b.Services.AddScoped<ServerEvents>();
 b.Services.AddScoped<AuditLog>();
 b.Services.AddScoped<Membership>();   // v5.6.1: perder acesso tira dos canais/voz; excluir canal apaga o conteúdo
 b.Services.AddSingleton<SiteConfig>();
+b.Services.AddSingleton<Features>();   // v7.35: liga/desliga das lojas e da IA (painel)
 b.Services.AddSingleton<Vyron.Server.Controllers.CamPairs>();   // v6.30: câmera do celular no Estúdio (pareamentos na memória)
 b.Services.AddSingleton<SecretBox>();   // v6.0: segredos cifrados no banco (Data/secrets.key)
 b.Services.AddSingleton<PlanConfig>();  // v6.0: planos Grátis / Premium / servidor com Tencent próprio

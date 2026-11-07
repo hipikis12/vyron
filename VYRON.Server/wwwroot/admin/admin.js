@@ -880,7 +880,7 @@
       'Quando não sobra lugar, o Grátis recebe "servidores cheios, tente em instantes" e o Premium que abre uma sala nova vai para o Tencent do VYRON (se o plano dele permitir). ' +
       'Ninguém é tirado de uma sala para dar lugar a outro. Com os planos desligados, todos contam como Premium.</p><div class="form-grid">' +
       '<div class="field"><label>Reserva do Premium</label><div class="unit"><input class="input" type="number" name="vipres" min="0" max="90" value="' + (v.premiumReservePct ?? 20) + '"><span>%</span></div><small class="muted">0 = sem prioridade. Máximo 90%.</small></div></div></div>' +
-      '<div class="error-text" id="cfgErr"></div><button class="btn primary" type="submit">Salvar configurações</button></form>';
+      '<div class="error-text" id="cfgErr"></div><button class="btn primary" type="submit">Salvar configurações</button></form><div id="featRoot"></div>';   // v7.35: lojas e IA
     $("#toUsage").onclick = e => { e.preventDefault(); show("usage"); };
     $("#cfg").onsubmit = async e => {
       e.preventDefault();
@@ -891,6 +891,41 @@
       if (body.voiceBackend !== v.voiceBackend && !(await confirmBox("Salas de voz", "As salas com gente agora vão reconectar no modo novo. Continuar?", "Trocar"))) return;
       try { const r = await Api.put("/api/admin/settings", body); toast("Configurações salvas.", true); Object.assign(v, r); settings(); }
       catch (ex) { $("#cfgErr").textContent = ex.message; }
+    };
+    features();   // v7.35
+  }
+
+  // ── v7.35: liga/desliga das lojas (3 jeitos de receber) e da IA (OpenRouter) ──
+  async function features() {
+    const box = $("#featRoot"); if (!box) return;
+    let r;
+    try { r = await Api.get("/api/admin/features"); } catch (e) { box.innerHTML = ""; return; }
+    const v = r.values;
+    const ck = (k, t, s) => '<label class="check"><input type="checkbox" data-f="' + k + '"' + (v[k] ? " checked" : "") + "> <b>" + esc(t) + "</b>" + (s ? '<br><small class="muted">' + s + "</small>" : "") + "</label>";
+    box.innerHTML = '<div class="panel"><h2>🛍️ Lojas</h2>' +
+      ck("shops", "Lojas nos servidores", "Desligado: as lojas somem para todo mundo e ninguém compra (os dados ficam guardados).") +
+      ck("shopPixManual", "Pix pela chave da loja", "\"Copia e cola\" com o valor; a equipe da loja confirma a venda.") +
+      ck("shopMpOAuth", "Conectar com Mercado Pago", r.mpApp ? "A loja autoriza no Mercado Pago (token do VYRON, revogável, renovado sozinho). Confirmação automática."
+        : "Falta a aplicação do Mercado Pago do VYRON: <code>MercadoPago__ShopClientId</code> e <code>MercadoPago__ShopClientSecret</code> em /etc/vyron.env. Endereço de retorno: <code>" + esc(r.mpRedirect) + "</code>") +
+      ck("shopExtWebhook", "Sistema da própria loja (webhook)", "As chaves do Mercado Pago ficam só com a loja; o sistema dela avisa o VYRON (assinado) quando o Pix é pago.") +
+      ck("shopAssistantAi", "IA no atendimento automático das lojas", "Desligado: as respostas automáticas usam só a pergunta frequente mais parecida.") + "</div>" +
+      '<div class="panel"><h2>🤖 VYRON IA (OpenRouter)</h2>' +
+      (r.openRouter ? '<p class="muted small">Chave do OpenRouter configurada no servidor.</p>' : '<div class="banner bad">Falta a chave: <code>OpenRouter__ApiKey=...</code> em /etc/vyron.env (e reiniciar o serviço). Ela nunca vai para o app nem para a página.</div>') +
+      ck("guideAi", "IA no canal geral do servidor geral", (r.publicServer ? "Responde perguntas (com \"?\") e quem chama @ia, para orientar os novos usuários. Ao ligar, ela se apresenta no canal." : "Crie o servidor geral em Servidores para a IA ter onde conversar.")) +
+      '<div class="form-grid"><div class="field"><label>Modelo do OpenRouter</label><input class="input" data-fv="aiModel" value="' + esc(v.aiModel) + '" placeholder="openai/gpt-4o-mini"><small class="muted">Nome como aparece em openrouter.ai/models (vale também para a IA das lojas).</small></div>' +
+      '<div class="field"><label>Respostas por dia (VYRON inteiro)</label><input class="input" type="number" min="0" max="20000" data-fv="guideDailyCap" value="' + v.guideDailyCap + '"><small class="muted">Hoje: ' + (+r.guideToday) + "</small></div>" +
+      '<div class="field"><label>Respostas por pessoa por hora</label><input class="input" type="number" min="1" max="200" data-fv="guidePerUserHour" value="' + v.guidePerUserHour + '"></div></div>' +
+      '<div class="field"><label>O que a IA precisa saber (além do resumo do VYRON)</label><textarea class="input" rows="6" maxlength="12000" data-fv="guideKnowledge" placeholder="Ex.: como criar servidor, onde fica a loja, regras do servidor geral, links úteis...">' + esc(v.guideKnowledge || "") + "</textarea></div>" +
+      '<div class="error-text" id="ftErr"></div><button class="btn primary" id="ftSave">Salvar lojas e IA</button>' +
+      ((r.guideLog || []).length ? '<h3 style="margin-top:18px">Últimas respostas da IA</h3><table class="grid"><thead><tr><th>Quando</th><th>Pergunta</th><th>Resposta</th></tr></thead><tbody>' +
+        r.guideLog.map(x => "<tr><td>" + esc(fmtDate(x.at, true)) + "</td><td>" + esc(x.q) + "</td><td>" + esc(x.a) + "</td></tr>").join("") + "</tbody></table>" : "") + "</div>";
+    $("#ftSave").onclick = async () => {
+      $("#ftErr").textContent = "";
+      const body = Object.assign({}, v);
+      $$("[data-f]", box).forEach(i => body[i.dataset.f] = i.checked);
+      $$("[data-fv]", box).forEach(i => body[i.dataset.fv] = i.type === "number" ? +i.value : i.value.trim());
+      if (body.guideAi && !v.guideAi && !(await confirmBox("VYRON IA", "A IA vai responder no canal geral do servidor geral e se apresentar lá. Ligar agora?", "Ligar"))) return;
+      try { await Api.put("/api/admin/features", body); toast("Lojas e IA salvas.", true); features(); } catch (e) { $("#ftErr").textContent = e.message; }
     };
   }
 

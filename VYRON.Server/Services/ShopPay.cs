@@ -85,6 +85,28 @@ public static class ShopPay
 
     public sealed record MpPix(long Id, string Code, string QrBase64);
 
+    /// <summary>v7.35: token do "Conectar com Mercado Pago" (do VYRON para esta loja; vence e é renovado).</summary>
+    public sealed record MpTok(string Access, string Refresh, DateTime ExpiresAt, long UserId);
+
+    /// <summary>v7.35: troca o código da autorização (ou o refresh_token) pelo token (POST /oauth/token).</summary>
+    public static async Task<MpTok?> MpOAuth(IHttpClientFactory f, Dictionary<string, string> form)
+    {
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, "oauth/token") { Content = new FormUrlEncodedContent(form) };
+            using var r = await f.CreateClient("mercadopago").SendAsync(req);
+            if (!r.IsSuccessStatusCode) return null;
+            using var doc = JsonDocument.Parse(await r.Content.ReadAsStringAsync());
+            var root = doc.RootElement;
+            var access = root.GetProperty("access_token").GetString() ?? "";
+            var refresh = root.TryGetProperty("refresh_token", out var rt) ? rt.GetString() ?? "" : "";
+            var secs = root.TryGetProperty("expires_in", out var ex) && ex.TryGetInt64(out var e) ? e : 15552000;
+            var uid = root.TryGetProperty("user_id", out var u) && u.TryGetInt64(out var ui) ? ui : 0;
+            return access.Length < 20 ? null : new MpTok(access, refresh, DateTime.UtcNow.AddSeconds(secs), uid);
+        }
+        catch { return null; }
+    }
+
     /// <summary>Cria um pagamento Pix na conta da loja. O e-mail do comprador NÃO é enviado (vai um endereço técnico do ticket).</summary>
     public static async Task<MpPix?> MpCreate(IHttpClientFactory f, string token, int cents, string description, string externalRef, string payerEmail)
     {
@@ -129,6 +151,31 @@ public static class ShopPay
 /// <summary>v7.33: confere os Pix do Mercado Pago das lojas a cada 30 s (pagamento aprovado → vendido + entrega automática).</summary>
 public sealed class ShopPayWatch(IServiceProvider services, ILogger<ShopPayWatch> log) : BackgroundService
 {
+    int _tick;
+
+    async Task RenewTokens(IServiceProvider sp, CancellationToken stop)
+    {
+        var cfg = sp.GetRequiredService<IConfiguration>();
+        string id = (cfg["MercadoPago:ShopClientId"] ?? "").Trim(), secret = (cfg["MercadoPago:ShopClientSecret"] ?? "").Trim();
+        if (id.Length < 3 || secret.Length < 8) return;
+        var db = sp.GetRequiredService<AppDbContext>();
+        var box = sp.GetRequiredService<SecretBox>();
+        var http = sp.GetRequiredService<IHttpClientFactory>();
+        var soon = DateTime.UtcNow.AddDays(15);
+        foreach (var s in await db.ShopSettings.Where(x => x.MpMode == "oauth" && x.MpRefreshEnc != null && x.MpExpiresAt < soon).Take(50).ToListAsync(stop))
+        {
+            if (box.Unprotect(s.MpRefreshEnc) is not string rt || rt.Length == 0) continue;
+            var tok = await ShopPay.MpOAuth(http, new Dictionary<string, string> { ["grant_type"] = "refresh_token", ["client_id"] = id, ["client_secret"] = secret, ["refresh_token"] = rt });
+            if (tok == null)
+            {
+                if (s.MpExpiresAt < DateTime.UtcNow) { s.MpTokenEnc = null; s.MpRefreshEnc = null; s.MpMode = ""; log.LogWarning("Loja {Server}: o Mercado Pago não renovou a conexão (venceu ou foi revogada)", s.ServerId); }
+                continue;
+            }
+            s.MpTokenEnc = box.Protect(tok.Access); if (tok.Refresh.Length > 0) s.MpRefreshEnc = box.Protect(tok.Refresh); s.MpExpiresAt = tok.ExpiresAt;
+        }
+        await db.SaveChangesAsync(stop);
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         try { await Task.Delay(TimeSpan.FromSeconds(40), stop); } catch (TaskCanceledException) { return; }
@@ -138,6 +185,8 @@ public sealed class ShopPayWatch(IServiceProvider services, ILogger<ShopPayWatch
             {
                 using var scope = services.CreateScope();
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                // v7.35: renova os tokens do "Conectar com Mercado Pago" antes de vencer (a cada ~10 min confere; renova faltando 15 dias)
+                if (++_tick % 20 == 1) await RenewTokens(scope.ServiceProvider, stop);
                 var cut = DateTime.UtcNow.AddHours(-24);
                 var pend = await db.ShopTickets.AsNoTracking().Where(t => t.MpPaymentId != null && t.PaidAt == null && t.Status == "open" && t.PixAt > cut).Take(200).ToListAsync(stop);
                 if (pend.Count > 0)

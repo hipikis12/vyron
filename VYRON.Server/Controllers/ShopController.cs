@@ -40,10 +40,17 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
     /// <summary>Equipe que atende os tickets: quem pode gerenciar mensagens (moderadores para cima).</summary>
     async Task<bool> Staff(int serverId) => await perms.Has(serverId, Uid, Perm.ManageMessages);
 
+    /// <summary>v7.35: chaves de liga/desliga do painel (lojas, os 3 jeitos de receber, IA).</summary>
+    Features.Values Feat => (HttpContext?.RequestServices ?? sp).GetRequiredService<Features>().Current;
+    const string ShopsOff = "As lojas estão desligadas no VYRON agora.";
+    /// <summary>v7.35: o VYRON tem a aplicação do Mercado Pago para o "Conectar com Mercado Pago" (MercadoPago__ShopClientId/Secret).</summary>
+    bool OAuthReady => Feat.ShopMpOAuth && (cfg["MercadoPago:ShopClientId"] ?? "").Trim().Length > 3 && (cfg["MercadoPago:ShopClientSecret"] ?? "").Trim().Length > 8;
+
     [HttpGet("{serverId:int}")]
     public async Task<IActionResult> Get(int serverId)
     {
         if (!await Member(serverId)) return Forbid();
+        if (!Feat.Shops) return Ok(new { enabled = false, off = true, manager = await Manager(serverId), staff = false, products = Array.Empty<object>(), reviews = new { count = 0, average = 0 } });   // v7.35
         var s = await db.ShopSettings.AsNoTracking().FirstOrDefaultAsync(x => x.ServerId == serverId);
         bool manager = await Manager(serverId);
         var products = await db.ShopProducts.AsNoTracking().Where(p => p.ServerId == serverId && (manager || p.Active)).OrderBy(p => p.Position).ThenBy(p => p.Id).ToListAsync();
@@ -60,10 +67,18 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
                 deliveryLeft = manager ? ShopPay.Remaining(box, p) : 0, p.RequireSteam
             }),
             // v7.34: atendimento automático, vitrine pública e live
-            assistant = s == null ? null : new { enabled = s.AssistantEnabled, faq = manager ? s.FaqText : null, ai = (cfg["Ai:AnthropicKey"] ?? "").Trim().Length > 20 },
+            assistant = s == null ? null : new { enabled = s.AssistantEnabled, faq = manager ? s.FaqText : null, ai = Feat.ShopAssistantAi && AiClient.Configured(cfg) },
             publicPage = s?.PublicPage == true, publicUrl = s?.PublicPage == true ? "/loja/?s=" + serverId : null,
             live = s?.LiveChannelId is int lc ? new { channelId = lc } : null,
-            payment = s == null ? null : new { pix = s.PixKey.Length > 0, mp = s.MpTokenEnc != null, pixKey = manager ? s.PixKey : null, pixName = manager ? s.PixName : null, pixCity = manager ? s.PixCity : null },
+            payment = s == null ? null : new
+            {
+                pix = s.PixKey.Length > 0, mp = s.MpTokenEnc != null, pixKey = manager ? s.PixKey : null, pixName = manager ? s.PixName : null, pixCity = manager ? s.PixCity : null,
+                // v7.35: os 3 jeitos de receber (o que o VYRON deixou ligado) e como esta loja está
+                modes = new { pix = Feat.ShopPixManual, oauth = OAuthReady, ext = Feat.ShopExtWebhook },
+                mpMode = s.MpTokenEnc == null ? "" : s.MpMode == "oauth" ? "oauth" : "legacy", mpExpires = manager ? s.MpExpiresAt : null,
+                extUrl = manager ? s.ExtUrl : null, extSecret = manager && s.ExtSecretEnc != null,
+                extPaidUrl = manager ? PublicBase() + "/api/shop/ext/" + serverId + "/paid" : null
+            },
             reviews = new { count = rv?.N ?? 0, average = rv == null ? 0 : Math.Round(rv.Avg, 1) },
             // v7.32: confiança — selo, reputação do dono (todas as lojas dele) e o pedido de verificação (só para o dono)
             verified = await ShopTrust.Verified(db, serverId), suspended = await SuspendedShop(serverId), isOwner = await IsOwner(serverId),
@@ -134,13 +149,15 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
 
     // ── configuração (dono / Gerenciar servidor) ───────────────
     public sealed record SettingsBody(bool Enabled, string? Name, string? About, string? Hours, bool IsOpen, bool LegalEnabled, string? LegalText,
-        string? PixKey = null, string? PixName = null, string? PixCity = null, string? MpToken = null,   // v7.33: null = não muda; "" = tira
-        bool? AssistantEnabled = null, string? FaqText = null, bool? PublicPage = null);   // v7.34
+        string? PixKey = null, string? PixName = null, string? PixCity = null, string? MpToken = null,   // v7.33: null = não muda; "" = tira (v7.35: só tirar)
+        bool? AssistantEnabled = null, string? FaqText = null, bool? PublicPage = null,   // v7.34
+        string? ExtUrl = null);   // v7.35: webhook do próprio sistema da loja ("" = desliga)
 
     [HttpPut("{serverId:int}")]
     public async Task<IActionResult> Put(int serverId, SettingsBody b)
     {
         if (!await Manager(serverId)) return Forbid();
+        if (!Feat.Shops) return BadRequest(ShopsOff);   // v7.35
         var server = await db.Servers.FirstOrDefaultAsync(x => x.Id == serverId); if (server == null) return NotFound();
         var s = await db.ShopSettings.FirstOrDefaultAsync(x => x.ServerId == serverId);
         if (s == null) { s = new ShopSettings { ServerId = serverId }; db.ShopSettings.Add(s); }
@@ -176,14 +193,16 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
         }
         if (b.MpToken != null)
         {
-            var tk = b.MpToken.Trim();
-            if (tk.Length == 0) s.MpTokenEnc = null;
-            else
-            {
-                if (!(tk.StartsWith("APP_USR-") || tk.StartsWith("TEST-")) || tk.Length > 200) return BadRequest("Isso não parece um Access Token do Mercado Pago (começa com APP_USR-).");
-                if (!await ShopPay.MpTokenOk(http, tk)) return BadRequest("O Mercado Pago não aceitou este Access Token.");
-                s.MpTokenEnc = box.Protect(tk);
-            }
+            // v7.35: não aceita mais colar o Access Token (chave mestra da conta da loja). Só tirar o antigo; conectar é pelo botão.
+            if (b.MpToken.Trim().Length > 0) return BadRequest("Agora o Mercado Pago é conectado pelo botão \"Conectar com Mercado Pago\" (ou pelo sistema da própria loja) — o VYRON não aceita mais o Access Token colado.");
+            s.MpTokenEnc = null; s.MpRefreshEnc = null; s.MpExpiresAt = null; s.MpUserId = null; s.MpMode = "";
+        }
+        if (b.ExtUrl != null)   // v7.35
+        {
+            var u = b.ExtUrl.Trim();
+            if (u.Length > 0 && OutgoingBots.UrlProblem(u) is string up) return BadRequest(up.Replace("do bot", "do sistema da loja").Replace("O bot", "O sistema da loja"));
+            s.ExtUrl = u;
+            if (u.Length > 0 && s.ExtSecretEnc == null) s.ExtSecretEnc = box.Protect(ShopExt.NewSecret());
         }
         await db.SaveChangesAsync();
         if (s.Enabled) await EnsureChannels(s);
@@ -389,7 +408,7 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
         if (t.Status == "open")
         {
             if (!t.Sold) buttons.Add(Btn("sold", "Marcar como vendido", "success", staff: true));
-            if (!t.Sold && t.AmountCents > 0 && (s.PixKey.Length > 0 || s.MpTokenEnc != null)) buttons.Insert(0, Btn("pix", "Pagar com Pix", "primary"));   // v7.33
+            if (!t.Sold && t.AmountCents > 0 && (s.PixKey.Length > 0 || s.MpTokenEnc != null || s.ExtUrl.Length > 0)) buttons.Insert(0, Btn("pix", "Pagar com Pix", "primary"));   // v7.33
             buttons.Add(Btn("call", t.VoiceChannelId != null ? "📞 Entrar na chamada" : "📞 Chamada e tela"));   // v7.34: atendimento por voz/tela
             buttons.Add(Btn("close", "Fechar ticket", "danger"));
             if (!t.Disputed) buttons.Add(Btn("dispute", "Abrir disputa"));   // v7.32: chama a equipe do VYRON (a conversa fica congelada como prova)
@@ -460,6 +479,7 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
         try { using var doc = JsonDocument.Parse(m.CardJson); kind = doc.RootElement.GetProperty("kind").GetString() ?? ""; reff = doc.RootElement.GetProperty("ref").GetString() ?? ""; } catch { return BadRequest(); }
         var refId = int.TryParse(reff.Split(':').LastOrDefault(), out var rid) ? rid : 0;
         var serverId = await db.Channels.AsNoTracking().Where(c => c.Id == m.ChannelId).Select(c => c.ServerId).FirstOrDefaultAsync();
+        if (!Feat.Shops) return BadRequest(ShopsOff);   // v7.35
         if (action == "terms") return await Terms(serverId);
         return (kind, action) switch
         {
@@ -677,15 +697,23 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
         if (t.PixAt is DateTime last && DateTime.UtcNow - last < TimeSpan.FromMinutes(10)) return Conflict("O Pix já foi gerado há pouco — use o da mensagem acima.");
         var s = await db.ShopSettings.AsNoTracking().FirstAsync(x => x.ServerId == t.ServerId);
         string code, qr = "", how;
-        var token = box.Unprotect(s.MpTokenEnc);
-        if (token != null)
+        var f = Feat;
+        // v7.35: 1º o sistema da própria loja, 2º o Mercado Pago conectado, 3º a chave Pix (cada um só se o painel deixar)
+        var token = f.ShopMpOAuth ? box.Unprotect(s.MpTokenEnc) : null;
+        if (f.ShopExtWebhook && s.ExtUrl.Length > 0 && box.Unprotect(s.ExtSecretEnc) is string extSecret)
+        {
+            var ext = await ShopExt.Charge(s.ExtUrl, extSecret, t, s.Name, PublicBase() + "/api/shop/ext/" + t.ServerId + "/paid");
+            if (ext == null) return StatusCode(502, "O sistema da loja não respondeu com o Pix agora. Tente de novo ou combine com a equipe.");
+            code = ext.Value.Code; qr = ext.Value.QrBase64; how = "Assim que o pagamento entrar, o sistema da loja avisa o VYRON: a venda é confirmada sozinha e a entrega acontece aqui.";
+        }
+        else if (token != null)
         {
             var host = Uri.TryCreate(cfg["App:PublicUrl"], UriKind.Absolute, out var pu) ? pu.Host : "vyronbr.com.br";
             var mp = await ShopPay.MpCreate(http, token, t.AmountCents, Clip(s.Name + " — " + t.ProductName, 120), "vyron-loja-" + t.ServerId + "-ticket-" + t.Id, "comprador.ticket" + t.Id + "@" + host);
             if (mp == null) return StatusCode(502, "O Mercado Pago da loja não gerou o Pix agora. Tente de novo ou combine com a equipe.");
             t.MpPaymentId = mp.Id; code = mp.Code; qr = mp.QrBase64; how = "Assim que o pagamento entrar, a venda é confirmada sozinha e a entrega acontece aqui.";
         }
-        else if (s.PixKey.Length > 0)
+        else if (f.ShopPixManual && s.PixKey.Length > 0)
         {
             code = ShopPay.BrCode(s.PixKey, s.PixName, s.PixCity, t.AmountCents, "VYRON" + t.ServerId + "T" + t.Number);
             how = "Depois de pagar, mande o comprovante aqui: a equipe confirma e a entrega acontece.";
@@ -702,6 +730,115 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
         }, Json);
         await Post(cid, s.Name, "Pix para pagar " + Money(t.AmountCents) + ": " + code, card);
         return Ok(new { pix = true });
+    }
+
+    // ── v7.35: "Conectar com Mercado Pago" (OAuth) ────────────
+    string PublicBase() => (cfg["App:PublicUrl"] is { Length: > 8 } u && u.StartsWith("https://") ? u : HttpContext != null ? $"{Request.Scheme}://{Request.Host}" : "https://vyronbr.com.br").TrimEnd('/');
+    string MpRedirect() => PublicBase() + "/api/shop/mp/callback";
+
+    /// <summary>Endereço de autorização do Mercado Pago para o dono desta loja (o "state" vai cifrado: servidor, pessoa, validade).</summary>
+    [HttpPost("{serverId:int}/mp/connect"), EnableRateLimiting("write")]
+    public async Task<IActionResult> MpConnect(int serverId)
+    {
+        if (!Feat.Shops) return BadRequest(ShopsOff);
+        if (!OAuthReady) return BadRequest("O \"Conectar com Mercado Pago\" está desligado no VYRON agora.");
+        if (!await IsOwner(serverId)) return StatusCode(403, "Só o dono do servidor conecta o Mercado Pago da loja.");
+        var state = box.Protect($"{serverId}:{Uid}:{DateTimeOffset.UtcNow.AddMinutes(15).ToUnixTimeSeconds()}:{Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8))}")!;
+        var st = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(state)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var url = "https://auth.mercadopago.com/authorization?client_id=" + Uri.EscapeDataString(cfg["MercadoPago:ShopClientId"]!.Trim()) +
+                  "&response_type=code&platform_id=mp&state=" + Uri.EscapeDataString(st) + "&redirect_uri=" + Uri.EscapeDataString(MpRedirect());
+        return Ok(new { url });
+    }
+
+    /// <summary>Volta do Mercado Pago (no navegador; sem o cookie do VYRON — vale o "state" cifrado).</summary>
+    [AllowAnonymous, HttpGet("mp/callback"), EnableRateLimiting("webhook")]
+    public async Task<IActionResult> MpCallback([FromQuery] string? code, [FromQuery] string? state, [FromQuery] string? error)
+    {
+        ContentResult Page(bool ok, string text) => new()
+        {
+            ContentType = "text/html; charset=utf-8", StatusCode = ok ? 200 : 400,
+            Content = "<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Mercado Pago — VYRON</title>" +
+                      "<body style=\"font-family:system-ui,sans-serif;background:#0a0b0e;color:#e6e9ef;display:flex;min-height:90vh;align-items:center;justify-content:center;text-align:center;padding:16px\">" +
+                      "<div><h1>" + (ok ? "✔ Mercado Pago conectado" : "Não deu certo") + "</h1><p>" + System.Net.WebUtility.HtmlEncode(text) + "</p><p><a style=\"color:#7c9cff\" href=\"/app/\">Voltar ao VYRON</a></p></div></body></html>"
+        };
+        if (!OAuthReady) return Page(false, "O \"Conectar com Mercado Pago\" está desligado no VYRON agora.");
+        if (!string.IsNullOrEmpty(error) || string.IsNullOrEmpty(code) || string.IsNullOrEmpty(state)) return Page(false, "A autorização foi cancelada no Mercado Pago.");
+        string? plain;
+        try { var b64 = state.Replace('-', '+').Replace('_', '/'); b64 += new string('=', (4 - b64.Length % 4) % 4); plain = box.Unprotect(System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(b64))); } catch { plain = null; }
+        var parts = (plain ?? "").Split(':');
+        if (parts.Length != 4 || !int.TryParse(parts[0], out var sid) || !int.TryParse(parts[1], out var uid) || !long.TryParse(parts[2], out var exp) || DateTimeOffset.UtcNow.ToUnixTimeSeconds() > exp)
+            return Page(false, "O pedido de conexão venceu. Volte à loja no VYRON e aperte \"Conectar com Mercado Pago\" de novo.");
+        if (!await db.Servers.AnyAsync(s => s.Id == sid && s.OwnerUserId == uid)) return Page(false, "Só o dono do servidor conecta o Mercado Pago da loja.");
+        var tok = await ShopPay.MpOAuth(http, new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code", ["client_id"] = cfg["MercadoPago:ShopClientId"]!.Trim(), ["client_secret"] = cfg["MercadoPago:ShopClientSecret"]!.Trim(),
+            ["code"] = code, ["redirect_uri"] = MpRedirect()
+        });
+        if (tok == null) return Page(false, "O Mercado Pago não confirmou a autorização. Tente de novo.");
+        var s = await db.ShopSettings.FirstOrDefaultAsync(x => x.ServerId == sid);
+        if (s == null) { s = new ShopSettings { ServerId = sid }; db.ShopSettings.Add(s); }
+        s.MpTokenEnc = box.Protect(tok.Access); s.MpRefreshEnc = box.Protect(tok.Refresh); s.MpExpiresAt = tok.ExpiresAt; s.MpUserId = tok.UserId; s.MpMode = "oauth";
+        await db.SaveChangesAsync();
+        await audit.Add(sid, uid, "Conectou o Mercado Pago da loja", null, "autorização do Mercado Pago");
+        log.LogInformation("Loja do servidor {Server}: Mercado Pago conectado (OAuth)", sid);
+        return Page(true, "A loja agora recebe Pix com QR Code e confirmação automática. O dinheiro vai direto para a conta da loja. Dá para desconectar a qualquer momento na loja ou no Mercado Pago.");
+    }
+
+    [HttpPost("{serverId:int}/mp/disconnect")]
+    public async Task<IActionResult> MpDisconnect(int serverId)
+    {
+        if (!await IsOwner(serverId)) return StatusCode(403, "Só o dono do servidor desconecta o Mercado Pago da loja.");
+        var s = await db.ShopSettings.FirstOrDefaultAsync(x => x.ServerId == serverId); if (s == null) return NotFound();
+        s.MpTokenEnc = null; s.MpRefreshEnc = null; s.MpExpiresAt = null; s.MpUserId = null; s.MpMode = "";
+        await db.SaveChangesAsync();
+        await audit.Add(serverId, Uid, "Desconectou o Mercado Pago da loja");
+        return await Get(serverId);
+    }
+
+    // ── v7.35: webhook do próprio sistema da loja ─────────────
+    /// <summary>Gera (ou troca) o segredo de assinatura. Ele aparece UMA vez — depois fica só cifrado no VYRON.</summary>
+    [HttpPost("{serverId:int}/ext/secret"), EnableRateLimiting("write")]
+    public async Task<IActionResult> ExtSecret(int serverId)
+    {
+        if (!Feat.Shops || !Feat.ShopExtWebhook) return BadRequest("O webhook do sistema da loja está desligado no VYRON agora.");
+        if (!await IsOwner(serverId)) return StatusCode(403, "Só o dono do servidor vê o segredo do sistema da loja.");
+        var s = await db.ShopSettings.FirstOrDefaultAsync(x => x.ServerId == serverId); if (s == null) return NotFound();
+        var secret = ShopExt.NewSecret();
+        s.ExtSecretEnc = box.Protect(secret); await db.SaveChangesAsync();
+        await audit.Add(serverId, Uid, "Gerou um segredo novo para o sistema da loja");
+        return Ok(new { secret, paidUrl = PublicBase() + "/api/shop/ext/" + serverId + "/paid" });
+    }
+
+    /// <summary>O sistema da loja avisa: "o Pix do ticket foi pago". Só vale com assinatura, hora certa, nonce novo e o valor do ticket.</summary>
+    [AllowAnonymous, HttpPost("ext/{serverId:int}/paid"), EnableRateLimiting("webhook"), RequestSizeLimit(16 * 1024)]
+    public async Task<IActionResult> ExtPaid(int serverId)
+    {
+        if (!Feat.Shops || !Feat.ShopExtWebhook) return StatusCode(503, new { ok = false, error = "desligado" });
+        string body;
+        using (var rd = new StreamReader(Request.Body, System.Text.Encoding.UTF8)) body = await rd.ReadToEndAsync();
+        var s = await db.ShopSettings.AsNoTracking().FirstOrDefaultAsync(x => x.ServerId == serverId);
+        if (s == null || s.ExtUrl.Length == 0 || box.Unprotect(s.ExtSecretEnc) is not string secret) return NotFound(new { ok = false, error = "loja sem sistema configurado" });
+        var ts = Request.Headers["X-Vyron-Timestamp"].ToString(); var sig = Request.Headers["X-Vyron-Signature"].ToString();
+        if (!ShopExt.TimeOk(ts)) return Unauthorized(new { ok = false, error = "hora fora do limite (5 min)" });
+        if (!ShopExt.SameSig(sig, ShopExt.Sign(secret, ts, body))) return Unauthorized(new { ok = false, error = "assinatura inválida" });
+        string? reference, nonce; int amount;
+        try
+        {
+            using var doc = JsonDocument.Parse(body); var r = doc.RootElement;
+            reference = r.GetProperty("reference").GetString(); nonce = r.GetProperty("nonce").GetString();
+            amount = r.GetProperty("amountCents").GetInt32();
+        }
+        catch { return BadRequest(new { ok = false, error = "corpo inválido (reference, amountCents, nonce)" }); }
+        if (ShopExt.TicketOf(reference, serverId) is not int tid) return BadRequest(new { ok = false, error = "reference de outra loja" });
+        var t = await db.ShopTickets.AsNoTracking().FirstOrDefaultAsync(x => x.Id == tid && x.ServerId == serverId);
+        if (t == null) return NotFound(new { ok = false, error = "ticket não encontrado" });
+        if (t.PaidAt != null) return Ok(new { ok = true, alreadyPaid = true });   // aviso repetido: tudo bem (idempotente)
+        if (t.Status != "open" || t.PixAt == null) return Conflict(new { ok = false, error = "ticket fechado ou sem Pix pedido" });
+        if (amount != t.AmountCents) return Conflict(new { ok = false, error = "valor diferente do ticket" });
+        if (!ShopExt.FreshNonce(serverId, nonce ?? "")) return Conflict(new { ok = false, error = "nonce repetido" });
+        await ConfirmPaid(t.Id);
+        log.LogInformation("Loja {Server}: o sistema da loja confirmou o Pix do ticket {Ticket}", serverId, t.Number);
+        return Ok(new { ok = true });
     }
 
     // ── v7.34: chamada e tela no ticket ───────────────────────

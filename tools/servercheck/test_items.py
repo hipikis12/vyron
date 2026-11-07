@@ -420,6 +420,67 @@ lj = must("POST", f"/api/messages/{live[0]['id']}/card/join", {}, token=B)
 check(lj.get("openChannelId") == gv["id"], "Entrar na live abre a sala de voz")
 must("DELETE", f"/api/shop/{sid}/live", token=A, expect=204)
 
+# v7.35: liga/desliga no painel, os 3 jeitos de receber (chave Pix, Mercado Pago por autorização, sistema da própria loja) e a VYRON IA
+import hmac as _hmac
+ft = must("GET", "/api/admin/features", token=adm)
+check(ft["values"]["shops"] and ft["values"]["shopExtWebhook"] and not ft["values"]["guideAi"] and ft["openRouter"] is False, f"chaves do painel com os padrões (lojas ligadas, IA desligada) ({ft['values']})")
+code, _ = call("GET", "/api/admin/features", token=B)
+check(code == 403, f"só a equipe mexe nas chaves ({code})")
+code, r = call("PUT", f"/api/shop/{sid}", dict(SHOPB, mpToken="APP_USR-1234567890-abcdefghijklmnop"), token=A)
+check(code == 400 and "Conectar com Mercado Pago" in str(r), f"não aceita mais colar o Access Token ({code})")
+code, r = call("POST", f"/api/shop/{sid}/mp/connect", {}, token=A)
+check(code == 400, f"sem a aplicação do Mercado Pago do VYRON, o Conectar fica desligado ({code})")
+p4 = must("POST", f"/api/shop/{sid}/products", {"name": "Produto ext", "description": "", "priceCents": 300, "stock": None, "active": True}, token=A)
+must("POST", f"/api/shop/{sid}/products/{p4['id']}/publish", {"channelId": ch}, token=A)
+pc4 = [x for x in must("GET", f"/api/channels/{ch}/messages", token=B) if (x.get("card") or {}).get("ref") == f"product:{p4['id']}"][-1]
+tk4 = must("POST", f"/api/messages/{pc4['id']}/card/buy", {}, token=B)
+tc4 = [x for x in must("GET", f"/api/channels/{tk4['openChannelId']}/messages", token=B) if (x.get("card") or {}).get("kind") == "ticket"][0]
+must("POST", f"/api/messages/{tc4['id']}/card/pix", {}, token=B)   # Pix pela chave da loja (marca o pedido de Pix)
+t4 = [t for t in must("GET", "/api/shop/me/purchases", token=B) if t["serverId"] == sid and t["productName"] == "Produto ext"][0]
+code, r = call("PUT", f"/api/shop/{sid}", dict(SHOPB, extUrl="http://127.0.0.1/hook"), token=A)
+check(code == 400, f"o sistema da loja precisa de https público ({code})")
+must("PUT", f"/api/shop/{sid}", dict(SHOPB, extUrl="https://example.com/vyron"), token=A)
+sec = must("POST", f"/api/shop/{sid}/ext/secret", {}, token=A)
+check(sec["secret"].startswith("vys_") and sec["paidUrl"].endswith(f"/api/shop/ext/{sid}/paid"), "segredo do sistema da loja aparece uma vez, com o endereço do aviso")
+code, _ = call("POST", f"/api/shop/{sid}/ext/secret", {}, token=B)
+check(code == 403, f"só o dono vê o segredo ({code})")
+def ext_paid(body, secret=sec["secret"], ts=None):
+    ts = str(int(time.time())) if ts is None else ts
+    raw = json.dumps(body)
+    sig = "sha256=" + _hmac.new(secret.encode(), (ts + "." + raw).encode(), hashlib.sha256).hexdigest()
+    req = urllib.request.Request(BASE + f"/api/shop/ext/{sid}/paid", data=raw.encode(), method="POST")
+    req.add_header("Content-Type", "application/json"); req.add_header("X-Vyron-Timestamp", ts); req.add_header("X-Vyron-Signature", sig)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r: return r.status, json.loads(r.read().decode() or "null")
+    except urllib.error.HTTPError as e: return e.code, e.read().decode()
+ref4 = f"vyron-{sid}-{t4['id']}"
+code, _ = ext_paid({"reference": ref4, "amountCents": 300, "nonce": "teste-nonce-1"}, secret="vys_errado")
+check(code == 401, f"aviso com assinatura errada é recusado ({code})")
+code, _ = ext_paid({"reference": ref4, "amountCents": 300, "nonce": "teste-nonce-2"}, ts=str(int(time.time()) - 900))
+check(code == 401, f"aviso velho (mais de 5 min) é recusado ({code})")
+code, _ = ext_paid({"reference": ref4, "amountCents": 299, "nonce": "teste-nonce-3"})
+check(code == 409, f"valor diferente do ticket é recusado ({code})")
+code, r = ext_paid({"reference": f"vyron-{sid + 999}-{t4['id']}", "amountCents": 300, "nonce": "teste-nonce-4"})
+check(code == 400, f"ticket de outra loja é recusado ({code})")
+code, r = ext_paid({"reference": ref4, "amountCents": 300, "nonce": "teste-nonce-5"})
+check(code == 200 and r.get("ok"), f"aviso certo do sistema da loja confirma o pagamento ({code} {r})")
+t4b = [t for t in must("GET", "/api/shop/me/purchases", token=B) if t["id"] == t4["id"]][0]
+check(t4b["sold"], "ticket vendido pelo aviso do sistema da loja")
+code, r = ext_paid({"reference": ref4, "amountCents": 300, "nonce": "teste-nonce-6"})
+check(code == 200 and r.get("alreadyPaid"), f"aviso repetido não vende duas vezes ({code} {r})")
+fv = dict(ft["values"]); fv["shops"] = False
+must("PUT", "/api/admin/features", fv, token=adm)
+off = must("GET", f"/api/shop/{sid}", token=B)
+code, r = call("POST", f"/api/messages/{pc4['id']}/card/buy", {}, token=B)
+check(off.get("off") and code == 400, f"lojas desligadas no painel: some e ninguém compra ({code})")
+fv["shops"] = True; fv["guideAi"] = True; fv["aiModel"] = "openai/gpt-4o-mini"
+sv = must("PUT", "/api/admin/features", fv, token=adm)
+check(sv["values"]["shops"] and sv["values"]["guideAi"], "lojas ligadas de novo e a VYRON IA ligada (sem chave do OpenRouter ela só fica quieta)")
+fv["guideAi"] = False
+must("PUT", "/api/admin/features", fv, token=adm)
+code, _ = call("GET", "/api/shop/mp/callback?code=x&state=y")
+check(code == 400, f"volta do Mercado Pago sem a aplicação configurada não conecta nada ({code})")
+
 # v7.30: servidor geral (aberto a todos) e VPS de voz fixa por servidor
 def has_web():
     try: urllib.request.urlopen(BASE + "/robots.txt", timeout=5); return True
