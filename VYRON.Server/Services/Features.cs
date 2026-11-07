@@ -76,7 +76,7 @@ public static class AiClient
         try
         {
             var msgs = new JsonArray { new JsonObject { ["role"] = "system", ["content"] = system } };
-            foreach (var (role, text) in messages) msgs.Add(new JsonObject { ["role"] = role == "assistant" ? "assistant" : "user", ["content"] = text.Length > 2000 ? text[..2000] : text });
+            foreach (var (role, msgText) in messages) msgs.Add(new JsonObject { ["role"] = role == "assistant" ? "assistant" : "user", ["content"] = msgText.Length > 2000 ? msgText[..2000] : msgText });
             var body = new JsonObject { ["model"] = model, ["max_tokens"] = maxTokens, ["temperature"] = 0.3, ["messages"] = msgs };
             using var req = new HttpRequestMessage(HttpMethod.Post, "chat/completions") { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
             req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
