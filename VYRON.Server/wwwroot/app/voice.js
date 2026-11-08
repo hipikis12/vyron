@@ -1251,8 +1251,9 @@
     for (const p of list) {
       if ((p.local ? !!V.screenPub : V.screens.has(p.id)) && V.focus !== "p:" + p.id) continue;
       const hasVid = p.local ? !!(V.camPub && V.camPub.track) || !!(V.nv && V.cams.get(p.id)) : !!V.cams.get(p.id);   // v6.96
-      tiles.push({ key: "p:" + p.id, video: hasVid, remote: !p.local, html: '<div class="vtile' + (V.speaking.has(p.id) ? " speaking" : "") + '" data-id="' + esc(p.id) + '">' + decoAv(A().avatar(p.uid, p.name, p.avatar), decoFor(p.uid)) +
-        '<span class="vn">' + esc(p.name) + '</span>' + (p.muted ? '<span class="vm" title="Microfone desligado">🔇</span>' : "") +
+      tiles.push({ key: "p:" + p.id, video: hasVid, remote: !p.local, html: '<div class="vtile' + (V.speaking.has(p.id) ? " speaking" : "") + '" data-id="' + esc(p.id) + '"' + (p.uid > 0 ? ' data-uid="' + p.uid + '"' : "") + '>' + decoAv(A().avatar(p.uid, p.name, p.avatar), decoFor(p.uid)) +
+        '<span class="vn">' + esc(p.name) + '</span>' + (p.uid > 0 ? '<button class="vopt" data-vopt="' + p.uid + '" title="Opções de ' + esc(p.name) + '">⋯</button>' : "") +   // v7.36: menu da pessoa
+ (p.muted ? '<span class="vm" title="Microfone desligado">🔇</span>' : "") +
         (p.local ? "" : '<input type="range" min="0" max="100" value="' + (V.volumes.get(p.id) ?? 100) + '" title="Volume de ' + esc(p.name) + '">') + "</div>" });
     }
     const mobile = VyMedia.mobile();
@@ -1297,6 +1298,7 @@
       if (v && !V.framed.has(id)) firstFrame(v, () => { V.framed.add(id); const l = tile.querySelector(".vload"); if (l) l.remove(); });   // v7.03: só sai com imagem de verdade
     }
     grid.querySelectorAll("[data-sz]").forEach(b => b.onclick = e => { e.stopPropagation(); setSize(b.dataset.sid, b.dataset.sz); });   // v7.12
+    grid.querySelectorAll("[data-vopt]").forEach(b => { b.onpointerdown = e => e.stopPropagation(); b.onclick = e => { e.stopPropagation(); const r = b.getBoundingClientRect(); A().userMenu(+b.dataset.vopt, r.left, r.bottom + 4); }; });   // v7.36
     grid.querySelectorAll("[data-watch]").forEach(b => b.onclick = e => { e.stopPropagation(); setWatching(b.dataset.watch, true); });
     grid.querySelectorAll("[data-npip]").forEach(b => b.onclick = e => { e.stopPropagation(); nativePip(b.dataset.npip); });   // v6.6
     grid.querySelectorAll("[data-layer]").forEach(b => b.onclick = e => { e.stopPropagation(); cycleLayerPref(); });   // v6.58
@@ -1626,5 +1628,16 @@
 
   // v6.79: o que sai e o que chega não aparece mais na web; para o suporte: VyVoice.diag() no console (F12)
   const diag = () => ({ saindo: V.outDiag || "", agora: V.liveQ || "", teto: V.screenPub ? V.quality : "", chegando: Object.fromEntries([...V.inq].map(([k, v]) => [k, v.text + (v.tip ? " | " + v.tip.replace(/\n/g, " | ") : "")])) });
-  window.VyVoice = { diag, open, leave, offerResume, hubEvent, onReconnected, planChanged, decoChanged: (uid, d) => { decoCache.set(uid, d || null); if (V.channel && $("#vGrid")) render(); }, show: () => { if (V.channel) show(); }, get channelId() { return V.channel ? V.channel.id : 0; }, get serverId() { return V.channel ? V.serverId : 0; } };
+  // ── v7.36: o que o menu da pessoa (app.js › userMenu) usa: volume e silenciar só para você ──
+  function peerOf(uid) { if (!V.channel || !uid) return null; const p = people().find(x => !x.local && x.uid === uid); return p ? p.id : null; }
+  function saveVolumes() { try { localStorage.setItem("vyron.voiceVolumes", JSON.stringify(Object.fromEntries(V.volumes))); } catch (e) {} }
+  const prevVol = new Map();
+  const peer = {
+    has: uid => !!peerOf(uid),
+    volume: uid => { const id = peerOf(uid); return id ? (V.volumes.get(id) ?? 100) : 100; },
+    setVolume(uid, v) { const id = peerOf(uid); if (!id) return; V.volumes.set(id, Math.max(0, Math.min(100, +v || 0))); applyPlayback(); saveVolumes(); if ($("#vGrid")) { const r = $("#vGrid").querySelector('.vtile[data-id="' + CSS.escape(id) + '"] input[type=range]'); if (r) r.value = V.volumes.get(id); } },
+    mutedForMe: uid => { const id = peerOf(uid); return !!id && (V.volumes.get(id) ?? 100) === 0; },
+    setMutedForMe(uid, on) { const id = peerOf(uid); if (!id) return; if (on) { const cur = V.volumes.get(id) ?? 100; if (cur > 0) prevVol.set(id, cur); peer.setVolume(uid, 0); } else peer.setVolume(uid, prevVol.get(id) || 100); }
+  };
+  window.VyVoice = { diag, peer, toggleMute, toggleDeaf, get muted() { return V.muted; }, get deaf() { return V.deaf; }, open, leave, offerResume, hubEvent, onReconnected, planChanged, decoChanged: (uid, d) => { decoCache.set(uid, d || null); if (V.channel && $("#vGrid")) render(); }, show: () => { if (V.channel) show(); }, get channelId() { return V.channel ? V.channel.id : 0; }, get serverId() { return V.channel ? V.serverId : 0; } };
 })();

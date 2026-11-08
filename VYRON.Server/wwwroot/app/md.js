@@ -40,7 +40,7 @@
     if (opts.usernames && opts.usernames.length) {
       s = s.replace(/(^|[\s(])@([\w.\-]{2,32})/g, (all, pre, name) => {
         const u = opts.usernames.find(x => x.toLowerCase() === name.toLowerCase());
-        return u ? pre + '<span class="mt">@' + esc(u) + "</span>" : all;
+        return u ? pre + '<span class="mt" data-mt="' + esc(u) + '">@' + esc(u) + "</span>" : all;
       });
     }
     return s.replace(/\u0000(\d+)\u0000/g, (_, i) => keep[+i]);

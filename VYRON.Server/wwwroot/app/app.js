@@ -1020,7 +1020,7 @@
         if (voice) {
           const people = S.voice.filter(v => v.channelId === c.id);
           const dragOk = uid => uid === S.me.id || can(PERM.ModerateVoice);   // v6.11: arrastar para outra sala (o servidor confere o cargo)
-          if (people.length) h += '<div class="voice-users">' + people.map(v => '<div class="voice-user' + (dragOk(v.userId) ? " drag" : "") + '" data-uid="' + v.userId + '" data-from="' + c.id + '"' + (dragOk(v.userId) ? ' title="Arraste para outra sala de voz"' : "") + ">" + avatar(v.userId, v.name, v.avatarUrl) + "<span>" + esc(v.name) + '</span><span class="flags">' +
+          if (people.length) h += '<div class="voice-users">' + people.map(v => '<div class="voice-user' + (dragOk(v.userId) ? " drag" : "") + '" data-act="vuser" data-uid="' + v.userId + '" data-from="' + c.id + '"' + (dragOk(v.userId) ? ' title="Clique para ver as opções — arraste para outra sala de voz"' : ' title="Clique para ver as opções"') + ">" + avatar(v.userId, v.name, v.avatarUrl) + "<span>" + esc(v.name) + '</span><span class="flags">' +
             (v.mobile ? '<span title="No celular">📱</span>' : "") + (v.hot ? '<span title="PC no limite">⚠️</span>' : "") +   // v6.41
             (v.streaming ? "🖥️" : "") + (v.video ? "📷" : "") + (v.muted || v.serverMuted ? "🔇" : "") + (v.deafened || v.serverDeafened ? "🎧" : "") + "</span></div>").join("") + "</div>";
         }
@@ -1095,7 +1095,7 @@
       '<div class="ch' + (S.view === "friends" ? " active" : "") + '" data-act="friends"><span class="ico">👥</span><span class="nm">Amigos</span></div><div class="cat"><span>Mensagens diretas</span></div>';
     if (!S.dms.length) h += '<p class="muted small" style="padding:4px 8px">Nenhuma conversa ainda. Abra pela lista de amigos ou clicando em alguém.</p>';
     for (const d of S.dms) {
-      h += '<div class="dm-row' + (d.id === S.dmId ? " active" : "") + (d.unread ? " unread" : "") + '" data-act="dm" data-id="' + d.id + '">' + avatar(d.otherUserId, d.displayName || d.username, d.avatarUrl, "", d.status || "Offline") +
+      h += '<div class="dm-row' + (d.id === S.dmId ? " active" : "") + (d.unread ? " unread" : "") + '" data-act="dm" data-id="' + d.id + '" data-uid="' + d.otherUserId + '">' + avatar(d.otherUserId, d.displayName || d.username, d.avatarUrl, "", d.status || "Offline") +
         '<span class="nm">' + esc(d.displayName || d.username) + "<small>" + esc(d.lastMessage || "") + "</small></span>" + (d.unread ? '<span class="badge" style="background:var(--red);color:#fff;border-radius:8px;padding:0 5px;font-size:11px;font-weight:700">' + d.unread + "</span>" : "") + "</div>";
     }
     el.innerHTML = h;
@@ -1178,7 +1178,7 @@
       '<div class="nm"><b>' + esc(m.mine ? "Você" : m.displayName) + ' <span class="hf-where">em #' + esc(m.channelName) + " · " + esc(m.serverName) + "</span></b><small>" + esc(m.preview) + "</small></div>" +
       '<span class="hf-t">' + agoText(m.at) + "</span></div>" });
     for (const d of S.dms) if (d.lastAt && d.lastMessage) items.push({ at: Date.parse(d.lastAt), html:
-      '<div class="hf' + (d.unread ? " unread" : "") + '" data-act="dm" data-id="' + d.id + '">' + avatar(d.otherUserId, d.displayName || d.username, d.avatarUrl, "", d.status || "Offline") +
+      '<div class="hf' + (d.unread ? " unread" : "") + '" data-act="dm" data-id="' + d.id + '" data-uid="' + d.otherUserId + '">' + avatar(d.otherUserId, d.displayName || d.username, d.avatarUrl, "", d.status || "Offline") +
       '<div class="nm"><b>' + esc(d.displayName || d.username) + ' <span class="hf-where">mensagem direta</span></b><small>' + esc(d.lastMessage) + "</small></div>" +
       '<span class="hf-t">' + agoText(d.lastAt) + "</span></div>" });
     const news = S.inbox && S.inbox.items && S.inbox.items[0];
@@ -1229,8 +1229,8 @@
       }
       let list = await Api.get("/api/social/friends");
       if (tab === "online") list = list.filter(f => f.status && f.status !== "Offline");
-      box.innerHTML = list.length ? "<p class='muted small'>" + (tab === "online" ? "ONLINE" : "TODOS OS AMIGOS") + " — " + list.length + "</p>" + list.map(f => '<div class="friend">' + avatar(f.id, f.displayName, f.avatarUrl, "", f.status || "Offline") +
-        '<div class="nm">' + esc(f.displayName) + "<small>" + esc(f.username) + '</small></div><button class="btn sm" data-act="dmWith" data-uid="' + f.id + '">Mensagem</button></div>').join("")
+      box.innerHTML = list.length ? "<p class='muted small'>" + (tab === "online" ? "ONLINE" : "TODOS OS AMIGOS") + " — " + list.length + "</p>" + list.map(f => '<div class="friend" data-uid="' + f.id + '" data-name="' + esc(f.displayName) + '">' + avatar(f.id, f.displayName, f.avatarUrl, "", f.status || "Offline").replace('class="av ', 'data-act="user" data-uid="' + f.id + '" data-name="' + esc(f.displayName) + '" class="av ') +
+        '<div class="nm"><span data-act="user" data-uid="' + f.id + '" data-name="' + esc(f.displayName) + '" style="cursor:pointer">' + esc(f.displayName) + "</span>" + "<small>" + esc(f.username) + '</small></div><button class="btn sm" data-act="dmWith" data-uid="' + f.id + '">Mensagem</button></div>').join("")
         : '<div class="empty">' + (tab === "online" ? "Nenhum amigo online agora." : "Você ainda não adicionou amigos.") + "</div>";
     } catch (e) { box.innerHTML = '<div class="empty">' + esc(e.message) + "</div>"; }
   }
@@ -2080,15 +2080,107 @@
     if (window.VyNative) VyNative.haptic("long");   // v6.88: menu do toque longo
     closeCtx();
     ctx = document.createElement("div"); ctx.className = "ctx";
+    let last = null;
     for (const it of items) {
-      if (it === "-") { ctx.appendChild(document.createElement("hr")); continue; }
+      if (it === "-") { if (last && last !== "-") { ctx.appendChild(document.createElement("hr")); last = "-"; } continue; }   // v7.36: sem traços repetidos
+      last = it;
+      if (it.head) {   // v7.36: cabeçalho com a pessoa (clicar abre o perfil)
+        const h = document.createElement("div"); h.className = "ctx-head"; h.title = "Ver perfil";
+        h.innerHTML = avatar(it.head.uid, it.head.name, it.head.avatarUrl) + '<div><b>' + esc(it.head.name) + "</b>" + (it.head.sub ? "<small>" + esc(it.head.sub) + "</small>" : "") + "</div>";
+        h.onclick = () => { closeCtx(); if (it.onClick) it.onClick(); };
+        ctx.appendChild(h); continue;
+      }
+      if (it.slider) {   // v7.36: barra (volume da pessoa só para você)
+        const w = document.createElement("label"); w.className = "ctx-slider";
+        w.innerHTML = "<span>" + esc(it.slider.label) + ' <em>' + Math.round(it.slider.value) + '%</em></span><input type="range" min="0" max="' + (it.slider.max || 100) + '" value="' + Math.round(it.slider.value) + '">';
+        const r = w.querySelector("input"), em = w.querySelector("em");
+        r.oninput = () => { em.textContent = r.value + "%"; it.slider.onInput(+r.value); };
+        ctx.appendChild(w); continue;
+      }
       const b = document.createElement("button"); b.textContent = it.text; if (it.danger) b.className = "danger";
-      b.onclick = () => { closeCtx(); it.onClick(); };
+      if (it.disabled) { b.disabled = true; b.className = "off"; }
+      else if (it.sub) b.onclick = e => { e.stopPropagation(); const r = ctx.getBoundingClientRect(); openCtx(r.left, r.top, [{ text: "← Voltar", onClick: () => openCtx(r.left, r.top, items) }, "-", ...it.sub()]); };   // v7.36: submenu (ex.: Mover para)
+      else b.onclick = () => { closeCtx(); it.onClick(); };
       ctx.appendChild(b);
     }
+    if (ctx.lastChild && ctx.lastChild.tagName === "HR") ctx.lastChild.remove();
     document.body.appendChild(ctx);
     ctx.style.left = Math.min(x, innerWidth - ctx.offsetWidth - 8) + "px";
     ctx.style.top = Math.min(y, innerHeight - ctx.offsetHeight - 8) + "px";
+  }
+
+  /**
+   * v7.36: menu da pessoa — o mesmo em todo lugar (lista de membros, quem está nas salas de voz, blocos da sala,
+   * autor e @menção das mensagens, conversas e amigos). Abre com o botão esquerdo e com o direito (ou segurando, no celular),
+   * igual ao app do Windows: perfil, mensagem, volume/silenciar só para você, moderação de voz e do servidor (pelo cargo).
+   */
+  function userMenu(uid, x, y, o) {
+    uid = +uid; o = o || {};
+    if (!uid || uid <= 0 || !S.me) return;
+    const me = uid === S.me.id;
+    const mem = S.members.find(z => z.userId === uid);
+    const vu = S.serverId ? S.voice.find(v => v.userId === uid) : null;
+    const dm = S.dms && S.dms.find(d => d.otherUserId === uid);
+    const name = (mem && mem.displayName) || (vu && vu.name) || o.name || (dm && (dm.displayName || dm.username)) || "Usuário";
+    const username = (mem && mem.username) || o.username || (dm && dm.username) || "";
+    const avatarUrl = (mem && mem.avatarUrl) || (vu && vu.avatarUrl) || (dm && dm.avatarUrl) || "";
+    const items = [{ head: { uid, name: me ? name + " (você)" : name, sub: username ? "@" + username : "", avatarUrl }, onClick: () => showProfile(uid) }, "-"];
+    items.push({ text: "👤 Ver perfil", onClick: () => showProfile(uid) });
+    if (!me) items.push({ text: "💬 Enviar mensagem", onClick: () => dmWith(uid).catch(e => toast(e.message)) });
+    if (!me && username && S.channelId && !S.dmId && $("#input")) items.push({ text: "@ Mencionar", onClick: () => insertAtCaret("@" + username + " ") });
+
+    // voz: você mesmo, volume e silenciar só para você, e moderação (Moderar voz, em cargos abaixo do seu)
+    const VV = window.VyVoice, inMyRoom = vu && VV && VV.channelId === vu.channelId;
+    if (vu) {
+      items.push("-");
+      if (me && inMyRoom) {
+        items.push({ text: VV.muted ? "🎙️ Reativar microfone" : "🔇 Silenciar microfone", onClick: () => VV.toggleMute() });
+        items.push({ text: VV.deaf ? "🔈 Reativar áudio" : "🎧 Desativar áudio", onClick: () => VV.toggleDeaf() });
+      } else if (!me && inMyRoom && VV.peer && VV.peer.has(uid)) {
+        const off = VV.peer.mutedForMe(uid);
+        items.push({ text: off ? "🔈 Reativar áudio para você" : "🔇 Silenciar para você", danger: !off, onClick: () => VV.peer.setMutedForMe(uid, !off) });
+        items.push({ slider: { label: "Volume do usuário", value: VV.peer.volume(uid), onInput: v => VV.peer.setVolume(uid, v) } });
+      } else if (!me) {
+        const room = S.channels.find(c => c.id === vu.channelId);
+        items.push({ text: "Em " + (room ? "🔊 " + room.name : "uma sala de voz") + " — entre para ajustar o volume", disabled: true });
+        if (room && !inMyRoom && VV) items.push({ text: "Entrar na sala", onClick: () => VV.open(room) });
+      }
+      const mv = window.VyManage;
+      if (can(PERM.ModerateVoice) && mv && mv.outranks(uid)) {
+        items.push("-");
+        const sm = !!vu.serverMuted, sd = !!vu.serverDeafened;
+        const mod = async (mute, deaf) => { try { await rt.invoke("VoiceModerate", uid, mute, deaf); } catch (e) { toast(hubMsg(e)); } };
+        items.push({ text: sm ? "Remover silêncio no servidor" : "Silenciar no servidor", danger: !sm, onClick: () => mod(!sm, sd) });
+        items.push({ text: sd ? "Remover ensurdecimento no servidor" : "Ensurdecer no servidor", danger: !sd, onClick: () => mod(sm, !sd) });
+        if (!me) {
+          const rooms = S.channels.filter(c => c.type === "Voice" && c.id !== vu.channelId);
+          const afkId = (S.servers.find(s => s.id === S.serverId) || {}).afkChannelId;
+          if (rooms.length) items.push({ text: "➜ Mover para…", sub: () => rooms.map(c => ({ text: (c.id === afkId ? "🌙 " : "🔊 ") + c.name, onClick: async () => { try { await rt.invoke("VoiceMoveUser", uid, c.id); toast(name + " foi para " + c.name, true); } catch (e) { toast(hubMsg(e)); } } })) });
+          items.push({ text: "Desconectar da sala", danger: true, onClick: async () => {
+            if (!await confirmBox("Desconectar " + name, "Tirar " + name + " da sala de voz? A pessoa poderá entrar de novo.", "Desconectar", true)) return;
+            try { await rt.invoke("VoiceDisconnectUser", uid); } catch (e) { toast(hubMsg(e)); }
+          } });
+        }
+      }
+    }
+    // moderação do servidor (cargos, silenciar por tempo, ficha, expulsar, banir)
+    if (mem && S.serverId && window.VyManage) { const mod = window.VyManage.memberModItems(uid); if (mod.length) items.push("-", ...mod); }
+
+    items.push("-");
+    items.push({ text: "Copiar nome", onClick: () => copyText(name) });
+    if (username) items.push({ text: "Copiar @" + username, onClick: () => copyText("@" + username) });
+    items.push({ text: "Copiar ID do usuário", onClick: () => copyText(String(uid)) });
+    if (!me) items.push("-", { text: "⚑ Denunciar perfil", danger: true, onClick: () => openReport({ scope: "profile", userId: uid, who: name }) });
+    openCtx(x, y, items);
+  }
+  const hubMsg = e => { const s = String((e && e.message) || e || "Não foi possível."); const i = s.indexOf("HubException: "); return i >= 0 ? s.slice(i + 14) : s; };
+  /** v7.36: de qual pessoa é este elemento (nome, foto, linha da lista, bloco da sala, @menção, conversa). */
+  function userOfEl(t) {
+    const el = t.closest('[data-act="user"][data-uid],[data-act="vuser"][data-uid],.voice-user[data-uid],.vtile[data-uid],.member[data-uid],.friend[data-uid],.dm-row[data-uid],.hf[data-uid],.hp[data-uid]');
+    if (el) return { uid: +el.dataset.uid, name: el.dataset.name || "", el };
+    const mt = t.closest(".mt[data-mt]");
+    if (mt) { const m = S.members.find(z => (z.username || "").toLowerCase() === mt.dataset.mt.toLowerCase()); if (m) return { uid: m.userId, el: mt }; }
+    return null;
   }
 
   function serverMenu(anchor) {
@@ -2548,6 +2640,7 @@
       const lb = document.createElement("div"); lb.className = "lightbox"; lb.innerHTML = '<img alt="" src="' + esc(img.src) + '">'; lb.onclick = () => lb.remove(); document.body.appendChild(lb);
       attUrl(img.dataset.att, img.dataset.scope || "c", false).then(u => { const big = lb.querySelector("img"); if (big && lb.isConnected) big.src = u; }).catch(() => {});
       return; }
+    const mt = t.closest(".mt[data-mt]"); if (mt && !t.closest(".ctx")) { const w = userOfEl(mt); if (w) { userMenu(w.uid, e.clientX, e.clientY); return; } }   // v7.36: clicar na @menção
     const a = t.closest("[data-act]"); if (!a) return;
     const act = a.dataset.act;
     const inThread = !!a.closest("#thread");
@@ -2594,7 +2687,7 @@
       case "settings": openSettings(a.dataset.sec); break;
       case "resendEmail": resendEmail(); break;   // v7.16
       case "hideEmailBanner": S.emailBannerHidden = true; $$(".banner").forEach(b => { if (b.querySelector('[data-act="resendEmail"]')) b.remove(); }); break;
-      case "user": showProfile(+a.dataset.uid); break;
+      case "user": case "vuser": userMenu(+a.dataset.uid, e.clientX, e.clientY, { name: a.dataset.name }); break;   // v7.36: clique abre o menu da pessoa (o perfil é o 1º item)
       case "toggleMembers": { const m = $("#members"); if (m) { m.classList.toggle("hidden"); m.dataset.off = m.classList.contains("hidden") ? "1" : ""; } break; }
       case "toggleSide": $("#app").classList.toggle("show-side"); break;
       case "closeSide": $("#app").classList.remove("show-side"); break;
@@ -2689,14 +2782,14 @@
   document.addEventListener("contextmenu", e => {
     const t = e.target;
     if (t.closest("input,textarea") || (window.getSelection && String(window.getSelection()))) return;
+    const who = t.closest(".ctx") ? null : userOfEl(t);   // v7.36: nome/foto de alguém → menu da pessoa (antes do menu da mensagem)
+    if (who && who.uid > 0) { e.preventDefault(); userMenu(who.uid, e.clientX, e.clientY, { name: who.name }); return; }
     const msg = t.closest(".msg"); const m = msg && !msg.closest(".result") ? msgOf(msg) : null;
     if (m) { e.preventDefault(); messageMenu(m, e.clientX, e.clientY, !!msg.closest("#thread")); return; }
     const ch = t.closest('.ch[data-act="channel"],.ch[data-act="voice"]');
     if (ch && window.VyManage) { e.preventDefault(); window.VyManage.channelMenu(+ch.dataset.id, e.clientX, e.clientY); return; }
     const cat = t.closest(".cat[data-cat]");
     if (cat && window.VyManage) { e.preventDefault(); window.VyManage.categoryMenu(+cat.dataset.cat, e.clientX, e.clientY); return; }
-    const mem = t.closest(".member[data-uid]");
-    if (mem && window.VyManage) { e.preventDefault(); window.VyManage.memberMenu(+mem.dataset.uid, e.clientX, e.clientY); return; }
   });
 
   document.addEventListener("keydown", e => { if (e.key === "Escape") { closePicker(); closeCtx(); } });
@@ -2764,7 +2857,7 @@
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/app/sw.js", { scope: "/app/" }).catch(() => {});
   window.VyApp = {
     storeApp,   // v7.22
-    S, openPremium, loadBilling, PERM, can, toast, modal, confirmBox, avatar, color, openCtx, closeCtx, initials, skel, skelBlock, sectionNav,
+    S, openPremium, loadBilling, PERM, can, toast, modal, confirmBox, avatar, color, openCtx, closeCtx, userMenu, initials, skel, skelBlock, sectionNav,
     get rt() { return rt; },
     decoChanged, decoOf, openArsenal, openSettings,   // v7.16: openSettings (Steam)
     loadChannels, loadMembers, loadServers, loadEmojis, loadVoice, openServer, openChannel, openHome, showProfile, dmWith, renderSidebar, renderMembers

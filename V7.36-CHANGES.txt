@@ -1,0 +1,25 @@
+VYRON 7.36 — menu da pessoa no VYRON web (igual ao app do Windows)
+
+O que mudou
+• Clicar no nome ou na foto de alguém (botão esquerdo) ou clicar com o botão direito (segurar, no celular) abre o
+  mesmo menu em todo lugar:
+  – quem está embaixo das salas de voz na barra de canais;
+  – os blocos da sala de voz (botão ⋯ no canto do bloco e botão direito);
+  – a lista de membros;
+  – o nome e a foto do autor das mensagens (o resto da mensagem continua abrindo o menu da mensagem);
+  – as @menções dentro das mensagens;
+  – a lista de amigos, as conversas diretas e as pessoas da tela inicial (botão direito).
+• O menu tem:
+  – topo com foto, nome e @usuário (clicar abre o perfil);
+  – Ver perfil, Enviar mensagem e @ Mencionar (abre no campo de texto do canal);
+  – na sala de voz em que você está: Silenciar para você e a barra "Volume do usuário" (fica salvo neste navegador);
+    você mesmo: silenciar o microfone e desativar o áudio;
+  – em outra sala: o aviso "entre para ajustar o volume" e o atalho "Entrar na sala";
+  – quem tem "Moderar voz" (em cargos abaixo do seu): Silenciar/Ensurdecer no servidor, Mover para… (lista das salas)
+    e Desconectar da sala (com confirmação);
+  – moderação do servidor, pelo cargo: Cargos, Cargo base, Silenciar por tempo, Ficha de moderação, Expulsar e Banir;
+  – Copiar nome, Copiar @usuário, Copiar ID do usuário e Denunciar perfil.
+• O menu de membros nas configurações do servidor usa o mesmo menu.
+
+Servidor: nada novo (usa VoiceModerate, VoiceMoveUser e VoiceDisconnectUser, que o app do Windows já usa;
+o servidor continua conferindo a permissão e o cargo). App do Windows: sem mudanças.

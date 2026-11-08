@@ -62,11 +62,18 @@
       } }
     ]);
   }
-  function memberMenu(uid, x, y) {
-    const S = A().S, m = S.members.find(z => z.userId === uid); if (!m) return;
-    const me = S.members.find(z => z.userId === S.me.id), s = server();
-    const items = [{ text: "Ver perfil", onClick: () => A().showProfile(uid) }];
-    if (uid !== S.me.id) items.push({ text: "Enviar mensagem", onClick: () => A().dmWith(uid).catch(e => A().toast(e.message)) });
+  // v7.36: o menu da pessoa agora é um só (app.js › userMenu); aqui ficam os itens de moderação do servidor
+  function memberMenu(uid, x, y) { A().userMenu(uid, x, y); }
+  function outranks(uid) {
+    const S = A().S, m = S.members.find(z => z.userId === uid), me = S.members.find(z => z.userId === S.me.id);
+    if (!m || !me) return false;
+    if (uid === S.me.id) return true;
+    return m.role !== "Owner" && (me.role === "Owner" || rank(me.role) > rank(m.role));
+  }
+  function memberModItems(uid) {
+    const S = A().S, m = S.members.find(z => z.userId === uid); if (!m) return [];
+    const me = S.members.find(z => z.userId === S.me.id);
+    const items = [];
     const above = me && (rank(me.role) > rank(m.role) || me.role === "Owner");
     if (uid !== S.me.id && m.role !== "Owner") {
       const mod = [];
@@ -76,10 +83,9 @@
       if (can(P.ManageMessages)) mod.push({ text: "Ver ficha de moderação", onClick: () => showRecord(uid, m.displayName) });
       if (can(P.KickMembers) && above) mod.push({ text: "Expulsar " + m.displayName, danger: true, onClick: () => kick(m) });
       if (can(P.BanMembers) && above) mod.push({ text: "Banir " + m.displayName, danger: true, onClick: () => ban(m) });
-      if (mod.length) items.push("-", ...mod);
+      if (mod.length) items.push(...mod);
     }
-    void s;
-    A().openCtx(x, y, items);
+    return items;
   }
   async function copy(t) { try { await navigator.clipboard.writeText(t); A().toast("Copiado.", true); } catch (e) { A().toast("Não foi possível copiar."); } }
 
@@ -497,5 +503,5 @@
     };
   }
 
-  window.VyManage = { openServerSettings, newCategory, channelMenu, categoryMenu, memberMenu, webhooks };
+  window.VyManage = { openServerSettings, newCategory, channelMenu, categoryMenu, memberMenu, memberModItems, outranks, webhooks };
 })();
