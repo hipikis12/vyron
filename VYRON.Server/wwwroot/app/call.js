@@ -1,6 +1,9 @@
 // VYRON web (v6.8) — chamadas de voz e vídeo por mensagem direta (DM), pelo navegador e no celular.
 // Mesmo jeito do app para Windows (Web/call.html): P2P (WebRTC) entre os dois, os sinais passam pelo servidor
-// ("CallSignal": hello, hello-ack, offer, answer, ice, state, bye) e o toque por "RingDirect". Funciona web ↔ web e web ↔ app.
+// ("CallSignal": hello, hello-ack, offer, answer, ice, state, bye). Funciona web ↔ web e web ↔ app.
+// v7.39: a chamada tem estado no servidor (central de chamadas): CallStart/CallAnswer/CallDecline/CallHangup, toque em todos os
+// aparelhos (CallRing), "atendida no celular/PC" e fim com motivo (CallEnded), onde está tocando e grupo (CallUpdate).
+// Ao reconectar (ou abrir o app pelo aviso) o aparelho pergunta o que está tocando (CallsHello). ➕ chama mais pessoas (groupcall.js).
 // Ordem fixa das trilhas (igual ao app): 0 voz • 1 câmera • 2 tela • 3 som da tela. Só o lado com o menor número de usuário faz ofertas.
 // No celular: vídeo de quem está do outro lado em tela cheia, sua câmera num canto (arrasta), trocar câmera frente/traseira,
 // controles que somem sozinhos, tela sempre acesa e botão de tela cheia. Dá para minimizar e continuar navegando.
@@ -18,8 +21,16 @@
     mic: null, cam: null, screen: null, screenAudio: null, facing: "user",
     muted: false, peerState: { muted: false, deaf: false, cam: false, screen: false, screenAudio: false },
     remoteCam: null, remoteScreen: null, remoteAudio: null, remoteScreenAudio: null, screenMuted: true,
-    ringing: false, ringTimer: 0, mini: false, fill: true, swap: false, idle: null, incoming: null, ringTone: null
+    ringing: false, ringTimer: 0, mini: false, fill: true, swap: false, idle: null, incoming: null, ringTone: null,
+    callId: "", pending: new Map(), connTimer: 0, video: false   // v7.39
   };
+  /** v7.39: que aparelho é este (o servidor mostra "atendida no celular/PC/web") */
+  const device = () => (window.VyNative && VyNative.isApp) ? "android" : "web";
+  const where = d => d === "android" ? "no celular" : d === "pc" ? "no PC" : d === "web" ? "na web" : "em outro aparelho";
+  const hubMsg = e => String((e && e.message) || e || "").replace(/^.*HubException:\s*/, "");
+  function inv(name, ...args) { const rt = A().rt; return rt ? rt.invoke(name, ...args) : Promise.reject(new Error("Sem conexão com o servidor.")); }
+  /** registro do que aconteceu na chamada (o motivo do fim aparece no painel do VYRON) */
+  function note(what) { if (C.callId) inv("CallNote", C.callId, what).catch(() => {}); }
   const active = () => !!C.conv;
 
   function newSid() { return Math.random().toString(36).slice(2) + Date.now().toString(36); }
@@ -34,13 +45,15 @@
   async function start(dm, video) {
     if (!dm) return;
     if (active()) { if (C.conv === dm.id) expand(); else A().toast("Você já está numa chamada. Desligue antes de ligar para outra pessoa."); return; }
+    if (window.VyGroupCall && VyGroupCall.active) { A().toast("Você está numa chamada em grupo. Use ➕ para chamar mais gente ou saia antes de ligar."); return; }
     await open(dm.id, { id: dm.otherUserId, name: dm.displayName || dm.username, avatar: dm.avatarUrl }, video, true);
   }
 
-  async function open(conv, peer, video, ring) {
+  async function open(conv, peer, video, ring, callId) {
     if (window.VyVoice && window.VyVoice.channelId) { await window.VyVoice.leave(true); A().toast("Você saiu da sala de voz para a chamada."); }
     const S = A().S;
     C.conv = conv; C.peer = peer; C.me = { id: S.me.id, name: S.me.displayName || S.me.username, avatar: S.me.avatarUrl };
+    C.callId = callId || ""; C.video = !!video;
     C.offerer = C.me.id < C.peer.id;
     C.connected = C.everConnected = false; C.muted = false; C.mini = false; C.swap = false; C.fill = true;
     C.peerState = { muted: false, deaf: false, cam: false, screen: false, screenAudio: false };
@@ -68,24 +81,42 @@
     if (ring && A().rt) {
       C.ringing = true;
       if (window.VySound) window.VySound.play("ringOut", { loop: true, force: true });   // v6.22: "chamando" até atenderem
-      A().rt.invoke("RingDirect", conv, true).catch(() => {});
-      clearTimeout(C.ringTimer);
-      C.ringTimer = setTimeout(() => { if (active() && !C.everConnected) { stopRinging(); status(peer.name + " não atendeu."); } }, 35000);
-    }
+      try {
+        const r = await inv("CallStart", conv, !!video, device());
+        if (!active() || C.conv !== conv) return;
+        if (r && r.incoming) {   // os dois ligaram juntos: a outra pessoa já está te ligando — atende essa
+          stopRinging(); C.callId = r.incoming.callId;
+          const a = await inv("CallAnswer", C.callId, device());
+          if (!a || !a.ok) { status("Não foi possível conectar."); setTimeout(() => { if (active() && !C.everConnected) hangup(true, "ligaram juntos"); }, 2500); return; }
+          signal("hello", {}); status("Conectando com " + peer.name + "...");
+        } else if (r && r.call) {
+          C.callId = r.call.callId;
+          if (!r.devices && !r.push) status(peer.name + " está offline. Fica chamando por 40 s; senão vira chamada perdida.");
+          else if (!r.devices) status("Chamando " + peer.name + " (aviso enviado para o celular)...");
+        }
+      } catch (e) {
+        stopRinging(); status(hubMsg(e) || "Não foi possível ligar.");
+        setTimeout(() => { if (active() && !C.everConnected) hangup(true, "não ligou"); }, 3500);
+        return;
+      }
+      clearTimeout(C.ringTimer);   // o servidor encerra em 40 s ("não atendeu"); isto é só segurança
+      C.ringTimer = setTimeout(() => { if (active() && !C.everConnected) { stopRinging(); status(peer.name + " não atendeu."); } }, 50000);
+    } else watchConnect();
     paint();
   }
 
   function stopRinging() {
     clearTimeout(C.ringTimer);
     if (window.VySound) window.VySound.stop("ringOut");   // v6.22
-    if (C.ringing && A().rt && C.conv) A().rt.invoke("RingDirect", C.conv, false).catch(() => {});
-    C.ringing = false;
+    C.ringing = false;   // v7.39: o servidor para o toque do outro lado (atendeu, desistiu ou acabou o tempo)
   }
 
   /** Desliga e limpa tudo. */
-  function hangup(silent) {
+  function hangup(silent, reason) {
     if (!active()) return;
-    try { signal("bye", {}); } catch (e) {}
+    if (C.callId) { const id = C.callId; C.callId = ""; inv("CallHangup", id, reason || "desligou").catch(() => {}); }   // v7.39: o servidor avisa o outro lado
+    else { try { signal("bye", {}); } catch (e) {} }
+    clearTimeout(C.connTimer);
     stopRinging();
     closePc();
     if (C.mic && C.vyMic && window.VyAudio) { VyAudio.release(C.mic); C.mic = null; }   // v7.0
@@ -188,12 +219,13 @@
     if (!C.pc) return;
     const st = C.pc.connectionState;
     if (st === "connected") {
-      C.connected = true;
-      if (!C.everConnected) { C.everConnected = true; stopRinging(); }
+      C.connected = true; clearTimeout(C.connTimer);
+      if (!C.everConnected) { C.everConnected = true; stopRinging(); note("conectou" + (C.relayOnly ? " (IP oculto, pelo TURN)" : "")); }
+      else note("reconectou");
       status("Conectado" + (C.relayOnly ? " • IP oculto" : ""));
       sendState(); tuneSenders();
-    } else if (st === "disconnected") { C.connected = false; status("Conexão instável, reconectando..."); }
-    else if (st === "failed") { C.connected = false; status("A conexão caiu, tentando de novo..."); if (C.offerer) { try { C.pc.restartIce(); } catch (e) {} makeOffer(true); } }
+    } else if (st === "disconnected") { C.connected = false; status("Conexão instável, reconectando..."); note("conexão instável"); }
+    else if (st === "failed") { C.connected = false; status("A conexão caiu, tentando de novo..."); note("a conexão direta falhou (tentando de novo)" + (C.relayOnly ? " — IP oculto/TURN" : "")); if (C.offerer) { try { C.pc.restartIce(); } catch (e) {} makeOffer(true); } }
     paint();
   }
 
@@ -289,6 +321,7 @@
       (window.VyNative && VyNative.canAudioRoute ? '<button class="vbtn" id="cOut" title="Saída do som (alto-falante, fone, Bluetooth)">🔈</button>' : "") +   // v6.94
       (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && (!M().touch() || (window.VyNative && VyNative.canShareScreen)) ? '<button class="vbtn" id="cScr" title="Compartilhar a tela">🖥️</button>' : "") +
       (M().canFullscreen() ? '<button class="vbtn" id="cFull" title="Tela cheia">⛶</button>' : "") +
+      '<button class="vbtn" id="cAdd" title="Adicionar pessoa à chamada">➕</button>' +   // v7.39
       '<button class="vbtn hang" id="cHang" title="Desligar">📞</button></div>';
     document.body.appendChild(v);
     $("#cName").textContent = C.peer.name;
@@ -298,7 +331,11 @@
     if ($("#cOut")) $("#cOut").onclick = () => M().audioOutDialog();   // v6.94
     if ($("#cScr")) $("#cScr").onclick = toggleScreen;
     if ($("#cFull")) $("#cFull").onclick = async () => { $("#cFull").classList.toggle("on", await M().toggleFullscreen(v)); };
-    $("#cHang").onclick = () => hangup(false);
+    $("#cHang").onclick = () => hangup(false, "botão desligar");
+    $("#cAdd").onclick = () => {   // v7.39: chamar mais pessoas (a chamada vira em grupo)
+      if (!C.callId || !C.everConnected) { A().toast("Espere a chamada conectar para adicionar mais pessoas."); return; }
+      if (window.VyGroupCall) VyGroupCall.pickPeople(C.callId, [C.me.id, C.peer.id]);
+    };
     $("#cMin").onclick = () => { C.mini = true; paint(); };
     $("#cSwap").onclick = e => { e.stopPropagation(); C.swap = !C.swap; paint(); };
     $("#cSa").onclick = () => { C.screenMuted = !C.screenMuted; const a = $("#cScreenAudio"); a.muted = C.screenMuted; if (!C.screenMuted) a.play().catch(() => {}); paint(); };
@@ -371,31 +408,62 @@
     try { navigator.vibrate && navigator.vibrate([300, 200, 300]); } catch (e) {}
   }
 
-  function onRing(conv, fromUser, fromName, ringing) {
-    if (!ringing) { if (C.incoming && C.incoming.conv === conv) closeIncoming(); return; }
-    if (active() || C.incoming) return;   // ocupado
-    const dm = (A().S.dms || []).find(d => d.id === conv) || {};
+  /** v6.83→v7.39: toque do app antigo (DirectRing) — a versão nova só usa CallRing (o servidor manda os dois para quem precisa). */
+  function onRing() {}
+
+  /** v7.39: está tocando para você (em todos os seus aparelhos). */
+  function onCallRing(d) {
+    if (!d || !d.callId) return;
+    C.pending.set(d.callId, d);
+    if (C.callId === d.callId || (window.VyGroupCall && VyGroupCall.callId === d.callId)) return;
+    if (active() || (window.VyGroupCall && VyGroupCall.active)) { A().toast("📞 " + d.fromName + (d.group ? " te chamou para uma chamada em grupo" : " está te ligando") + " (você já está numa chamada)."); return; }
+    if (C.incoming) { if (C.incoming.callId === d.callId) return; else return; }
+    showIncoming(d);
+  }
+
+  function showIncoming(d) {
+    const conv = d.conversationId;
+    const dm = (A().S.dms || []).find(x => x.id === conv) || {};
+    const others = (d.members || []).filter(m => m.userId !== A().S.me.id && m.userId !== d.fromUserId && m.state === "joined").map(m => m.name);
     const box = document.createElement("div");
     box.className = "call-incoming";
-    box.innerHTML = '<div class="ci-card">' + A().avatar(fromUser, fromName, dm.avatarUrl || "").replace('class="av', 'class="av ci-av') +
-      '<b>' + esc(fromName) + '</b><span>está te ligando...</span><div class="ci-btns">' +
+    box.innerHTML = '<div class="ci-card">' + A().avatar(d.fromUserId, d.fromName, d.fromAvatar || dm.avatarUrl || "").replace('class="av', 'class="av ci-av') +
+      '<b>' + esc(d.fromName) + '</b><span>' + (d.group ? "te chamou para uma chamada em grupo" + (others.length ? " com " + esc(others.join(", ")) : "") : d.video ? "está te ligando com vídeo..." : "está te ligando...") + '</span><div class="ci-btns">' +
       '<button class="vbtn hang" data-ci="no" title="Recusar">📞</button><button class="vbtn ci-ok" data-ci="audio" title="Atender">🎙️</button><button class="vbtn ci-ok" data-ci="video" title="Atender com vídeo">📷</button></div></div>';
     document.body.appendChild(box);
-    C.incoming = { conv, fromUser, fromName, box, avatar: dm.avatarUrl || "", timer: setTimeout(closeIncoming, 35000) };
+    C.incoming = { callId: d.callId, conv, fromUser: d.fromUserId, fromName: d.fromName, box, avatar: d.fromAvatar || dm.avatarUrl || "", group: !!d.group,
+      timer: setTimeout(closeIncoming, Math.max(5, (d.expiresIn || 40) + 3) * 1000) };
     ringTone(true);
+    inv("CallRinging", d.callId).catch(() => {});   // quem ligou vê "tocando na web/no celular"
     if (window.VyNative && VyNative.isApp) VyNative.callDismiss(conv);   // v6.83: a página já toca — o aviso do Android para
-    if (document.hidden && "Notification" in window && Notification.permission === "granted") { try { new Notification(fromName + " está te ligando", { body: "Abra o VYRON para atender." }); } catch (e) {} }
+    if (document.hidden && "Notification" in window && Notification.permission === "granted") { try { new Notification(d.fromName + " está te ligando", { body: "Abra o VYRON para atender." }); } catch (e) {} }
     box.querySelectorAll("[data-ci]").forEach(b => b.onclick = async () => {
       const inc = C.incoming; const kind = b.dataset.ci;
       closeIncoming(kind !== "no");
       if (!inc) return;
-      if (kind === "no") {   // recusar: avisa quem ligou
-        if (A().rt) A().rt.invoke("CallSignal", inc.conv, "bye", JSON.stringify({ sid: "" })).catch(() => {});
-        return;
-      }
-      await open(inc.conv, { id: inc.fromUser, name: inc.fromName, avatar: inc.avatar }, kind === "video", false);
+      if (kind === "no") { inv("CallDecline", inc.callId).catch(() => {}); return; }
+      await accept(inc.callId, kind === "video");
     });
   }
+
+  /** Atende neste aparelho. O servidor escolhe UM aparelho: se outro já atendeu, avisa onde. */
+  async function accept(callId, video) {
+    const d = C.pending.get(callId);
+    let r;
+    try { r = await inv("CallAnswer", callId, device()); } catch (e) { A().toast(hubMsg(e) || "Não foi possível atender."); if (window.VyNative && VyNative.isApp) VyNative.lockScreen(false); return; }
+    if (!r || !r.ok) {
+      const why = String((r && r.reason) || "");
+      A().toast(why.startsWith("elsewhere:") ? "📞 Essa chamada já foi atendida " + where(why.slice(10)) + "." : "📞 Essa chamada já acabou.");
+      if (window.VyNative && VyNative.isApp) VyNative.lockScreen(false);
+      return;
+    }
+    const call = r.call || d;
+    if (!call) return;
+    if (call.mode === "room") { if (window.VyGroupCall) await VyGroupCall.join(call, !!video); return; }
+    const dm = (A().S.dms || []).find(x => x.id === call.conversationId) || {};
+    await open(call.conversationId, { id: call.fromUserId, name: call.fromName || dm.displayName || dm.username, avatar: call.fromAvatar || dm.avatarUrl || "" }, !!video, false, call.callId);
+  }
+
   function closeIncoming(answered) {
     ringTone(false);
     if (!C.incoming) return;
@@ -403,19 +471,114 @@
     clearTimeout(C.incoming.timer); C.incoming.box.remove(); C.incoming = null;
   }
 
-  window.addEventListener("beforeunload", () => { if (active()) hangup(true); });
+  /** Atendeu e não conectou em 25 s: avisa (e fica registrado) — continua tentando. */
+  function watchConnect() {
+    clearTimeout(C.connTimer);
+    C.connTimer = setTimeout(() => { if (active() && !C.everConnected) { status("Não está conectando... confira a internet dos dois lados."); note("não conectou em 25 s depois de atender"); } }, 25000);
+  }
+
+  /** v7.39: a chamada acabou ou foi atendida em outro aparelho. */
+  function onCallEnded(e) {
+    if (!e || !e.callId) return;
+    const d = C.pending.get(e.callId); C.pending.delete(e.callId);
+    if (C.incoming && C.incoming.callId === e.callId) {
+      const n = C.incoming.fromName; closeIncoming();
+      if (e.reason === "elsewhere") A().toast("📞 Chamada atendida " + where(e.device) + ".", true);
+      else if (e.reason === "missed") A().toast("📞 Chamada perdida de " + n + ".");
+    }
+    if (window.VyGroupCall) VyGroupCall.onEnded(e);
+    if (!active() || C.callId !== e.callId || /-here$/.test(e.reason)) return;
+    const n = C.peer ? C.peer.name : (d && d.fromName) || "A outra pessoa";
+    const msg = { declined: n + " recusou a chamada.", noanswer: n + " não atendeu.", hangup: "Chamada encerrada.", offline: "A chamada caiu: " + n + " ficou sem conexão.",
+      canceled: "Chamada cancelada.", elsewhere: "Chamada atendida " + where(e.device) + ".", missed: "Chamada encerrada." }[e.reason] || "Chamada encerrada.";
+    C.callId = "";   // já acabou no servidor
+    stopRinging(); status(msg);
+    const wait = e.reason === "hangup" ? 0 : 2200;
+    setTimeout(() => { if (active() && !C.callId) { hangup(true); A().toast(msg, e.reason === "hangup"); } }, wait);
+  }
+
+  /** v7.39: onde está tocando, quem entrou, virou grupo. */
+  function onCallUpdate(d) {
+    if (!d || !d.callId) return;
+    if (C.pending.has(d.callId)) C.pending.set(d.callId, d);
+    if (window.VyGroupCall && VyGroupCall.callId === d.callId) { VyGroupCall.onUpdate(d); return; }
+    if (!active() || C.callId !== d.callId) return;
+    if (d.mode === "room") { toGroup(d); return; }   // alguém chamou mais gente: a chamada vai para a sala na VPS de voz
+    if (d.state === "ringing" && C.peer) {
+      const p = (d.members || []).find(m => m.userId === C.peer.id);
+      if (p && p.ringingOn && p.ringingOn.length) status("Tocando " + p.ringingOn.map(where).join(" e ") + "...");
+    }
+  }
+
+  /** a chamada a dois vira em grupo: solta a conexão direta (sem desligar no servidor) e entra na sala. */
+  async function toGroup(d) {
+    const video = !!C.cam;
+    stopRinging(); clearTimeout(C.connTimer);
+    const id = C.callId; C.callId = "";
+    hangupLocal();
+    if (window.VyGroupCall) await VyGroupCall.join(Object.assign({}, d, { callId: id }), video);
+  }
+  /** fecha a chamada só aqui (a central de chamadas já sabe) */
+  function hangupLocal() {
+    closePc();
+    if (C.mic && C.vyMic && window.VyAudio) { VyAudio.release(C.mic); C.mic = null; }
+    [C.mic, C.cam, C.screen, C.screenAudio].forEach(t => { try { t && t.stop(); } catch (e) {} });
+    C.mic = C.cam = C.screen = C.screenAudio = null;
+    C.remoteCam = C.remoteScreen = C.remoteAudio = C.remoteScreenAudio = null;
+    if (window.VyNative && VyNative.pip) VyNative.pip.want("call", false);
+    M().keepAwake("call", false);
+    if (C.idle) { C.idle.stop(); C.idle = null; }
+    if (M().isFullscreen()) M().toggleFullscreen($("#callView"));
+    const v = $("#callView"); if (v) v.remove();
+    C.conv = 0; C.peer = null;
+  }
+
+  /** v7.39: conectou/reconectou ao servidor — o que está tocando agora e a chamada em que você estava. */
+  async function onConnected() {
+    let h; try { h = await inv("CallsHello", device()); } catch (e) { return; }
+    if (!h) return;
+    for (const d of h.ringing || []) C.pending.set(d.callId, d);
+    const a = h.active;
+    if (a) {
+      if (active() && C.callId === a.callId) inv("CallResume", a.callId).catch(() => {});
+      else if (window.VyGroupCall && VyGroupCall.callId === a.callId) { inv("CallResume", a.callId).catch(() => {}); VyGroupCall.onUpdate(a); }
+      else if (!active() && !(window.VyGroupCall && VyGroupCall.active)) {
+        // a página recarregou no meio da chamada: volta para ela
+        await inv("CallResume", a.callId).catch(() => {});
+        if (a.mode === "room") { if (window.VyGroupCall) await VyGroupCall.join(a, false); }
+        else {
+          const other = (a.members || []).find(m => m.userId !== A().S.me.id);
+          if (other) { A().toast("📞 Voltando para a chamada com " + other.name + "...", true); await open(a.conversationId, { id: other.userId, name: other.name, avatar: other.avatar }, false, false, a.callId); }
+        }
+      }
+    }
+    if (!C.incoming && !active() && !(window.VyGroupCall && VyGroupCall.active)) { const first = (h.ringing || [])[0]; if (first) showIncoming(first); }
+  }
+
+  /** v6.83→v7.39: botões do aviso de chamada do Android (tocar no aviso, Atender, Recusar, acabou). */
+  async function appAction(d) {
+    const conv = +d.conversationId;
+    const find = () => (d.callId && C.pending.get(d.callId)) || [...C.pending.values()].find(x => x.conversationId === conv);
+    if (d.action === "ended") { if (C.incoming && C.incoming.conv === conv) closeIncoming(); return; }
+    let inc = find();
+    if (!inc) { await onConnected(); inc = find(); }
+    if (d.action === "decline") { if (C.incoming && C.incoming.conv === conv) closeIncoming(); if (inc) inv("CallDecline", inc.callId).catch(() => {}); return; }
+    if (!inc) { A().toast("📞 Essa chamada já acabou."); if (window.VyNative && VyNative.isApp) VyNative.lockScreen(false); return; }
+    if (d.action === "ring") { if (!active() && !C.incoming) showIncoming(inc); return; }
+    if (d.action === "answer") {
+      if (active() && C.callId === inc.callId) { expand(); return; }
+      if (C.incoming) closeIncoming(true);
+      await accept(inc.callId, false);
+    }
+  }
+
+  window.addEventListener("beforeunload", () => { if (active()) hangup(true, "página fechada"); });
 
   /** v6.83: Atender pelo aviso do Android (o app pode ter acabado de abrir). */
-  async function answer(conv, peer, video) {
-    if (active()) { if (C.conv === conv) expand(); return; }
-    closeIncoming(true);
-    await open(conv, peer, !!video, false);
-  }
+  async function answer(conv) { await appAction({ action: "answer", conversationId: conv }); }
   /** v6.83: Recusar pelo aviso do Android com a página viva — avisa quem ligou. */
-  function decline(conv) {
-    if (C.incoming && C.incoming.conv === conv) closeIncoming();
-    if (A().rt) A().rt.invoke("CallSignal", conv, "bye", JSON.stringify({ sid: "" })).catch(() => {});
-  }
+  function decline(conv) { appAction({ action: "decline", conversationId: conv }); }
 
-  window.VyCall = { start, hangup, onRing, onSignal, expand, answer, decline, get active() { return active(); }, get conv() { return C.conv; } };
+  window.VyCall = { start, hangup, onRing, onSignal, expand, answer, decline, onCallRing, onCallEnded, onCallUpdate, onConnected, appAction,
+    get active() { return active(); }, get conv() { return C.conv; }, get callId() { return C.callId; } };
 })();

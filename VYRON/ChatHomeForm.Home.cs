@@ -56,7 +56,8 @@ public sealed partial class ChatHomeForm
         hub.On<DirectNotificationItem>("DirectNotification", n => BeginInvoke(() => OnDirectNotification(n)));
         hub.On<System.Text.Json.JsonElement>("FriendRequestReceived", x => BeginInvoke(new Action(async () => { OnFriendRequest(x); await _friendsPage.RefreshAsync(); })));   // v7.13: também avisa
         hub.On<object>("FriendshipChanged", _ => BeginInvoke(new Action(async () => await _friendsPage.RefreshAsync())));
-        hub.On<long, int, string, bool>("DirectRing", (conv, from, name, ringing) => BeginInvoke(new Action(async () => await OnRing(conv, from, name, ringing))));
+        hub.On<long, int, string, bool>("DirectRing", (conv, from, name, ringing) => BeginInvoke(new Action(async () => { if (!_callsV2) await OnRing(conv, from, name, ringing); })));   // v7.39: com a central de chamadas o toque vem por "CallRing"
+        RegisterCallHandlers(hub);   // v7.39
         // v4.1: sinais da chamada P2P vindos do outro lado
         hub.On<long, int, string, string>("CallSignal", (conv, from, kind, payload) => BeginInvoke(() =>
         {
@@ -260,7 +261,31 @@ public sealed partial class ChatHomeForm
                 (kind, payload) => SendCallSignal(d.Id, kind, payload))
             { TopLevel = false, FormBorderStyle = FormBorderStyle.None, Dock = DockStyle.Fill };
             AttachCall(call, pseudo, "Mensagem direta • P2P", null);
-            if (ring && _hub != null && _hub.State == HubConnectionState.Connected)
+            if (_callsV2) _sidebar.Voice.SetAddPerson(true);   // v7.39: ➕ chamar mais pessoas
+            if (ring && _hub != null && _hub.State == HubConnectionState.Connected && _callsV2)
+            {
+                // v7.39: central de chamadas — toca em todos os aparelhos da pessoa; o servidor encerra em 40 s ("não atendeu")
+                try
+                {
+                    var r = await _hub.InvokeAsync<System.Text.Json.JsonElement>("CallStart", d.Id, false, "pc");
+                    if (r.TryGetProperty("incoming", out var inc) && inc.ValueKind == System.Text.Json.JsonValueKind.Object)
+                    {
+                        // os dois ligaram juntos: a outra pessoa já está te ligando — atende essa
+                        var a = await _hub.InvokeAsync<System.Text.Json.JsonElement>("CallAnswer", JS(inc, "callId"), "pc");
+                        if (JB(a, "ok")) _callId = JS(inc, "callId");
+                        return;
+                    }
+                    if (r.TryGetProperty("call", out var c2) && c2.ValueKind == System.Text.Json.JsonValueKind.Object)
+                    {
+                        _callId = JS(c2, "callId");
+                        if (JL(r, "devices") == 0 && !JB(r, "push")) Toast($"{d.Name} está offline — fica chamando por 40 s.");
+                    }
+                }
+                catch (Exception ex) { LeaveVoice(); ModernDialog.ShowInfo(this, "Chamada", Clean(ex.Message)); return; }
+                _ringingDmId = d.Id;
+                SoundBank.Play("ringOut", loop: true);
+            }
+            else if (ring && _hub != null && _hub.State == HubConnectionState.Connected)
             {
                 _ringingDmId = d.Id;
                 SoundBank.Play("ringOut", loop: true);   // v6.22: "chamando" até atenderem
@@ -290,7 +315,7 @@ public sealed partial class ChatHomeForm
         SoundBank.Stop("ringOut");   // v6.22
         if (_ringingDmId == 0) return;
         var id = _ringingDmId; _ringingDmId = 0; _ringTimeout.Stop();
-        if (_hub != null && _hub.State == HubConnectionState.Connected) try { await _hub.InvokeAsync("RingDirect", id, false); } catch { }
+        if (!_callsV2 && _hub != null && _hub.State == HubConnectionState.Connected) try { await _hub.InvokeAsync("RingDirect", id, false); } catch { }   // v7.39: com a central, o servidor para o toque
     }
 
     async Task OnRing(long conversationId, int fromUserId, string fromName, bool ringing)
@@ -322,19 +347,22 @@ internal sealed class IncomingCallDialog : ModernModal
 {
     public long ConversationId { get; }
 
-    public IncomingCallDialog(long conversationId, int fromUserId, string fromName) : base("Chamada recebida", null, 360)
+    /// <summary>v7.39: fechou sem ser pela pessoa (acabou o tempo, atenderam em outro aparelho, desistiram) — não é "recusar".</summary>
+    public bool Silent { get; set; }
+
+    public IncomingCallDialog(long conversationId, int fromUserId, string fromName, string? subtitle = null, int seconds = 0) : base("Chamada recebida", null, 360)
     {
         ConversationId = conversationId;
         var avatar = new Panel { Size = new Size(96, 96), Location = new Point((Width - 96) / 2, 4), BackColor = ModernTheme.Bg };
         avatar.Paint += (_, e) => Avatar.Draw(e.Graphics, new Rectangle(0, 0, 95, 95), fromName, fromUserId);
         var name = new Label { Text = fromName, Font = ModernTheme.Bold(14f), ForeColor = ModernTheme.Text, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(16, 108, Width - 32, 30), BackColor = Color.Transparent };
-        var sub = new Label { Text = "está te ligando...", Font = ModernTheme.F(10f), ForeColor = ModernTheme.Muted, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(16, 138, Width - 32, 22), BackColor = Color.Transparent };
+        var sub = new Label { Text = subtitle ?? "está te ligando...", Font = ModernTheme.F(10f), ForeColor = ModernTheme.Muted, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(16, 138, Width - 32, 22), BackColor = Color.Transparent };
         Body.Controls.AddRange(new Control[] { avatar, name, sub });
         AddFooterButton("Atender", ButtonKind.Success, DialogResult.OK);
         AddFooterButton("Recusar", ButtonKind.Danger, DialogResult.Cancel);
         SetBodyHeight(168);
-        var timeout = new System.Windows.Forms.Timer { Interval = 35000 };
-        timeout.Tick += (_, _) => { timeout.Stop(); DialogResult = DialogResult.Cancel; Close(); };
+        var timeout = new System.Windows.Forms.Timer { Interval = seconds > 0 ? (seconds + 3) * 1000 : 35000 };
+        timeout.Tick += (_, _) => { timeout.Stop(); Silent = true; DialogResult = DialogResult.Cancel; Close(); };
         Shown += (_, _) => timeout.Start();
         FormClosed += (_, _) => timeout.Dispose();
     }

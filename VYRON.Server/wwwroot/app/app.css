@@ -529,6 +529,28 @@ table.pays{width:100%;border-collapse:collapse;font-size:13px}table.pays td{padd
 .call-incoming span{color:var(--muted);font-size:14px}
 .call-incoming .ci-btns{display:flex;gap:16px;margin-top:14px}
 .call-incoming .ci-ok{background:var(--green,#23a55a)}
+/* v7.39: chamada em grupo (sala na VPS de voz) e o registro das chamadas na conversa */
+.gc-view .gc-grid{position:absolute;inset:64px 10px 96px;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));grid-auto-rows:minmax(140px,1fr);align-content:center;overflow:auto}
+.gc-view .gc-grid[data-n="1"],.gc-view .gc-grid[data-n="2"]{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.gc-tile{position:relative;border-radius:14px;background:#14161b;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:140px;border:2px solid transparent;transition:border-color .15s}
+.gc-tile.speaking{border-color:var(--green,#23a55a)}
+.gc-tile.ringing{opacity:.6}
+.gc-tile.ringing .gc-av{animation:ciPulse 1.8s infinite}
+.gc-tile video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+.gc-tile.is-screen video{object-fit:contain}
+.gc-tile.mirror video{transform:scaleX(-1)}
+.gc-tile .gc-av .av{width:76px!important;height:76px!important;font-size:28px!important}
+.gc-tile.has-video .gc-av{display:none}
+.gc-tile .gc-name{position:absolute;left:8px;bottom:8px;max-width:calc(100% - 16px);padding:3px 9px;border-radius:999px;background:rgba(0,0,0,.6);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gc-view .gc-count{font-size:12px;color:#c9ccd3;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.1)}
+.gc-view.mini .gc-grid{inset:6px;grid-template-columns:1fr 1fr;grid-auto-rows:1fr;gap:4px}
+.gc-view.mini .gc-tile{min-height:0}
+.gc-view.mini .gc-name{display:none}
+.gc-pick{display:flex;flex-direction:column;gap:4px;max-height:50vh;overflow:auto}
+.gc-pick-row{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:10px;cursor:pointer}
+.gc-pick-row:hover{background:var(--hover,rgba(255,255,255,.06))}
+.gc-pick-row .av{width:32px;height:32px;font-size:13px}
+.msg.call-log .body{display:flex;align-items:center;gap:6px}
 @keyframes ciPulse{0%,100%{box-shadow:0 20px 60px rgba(0,0,0,.6)}50%{box-shadow:0 20px 60px rgba(35,165,90,.35)}}
 
 /* v6.11: barra de espaço usado */

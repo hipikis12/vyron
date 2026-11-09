@@ -132,7 +132,7 @@ registerProcessor("vyron-gate", VyronGate);`;
       // v7.37: forte (DeepFilterNet) no lugar do RNNoise; se o PC não der conta, volta sozinho para o RNNoise
       if (P.ai && P.strong && !S.dfSlow && S.ctx.sampleRate === 48000 && await deepFilterAvailable()) {
         try {
-          S.ai = await VyDeepFilter.create(S.ctx, "/vendor/deepfilter/", "/app/df-worker.js?v=7380", () => {
+          S.ai = await VyDeepFilter.create(S.ctx, "/vendor/deepfilter/", "/app/df-worker.js?v=7390", () => {
             S.dfSlow = true; emit("notice", "A supressão de ruído forte pesou demais neste aparelho — voltando para a normal.");
             build().catch(() => {});
           });

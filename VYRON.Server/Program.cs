@@ -62,7 +62,9 @@ b.Services.AddSingleton<TrtcUsage>();   // v6.0: minutos do Tencent (contagem pr
 b.Services.AddHostedService(sp => sp.GetRequiredService<TrtcUsage>());
 b.Services.AddSingleton<UsageMonitor>();   // v5.11: uso das VPS e troca automática para o Tencent perto do limite
 b.Services.AddHostedService(sp => sp.GetRequiredService<UsageMonitor>());   // v5.10: configurações do site pelo painel (limites de envio, servidor de voz)
-b.Services.AddSingleton<LiveKitService>();   // v5.0: salas de voz no servidor de mídia próprio
+b.Services.AddSingleton<LiveKitService>();
+b.Services.AddSingleton<CallCenter>();   // v7.39: central de chamadas (estado no servidor, todos os aparelhos, grupo)
+b.Services.AddHostedService<CallSweeper>();   // v5.0: salas de voz no servidor de mídia próprio
 b.Services.AddHostedService<AfkMover>();   // v5.2: sala Ausente
 b.Services.AddHostedService<VoiceSync>();   // v5.9.2: estado das salas sobrevive ao reinício + ninguém fica em sala partida
 b.Services.AddHostedService<VoiceRoomGuard>();   // v5.3: ninguém fica ouvindo escondido nas salas do LiveKit

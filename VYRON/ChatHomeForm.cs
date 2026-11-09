@@ -101,6 +101,7 @@ public sealed partial class ChatHomeForm : Form
         _sidebar.Voice.ReturnClicked += ShowVoiceSurface;
         _sidebar.Voice.DisconnectClicked += LeaveVoice;   // v6.14: saiu de propósito (não volta sozinho)
         _sidebar.Voice.PhoneCamClicked += OpenPhoneCam;   // v6.31
+        _sidebar.Voice.AddPersonClicked += () => BeginInvoke(new Action(async () => await AddPeopleToCall()));   // v7.39: ➕ chamar mais pessoas
         _sidebar.Voice.ScreenCamClicked += OpenStudioQuick;   // v6.34
         _sidebar.Voice.NativeLabClicked += OpenNativeLab;     // v6.44
         // v6.38: processador no limite durante a sala/chamada → avisa (a voz já está com prioridade maior)
@@ -254,6 +255,7 @@ public sealed partial class ChatHomeForm : Form
                 return Task.CompletedTask;
             };
             await _hub.StartAsync();
+            await CallsHello();   // v7.39: central de chamadas (o que está tocando agora)
             await SyncActivities();   // v5.1
         }
         catch (Exception ex)
@@ -644,6 +646,8 @@ public sealed partial class ChatHomeForm : Form
 
     void CloseVoice()
     {
+        EndCallOnServer("fechou no PC");   // v7.39: a central de chamadas avisa o outro lado na hora
+        _sidebar.Voice.SetAddPerson(false);
         if (_voice == null) return;
         ExitRoomFullscreen();   // v7.03
         var v = _voice; _voice = null;

@@ -373,6 +373,7 @@ jobs:
           export Diagnostics__DumpRoutes=true   # v6.98: lista das rotas (quem pode chamar) em Data/routes.txt
           export LinkPreview__AllowLoopbackPort=5301   # v7.01: SÓ no teste — as páginas de teste da prévia de links ficam em 127.0.0.1:5301
           pip3 install --break-system-packages -q pillow || echo "::warning::Pillow não instalou (teste da miniatura pulado)"
+          pip3 install --break-system-packages -q websocket-client   # v7.39: teste da central de chamadas pelo tempo real
           dotnet "$RUNNER_TEMP/srv/VYRON.Server.dll" > "$W/server.log" 2>&1 &
           PID=$!
           python3 "$GITHUB_WORKSPACE/tools/servercheck/test_friends.py" http://127.0.0.1:5199 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; kill -0 $PID 2>/dev/null || echo "::error::o processo do servidor terminou"; grep -vE "^\s*$|Database.Command|ALTER TABLE|CREATE |Failed executing|SQLite Error 1: 'duplicate" "$W/server.log" | grep -iE "exception|error|fail|unhandled|listening|now listening" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
@@ -380,6 +381,8 @@ jobs:
           python3 "$GITHUB_WORKSPACE/tools/servercheck/test_embeds.py" http://127.0.0.1:5199 5301 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; grep -iE "exception|unhandled" "$W/server.log" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
           # v7.04: Arsenal Abissal — pérolas, loja, equipar, itens únicos (certificado e presente), moldura no chat/lista/perfil
           python3 "$GITHUB_WORKSPACE/tools/servercheck/test_items.py" http://127.0.0.1:5199 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; grep -iE "exception|unhandled" "$W/server.log" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
+          # v7.39: central de chamadas (vários aparelhos da mesma conta, atender em um só, grupo, chamada perdida, app antigo)
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_calls.py" http://127.0.0.1:5199 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; grep -iE "exception|unhandled" "$W/server.log" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
           kill $PID
           # v6.98: nenhuma rota nova SEM login sem estar na lista conferida (tools/security/anonymous-routes.txt)
           test -s "$W/Data/routes.txt" || { echo "::error::o servidor não gravou a lista de rotas"; exit 1; }

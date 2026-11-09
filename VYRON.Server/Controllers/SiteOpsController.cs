@@ -45,6 +45,14 @@ public sealed class AdminOpsController(AppDbContext db, IConfiguration cfg, Site
     // ── manutenção ─────────────────────────────────────────────
     public sealed record MaintenanceRequest(bool On, string? Message, int? Minutes);
 
+    // ── v7.39: chamadas (em andamento e as últimas 300, com o motivo do fim) ──
+    [HttpGet("calls")]
+    public async Task<IActionResult> Calls([FromServices] CallCenter calls)
+    {
+        if (await Gate(StaffRole.Tech) is { } deny) return deny;
+        return Ok(calls.Admin());
+    }
+
     [HttpGet("maintenance")]
     public async Task<IActionResult> Maintenance()
     {

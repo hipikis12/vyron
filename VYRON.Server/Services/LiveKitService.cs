@@ -269,6 +269,41 @@ public sealed class LiveKitService
         foreach (var k in _pending.Keys.Where(k => k.Ch == channelId).ToList()) _pending.TryRemove(k, out _);
     }
 
+    // ── v7.39: chamadas em grupo (sala privada "call-…" numa VPS de voz; some quando a chamada acaba) ──
+    readonly ConcurrentDictionary<string, string> _callRooms = new();
+    public static string CallRoomName(string callId) => "call-" + callId;
+    /// <summary>VPS da chamada em grupo: a mesma enquanto estiver no ar; senão a mais folgada (Premium prefere as "só Premium").</summary>
+    public async Task<MediaNode?> PlaceCall(string callId, bool premium)
+    {
+        if (!Enabled) return null;
+        await EnsureDiscovered();
+        if (_callRooms.TryGetValue(callId, out var name) && Find(name) is { Valid: true } cur && await Check(cur)) return cur;
+        var ranked = _nodes.Where(n => n.Valid && !n.Draining && (premium || !n.PremiumOnly))
+            .OrderByDescending(n => premium && n.PremiumOnly).ThenBy(Busy).ToList();
+        foreach (var n in ranked)
+            if (await Check(n)) { _callRooms[callId] = n.Name; return n; }
+        return null;
+    }
+    public void ReleaseCall(string callId) => _callRooms.TryRemove(callId, out _);
+    /// <summary>Passe para a sala da chamada em grupo (só quem a central de chamadas deixou entrar).</summary>
+    public string CallToken(MediaNode node, string callId, string identity, string name, string avatarUrl, bool allowCamera, bool allowScreen)
+    {
+        var sources = new List<string> { "microphone" };
+        if (allowCamera) sources.Add("camera");
+        if (allowScreen) { sources.Add("screen_share"); sources.Add("screen_share_audio"); }
+        var grant = new Dictionary<string, object>
+        {
+            ["room"] = CallRoomName(callId),
+            ["roomJoin"] = true,
+            ["canPublish"] = true,
+            ["canSubscribe"] = true,
+            ["canPublishData"] = false,
+            ["canPublishSources"] = sources.ToArray(),
+            ["canUpdateOwnMetadata"] = false,
+        };
+        return Sign(node, identity, name, grant, TimeSpan.FromHours(1), JsonSerializer.Serialize(new { avatarUrl }));
+    }
+
     // ── passes de entrada ──────────────────────────────────────
     /// <summary>Passe para entrar na sala (1 h para entrar; conectado, o LiveKit renova): "silenciado/ensurdecido no servidor" já entra sem permissão.</summary>
     public string JoinToken(MediaNode node, int channelId, string identity, string name, string avatarUrl, bool serverMuted, bool serverDeafened, bool allowCamera = false, bool allowScreen = false, object? deco = null)

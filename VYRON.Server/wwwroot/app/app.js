@@ -315,7 +315,7 @@
       VyNative.onPushAction(d => { openFromPush(d).catch(e => toast(e.message)); });
       // v6.83: "Sair" no aviso fixo da sala/chamada; o Android não deixou manter o som com a tela desligada
       VyNative.onSession({
-        leave: () => { if (window.VyCall && VyCall.active) VyCall.hangup(); else if (window.VyVoice && VyVoice.channelId) VyVoice.leave(); },
+        leave: () => { if (window.VyCall && VyCall.active) VyCall.hangup(false, "saiu pelo aviso do Android"); else if (window.VyGroupCall && VyGroupCall.active) VyGroupCall.leave("saiu pelo aviso do Android"); else if (window.VyVoice && VyVoice.channelId) VyVoice.leave(); },
         error: () => toast("O Android não deixou manter o som com a tela desligada. Deixe o VYRON aberto durante a sala.")
       });
       VyNative.onCallAction(d => { onAppCall(d).catch(e => toast(e.message)); });
@@ -476,7 +476,7 @@
   // ── tempo real ─────────────────────────────────────────────
   function connectRealtime() {
     rt = new window.VyronRealtime(() => Session.token || (Session.active() ? "cookie" : ""));   // v6.2: cookie
-    rt.onstatechange = st => { S.rtState = st; const c = $("#conn"); if (c) c.classList.toggle("hidden", st === "connected"); if (st === "connected") loadActivities(); };   // v7.38: jogos
+    rt.onstatechange = st => { S.rtState = st; const c = $("#conn"); if (c) c.classList.toggle("hidden", st === "connected"); if (st === "connected") { loadActivities(); if (window.VyCall) window.VyCall.onConnected(); } };   // v7.38: jogos • v7.39: chamadas tocando/em andamento
     rt.onreconnected = async () => {
       if (S.channelId) { try { await rt.invoke("JoinChannel", S.channelId); } catch (e) {} await reloadHistory(); }
       if (S.dmId) { try { await rt.invoke("JoinDirect", S.dmId); } catch (e) {} await reloadHistory(); }
@@ -584,6 +584,10 @@
     // v6.8: chamadas de DM (toque e sinais P2P — os mesmos do app para Windows)
     on("DirectRing", (conv, from, name, ringing) => { if (window.VyCall) window.VyCall.onRing(conv, from, name, ringing); });
     on("CallSignal", (conv, from, kind, payload) => { if (window.VyCall) window.VyCall.onSignal(conv, from, kind, payload); });
+    // v7.39: central de chamadas — toca em todos os aparelhos, atende em um só, chamada perdida, grupo
+    on("CallRing", d => { if (window.VyCall) window.VyCall.onCallRing(d); });
+    on("CallEnded", e => { if (window.VyCall) window.VyCall.onCallEnded(e); });
+    on("CallUpdate", d => { if (window.VyCall) window.VyCall.onCallUpdate(d); });
     for (const ev of ["VoiceModeChanged", "ScreenViewers", "VoiceKicked", "VoiceMoveTo", "VoiceModerated", "VoiceRefresh", "VoiceMediaDenied", "VoiceElsewhere"]) on(ev, (...args) => { if (window.VyVoice) window.VyVoice.hubEvent(ev, args); });
     on("ShopTicketClosed", d => { if (window.VyShop) VyShop.ticketClosed(d); });   // v7.31: ticket da loja fechado (vendido → avaliar)
     on("ScamWarning", d => { if (window.VyShop) VyShop.scamWarning(d); });                 // v7.32: DM de golpista / de quem imita a equipe da loja
@@ -730,17 +734,9 @@
   }
   async function onAppCall(d) {
     const conv = +d.conversationId; if (!conv || !window.VyCall || !S.me) return;
-    const fromId = +d.fromUserId || 0, fromName = String(d.fromName || "Alguém").slice(0, 80);
-    if (d.action === "ended") { VyCall.onRing(conv, fromId, fromName, false); return; }
-    if (d.action === "decline") { VyCall.decline(conv); return; }
+    if (d.action === "ended") { VyCall.appAction(d); return; }
     if (!await waitRealtime(10000)) { toast("Sem conexão com o servidor para atender. Confira a internet."); VyNative.lockScreen(false); return; }
-    if (d.action === "ring") { if (!VyCall.active) VyCall.onRing(conv, fromId, fromName, true); return; }
-    if (d.action === "answer") {
-      let dm = S.dms.find(x => x.id === conv);
-      if (!dm) { await loadDms(); dm = S.dms.find(x => x.id === conv); }
-      if (!dm) { toast("Essa conversa não existe mais."); VyNative.lockScreen(false); return; }
-      await VyCall.answer(conv, { id: dm.otherUserId || fromId, name: dm.displayName || dm.username || fromName, avatar: dm.avatarUrl || "" }, false);
-    }
+    await VyCall.appAction(d);   // v7.39: a central de chamadas diz o que está tocando (e se já atenderam em outro aparelho)
   }
 
   /** 1ª vez no app: pergunta uma vez se quer os avisos (o Android 13+ também pergunta) */
@@ -1549,7 +1545,8 @@
       pinned: !!m.pinnedAt, deco: m.deco || null   // v7.04: itens (moldura, nome, selo, bolha)
     };
   }
-  const isPin = m => (m.type || "").toLowerCase() === "pin";
+  const isPin = m => (m.type || "").toLowerCase() === "pin" || isCallLog(m);
+  const isCallLog = m => (m.type || "").toLowerCase() === "call";   // v7.39: 📞 chamada perdida / recusada / duração
   const mentionsMe = m => m.userId !== S.me.id && (new RegExp("(^|[\\s(])@" + S.me.username.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\w]|\\.\\w)", "i").test(m.content) || (m.reply && m.reply.userId === S.me.id));
   function startsGroup(m, prev) {
     if (!prev || isPin(prev) || m.reply) return true;
@@ -1777,6 +1774,10 @@
   }
   function msgHtml(m, head, inThread) {
     const d = new Date(m.createdAt);
+    if (isCallLog(m)) {   // v7.39
+      const missed = /perdida|não completada/.test(m.content || "") && m.userId !== S.me.id;
+      return '<div class="msg call-log" data-id="' + m.id + '"><span class="gut">📞</span><div class="body' + (missed ? "" : " muted") + '">' + (missed ? '<b style="color:var(--red,#f23f43)">' : "<b>") + esc(String(m.content || "").replace(/^📞\s*/, "")) + "</b> · " + esc(m.authorName) + " <span class='time'>" + esc(stamp(d)) + "</span></div></div>";
+    }
     if (isPin(m)) return '<div class="msg" data-id="' + m.id + '"><span class="gut">📌</span><div class="body muted">📌 <b>' + esc(m.authorName) + "</b> fixou uma mensagem. <span class='time'>" + esc(stamp(d)) + "</span></div></div>";
     const mine = m.userId === S.me.id;
     const canEdit = mine && !m.attachment && (m.type || "Text") === "Text";

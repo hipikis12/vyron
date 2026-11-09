@@ -710,7 +710,8 @@ function reactionsHtml(m) {
     '<button class="rx rx-add" data-act="pick" title="Adicionar reação">' + I.add + "</button></div>";
 }
 
-const isPin = m => (m.type || "").toLowerCase() === "pin";
+const isPin = m => (m.type || "").toLowerCase() === "pin" || isCallLog(m);
+const isCallLog = m => (m.type || "").toLowerCase() === "call";   // v7.39: 📞 chamada perdida / recusada / duração
 function startsGroup(m, prev) {
   if (!prev) return true;
   if (isPin(prev)) return true;
@@ -753,6 +754,11 @@ function renderOne(m, prev, frag) {
 }
 
 function pinNoticeHtml(m) {
+  if (isCallLog(m)) {   // v7.39
+    const missed = /perdida|não completada/.test(m.content || "") && m.userId !== S.me.id;
+    return '<span class="sicon">📞</span><span class="stext"><b' + (missed ? ' style="color:#f23f43"' : "") + ">" + esc(String(m.content || "").replace(/^📞\s*/, "")) + "</b> · " + esc(m.authorName) + "</span>" +
+      '<span class="time" title="' + esc(m._date.toLocaleString("pt-BR")) + '">' + esc(fmtStamp(m._date)) + "</span>";
+  }
   const where = S.kind === "dm" ? "nesta conversa" : "neste canal";
   return '<span class="sicon">' + I.pin + '</span><span class="stext"><b data-act="user" style="color:' + esc(m.color || "#f2f3f5") + '">' + esc(m.authorName) +
     '</b> fixou <a data-act="jump" data-target="' + esc(m.content) + '">uma mensagem</a> ' + where + '. Veja todas as <a data-act="pins">mensagens fixadas</a>.</span>' +

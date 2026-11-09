@@ -7,7 +7,7 @@ using Vyron.Server.Services;
 namespace Vyron.Server.Hubs;
 
 [Authorize]
-public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, AuditLog audit, LiveKitService livekit, Entitlements ents, UsageMonitor usage, IConfiguration cfg, VoiceAlerts alerts, PushSender push) : Hub
+public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, AuditLog audit, LiveKitService livekit, Entitlements ents, UsageMonitor usage, IConfiguration cfg, VoiceAlerts alerts, PushSender push, CallCenter calls) : Hub
 {
     int Uid => int.Parse(Context.UserIdentifier!);
     // v3.5: conexões abertas por usuário, para derrubar na hora quando a sessão é revogada
@@ -19,9 +19,10 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
     public static void AbortUser(int uid){if(Live.TryRemove(uid,out var m))foreach(var c in m.Values){_=VoiceRooms.LeaveAsync(c.ConnectionId);try{c.Abort();}catch{}}}   // v5.6: sessão revogada sai da sala na hora
     public override async Task OnConnectedAsync(){Live.GetOrAdd(Uid,_=>new())[Context.ConnectionId]=Context;VoiceSeats.Register(Context.ConnectionId,Context.GetHttpContext());   // v5.9.2: web/app e versão
         try{await VoiceSeats.OnConnected(Context.ConnectionId,Uid);}catch(Exception e){ErrorSink.Capture(e,"voz:reconectou",null,Uid);}   // v5.9.2: servidor reiniciou → app antigo volta para a sala em que estava
-        await Groups.AddToGroupAsync(Context.ConnectionId,$"user:{Uid}");if(PresenceTracker.Connected(Uid)){string st;try{st=(await db.UserProfiles.AsNoTracking().SingleOrDefaultAsync(x=>x.UserId==Uid))?.Status??"Online";}catch(Exception e)when(DbGate.IsDbDown(e)){DbGate.Saw(e);st="Online";}   // v6.17: banco piscou → a conexão entra mesmo assim
+        await Groups.AddToGroupAsync(Context.ConnectionId,$"user:{Uid}");try{await calls.LegacyConnected(Uid,Context.ConnectionId);}catch{}   // v7.39: conectou enquanto toca → toca também
+        if(PresenceTracker.Connected(Uid)){string st;try{st=(await db.UserProfiles.AsNoTracking().SingleOrDefaultAsync(x=>x.UserId==Uid))?.Status??"Online";}catch(Exception e)when(DbGate.IsDbDown(e)){DbGate.Saw(e);st="Online";}   // v6.17: banco piscou → a conexão entra mesmo assim
             await Clients.Users(await PresenceAudience.For(db,Uid)).SendAsync("PresenceChanged",Uid,st);}await base.OnConnectedAsync();}   // v6.18: só quem conhece a pessoa
-    public override async Task OnDisconnectedAsync(Exception? ex){if(Live.TryGetValue(Uid,out var mine))mine.TryRemove(Context.ConnectionId,out _);
+    public override async Task OnDisconnectedAsync(Exception? ex){if(Live.TryGetValue(Uid,out var mine))mine.TryRemove(Context.ConnectionId,out _);calls.Disconnected(Uid,Context.ConnectionId);   // v7.39
         // v5.6: a conexão caiu (internet ruim, tempo esgotado...) → espera 20 s a pessoa voltar antes de tirá-la da sala.
         // Quem sai de propósito (desconectar, fechar o app) manda "VoiceLeave" antes e já saiu na hora.
         VoiceRooms.ScheduleLeave(Context.ConnectionId);VoiceSeats.Forget(Context.ConnectionId);if(PresenceTracker.Disconnected(Uid)){var aud=await PresenceAudience.For(db,Uid);await Clients.Users(aud).SendAsync("PresenceChanged",Uid,"Offline");if(ActivityTracker.Clear(Uid))await Clients.Users(aud).SendAsync("ActivityChanged",Uid,null,null);}else if(ActivityTracker.DropConnection(Uid,Context.ConnectionId))await Clients.Users(await PresenceAudience.For(db,Uid)).SendAsync("ActivityChanged",Uid,null,null);await base.OnDisconnectedAsync(ex);}
@@ -247,32 +248,30 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
     {
         // v3.5: no máximo um toque a cada 3 s por pessoa (evita "spam de ligação")
         if(ringing){var now=DateTime.UtcNow;if(LastRing.TryGetValue(Uid,out var last)&&(now-last).TotalSeconds<3)return;LastRing[Uid]=now;}
-        var c=await db.DirectConversations.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==conversationId&&(x.User1Id==Uid||x.User2Id==Uid));
-        if(c==null)throw new HubException("Sem acesso à conversa.");
-        var other=c.User1Id==Uid?c.User2Id:c.User1Id;
-        var myName=await MyName();
-        await Clients.User(other.ToString()).SendAsync("DirectRing",conversationId,Uid,myName,ringing);
-        // v6.82/v6.83: app Android fechado ou no bolso — a chamada vai só com dados e o app mostra a tela de chamada
-        // (toque repetindo, Atender/Recusar, por cima da tela bloqueada). Um aviso por chamada (no máximo a cada 45 s).
-        var pushAt=DateTime.UtcNow;
-        if(ringing)
-        {
-            if(!LastRingPush.TryGetValue(conversationId,out var lp)||(pushAt-lp).TotalSeconds>45)
-            {
-                LastRingPush[conversationId]=pushAt;
-                if(LastRingPush.Count>5000)foreach(var k in LastRingPush.Where(x=>(pushAt-x.Value).TotalMinutes>5).Select(x=>x.Key).ToList())LastRingPush.TryRemove(k,out _);
-                push.SendApp([other],new AppPush("call",myName+" está te ligando","Toque para abrir o VYRON e atender.","chamadas",$"call-{conversationId}",35,
-                    new Dictionary<string,string>{["conversationId"]=conversationId.ToString(),["fromUserId"]=Uid.ToString(),["fromName"]=myName},DataOnly:true));
-            }
-        }
-        else if(LastRingPush.TryRemove(conversationId,out var started)&&(pushAt-started).TotalSeconds<60)
-        {
-            // parou de chamar (desistiu, atenderam ou deu "não atendeu"): o celular para de tocar
-            push.SendApp([other],new AppPush("call-end","","","chamadas",$"call-{conversationId}",60,
-                new Dictionary<string,string>{["conversationId"]=conversationId.ToString()},DataOnly:true));
-        }
+        if(!await DmMember(conversationId))throw new HubException("Sem acesso à conversa.");
+        // v7.39: o app antigo (Windows < 7.39) ainda liga por aqui — a central de chamadas cuida do toque em todos os aparelhos,
+        // do aviso do Android, do tempo e da "chamada perdida" (antes: um toque só, sem estado no servidor)
+        if(ringing){try{await calls.Start(Uid,Context.ConnectionId,conversationId,false,true);}catch(HubException e)when(e.Message.StartsWith("busy:")){}}
+        else await calls.LegacyStop(Uid,conversationId);
     }
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<long,DateTime> LastRingPush=new();
+
+    // ── v7.39: central de chamadas (web, Android e Windows ≥ 7.39) ──
+    /// <summary>O aparelho entende a chamada nova; devolve o que está tocando agora e a chamada em que você está (reconectou).</summary>
+    public Task<object> CallsHello(string device)=>Task.FromResult(calls.Hello(Uid,Context.ConnectionId,device));
+    public async Task<object> CallStart(long conversationId,bool video,string device)
+    {
+        var now=DateTime.UtcNow;if(LastRing.TryGetValue(Uid,out var last)&&(now-last).TotalSeconds<3)throw new HubException("Espere um pouco antes de ligar de novo.");LastRing[Uid]=now;
+        try{var r=await calls.Start(Uid,Context.ConnectionId,conversationId,video,false,device);return new{call=calls.Dto(r.Call,Uid),devices=r.Devices,push=r.Push};}
+        catch(HubException e)when(e.Message.StartsWith("busy:")){var c=calls.Get(e.Message[5..]);return new{incoming=c==null?null:calls.Dto(c,Uid)};}   // a outra pessoa já está te ligando: atende
+    }
+    public Task CallRinging(string callId)=>calls.Ringing(Uid,Context.ConnectionId,callId);
+    public async Task<object> CallAnswer(string callId,string device){var r=await calls.Answer(Uid,Context.ConnectionId,callId,device);return new{ok=r.Ok,reason=r.Reason,call=r.Call};}
+    public Task CallDecline(string callId)=>calls.Decline(Uid,Context.ConnectionId,callId);
+    public Task CallHangup(string callId,string reason)=>calls.Hangup(Uid,Context.ConnectionId,callId,reason);
+    public Task CallResume(string callId)=>calls.Resume(Uid,Context.ConnectionId,callId);
+    public Task CallNote(string callId,string what){calls.Note(Uid,callId,what);return Task.CompletedTask;}
+    public Task<object> CallInvite(string callId,int[] userIds)=>calls.Invite(Uid,callId,userIds??Array.Empty<int>());
+    public Task<object> CallRoom(string callId)=>calls.RoomPass(Uid,callId);
 
     // ── v4.1: chamadas de DM em P2P (WebRTC) — o servidor só repassa os sinais entre os dois ──
     static readonly HashSet<string> SignalKinds = new() { "hello", "hello-ack", "offer", "answer", "ice", "state", "bye" };
@@ -292,7 +291,11 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
             if (clean == null) return;   // candidato com IP: não repassa
             payload = clean;
         }
-        await Clients.User(other.ToString()).SendAsync("CallSignal", conversationId, Uid, kind, payload);
+        // v7.39: depois de atendida, os sinais vão só para o aparelho que atendeu (antes: para todos os aparelhos da pessoa)
+        var (drop, to) = await calls.Route(Uid, Context.ConnectionId, conversationId, other, kind!);
+        if (drop) return;
+        if (to != null) await Clients.Clients(to).SendAsync("CallSignal", conversationId, Uid, kind, payload);
+        else await Clients.User(other.ToString()).SendAsync("CallSignal", conversationId, Uid, kind, payload);
     }
 
     // v2.9: "fulano está digitando..." nos canais de texto

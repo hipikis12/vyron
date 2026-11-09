@@ -72,6 +72,7 @@ public sealed partial class ChatHomeForm
     async Task RejoinAfterReconnect()
     {
         if (_hub == null) return;
+        await CallsHello();   // v7.39: voltou → o que está tocando e a chamada em que você está
         if (_channelId != 0) await _hub.InvokeAsync("JoinChannel", _channelId);
         if (_dmId != 0) await _hub.InvokeAsync("JoinDirect", _dmId);
         if (_voiceChannel != null && _voiceChannel.Id > 0) { await _hub.InvokeAsync("VoiceJoin", _voiceChannel.Id); await PushVoiceState(); await VerifyVoiceMode(); }

@@ -923,7 +923,8 @@ internal sealed class VoiceStatusPanel : Panel
     readonly IconButton _phone = new(ModernTheme.Glyph.Phone, "Usar o celular como câmera") { GlyphSize = 13f, HoverColor = ModernTheme.Text, HoverBack = ModernTheme.Selected };   // v6.31
     readonly IconButton _screenCam = new(ModernTheme.Glyph.Screen, "Transmitir tela + câmera no canto (câmera do PC ou do celular)") { GlyphSize = 13f, HoverColor = ModernTheme.Text, HoverBack = ModernTheme.Selected };   // v6.34
 
-    public event Action? ReturnClicked, DisconnectClicked, PhoneCamClicked, ScreenCamClicked;
+    readonly IconButton _addPerson = new(ModernTheme.Glyph.AddFriend, "Adicionar pessoa à chamada") { GlyphSize = 13f, HoverColor = ModernTheme.Text, HoverBack = ModernTheme.Selected, Visible = false };   // v7.39
+    public event Action? ReturnClicked, DisconnectClicked, PhoneCamClicked, ScreenCamClicked, AddPersonClicked;
     /// <summary>v6.44: botão direito na tela + câmera → "Laboratório: tela nativa (teste)".</summary>
     public event Action? NativeLabClicked;
 
@@ -932,7 +933,8 @@ internal sealed class VoiceStatusPanel : Panel
         Dock = DockStyle.Bottom; Height = 56; BackColor = ModernTheme.Cosmic ? ModernTheme.Rail : ModernTheme.UserBar; Visible = false;   // v7.05
         _status.Font = ModernTheme.Semibold(10f); _signal.Font = ModernTheme.Icon(12f);
         _where.Font = ModernTheme.F(9f); _where.LinkColor = _where.ActiveLinkColor = _where.VisitedLinkColor = ModernTheme.Muted;
-        Controls.AddRange(new Control[] { _signal, _status, _where, _screenCam, _phone, _hangup });
+        Controls.AddRange(new Control[] { _signal, _status, _where, _addPerson, _screenCam, _phone, _hangup });
+        _addPerson.Click += (_, _) => AddPersonClicked?.Invoke();
         _phone.Click += (_, _) => PhoneCamClicked?.Invoke();
         _screenCam.Click += (_, e) => { if (e is MouseEventArgs { Button: not MouseButtons.Left }) return; ScreenCamClicked?.Invoke(); };   // v6.46: o botão direito abria o Estúdio junto com o menu
         _screenCam.MouseUp += (_, e) =>
@@ -950,14 +952,18 @@ internal sealed class VoiceStatusPanel : Panel
     void DoLayout()
     {
         _signal.SetBounds(8, 9, 20, 20);
-        _status.SetBounds(30, 9, Width - 152, 20);
-        _where.SetBounds(10, 29, Width - 132, 18);
+        int extra = _addPerson.Visible ? 36 : 0;   // v7.39
+        _status.SetBounds(30, 9, Width - 152 - extra, 20);
+        _where.SetBounds(10, 29, Width - 132 - extra, 18);
+        _addPerson.Location = new Point(Width - 150, 12);
         _screenCam.Location = new Point(Width - 114, 12);
         _phone.Location = new Point(Width - 78, 12);
         _hangup.Location = new Point(Width - 42, 12);
     }
 
     public void Show(string channel, string server) { _where.Text = $"{channel} / {server}"; Visible = true; }
+    /// <summary>v7.39: ➕ só nas chamadas (a dois ou em grupo).</summary>
+    public void SetAddPerson(bool on) { if (_addPerson.Visible == on) return; _addPerson.Visible = on; DoLayout(); }
 
     System.Windows.Forms.Timer? _noteTimer;
     /// <summary>v5.2: aviso rápido no lugar de "Voz conectada" (ex.: "Fulano moveu você para Ausente").</summary>

@@ -12,7 +12,7 @@
   const ROLE_LABEL = { owner: "Dono", mod: "Moderação de conteúdo", sales: "Planos e promoções", tech: "Suporte técnico" };
   const can = (...a) => roles.has("owner") || a.some(x => roles.has(x));
   const PAGES = [["overview", "📊 Visão geral", []], ["users", "👤 Usuários", []], ["servers", "🗂️ Servidores", []], ["moderation", "🛡️ Moderação", ["mod"]], ["feedback", "💬 Opiniões", []],
-    ["plans", "💎 Planos", ["sales"]], ["pearls", "🔱 Pérolas e itens", ["sales"]], ["steam", "🎮 Steam", ["tech"]], ["emails", "📧 E-mails", ["mod", "tech"]], ["messages", "📣 Mensagens e avisos", ["sales", "tech"]], ["errors", "⚠️ Erros", ["tech"]], ["usage", "📈 Uso das VPS", ["tech"]],
+    ["plans", "💎 Planos", ["sales"]], ["pearls", "🔱 Pérolas e itens", ["sales"]], ["steam", "🎮 Steam", ["tech"]], ["emails", "📧 E-mails", ["mod", "tech"]], ["messages", "📣 Mensagens e avisos", ["sales", "tech"]], ["errors", "⚠️ Erros", ["tech"]], ["usage", "📈 Uso das VPS", ["tech"]], ["calls", "📞 Chamadas", ["tech"]],
     ["settings", "⚙️ Configurações", ["tech"]], ["sounds", "🔔 Sons", ["tech"]], ["maintenance", "🛠️ Manutenção", ["tech"]], ["security", "🔐 Segurança", []], ["audit", "📜 Registro", ["owner"]]];
   const st = { users: { q: "", filter: "", skip: 0 }, servers: { q: "", skip: 0 }, errors: { days: 7, source: "", q: "" } };
 
@@ -423,7 +423,7 @@
     $$("[data-page]").forEach(b => b.classList.toggle("active", b.dataset.page === p));
     clearTimeout(usageTimer);
     clearTimeout(fbTimer);
-    ({ overview, users, servers, errors, plans, pearls, steam, emails, usage, settings, moderation, security, audit, messages, maintenance, feedback, sounds })[p]();
+    ({ overview, users, servers, errors, plans, pearls, steam, emails, usage, calls, settings, moderation, security, audit, messages, maintenance, feedback, sounds })[p]();
   }
 
   // ── v6.22: sons do VYRON (app e web) ─────────────────────
@@ -779,6 +779,30 @@
       '<div class="legend">' + keys.map(k => '<span><i style="background:' + k.c + '"></i>' + esc(k.t) + "</span>").join("") + "</div></div>";
   }
   function level(v, lim) { return v >= lim ? "bad" : v >= lim * 0.85 ? "warn" : "good"; }
+  // v7.39: chamadas — em andamento e as últimas 300, com o motivo do fim e o passo a passo (para achar "a ligação caiu")
+  async function calls() {
+    const pg = $("#pg");
+    const head = "<h1>Chamadas</h1><p class='lead'>Chamadas de mensagem direta e em grupo: onde tocou, quem atendeu e em que aparelho, e por que acabou. Fica na memória do servidor (as últimas 300; some ao reiniciar).</p>";
+    pg.innerHTML = head + "<p class='muted'>Carregando...</p>";
+    let d;
+    try { d = await Api.get("/api/admin/calls"); } catch (e) { pg.innerHTML = head + '<p class="error-text">' + esc(e.message) + "</p>"; return; }
+    if (page !== "calls") return;
+    const dev = x => ({ android: "📱 celular", pc: "💻 PC", web: "🌐 web" })[x] || "";
+    const st = x => ({ joined: "na chamada", ringing: "tocando", declined: "recusou", missed: "não atendeu", left: "saiu" })[x] || x;
+    const people = l => l.map(p => esc(p.name) + " <span class='muted small'>(" + esc(st(p.state)) + (p.device ? " · " + dev(p.device) : "") + ")</span>").join(", ");
+    const dur = s => s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s";
+    pg.innerHTML = head + '<div class="toolbar"><button class="btn sm" id="clRe">↻ Atualizar</button></div>' +
+      '<div class="panel"><h2>Agora (' + d.active.length + ")</h2>" + (d.active.length ? d.active.map(c => "<p>" + (c.mode === "room" ? "👥 grupo" : "📞 a dois") + " · " + esc(c.state === "ringing" ? "tocando" : "em andamento") + " · " + people(c.people) + " <span class='muted small'>" + esc(ago(c.at)) + "</span></p>").join("") : "<p class='muted'>Nenhuma chamada agora.</p>") + "</div>" +
+      '<div class="panel"><h2>Últimas</h2>' + (d.recent.length ? '<table class="grid"><thead><tr><th>Quando</th><th>Tipo</th><th>Pessoas</th><th>Fim</th><th>Duração</th><th></th></tr></thead><tbody>' +
+        d.recent.map((c, i) => "<tr><td>" + esc(fmtDate(c.at, true)) + "</td><td>" + (c.mode === "room" ? "👥 grupo" : c.video ? "📹 vídeo" : "📞 voz") + (c.legacy ? " <span class='muted small'>(app antigo)</span>" : "") + "</td><td>" + people(c.people) + "</td><td>" +
+          esc(c.reasonText) + "</td><td>" + (c.answered ? dur(c.seconds) : "—") + '</td><td><button class="btn sm" data-log="' + i + '">Passo a passo</button></td></tr>').join("") + "</tbody></table>" : "<p class='muted'>Nenhuma chamada desde que o servidor ligou.</p>") + "</div>";
+    $("#clRe").onclick = () => calls();
+    pg.querySelectorAll("[data-log]").forEach(b => b.onclick = () => {
+      const c = d.recent[+b.dataset.log];
+      modal("Chamada " + c.id, "<pre style='white-space:pre-wrap;font-size:12px;line-height:1.6'>" + esc((c.log || []).join("\n")) + "</pre>");
+    });
+  }
+
   async function usage() {
     const pg = $("#pg");
     if (!$("#usageRoot")) pg.innerHTML = "<h1>Uso das VPS</h1><p class='lead'>CPU, memória, rede e disco de cada VPS, e a carga do servidor de mídia. Atualiza sozinho a cada 15 s.</p><div id='usageRoot'><p class='muted'>Carregando...</p></div>";
