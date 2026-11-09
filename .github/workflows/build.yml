@@ -883,6 +883,11 @@ jobs:
           for f in df.js df_bg.wasm model.tar.gz VERSION; do test -s "out/deepfilter/$f" || { echo "::error::faltou $f"; exit 1; }; done
           grep -q "df_process_frame" out/deepfilter/df.js && grep -q "wasm_bindgen" out/deepfilter/df.js
           echo "::notice::DeepFilterNet: $(cat out/deepfilter/VERSION), wasm $(du -h out/deepfilter/df_bg.wasm | cut -f1)"
+      - name: Rodar no Chromium (a mesma ponte da web)
+        run: |
+          python3 -m pip install --quiet playwright==1.47.0
+          python3 -m playwright install --with-deps chromium > /dev/null
+          python3 tools/deepfilternet/test/real_test.py out/deepfilter
       - uses: actions/upload-artifact@v6
         with:
           name: vyron-deepfilternet

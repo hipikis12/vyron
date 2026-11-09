@@ -87,7 +87,8 @@ try:
         again = pg.evaluate(PEAK, pg.evaluate_handle("window.t1"))
         check(pg.evaluate("VyAudio._state.out.id") == old and again > -40, f"trocar opção reabre o microfone sem trocar a trilha enviada ({again:.1f} dB)")
         vol = pg.evaluate("() => { VyAudio.set({ outVol: 50 }); const a = new Audio(); VyAudio.applyOut(a, 0.8); return a.volume; }")
-        check(abs(vol - 0.4) < 0.01, f"volume do som: pessoa 80% × geral 50% = {vol}")
+        # v7.37: o volume geral segue a curva do ouvido (50% → 0,5³ = 0,125); o 0,8 já é o ganho da pessoa
+        check(abs(vol - 0.1) < 0.01, f"volume do som: ganho 0,8 × geral 50% (curva: 0,125) = {vol}")
         if WNS:
             pg.evaluate("VyAudio.set({ ai: true, outVol: 100 })"); pg.wait_for_timeout(800)
             ai = pg.evaluate("VyAudio.aiActive"); err = pg.evaluate("VyAudio._state.aiErr || ''")
