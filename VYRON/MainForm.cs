@@ -460,7 +460,7 @@ public sealed partial class MainForm : Form, ICallSurface, IServerRoom, IPhoneCa
                 if (s.SpeakerDevice.Length > 0) dm.setCurrentDevice(TXMediaDeviceType.TXMediaDeviceTypeSpeaker, s.SpeakerDevice);
             }
             catch (Exception ex) { Log("Dispositivo de áudio: " + ex.Message); }
-            try { _trtc.setAudioCaptureVolume(s.InputVolume); _trtc.setAudioPlayoutVolume(VolumeCurve.Sdk(s.OutputVolume));   // v7.37 } catch { }
+            try { _trtc.setAudioCaptureVolume(s.InputVolume); _trtc.setAudioPlayoutVolume(VolumeCurve.Sdk(s.OutputVolume)); } catch { }   // v7.37: curva do ouvido
             // APIs experimentais do TRTC para PC (ignoradas por versões do SDK que não as conhecem)
             Experimental("enableAudioANS", s.NoiseSuppression);
             Experimental("enableAudioAEC", s.EchoCancellation);
