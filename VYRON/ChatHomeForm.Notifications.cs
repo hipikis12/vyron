@@ -14,6 +14,21 @@ public sealed partial class ChatHomeForm
     bool _exiting;
     List<ServerItem> _serverList = new();
     Func<Task>? _toastAction;
+    DateTime _toastAt;   // v7.38: quando o último aviso apareceu (clicado depois, pela central de notificações)
+
+    /// <summary>
+    /// v7.38: o Windows abriu o VYRON de novo. Traz esta janela; com um convite no comando, entra nele; e se o último aviso
+    /// do Windows é recente (até 30 min — o clique veio da central de notificações), abre o que ele mostrava.
+    /// </summary>
+    async Task OpenedAgain(string[] args)
+    {
+        if (IsDisposed) return;
+        RestoreFromTray();
+        var invite = args.Select(a => a.Contains("convite", StringComparison.OrdinalIgnoreCase) ? InviteBus.ParseCode(a) : null).FirstOrDefault(c => c != null);
+        if (invite != null) { await JoinByCode(invite); return; }
+        var go = _toastAction;
+        if (go != null && DateTime.UtcNow - _toastAt < TimeSpan.FromMinutes(30)) { _toastAction = null; try { await go(); } catch { } }
+    }
 
     void InitNotifications()
     {
@@ -60,7 +75,10 @@ public sealed partial class ChatHomeForm
                 var s = AppSettings.Current.Clone(); s.TrayHintShown = true; AppSettings.Save(s);
             }
         };
-        FormClosed += (_, _) => { _tray.Visible = false; _tray.Dispose(); };
+        FormClosed += (_, _) => { _tray.Visible = false; _tray.Dispose(); SingleInstance.SetHandler(null); };
+        // v7.38: abriram o VYRON de novo (atalho, menu Iniciar, ou o aviso clicado na central de notificações do Windows):
+        // esta janela vem para a frente e abre o que o aviso mostrava, em vez de nascer uma segunda janela
+        SingleInstance.SetHandler(args => BeginInvoke(new Action(async () => await OpenedAgain(args))));
         Resize += (_, _) => { if (WindowState != FormWindowState.Minimized) _restoreState = WindowState; };   // v7.13
         Activated += (_, _) => TaskbarAttention.StopFlash(this);
         VisibleChanged += (_, _) => { TaskbarAttention.Invalidate(); if (Visible) BeginInvoke(new Action(UpdateAttention)); };
@@ -133,7 +151,7 @@ public sealed partial class ChatHomeForm
         if (s.TaskbarFlash) TaskbarAttention.Flash(this);
         if (s.DesktopNotifications)
         {
-            _toastAction = open;
+            _toastAction = open; _toastAt = DateTime.UtcNow;
             _tray.ShowBalloonTip(6000, title, string.IsNullOrWhiteSpace(text) ? " " : text, ToolTipIcon.None);
         }
     }
@@ -167,6 +185,7 @@ public sealed partial class ChatHomeForm
         _exiting = true; _keepVoiceOnRestart = true;   // v6.14: volta para a sala depois de reiniciar
         try { CloseVoice(); } catch { }
         _tray.Visible = false;
+        SingleInstance.Release();   // v7.38: a cópia nova precisa poder abrir
         Application.Restart();
     }
 

@@ -23,7 +23,7 @@
     me: null, servers: [], serverId: null, channels: [], categories: [], members: [], voice: [], emojis: new Map(),
     unread: new Map(), dms: [], dmId: null, dm: null, channelId: null, view: "friends", friendsTab: "online",
     messages: [], byId: new Map(), hasMore: false, loadingOlder: false, replyTo: null, editing: null, typers: new Map(),
-    thread: null, myPerms: 0, rtState: "disconnected", attUrls: new Map(), lastTyping: 0
+    thread: null, myPerms: 0, rtState: "disconnected", attUrls: new Map(), lastTyping: 0, acts: new Map(), newSince: 0
   };
   let rt = null;
   // v5.9: preferências deste navegador (mensagens temporárias)
@@ -476,7 +476,7 @@
   // ── tempo real ─────────────────────────────────────────────
   function connectRealtime() {
     rt = new window.VyronRealtime(() => Session.token || (Session.active() ? "cookie" : ""));   // v6.2: cookie
-    rt.onstatechange = st => { S.rtState = st; const c = $("#conn"); if (c) c.classList.toggle("hidden", st === "connected"); };
+    rt.onstatechange = st => { S.rtState = st; const c = $("#conn"); if (c) c.classList.toggle("hidden", st === "connected"); if (st === "connected") loadActivities(); };   // v7.38: jogos
     rt.onreconnected = async () => {
       if (S.channelId) { try { await rt.invoke("JoinChannel", S.channelId); } catch (e) {} await reloadHistory(); }
       if (S.dmId) { try { await rt.invoke("JoinDirect", S.dmId); } catch (e) {} await reloadHistory(); }
@@ -498,7 +498,8 @@
     on("PlansChanged", () => { loadBilling(); loadTheme(); if (window.VyVoice && window.VyVoice.planChanged) window.VyVoice.planChanged(); });   // v6.0 (v6.1: o visual depende do plano)
     on("ThemeChanged", () => { if (!themePreviewing) loadTheme(); });   // v6.1: trocou o visual no app ou em outra aba
     on("PremiumChanged", e => { loadBilling(); loadTheme(); if (window.VyVoice && window.VyVoice.planChanged) window.VyVoice.planChanged(); if (e && e.premium) toast("💎 Premium ativo" + (e.premiumUntil ? " até " + fmtDate(e.premiumUntil, false) : "") + ". Obrigado!", true); });
-    on("DecoChanged", (uid, d) => decoChanged(uid, d));   // v7.04: alguém trocou de moldura/nome/selo
+    on("DecoChanged", (uid, d) => decoChanged(uid, d));
+    on("ActivityChanged", (uid, name, icon) => { setActivity(uid, name, icon); if (S.serverId > 0) { renderSidebar(); renderMembers(); } });   // v7.38   // v7.04: alguém trocou de moldura/nome/selo
     on("PearlsChanged", n => { if (window.VyArsenal) VyArsenal.pearlsChanged(n); toast("🫧 Suas pérolas: " + (+n).toLocaleString("pt-BR"), true); });
     on("ItemReceived", x => { if (window.VyArsenal) VyArsenal.itemReceived(x); });
     on("VoiceMediaDenied", (cid, why) => toast(why || "Câmera/tela não liberadas no seu plano."));
@@ -583,7 +584,7 @@
     // v6.8: chamadas de DM (toque e sinais P2P — os mesmos do app para Windows)
     on("DirectRing", (conv, from, name, ringing) => { if (window.VyCall) window.VyCall.onRing(conv, from, name, ringing); });
     on("CallSignal", (conv, from, kind, payload) => { if (window.VyCall) window.VyCall.onSignal(conv, from, kind, payload); });
-    for (const ev of ["VoiceModeChanged", "VoiceKicked", "VoiceMoveTo", "VoiceModerated", "VoiceRefresh", "VoiceMediaDenied", "VoiceElsewhere"]) on(ev, (...args) => { if (window.VyVoice) window.VyVoice.hubEvent(ev, args); });
+    for (const ev of ["VoiceModeChanged", "ScreenViewers", "VoiceKicked", "VoiceMoveTo", "VoiceModerated", "VoiceRefresh", "VoiceMediaDenied", "VoiceElsewhere"]) on(ev, (...args) => { if (window.VyVoice) window.VyVoice.hubEvent(ev, args); });
     on("ShopTicketClosed", d => { if (window.VyShop) VyShop.ticketClosed(d); });   // v7.31: ticket da loja fechado (vendido → avaliar)
     on("ScamWarning", d => { if (window.VyShop) VyShop.scamWarning(d); });                 // v7.32: DM de golpista / de quem imita a equipe da loja
     on("ShopScamAlert", d => { if (window.VyShop) VyShop.scamAlert(d); });                 // v7.32: golpista abriu ticket (só a equipe)
@@ -1038,7 +1039,7 @@
         if (voice) {
           const people = S.voice.filter(v => v.channelId === c.id);
           const dragOk = uid => uid === S.me.id || can(PERM.ModerateVoice);   // v6.11: arrastar para outra sala (o servidor confere o cargo)
-          if (people.length) h += '<div class="voice-users">' + people.map(v => '<div class="voice-user' + (dragOk(v.userId) ? " drag" : "") + (v.dropping ? " dropping" : "") + '" data-act="vuser" data-uid="' + v.userId + '" data-from="' + c.id + '"' + (v.dropping ? ' title="A conexão caiu — esperando voltar (até 20 s)"' : dragOk(v.userId) ? ' title="Clique para ver as opções — arraste para outra sala de voz"' : ' title="Clique para ver as opções"') + ">" + avatar(v.userId, v.name, v.avatarUrl) + "<span>" + esc(v.name) + '</span><span class="flags">' +
+          if (people.length) h += '<div class="voice-users">' + people.map(v => '<div class="voice-user' + (dragOk(v.userId) ? " drag" : "") + (v.dropping ? " dropping" : "") + '" data-act="vuser" data-uid="' + v.userId + '" data-from="' + c.id + '"' + (v.dropping ? ' title="A conexão caiu — esperando voltar (até 20 s)"' : dragOk(v.userId) ? ' title="Clique para ver as opções — arraste para outra sala de voz"' : ' title="Clique para ver as opções"') + ">" + avatar(v.userId, v.name, v.avatarUrl) + "<span>" + esc(v.name) + "</span>" + gameIcon(v.userId) + '<span class="flags">' +   // v7.38: jogo
             (v.mobile ? '<span title="No celular">📱</span>' : "") + (v.hot ? '<span title="PC no limite">⚠️</span>' : "") +   // v6.41
             (v.streaming ? "🖥️" : "") + (v.video ? "📷" : "") + (v.muted || v.serverMuted ? "🔇" : "") + (v.deafened || v.serverDeafened ? "🎧" : "") + "</span></div>").join("") + "</div>";
         }
@@ -1093,12 +1094,29 @@
   })();
   function cleanHubError(e) { const m = (e && e.message) || String(e); const i = m.indexOf("HubException:"); return i >= 0 ? m.slice(i + 13).trim() : m.replace(/^.*Exception:\s*/, ""); }
 
+  // ── v7.38: jogo que cada pessoa está jogando (o app do Windows detecta; a web mostra) ──
+  function setActivity(uid, name, icon) {
+    if (!uid) return;
+    if (name) S.acts.set(uid, { name: String(name).slice(0, 80), icon: /^[A-Za-z0-9+/=]{20,20000}$/.test(icon || "") ? icon : "" });
+    else S.acts.delete(uid);
+  }
+  async function loadActivities() {
+    if (!rt) return;
+    try { const list = await rt.invoke("GetActivities"); S.acts.clear(); for (const a of list || []) setActivity(a.userId, a.name, a.icon); } catch (e) { return; }
+    if (S.serverId > 0) { renderSidebar(); renderMembers(); }
+  }
+  function gameIcon(uid, inline) {
+    const a = S.acts.get(uid); if (!a) return "";
+    const t = ' title="Jogando ' + esc(a.name) + '"';
+    return a.icon ? '<img class="game' + (inline ? " in" : "") + '" alt=""' + t + ' src="data:image/png;base64,' + a.icon + '">' : '<span class="game' + (inline ? " in" : "") + '"' + t + ">🎮</span>";
+  }
+
   function renderMembers() {
     const el = $("#members"); if (!el) return;
     const on = S.members.filter(m => m.status && m.status !== "Offline"), off = S.members.filter(m => !m.status || m.status === "Offline");
     const row = m => { const d = decoOf(m.userId, m.deco);
       return '<div class="member' + (m.status === "Offline" ? " off" : "") + '" data-act="user" data-uid="' + m.userId + '">' + decoAv(avatar(m.userId, m.displayName, m.avatarUrl, "", m.status || "Offline"), d, 32) +
-      '<span class="nm' + decoName(d) + '">' + esc(m.displayName) + "</span>" + (d && d.pet && IT() ? IT().petSvg(d.pet, 22) : "") + "</div>"; };   // v7.04
+      '<span class="nm' + decoName(d) + '">' + esc(m.displayName) + (S.acts.has(m.userId) ? '<small class="playing">' + gameIcon(m.userId, true) + "Jogando " + esc(S.acts.get(m.userId).name) + "</small>" : "") + "</span>" + (d && d.pet && IT() ? IT().petSvg(d.pet, 22) : "") + "</div>"; };   // v7.04 (v7.38: jogando)
     el.innerHTML = (on.length ? "<h4>Online — " + on.length + "</h4>" + on.map(row).join("") : "") + (off.length ? "<h4>Offline — " + off.length + "</h4>" + off.map(row).join("") : "");
   }
 
@@ -1447,8 +1465,10 @@
       else return;
       if (cid !== S.channelId || dm !== S.dmId) return;
       S.messages = list; S.byId = new Map(list.map(m => [m.id, m])); S.hasMore = around ? true : list.length >= 60;
+      S.newSince = seenGet(seenKey());   // v7.38: linha "Novas mensagens" desde a última vez que você viu esta conversa
       renderMessages(false);
       if (around) setTimeout(() => flashMessage(around), 50);
+      else { const nl = $("#msgs .new-line"); if (nl) { const el = $("#msgs"); el.scrollTop = Math.max(0, nl.offsetTop - 90); } }
     } catch (e) { const el = $("#msgs"); if (el) el.innerHTML = '<div class="empty">' + esc(e.message) + "</div>"; }
   }
 
@@ -1482,9 +1502,25 @@
     await reloadHistory(id);
   }
 
+  // ── v7.38: até onde você já viu cada conversa (neste navegador) — para a linha "Novas mensagens" ──
+  const SEEN_KEY = "vyron.seen";
+  const seenKey = () => S.channelId ? "c" + S.channelId : S.dmId ? "d" + S.dmId : "";
+  function seenMap() { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || "{}") || {}; } catch (e) { return {}; } }
+  function seenGet(k) { return k ? +(seenMap()[k] || 0) : 0; }
+  function seenSet(k, id) {
+    if (!k || !id) return;
+    try {
+      const m = seenMap(); if ((+m[k] || 0) >= id) return;
+      m[k] = id;
+      const keys = Object.keys(m); if (keys.length > 400) for (const x of keys.slice(0, keys.length - 400)) delete m[x];   // guarda as 400 mais recentes
+      localStorage.setItem(SEEN_KEY, JSON.stringify(m));
+    } catch (e) {}
+  }
+
   async function markRead() {
     if (!document.hasFocus() || !S.messages.length) return;
     const last = S.messages[S.messages.length - 1].id;
+    seenSet(seenKey(), last);   // v7.38
     try {
       if (S.channelId) { await Api.post("/api/channels/" + S.channelId + "/read", { messageId: last }); S.unread.delete(S.channelId); renderRail(); renderSidebar(); }
       else if (S.dmId) { await Api.post("/api/social/dms/" + S.dmId + "/read"); const d = S.dms.find(x => x.id === S.dmId); if (d && d.unread) { d.unread = 0; renderRail(); renderDmList(); } }
@@ -1565,6 +1601,7 @@
       const ct = (a.contentType || "").toLowerCase();
       if (ct.startsWith("image/")) return '<img class="att-img" data-att="' + a.id + '" data-scope="' + (m.dm ? "d" : "c") + '" alt="' + esc(a.originalName) + '">';
       if (ct.startsWith("video/")) return '<video class="att-img" controls preload="none" data-att="' + a.id + '" data-scope="' + (m.dm ? "d" : "c") + '"></video>' + fileCard(m, a);
+      if (codeLang(a.originalName)) return codeCard(m, a);   // v7.38: arquivo de código (prévia colorida + "Abrir código")
       return fileCard(m, a);
     }
     if (isFile) return '<div class="body">📎 ' + esc(m.content) + "</div>";
@@ -1582,9 +1619,108 @@
     return out;
   }
   function embedSlots(m) {
-    if (prefs.noEmbeds) return "";
-    const us = linkUrls(m.content);
-    return us.length ? '<div class="lps">' + us.map(u => '<div class="lp" data-url="' + esc(u) + '"></div>').join("") + "</div>" : "";
+    // v7.38: convites viram cartão (como no app do Windows) — mesmo com as prévias de link desligadas
+    const codes = inviteCodes(m.content);
+    const inv = codes.map(c => '<div class="invc" data-code="' + esc(c) + '"></div>').join("");
+    if (prefs.noEmbeds) return inv;
+    const us = linkUrls(m.content).filter(u => !INV_URL_RE.test(u));
+    return inv + (us.length ? '<div class="lps">' + us.map(u => '<div class="lp" data-url="' + esc(u) + '"' + (ytId(u) ? ' data-yt="' + ytId(u) + '"' : "") + "></div>").join("") + "</div>" : "");
+  }
+
+  // ── v7.38: cartão de convite (trtc://convite/CÓDIGO ou o link da web …/app/#/entrar/CÓDIGO) ──
+  const INV_RE = /(?:trtc:\/\/convite\/|https?:\/\/[^\s<>]+?\/(?:app\/)?#\/entrar\/)([a-z0-9]{4,32})/gi;
+  const INV_URL_RE = /^https?:\/\/[^\s<>]+?\/(?:app\/)?#\/entrar\/[a-z0-9]{4,32}$/i;
+  function inviteCodes(text) {
+    const t = String(text || "").replace(/```[\s\S]*?```|`[^`\n]+`/g, " ");
+    const out = [];
+    for (const x of t.matchAll(INV_RE)) { const c = x[1].toLowerCase(); if (!out.includes(c)) out.push(c); if (out.length >= 3) break; }
+    return out;
+  }
+  const invCache = new Map();
+  function invGet(code, fresh) {
+    if (fresh || !invCache.has(code)) invCache.set(code, Api.get("/api/invites/" + encodeURIComponent(code)).then(r => r, e => ({ invalid: true, message: e.message })));
+    return invCache.get(code);
+  }
+  function inviteCardHtml(code, d) {
+    if (!d) return '<h5>Convite para um servidor</h5><div class="row"><div class="sicon skel"></div><div class="info"><div class="title muted">Carregando...</div></div></div>';
+    if (d.invalid) return '<h5>Você recebeu um convite, mas…</h5><div class="row"><div class="sicon off">✖</div><div class="info"><div class="title bad">Convite inválido</div><div class="chan">Peça um convite novo para quem mandou.</div></div></div>';
+    const srv = S.servers.find(s => s.id === d.serverId);
+    const member = d.alreadyMember || !!srv;
+    const icon = srv && srv.iconUrl ? '<img src="' + esc(mediaUrl(srv.iconUrl)) + '" alt="">' : esc(initials(d.serverName));
+    const ch = d.channelName ? (d.channelType === "Voice" ? "🔊 " : "# ") + esc(d.channelName) : "";
+    return "<h5>" + (d.inviter ? esc(d.inviter) + " convidou você para entrar num servidor" : "Convite para um servidor") + '</h5><div class="row"><div class="sicon">' + icon + '</div><div class="info">' +
+      '<div class="title">' + esc(d.serverName) + "</div>" + (ch ? '<div class="chan">' + ch + "</div>" : "") +
+      '<div class="meta"><span><i class="dot on"></i>' + (+d.onlineCount || 0) + ' online</span><span><i class="dot"></i>' + (+d.memberCount || 0) + (d.memberCount === 1 ? " membro" : " membros") + "</span></div></div>" +
+      (member ? '<button class="btn" data-act="invOpen" data-sid="' + d.serverId + '" data-cid="' + (d.channelId || 0) + '">Abrir</button>'
+              : '<button class="btn primary" data-act="invJoin" data-code="' + esc(code) + '">Entrar</button>') + "</div>";
+  }
+  function hydrateInvites(rootEl) {
+    for (const box of $$(".invc:not([data-state])", rootEl)) {
+      box.dataset.state = "1";
+      box.innerHTML = inviteCardHtml(box.dataset.code, null);
+      invGet(box.dataset.code).then(d => { if (!box.isConnected) return; box.classList.toggle("invalid", !!d.invalid); box.innerHTML = inviteCardHtml(box.dataset.code, d); keepBottom(box); });
+    }
+  }
+  async function joinInvite(code, btn) {
+    try {
+      if (btn) { btn.disabled = true; btn.textContent = "Entrando..."; }
+      const r = await Api.post("/api/invites/join", { code });
+      invCache.delete(code);
+      await loadServers();
+      $$('.invc[data-code="' + CSS.escape(code) + '"]').forEach(b => { b.removeAttribute("data-state"); }); hydrateInvites(document);
+      toast("Você entrou em " + (r.serverName || "um servidor") + "!", true);
+      await openServer(r.serverId, r.channelId || undefined);
+    } catch (e) { toast(e.message); if (btn) { btn.disabled = false; btn.textContent = "Entrar"; } }
+  }
+
+  // ── v7.38: arquivo de código (a mesma lista do app do Windows) ──
+  const CODE_LANG = { cs: "C#", py: "Python", js: "JavaScript", ts: "TypeScript", dart: "Dart", cpp: "C/C++", c: "C/C++", h: "C/C++", hpp: "C/C++", java: "Java", html: "HTML", htm: "HTML",
+    css: "CSS", json: "JSON", sql: "SQL", ps1: "PowerShell", sh: "Shell", xml: "XML", yaml: "YAML", yml: "YAML", go: "Go", rs: "Rust", php: "PHP", rb: "Ruby", kt: "Kotlin", swift: "Swift" };
+  const extOf = n => { const m = /\.([a-z0-9]+)$/i.exec(n || ""); return m ? m[1].toLowerCase() : ""; };
+  const codeLang = n => CODE_LANG[extOf(n)] || "";
+  const codeCache = new Map();
+  function codeText(id) {
+    if (!codeCache.has(id)) { if (codeCache.size > 100) codeCache.clear(); codeCache.set(id, Api.get("/api/files/" + id + "/text").then(t => typeof t === "string" ? t : JSON.stringify(t, null, 2), e => { codeCache.delete(id); throw e; })); }
+    return codeCache.get(id);
+  }
+  function codeCard(m, a) {
+    const sc = m.dm ? "d" : "c";
+    return '<div class="codecard" data-code-att="' + a.id + '"><div class="top"><span class="ficon">📄</span><span class="t">' + esc(a.originalName) + '</span><span class="s">' + esc(codeLang(a.originalName)) + " • " + fmtBytes(a.size) + "</span></div>" +
+      '<pre class="code"><code><span class="tk-c">Carregando prévia...</span></code></pre>' +
+      '<div class="bar"><button class="btn sm" data-act="opencode" data-att="' + a.id + '" data-name="' + esc(a.originalName) + '" data-scope="' + sc + '">Abrir código</button>' +
+      '<button class="btn primary sm" data-act="download" data-att="' + a.id + '" data-scope="' + sc + '" data-name="' + esc(a.originalName) + '">Baixar</button></div></div>';
+  }
+  function hydrateCode(rootEl) {
+    for (const card of $$(".codecard:not([data-state])", rootEl)) {
+      card.dataset.state = "1";
+      const id = card.dataset.codeAtt, name = card.querySelector(".t").textContent, code = card.querySelector("pre code");
+      codeText(id).then(t => { code.innerHTML = VyMd.highlight(String(t).replace(/\r\n/g, "\n").split("\n").slice(0, 6).join("\n"), extOf(name)); keepBottom(card); })
+        .catch(e => { code.innerHTML = '<span class="tk-c">// Não foi possível carregar a prévia: ' + esc(e.message) + "</span>"; });
+    }
+  }
+  async function openCode(id, name, scope) {
+    try {
+      const t = String(await codeText(id)).replace(/\r\n/g, "\n");
+      const lines = t.split("\n").length;
+      const back = modal("📄 " + name, '<p class="muted small" style="margin-top:0">' + esc(codeLang(name)) + " • " + lines + (lines === 1 ? " linha" : " linhas") + "</p>" +
+        '<pre class="code big"><code>' + VyMd.highlight(t.length > 400000 ? t.slice(0, 400000) + "\n… (arquivo cortado na visualização — baixe para ver tudo)" : t, extOf(name)) + "</code></pre>",
+        [{ text: "Copiar tudo", onClick: async () => { await copyText(t); return false; } }, { text: "Baixar", cls: "primary", onClick: () => { download(id, scope, name); } }], { wide: true, cls: "code-view" });
+      return back;
+    } catch (e) { toast(e.message); }
+  }
+
+  // ── v7.38: YouTube — a prévia vira o player ao clicar (nada do YouTube carrega antes do clique; youtube-nocookie) ──
+  function ytId(u) { const m = /(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i.exec(u || ""); return m ? m[1] : ""; }
+  function playYoutube(box) {
+    const id = box.dataset.yt; if (!/^[A-Za-z0-9_-]{11}$/.test(id || "")) return;
+    const f = document.createElement("iframe");
+    f.className = "yt-frame"; f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen"; f.allowFullscreen = true;
+    f.referrerPolicy = "strict-origin-when-cross-origin";
+    f.src = "https://www.youtube-nocookie.com/embed/" + id + "?autoplay=1&rel=0";
+    const media = box.querySelector(".lp-media,.lp-thumb"), body = box.querySelector(".lp-body");
+    if (media) media.remove();
+    (body || box).appendChild(f);
+    box.classList.add("playing");
   }
   const lpCache = new Map(), lpImgs = new Map();
   function lpGet(u) {
@@ -1669,10 +1805,12 @@
     else if (S.channelId) { const c = S.channels.find(x => x.id === S.channelId); h += '<div class="welcome"><div class="big">#</div><h1>Boas-vindas a #' + esc(c ? c.name : "") + "!</h1><p>Este é o começo do canal.</p></div>"; }
     else if (S.dm) h += '<div class="welcome">' + avatar(S.dm.otherUserId, S.dm.displayName || S.dm.username, S.dm.avatarUrl, "", null).replace('class="av ', 'style="width:68px;height:68px;font-size:26px;background:' + color(S.dm.otherUserId) + '" class="av ') +
       "<h1>" + esc(S.dm.displayName || S.dm.username) + "</h1><p>Este é o começo da sua conversa com <b>@" + esc(S.dm.username) + "</b>.</p></div>";
-    let prev = null;
+    let prev = null, marked = false;
     for (const m of S.messages) {
       const d = new Date(m.createdAt);
       if (!prev || !sameDay(new Date(prev.createdAt), d)) h += '<div class="day"><span>' + esc(d.toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" })) + "</span></div>";
+      // v7.38: a primeira mensagem de outra pessoa depois da última que você viu (igual ao app do Windows)
+      if (!marked && S.newSince > 0 && m.id > S.newSince && m.userId !== S.me.id && !m.pending) { h += '<div class="new-line"><span>Novas mensagens</span></div>'; marked = true; }
       h += msgHtml(m, startsGroup(m, prev), false); prev = m;
     }
     el.innerHTML = h;
@@ -1746,6 +1884,7 @@
       v.addEventListener("click", () => { if (!v.src) v.play().catch(() => {}); }, { once: true });
     }
     hydrateLinks(rootEl);   // v7.01
+    hydrateInvites(rootEl); hydrateCode(rootEl);   // v7.38
   }
   /** imagem terminou de carregar: se a lista estava no fim, continua no fim (a altura mudou) */
   function keepBottom(el) {
@@ -2217,9 +2356,12 @@
     try {
       const inv = await Api.post("/api/servers/" + S.serverId + "/invites", { expiresInHours: 24, maxUses: 0 });
       const link = "trtc://convite/" + inv.code;
-      modal("Convidar pessoas", '<p class="muted">Envie este código para alguém entrar no servidor (no app ou na versão web, em "+ › Entrar num servidor"). Vale por 24 horas.</p>' +
-        '<div class="field"><label>Código do convite</label><input class="input" readonly value="' + esc(inv.code) + '"></div><div class="field"><label>Link para o app</label><input class="input" readonly value="' + esc(link) + '"></div>',
-        [{ text: "Copiar código", cls: "primary", onClick: async () => { try { await navigator.clipboard.writeText(inv.code); toast("Código copiado.", true); } catch (e) { toast("Não foi possível copiar."); } } }]);
+      const web = location.origin + "/app/#/entrar/" + inv.code;   // v7.38: abre direto no navegador (e vira cartão no chat)
+      modal("Convidar pessoas", '<p class="muted">Mande o link no chat ou para alguém: no VYRON ele vira um cartão com o botão "Entrar". Vale por 24 horas.</p>' +
+        '<div class="field"><label>Link do convite</label><input class="input" readonly value="' + esc(web) + '"></div>' +
+        '<div class="field"><label>Código</label><input class="input" readonly value="' + esc(inv.code) + '"></div><div class="field"><label>Link para o app</label><input class="input" readonly value="' + esc(link) + '"></div>',
+        [{ text: "Copiar código", onClick: async () => { await copyText(inv.code); return false; } },
+         { text: "Copiar link", cls: "primary", onClick: async () => { await copyText(web); } }]);
     } catch (e) { toast(e.message); }
   }
   async function leaveServer() {
@@ -2241,7 +2383,7 @@
       '<div class="field"><label>Criar servidor — nome</label><input class="input" id="nsn" maxlength="100" placeholder="Servidor de ' + esc(S.me.displayName) + '"></div>' +
       '<div class="field"><label>Ou entrar com convite — código ou link</label><input class="input" id="nsi" maxlength="80" placeholder="ex.: abc123 ou trtc://convite/abc123"></div><div class="error-text"></div>',
       [{ text: "Cancelar", cls: "link" }, { text: "Continuar", cls: "primary", onClick: async back => {
-        const code = ($("#nsi", back).value || "").trim().replace(/^.*convite\//i, "").replace(/[^a-z0-9]/gi, "").toLowerCase();
+        const code = ($("#nsi", back).value || "").trim().replace(/^.*(?:convite|\/entrar)\//i, "").replace(/[^a-z0-9]/gi, "").toLowerCase();
         const name = ($("#nsn", back).value || "").trim();
         if (code) {
           const r = await Api.post("/api/invites/join", { code });
@@ -2277,7 +2419,7 @@
       await loadServers(); await openServer(s.id); toast("Servidor criado! Agora chame a sua turma 🎉", true);
     }, b("create"));
     if (b("join")) b("join").onclick = () => go(async () => {
-      const code = ($("#wlCode", box).value || "").trim().replace(/^.*convite\//i, "").replace(/[^a-z0-9]/gi, "").toLowerCase();
+      const code = ($("#wlCode", box).value || "").trim().replace(/^.*(?:convite|\/entrar)\//i, "").replace(/[^a-z0-9]/gi, "").toLowerCase();
       if (!code) throw new Error("Cole o código ou o link do convite.");
       const r = await Api.post("/api/invites/join", { code });
       await loadServers(); await openServer(r.serverId, r.channelType && r.channelType.toLowerCase() === "text" ? r.channelId : null);
@@ -2653,6 +2795,7 @@
     if (picker && !t.closest(".picker") && !t.closest('[data-act="pick"],[data-act="emoji"]')) closePicker();
     if (ctx && !t.closest(".ctx")) closeCtx();
     const sp = t.closest(".spoiler"); if (sp) { sp.classList.add("shown"); return; }
+    const yt = t.closest(".lp[data-yt] .lp-media, .lp[data-yt] .lp-thumb"); if (yt) { e.preventDefault(); playYoutube(yt.closest(".lp")); return; }   // v7.38
     const img = t.closest("img.att-img"); if (img && img.dataset.state === "ok" && img.src.startsWith("blob:")) {
       // v6.11: abre já com a miniatura e troca pela original quando ela chegar
       const lb = document.createElement("div"); lb.className = "lightbox"; lb.innerHTML = '<img alt="" src="' + esc(img.src) + '">'; lb.onclick = () => lb.remove(); document.body.appendChild(lb);
@@ -2713,7 +2856,12 @@
       case "voiceRec": recordVoice(); break;   // v6.21
       case "emoji": if (picker) closePicker(); else openPicker(a, e2 => insertAtCaret(e2), !!S.dmId); break;
       case "send": { sendMessage(); const ta = $("#input"); if (ta) ta.focus(); break; }   // v7.29
-      case "cardBtn": if (window.VyShop) VyShop.cardClick(a); break;   // v7.31: botão de cartão (Comprar, vendido, fechar ticket, termos)
+      case "cardBtn": if (window.VyShop) VyShop.cardClick(a); break;
+      // v7.38: convite, código e "Copiar" dos blocos de código
+      case "invJoin": joinInvite(a.dataset.code, a); break;
+      case "invOpen": { const cid = +a.dataset.cid; await openServer(+a.dataset.sid, cid || undefined); break; }
+      case "opencode": openCode(a.dataset.att, a.dataset.name || "código", a.dataset.scope); break;
+      case "copycode": { const c = a.closest("pre") && a.closest("pre").querySelector("code"); if (c) { await copyText(c.textContent); a.textContent = "Copiado!"; setTimeout(() => { a.textContent = "Copiar"; }, 1500); } break; }   // v7.31: botão de cartão (Comprar, vendido, fechar ticket, termos)
       case "cancelReply": S.replyTo = null; renderComposer(); break;
       case "cancelThreadReply": if (S.thread) { S.thread.replyTo = null; renderThread(); } break;
       case "closeThread": closeThread(); break;
@@ -2778,6 +2926,21 @@
       hydrateMedia(p);
     } catch (e) { $(".side-body", p).innerHTML = '<p class="error-text" style="padding:12px">' + esc(e.message) + "</p>"; }
   }
+  /** v7.38: destaca as palavras buscadas no texto dos resultados (sem os filtros from:, in:, has:...) */
+  function markTerms(root, q) {
+    const terms = String(q || "").replace(/"/g, " ").split(/\s+/).filter(w => w && !/^[a-z]+:/i.test(w) && w.length >= 2).map(w => w.toLowerCase()).slice(0, 8);
+    if (!terms.length) return;
+    const re = new RegExp("(" + terms.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "gi");
+    for (const body of $$(".result .body", root)) {
+      const walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), nodes = [];
+      while (walk.nextNode()) if (!walk.currentNode.parentElement.closest("pre,code,mark,a")) nodes.push(walk.currentNode);
+      for (const n of nodes) {
+        const s = n.nodeValue; re.lastIndex = 0; if (!re.test(s)) continue;
+        const parts = s.split(re);   // com o grupo: [texto, achado, texto, achado, ...]
+        n.replaceWith(...parts.map((x, i) => { if (i % 2 === 0) return document.createTextNode(x); const mk = document.createElement("mark"); mk.textContent = x; return mk; }));
+      }
+    }
+  }
   async function runSearch(q, skip) {
     if (!q || !S.serverId) return;
     S.lastSearch = q; S.sideMode = "search";
@@ -2792,6 +2955,7 @@
         (list.length ? list.map(m => resultCard(m, chan(m.channelId))).join("") : '<div class="empty">🔎<br>Nada encontrado. Dica: <code>from:nome</code>, <code>in:canal</code>, <code>has:image</code>.</div>') +
         (total > 25 ? '<div class="pager"><button class="btn sm" data-act="searchPage" data-skip="' + Math.max(0, skip - 25) + '"' + (skip <= 0 ? " disabled" : "") + '>Anterior</button><span>' + (Math.floor(skip / 25) + 1) + " de " + Math.ceil(total / 25) +
           '</span><button class="btn sm" data-act="searchPage" data-skip="' + (skip + 25) + '"' + (skip + 25 >= total ? " disabled" : "") + ">Próxima</button></div>" : "");
+      markTerms(p, q);   // v7.38: as palavras buscadas em destaque
       hydrateMedia(p);
     } catch (e) { $(".side-body", p).innerHTML = '<p class="error-text" style="padding:12px">' + esc(e.message) + "</p>"; }
   }

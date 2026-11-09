@@ -1,0 +1,27 @@
+VYRON 7.38 — um VYRON só aberto e a web igual ao app do Windows
+
+App do Windows
+• Um VYRON só por usuário do Windows: abrir de novo (atalho, menu Iniciar, Microsoft Store ou o aviso clicado na
+  central de notificações) traz para a frente a janela que já está aberta — mesmo minimizada ou na bandeja — e a cópia
+  nova fecha na hora. Clicar no aviso abre a conversa/canal da mensagem (aviso dos últimos 30 min).
+  O aviso entre as cópias vai por um canal local que só o mesmo usuário do Windows consegue abrir.
+• Links de convite da web (…/app/#/entrar/CÓDIGO) também viram o cartão do convite no app, e o "Entrar num servidor"
+  aceita esse link.
+
+Web (e o app Android, que usa a mesma web)
+• Cartão do convite no chat (trtc://convite/… e o link da web): servidor, canal, online/membros, quem convidou e o botão
+  "Entrar" (ou "Abrir", se você já está no servidor); convite vencido aparece como inválido.
+• "Convidar pessoas" mostra o link da web (abre direto no navegador e vira cartão no chat), além do código.
+• Arquivo de código (.cs, .js, .py…): cartão com as primeiras linhas coloridas, "Abrir código" (o arquivo inteiro colorido,
+  com "Copiar tudo") e "Baixar".
+• Blocos de código (```): cores por linguagem, botão "Copiar" e o nome da linguagem.
+• YouTube: a prévia do link vira o player ao clicar (modo sem cookies do YouTube; nada carrega antes do clique).
+• Linha "Novas mensagens" desde a última vez que você viu a conversa neste navegador (abre já nela).
+• Jogo que a pessoa está jogando: ícone na sala de voz e "Jogando …" na lista de membros (ao vivo).
+• Quem está assistindo a tela: "👁 N" na transmissão (passe o mouse para ver os nomes).
+• Busca: as palavras procuradas ficam destacadas nos resultados.
+
+Servidor
+• CSP das páginas: frame-src só para https://www.youtube-nocookie.com (o player do YouTube depois do clique).
+
+Versões: servidor e app do Windows 7.38.0; web ?v=7380.

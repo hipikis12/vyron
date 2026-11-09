@@ -41,6 +41,7 @@ public sealed partial class ChatHomeForm
         ClientSession.Token = "";
         SavedSession.Clear();                // v4.0: "manter conectado" deixa de valer ao sair / sessão encerrada
         _tray.Visible = false;
+        SingleInstance.Release();   // v7.38: a cópia nova precisa poder abrir
         Application.Restart();
     }
 

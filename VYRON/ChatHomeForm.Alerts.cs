@@ -40,7 +40,7 @@ public sealed partial class ChatHomeForm
         if (s.TaskbarFlash) TaskbarAttention.Flash(this);
         if (s.DesktopNotifications)
         {
-            _toastAction = () => JoinFromAlert(e.ServerId, e.ChannelId);
+            _toastAction = () => JoinFromAlert(e.ServerId, e.ChannelId); _toastAt = DateTime.UtcNow;   // v7.38
             _tray.ShowBalloonTip(8000, e.Title, e.Body + "\nClique para entrar na sala.", ToolTipIcon.None);
         }
     }

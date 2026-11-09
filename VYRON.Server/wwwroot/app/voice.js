@@ -9,7 +9,7 @@
   const A = () => window.VyApp;
   const V = { inq: new Map(), inPrev: new Map(), recvAdj: new Map(), channel: null, serverId: 0, room: null, LK: null, muted: false, deaf: false, joining: false, leaving: false, speaking: new Set(), audios: new Map(), volumes: new Map(), viewing: false,
     video: false, camPub: null, screenPub: null, screenAudioPub: null, cams: new Map(), screens: new Map(), screenAudios: new Map(), watching: new Set(), focus: null, framed: new Set(), solo: false, screenStarting: false,   // v5.10 • v7.03: telas que já mostraram imagem, tela cheia de quem assiste, preparando a sua
-    screenVol: new Map(), quality: "720p30", shareAudio: true,   // v5.11
+    screenVol: new Map(), quality: "720p30", shareAudio: true, viewers: new Map(),   // v5.11 (v7.38: quem assiste cada tela)
     facing: "user", fill: false, camCount: 0,   // v6.8: câmera da frente/traseira, vídeo preenchendo a tela
     mode: "text", screenPaused: false };         // v6.9: tipo da transmissão (texto nítido / jogo fluido) e sua tela sem imagem nova
   const QUALITIES = [   // v5.11: igual às opções do app • v6.20: tetos de envio maiores (o navegador baixa sozinho se a internet não aguentar)
@@ -408,8 +408,17 @@
     if (!silent) { A().toast("Você saiu da sala de voz.", true); if (window.VyNative) VyNative.haptic("reject"); }   // v6.88
   }
 
+  // v7.38: "👁 3" no canto da tela transmitida (passe o mouse: quem são)
+  function uidOf(identity) { const m = /^u(\d+)_/.exec(identity || ""); return m ? +m[1] : 0; }
+  function viewersBadge(uid, mine) {
+    const names = V.viewers.get(uid) || [];
+    if (!names.length) return mine ? '<span class="vviewers none" title="Ninguém assistindo ainda">👁 0</span>' : "";
+    return '<span class="vviewers" title="Assistindo: ' + esc(names.join(", ")) + '">👁 ' + names.length + "</span>";
+  }
+
   async function cleanup(notifyServer) {
     const wasIn = !!V.channel;
+    V.viewers.clear();   // v7.38
     // v6.16: sala do Tencent e a sala do som das telas
     const T = V.trtc, sa = V.sa; V.trtc = null; V.sa = null; V.ownTencent = false; V.autoplayWarned = false;
     if (sa) { try { await sa.close(); } catch (e) {} }
@@ -1266,7 +1275,7 @@
     const tiles = [];
     if (V.screenPub) {
       const aon = V.screenAudioPub && !V.screenAudioPub.isMuted;
-      tiles.push({ key: "me", video: true, remote: false, html: '<div class="vtile screen" data-screen="me"><span class="live">AO VIVO</span><span class="vn">Sua tela</span><button class="vx" data-stop="1">Parar transmissão</button>' +
+      tiles.push({ key: "me", video: true, remote: false, html: '<div class="vtile screen" data-screen="me"><span class="live">AO VIVO</span>' + viewersBadge(A().S.me.id, true) + '<span class="vn">Sua tela</span><button class="vx" data-stop="1">Parar transmissão</button>' +
         (V.screenPub.native ? '<div class="watch"><span>' + (V.screenPub.starting ? "Começando a transmissão…" : V.screenPub.recon ? "Reconectando a transmissão…" : "📱 A tela do celular está indo direto para a sala" + (V.screenCodec ? " (" + esc(V.screenCodec.toUpperCase()) + " do chip)" : "")) + "</span></div>" : "") +   // v6.94
         (V.screenPaused ? '<div class="paused"><b>⏸ Tela pausada</b><small>Ninguém está vendo imagem nova: a janela transmitida foi minimizada ou parou de desenhar.</small></div>' : "") +
         (V.screenPub.native ? "</div>" : '<div class="vctl"><button class="' + (aon ? "" : "off") + '" data-myaudio="1" title="' + (aon ? "Parar de mandar o som" : "Mandar o som") + '">' + (V.screenAudioPub ? (aon ? "🔊 Som ligado" : "🔇 Som desligado") : "🔇 Sem som") + "</button></div></div>") });   // v6.79: sem escolher qualidade (automática)
@@ -1276,7 +1285,7 @@
       const w = V.watching.has(id);
       const spub = S ? screenPubOf(id) : null;   // v6.55
       const paused = w && spub && spub.isMuted ? '<div class="paused"><b>⏸ Tela pausada</b><small>' + esc(nameOf(id)) + ' minimizou a janela transmitida ou ela parou de desenhar. A imagem volta sozinha.</small></div>' : "";
-      tiles.push({ key: "s:" + id, video: w && !!track, remote: true, screen: true, html: '<div class="vtile screen" data-screen="' + esc(id) + '"><span class="live">AO VIVO</span><span class="vn">Tela de ' + esc(nameOf(id)) + '</span>' +
+      tiles.push({ key: "s:" + id, video: w && !!track, remote: true, screen: true, html: '<div class="vtile screen" data-screen="' + esc(id) + '"><span class="live">AO VIVO</span>' + viewersBadge(uidOf(id), false) + '<span class="vn">Tela de ' + esc(nameOf(id)) + '</span>' +
         (w ? paused + (V.framed.has(id) ? "" : '<div class="vload"><span class="spin"></span><span>' + (track ? "Recebendo a imagem…" : "Carregando a tela…") + "</span></div>") +   // v7.03
              '<button class="vx" data-unwatch="' + esc(id) + '">Parar de assistir</button>' + screenCtl(id) : '<div class="watch"><span>' + esc(nameOf(id)) + ' está transmitindo</span><button class="btn primary" data-watch="' + esc(id) + '">Assistir</button></div>') + "</div>" });
     }
@@ -1551,6 +1560,12 @@
   async function hubEvent(name, args) {
     if (!V.channel) return;
     switch (name) {
+      case "ScreenViewers": {   // v7.38: quem está assistindo cada tela (o app do Windows já mostrava)
+        const [cid, sharer, names] = args;
+        if (!V.channel || cid !== V.channel.id) break;
+        V.viewers.set(+sharer, Array.isArray(names) ? names.slice(0, 50).map(String) : []);
+        render(); break;
+      }
       case "VoiceModeChanged": {
         const [cid, mode] = args;
         // v6.16: a web também entra no modo vídeo (Tencent) — troca de sala sozinha, como o app

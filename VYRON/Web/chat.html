@@ -476,7 +476,8 @@ function highlight(code, lang) {
 
 /* ── markdown estilo Discord ─────────────────────────────────────── */
 const YT_RE = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/gi;
-const INVITE_RE = /trtc:\/\/convite\/([a-z0-9]{4,32})/gi;
+const INVITE_RE = /(?:trtc:\/\/convite\/|https?:\/\/[^\s<>]+?\/(?:app\/)?#\/entrar\/)([a-z0-9]{4,32})/gi;   // v7.38: também o link da web
+const INVITE_URL = /^https?:\/\/[^\s<>]+?\/(?:app\/)?#\/entrar\/[a-z0-9]{4,32}$/i;
 function markdown(text) {
   const keep = [];
   const hold = html => "\u0000" + (keep.push(html) - 1) + "\u0000";
@@ -608,7 +609,7 @@ function embedsHtml(m) {
     html += inviteHtml(code);
   }
   // v7.01: os outros links ganham a prévia (o YouTube já tem o player acima)
-  for (const u of linkUrls(text)) if (!YT_ONE.test(u)) html += previewHtml(u);
+  for (const u of linkUrls(text)) if (!YT_ONE.test(u) && !INVITE_URL.test(u)) html += previewHtml(u);   // v7.38: o convite já virou cartão
   return html;
 }
 

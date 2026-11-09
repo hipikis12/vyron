@@ -14,11 +14,11 @@ internal static class InviteBus
     public static string Link(string code) => Prefix + code;
     public static void Request(string code) => JoinRequested?.Invoke(code);
 
-    /// <summary>Aceita "trtc://convite/abc123", "convite/abc123" ou só "abc123".</summary>
+    /// <summary>Aceita "trtc://convite/abc123", "convite/abc123", o link da web "…/app/#/entrar/abc123" (v7.38) ou só "abc123".</summary>
     public static string? ParseCode(string? text)
     {
         var t = (text ?? "").Trim();
-        var m = Regex.Match(t, @"convite/([A-Za-z0-9]{4,32})");
+        var m = Regex.Match(t, @"(?:convite|#/entrar)/([A-Za-z0-9]{4,32})");
         if (m.Success) return m.Groups[1].Value.ToLowerInvariant();
         return Regex.IsMatch(t, @"^[A-Za-z0-9]{4,32}$") ? t.ToLowerInvariant() : null;
     }

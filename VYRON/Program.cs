@@ -33,11 +33,15 @@ internal static class Program
             return;
         }
 
+        // v7.38: um VYRON só — se já tem um aberto, ele vem para a frente e esta cópia fecha
+        if (!SingleInstance.TryBecomePrimary(Environment.GetCommandLineArgs())) return;
+
         // v5.6: captura de erros (antes de criar qualquer janela) — erros viram relatório em vez de fechar o app
         ErrorReporter.Install();
 
         ServerConfig.Choose();   // v6.13: só o domínio (o antigo saiu); já descobre o IP (DNS do Windows ou o seguro)
         ApplicationConfiguration.Initialize();
+        SingleInstance.Listen();   // v7.38
         ModernTheme.ApplyTheme(AppSettings.Current.Theme);   // v3.9: tema VYRON escolhido (antes de abrir qualquer janela)
         ThemeSync.ApplyAtStartup();                          // v6.1: visual Premium da conta (cores e fonte), por cima do tema
         WebTooltipGuard.Start();   // v6.43: esconde dica do navegador interno que fique presa no canto da tela
