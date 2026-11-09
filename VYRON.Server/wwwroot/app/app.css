@@ -37,6 +37,7 @@
 .voice-user{display:flex;align-items:center;gap:6px;height:28px;font-size:13px;color:var(--int)}
 .voice-user .av{width:22px;height:22px;font-size:10px}
 .voice-user .flags{margin-left:auto;font-size:12px;color:var(--muted)}
+.voice-user.dropping{opacity:.42;font-style:italic}   /* v7.37: caiu, esperando voltar */
 /* v6.11: arrastar pessoas entre as salas de voz */
 .voice-user.drag{cursor:grab;touch-action:none;border-radius:4px;-webkit-user-select:none;user-select:none}.voice-user.drag:hover{background:var(--hover)}
 .voice-user.dragging{opacity:.4}

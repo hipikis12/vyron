@@ -345,7 +345,7 @@ public sealed partial class MainForm : Form, ICallSurface, IServerRoom, IPhoneCa
     {
         if (_trtc == null || !_inRoom) return;
         volume = Math.Clamp(volume, 0, MaxVolume);
-        _trtc.setRemoteAudioVolume(userId, volume); _remoteVolume[userId] = volume;
+        _trtc.setRemoteAudioVolume(userId, VolumeCurve.Sdk(volume)); _remoteVolume[userId] = volume;   // v7.37: curva do ouvido
         if (remember && ParseUserId(userId) is int uid) UserAudioPrefs.SetVolume(uid, volume);   // v5.5: fica salvo
         SyncScreenAudio(userId);
     }
@@ -460,7 +460,7 @@ public sealed partial class MainForm : Form, ICallSurface, IServerRoom, IPhoneCa
                 if (s.SpeakerDevice.Length > 0) dm.setCurrentDevice(TXMediaDeviceType.TXMediaDeviceTypeSpeaker, s.SpeakerDevice);
             }
             catch (Exception ex) { Log("Dispositivo de áudio: " + ex.Message); }
-            try { _trtc.setAudioCaptureVolume(s.InputVolume); _trtc.setAudioPlayoutVolume(s.OutputVolume); } catch { }
+            try { _trtc.setAudioCaptureVolume(s.InputVolume); _trtc.setAudioPlayoutVolume(VolumeCurve.Sdk(s.OutputVolume));   // v7.37 } catch { }
             // APIs experimentais do TRTC para PC (ignoradas por versões do SDK que não as conhecem)
             Experimental("enableAudioANS", s.NoiseSuppression);
             Experimental("enableAudioAEC", s.EchoCancellation);
@@ -1118,7 +1118,7 @@ public sealed partial class MainForm : Form, ICallSurface, IServerRoom, IPhoneCa
     void ApplySavedAudio(string userId)
     {
         if (ParseUserId(userId) is not int uid || _trtc == null || !_inRoom) return;
-        if (UserAudioPrefs.Volume(uid) is int v) { v = Math.Clamp(v, 0, MaxVolume); try { _trtc.setRemoteAudioVolume(userId, v); } catch { } _remoteVolume[userId] = v; }
+        if (UserAudioPrefs.Volume(uid) is int v) { v = Math.Clamp(v, 0, MaxVolume); try { _trtc.setRemoteAudioVolume(userId, VolumeCurve.Sdk(v)); } catch { } _remoteVolume[userId] = v; }
         if (UserAudioPrefs.Muted(uid)) { try { _trtc.muteRemoteAudio(userId, true); } catch { } _mutedRemoteAudio.Add(userId); }
     }
 

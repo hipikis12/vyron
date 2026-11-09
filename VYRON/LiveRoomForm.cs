@@ -74,6 +74,8 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
     public void Recover() { if (_nativeRelief > 0) _native?.Relief("up"); else Post(new { type = "reliefUp" }); }   // v6.41; v7.17.1: primeiro volta a tela
     public void SetHotNow(bool on) { }                          // sala do servidor: o selo vai pelo servidor (VoiceHot)
     public event Action<int, string>? ReliefChanged;
+    /// <summary>v7.37: ordem de entrada na sala (ids), para os blocos ficarem na mesma ordem da lista ao lado.</summary>
+    public void SetJoinOrder(IReadOnlyList<int> userIds) => Post(new { type = "order", ids = userIds });
     public void SetUserHot(int userId, bool hot) { if (_identities.TryGetValue(userId, out var identity)) Post(new { type = "peerHot", identity, on = hot }); }
     /// <summary>v6.33: terminou a escolha da janela (true = começou a transmitir).</summary>
     public event Action<bool>? ScreenPickDone;
@@ -164,6 +166,19 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         var path = Path.Combine(dir, "room.html");
         try { if (!File.Exists(path) || File.ReadAllText(path, Encoding.UTF8) != html) File.WriteAllText(path, html, Encoding.UTF8); }
         catch (IOException) { }
+        // v7.37: anti-vazamento (processador e medida do atraso) e a IA forte (ponte e Worker) ao lado da sala
+        foreach (var name in new[] { "pcecho-worklet.js", "pcecho.js", "deepfilter.js", "df-worker.js" })
+        {
+            try
+            {
+                using var rs = Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
+                if (rs == null) continue;
+                using var rr = new StreamReader(rs, Encoding.UTF8);
+                var text = rr.ReadToEnd(); var file = Path.Combine(dir, name);
+                if (!File.Exists(file) || File.ReadAllText(file, Encoding.UTF8) != text) File.WriteAllText(file, text, Encoding.UTF8);
+            }
+            catch (IOException) { }
+        }
         return dir;
     }
 
@@ -291,6 +306,9 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
                     break;
                 }
                 case "screenAudio": if ((bool?)d!["on"] == true) StartScreenAudio(d); else StopScreenAudio(); break;
+                case "pcEcho": PcEchoReference((bool?)d!["on"] == true); break;   // v7.37
+                case "pcEchoStats": ErrorReporter.Crumb("livekit", "anti-vazamento: " + ((string?)d!["text"] ?? "")); break;
+                case "strongSlow": ErrorReporter.Crumb("livekit", "IA forte pesou: voltou para o RNNoise"); break;
                 case "nativeScreen": await StartNative(); break;                                                   // v6.55
                 case "stopNative": if (_native != null) _native.Stop(); else Post(new { type = "nativeShare", on = false }); break;
                 case "fullscreen": FullscreenRequested?.Invoke((bool?)d!["on"] == true); break;   // v7.03: quem assiste pôs a tela em tela cheia
@@ -519,8 +537,29 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
             ns = s.NoiseSuppression, aec = s.EchoCancellation, agc = s.AutoGain,
             ai = s.AiNoiseSuppression && WebVendor.HasAi,
             inVol = s.InputVolume, outVol = s.OutputVolume, ptt = s.PushToTalk,
-            gate = s.NoiseGate, gateAuto = s.NoiseGateAuto, gateDb = s.NoiseGateDb
+            gate = s.NoiseGate, gateAuto = s.NoiseGateAuto, gateDb = s.NoiseGateDb,
+            pcEcho = s.PcEchoCancel && ProcessLoopbackCapture.IsSupported,                     // v7.37
+            strong = s.StrongNoiseSuppression && s.AiNoiseSuppression && WebVendor.HasDeepFilter   // v7.37
         };
+    }
+
+    // ── v7.37: som do PC (tudo menos o VYRON) como referência do anti-vazamento ──
+    ProcessLoopbackCapture? _pcRef;
+    void PcEchoReference(bool on)
+    {
+        if (!on || _closed || !ProcessLoopbackCapture.IsSupported) { var old = _pcRef; _pcRef = null; old?.Dispose(); return; }
+        if (_pcRef != null) return;
+        var cap = new ProcessLoopbackCapture();
+        cap.DataAvailable += (data, rate) =>
+        {
+            if (_closed || !ReferenceEquals(_pcRef, cap)) return;
+            var copy = data;   // a captura entrega um bloco novo a cada vez
+            try { BeginInvoke(() => { if (!_closed && _ready && ReferenceEquals(_pcRef, cap)) WebPcm.Send(_web.CoreWebView2, copy, copy.Length, rate, Post, "aecref"); }); } catch { }
+        };
+        cap.Failed += msg => { ErrorReporter.Crumb("livekit", "anti-vazamento: som do PC não capturado: " + msg); if (ReferenceEquals(_pcRef, cap)) BeginInvoke(() => PcEchoReference(false)); };
+        _pcRef = cap;
+        cap.StartExcludingSelf();
+        ErrorReporter.Crumb("livekit", "anti-vazamento ligado (som do PC como referência)");
     }
 
     void OnSettingsChanged()
@@ -604,6 +643,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         _pttTimer.Stop();
         _dragTimer.Stop();   // v6.6
         StopScreenAudio();   // v5.10
+        PcEchoReference(false);   // v7.37
         if (ReferenceEquals(_native, Vyron.NativeShare.NativeScreenShare.Current)) Vyron.NativeShare.NativeScreenShare.StopCurrent();   // v6.55
         try { _web.CoreWebView2?.PostWebMessageAsJson("{\"type\":\"leave\"}"); } catch { }
         try { _web.CoreWebView2?.Navigate("about:blank"); } catch { }   // solta o microfone na hora

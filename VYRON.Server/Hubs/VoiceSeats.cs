@@ -109,13 +109,14 @@ public static class VoiceSeats
             if (!await perms.CanAccessChannel(channelId, userId)) return false;
             var mod = VoiceTracker.GetModeration(ch.ServerId, userId);
             VoiceMember m;
-            if (previous != null) m = previous with { ServerId = ch.ServerId, ChannelId = ch.Id, ServerMuted = mod.Mute, ServerDeafened = mod.Deaf };
+            if (previous != null) m = previous with { ServerId = ch.ServerId, ChannelId = ch.Id, ServerMuted = mod.Mute, ServerDeafened = mod.Deaf, Dropping = false,
+                JoinedAt = previous.JoinedAt == default ? DateTime.UtcNow : previous.JoinedAt };   // v7.37: mantém o lugar na lista depois do reinício
             else
             {
                 var p = await db.UserProfiles.AsNoTracking().FirstOrDefaultAsync(x => x.UserId == userId);
                 var username = await db.Users.AsNoTracking().Where(x => x.Id == userId).Select(x => x.Username).FirstOrDefaultAsync() ?? "";
                 m = new VoiceMember(ch.ServerId, ch.Id, userId, string.IsNullOrWhiteSpace(p?.DisplayName) ? username : p!.DisplayName, p?.AvatarUrl ?? "",
-                    false, false, false, false, mod.Mute, mod.Deaf) { Mobile = IsMobile(connectionId) };
+                    false, false, false, false, mod.Mute, mod.Deaf) { Mobile = IsMobile(connectionId), JoinedAt = DateTime.UtcNow };
             }
             if (VoiceTracker.ConnectionsOf(userId).Count > 0) return false;   // entrou sozinho enquanto isso
             VoiceTracker.Set(connectionId, m);

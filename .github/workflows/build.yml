@@ -284,6 +284,12 @@ jobs:
           # v6.21: o áudio do chat é o mesmo arquivo na web e no app para Windows
           cmp VYRON.Server/wwwroot/shared/voicemsg.js VYRON/Web/voicemsg.js || { echo "::error::VYRON/Web/voicemsg.js ficou diferente de VYRON.Server/wwwroot/shared/voicemsg.js (copie um sobre o outro)"; exit 1; }
           cmp VYRON.Server/wwwroot/shared/items.js VYRON/Web/items.js || { echo "::error::VYRON/Web/items.js ficou diferente de VYRON.Server/wwwroot/shared/items.js (copie um sobre o outro)"; exit 1; }   # v7.04
+          # v7.37: IA forte (DeepFilterNet) — os mesmos arquivos na web e no app para Windows
+          for f in deepfilter.js df-worker.js; do cmp "VYRON.Server/wwwroot/app/$f" "VYRON/Web/$f" || { echo "::error::VYRON/Web/$f ficou diferente de VYRON.Server/wwwroot/app/$f"; exit 1; }; done
+          for f in VYRON/Web/pcecho.js VYRON/Web/pcecho-worklet.js; do node --check "$f"; done
+      # v7.37: anti-vazamento do som do PC — o eco precisa cair e a voz ficar igual (simulação com música, voz e atrasos)
+      - name: Anti-vazamento do som do PC (pcecho)
+        run: node tools/pcecho/test.js
       - name: Scripts de instalação (bash)
         shell: bash
         run: for f in $(git ls-files 'deploy/*.sh' 'VYRON.Server/deploy/*.sh' '*.sh'); do bash -n "$f"; done
@@ -308,6 +314,9 @@ jobs:
           # v6.70: mascote .glb de teste (gerado aqui, nada baixado)
           python3 tools/page-tests/make_mascot.py "$T/mascot-test.glb"
           python3 tools/page-tests/test_pages.py "$T"
+          # v7.37: anti-vazamento do som do PC no AudioWorklet de verdade
+          python3 tools/pcecho/browser_test.py
+          python3 tools/deepfilternet/test/bridge_test.py   # v7.37: ponte da IA forte (com um DeepFilterNet de mentira)
           # v6.76: o que o PC e a internet aguentam na versão web (selos, recomendação, escadas e o teste de envio)
           T2=$(mktemp -d); cp VYRON.Server/wwwroot/app/caps.js "$T2"/
           python3 tools/page-tests/test_caps.py "$T2"
@@ -858,3 +867,25 @@ jobs:
           name: vyron-android-print-${{ matrix.api }}
           path: tela-${{ matrix.api }}.png
           retention-days: 7
+
+  # v7.37: compila a IA forte (DeepFilterNet 3 → WebAssembly) como o tools/deepfilternet/build.sh faz na VPS e guarda os arquivos
+  deepfilternet:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compilar (versão fixa)
+        run: bash tools/deepfilternet/build.sh "$PWD/out"
+      - name: Conferir os arquivos
+        run: |
+          set -e
+          for f in df.js df_bg.wasm model.tar.gz VERSION; do test -s "out/deepfilter/$f" || { echo "::error::faltou $f"; exit 1; }; done
+          grep -q "df_process_frame" out/deepfilter/df.js && grep -q "wasm_bindgen" out/deepfilter/df.js
+          echo "::notice::DeepFilterNet: $(cat out/deepfilter/VERSION), wasm $(du -h out/deepfilter/df_bg.wasm | cut -f1)"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vyron-deepfilternet
+          path: out/deepfilter
+          retention-days: 30
+

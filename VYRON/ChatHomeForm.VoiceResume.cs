@@ -52,6 +52,7 @@ public sealed partial class ChatHomeForm
     /// <summary>Saiu da sala de propósito: não volta sozinho depois.</summary>
     void LeaveVoice()
     {
+        StopVoiceRetry();   // v7.37: saiu de propósito
         ClearVoiceResume();
         CloseVoice();
     }

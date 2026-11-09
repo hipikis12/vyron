@@ -223,6 +223,8 @@ html[data-cosmic] body.full #grid .tile.focused{border-radius:0;outline:0;box-sh
 <script>/*VYPHONECAM*/</script>
 <script>/*VYRELIEF*/</script>
 <script src="vendor/livekit-client.umd.js"></script>
+<script src="pcecho.js"></script>      <!-- v7.37: tirar do microfone o som do PC -->
+<script src="deepfilter.js"></script>  <!-- v7.37: supressão de ruído forte -->
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -234,7 +236,7 @@ const logHost = text => post({ type: "log", text: String(text) });   // v5.6: ra
 let me = null, room = null, micPub = null, connected = false, leaving = false, joinedAt = 0;
 let iceServers = [];   // v5.6: TURN do servidor VYRON (quem tem UDP bloqueado passa por ele)
 let settings = { micName: "", speakerName: "", ns: true, aec: true, agc: true, ai: true, inVol: 100, outVol: 100, ptt: false,
-                 gate: true, gateAuto: true, gateDb: -50 };
+                 gate: true, gateAuto: true, gateDb: -50, pcEcho: false, strong: false };
 let muted = false, deaf = false, pttOpen = false, serverMute = false, serverDeaf = false;
 let rawMic = null, sendTrack = null, audioCtx = null, gainNode = null, gateNode = null, aiNode = null, micSource = null, aiReady = false;
 let gateWorklet = null;   // v5.0.1: corte de sons de fundo na thread de áudio
@@ -337,7 +339,34 @@ function loadGate(ctx) {
 }
 function gateSettings() { return { on: !!settings.gate, auto: settings.gateAuto !== false, db: settings.gateDb ?? -50 }; }
 
-/** microfone → (IA) → corte de fundo → volume → trilha enviada */
+// ── v7.37: anti-vazamento do som do PC (pcecho.js) e IA forte (deepfilter.js) ──
+let pcEcho = null, pcEchoTried = false, dfNode = null, dfSlow = false;
+async function loadPcEcho() {
+  if (pcEcho || pcEchoTried || !audioCtx || !window.VyPcEcho) return !!pcEcho;
+  pcEchoTried = true;
+  try { pcEcho = await VyPcEcho.create(audioCtx, ""); } catch (e) { pcEcho = null; post({ type: "pcEchoStats", text: "não abriu: " + e.message }); }
+  return !!pcEcho;
+}
+async function loadDf() {
+  if (dfNode) return true;
+  if (dfSlow || !audioCtx || !window.VyDeepFilter) return false;
+  try {
+    dfNode = await VyDeepFilter.create(audioCtx, "vendor/deepfilter/", "df-worker.js", () => {
+      dfSlow = true; post({ type: "strongSlow" });
+      toast("A supressão de ruído forte pesou demais no seu PC — voltando para a normal.");
+      setupMic();
+    });
+  } catch (e) { dfNode = null; post({ type: "pcEchoStats", text: "IA forte não abriu: " + e.message }); }
+  return !!dfNode;
+}
+/** som do PC que o app manda (Int16 estéreo) → referência do anti-vazamento */
+function onAecRef(pcm, rate) { if (pcEcho && settings.pcEcho) pcEcho.push(pcm, rate, 2); }
+setInterval(() => {   // de vez em quando: como está o anti-vazamento (vai para o registro do app, para suporte)
+  const s = pcEcho && settings.pcEcho && pcEcho.stats();
+  if (s && s.active) post({ type: "pcEchoStats", text: "eco do PC −" + Math.round(10 * Math.log10(Math.max(1, s.erle))) + " dB, espera do microfone " + s.delayMs + " ms" });
+}, 60000);
+
+/** microfone → (anti-vazamento) → (IA) → corte de fundo → volume → trilha enviada */
 async function setupMic() {
   const stream = await openMic();
   if (rawMic) rawMic.getTracks().forEach(t => t.stop());
@@ -356,11 +385,18 @@ async function setupMic() {
   gainNode.gain.value = Math.max(0, settings.inVol) / 100;
   if (micSource) { try { micSource.disconnect(); } catch (e) {} }
   if (aiNode) { try { aiNode.disconnect(); } catch (e) {} }
+  if (dfNode) { try { dfNode.disconnect(); } catch (e) {} }   // v7.37
+  if (pcEcho) { try { pcEcho.node.disconnect(); } catch (e) {} }
   if (gateWorklet) gateWorklet.port.postMessage(gateSettings());
   if (!rawMic) return;
   micSource = audioCtx.createMediaStreamSource(rawMic);
-  if (settings.ai && await loadAi()) { aiNode.connect(gateNode); micTarget = aiNode; }
+  // v7.37: IA forte (DeepFilterNet) no lugar do RNNoise, se ligada e instalada; se pesar, volta sozinha para o RNNoise
+  if (settings.ai && settings.strong && !dfSlow && await loadDf()) { dfNode.connect(gateNode); micTarget = dfNode; }
+  else if (settings.ai && await loadAi()) { aiNode.connect(gateNode); micTarget = aiNode; }
   else micTarget = gateNode;
+  // v7.37: o som do PC que vazou sai antes de tudo (a IA e o corte de fundo recebem o microfone já limpo)
+  if (settings.pcEcho && await loadPcEcho()) { pcEcho.node.connect(micTarget); micTarget = pcEcho.node; pcEcho.enabled(true); post({ type: "pcEcho", on: true }); }
+  else { if (pcEcho) pcEcho.enabled(false); post({ type: "pcEcho", on: false }); }
   micSource.connect(micTarget); micLinked = true;
   syncMicPower(transmitting());   // v6.12
 }
@@ -380,7 +416,7 @@ function syncMicPower(on) {
   if (!audioCtx) return;
   const sleep = !on && !screenAudioPub && !settings.ptt;
   if (sleep && audioCtx.state === "running") audioCtx.suspend().catch(() => {});
-  else if (!sleep && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+  else if (!sleep && audioCtx.state === "suspended") { audioCtx.resume().catch(() => {}); if (pcEcho) pcEcho.reset(); }   // v7.37: mede o atraso de novo
 }
 
 const transmitting = () => !muted && !deaf && !serverMute && !serverDeaf && (!settings.ptt || pttOpen);
@@ -401,18 +437,20 @@ async function applyMute() {
   applyPlayback();
 }
 
+/** v7.37: barra (0–200%) → ganho como o ouvido percebe: cúbica até 100% (50% ≈ -18 dB), depois linear até 2× (+6 dB). */
+const volGain = pct => { pct = +pct || 0; return pct <= 0 ? 0 : pct <= 100 ? Math.pow(pct / 100, 3) : 1 + (Math.min(pct, 200) - 100) / 100; };
 /** Volume (0–200%, passa por um amplificador do LiveKit) / silenciar só para você / ensurdecer. */
 function applyPlayback() {
   if (!room) return;
   for (const p of room.remoteParticipants.values()) {
     const id = p.identity;
     const off = deaf || serverDeaf || mutedForMe.has(id);
-    const v = off ? 0 : Math.max(0, Math.min(2, (volumes.has(id) ? volumes.get(id) : 100) / 100)) * Math.max(0, Math.min(1, settings.outVol / 100));
+    const v = off ? 0 : volGain(volumes.has(id) ? volumes.get(id) : 100) * Math.min(1, volGain(settings.outVol));
     try { p.setVolume(v); } catch (e) {}
   }
   for (const [id, tr] of screenAudioTracks) {   // v5.10/v5.11: volume e mudo do som da tela, só para você
     const s = screenVol.get(id) || { muted: false, v: 100 };
-    const v = deaf || serverDeaf || s.muted ? 0 : (s.v / 100) * Math.max(0, Math.min(1, settings.outVol / 100));
+    const v = deaf || serverDeaf || s.muted ? 0 : volGain(s.v) * Math.min(1, volGain(settings.outVol));
     try { tr.setVolume(v); } catch (e) {}
   }
 }
@@ -498,6 +536,17 @@ function talkTick() {
 
 // ── participantes e blocos ──────────────────────────────────
 function tileOf(identity) { return document.querySelector('.tile[data-id="' + CSS.escape(identity) + '"]'); }
+// v7.37: os blocos das pessoas na ordem de entrada da sala (o app manda a lista); as telas continuam na frente
+let joinOrder = [];
+const uidOfIdentity = id => { const m = /^u(\d+)_/.exec(id || ""); return m ? +m[1] : 0; };
+function sortTiles() {
+  const grid = $("grid"); if (!grid || !joinOrder.length) return;
+  const pos = new Map(joinOrder.map((u, i) => [u, i]));
+  const tiles = [...grid.children].filter(t => t.classList.contains("tile") && !t.classList.contains("screen"));
+  const want = tiles.map((t, i) => ({ t, i, k: pos.has(uidOfIdentity(t.dataset.id)) ? pos.get(uidOfIdentity(t.dataset.id)) : 1e9 })).sort((a, b) => a.k - b.k || a.i - b.i).map(x => x.t);
+  if (want.every((t, i) => t === tiles[i])) return;   // já está na ordem: não mexe (vídeo não pisca)
+  for (const t of want) grid.appendChild(t);
+}
 
 function ensureTile(identity, name, metadata) {
   let t = tileOf(identity);
@@ -507,6 +556,7 @@ function ensureTile(identity, name, metadata) {
     t.innerHTML = '<div class="av"></div><span class="q">&#xEC05;</span><div class="name"><span class="ic mic">&#xEC54;</span><span class="ic deaf">&#xE74F;</span><span class="nm"></span></div>';
     t.addEventListener("contextmenu", ev => { ev.preventDefault(); post({ type: "tileMenu", identity, x: ev.screenX, y: ev.screenY }); });
     $("grid").appendChild(t);
+    sortTiles();   // v7.37
     updateSharing();   // v6.56
     let meta = {};
     try { meta = JSON.parse(metadata || "{}") || {}; } catch (e) {}
@@ -1430,6 +1480,7 @@ chrome.webview.addEventListener("sharedbufferreceived", e => {
   try {
     buf = e.getBuffer();
     const meta = e.additionalData || {};
+    if (meta.type === "aecref") { onAecRef(new Int16Array(buf.slice(0, buf.byteLength & ~1)), meta.rate || 48000); return; }   // v7.37: som do PC (anti-vazamento)
     if (meta.type !== "pcm") return;
     if (!screenAudioPub || !pcmNode) return;
     const pcm = new Int16Array(buf.slice(0, buf.byteLength & ~1));   // cópia: a memória volta para o app logo abaixo
@@ -1585,6 +1636,7 @@ chrome.webview.addEventListener("message", async ev => {
   const m = ev.data;
   if (PhoneCam.handle(m)) return;   // v6.31
   switch (m.type) {
+    case "order": joinOrder = Array.isArray(m.ids) ? m.ids.map(Number) : []; sortTiles(); break;   // v7.37
     case "init":
       if (!LK) { setStatus("Biblioteca de voz não carregou", "err"); post({ type: "failed", message: "A biblioteca de voz (LiveKit) não carregou." }); return; }
       me = m.me; settings = Object.assign(settings, m.settings || {});
@@ -1622,7 +1674,8 @@ chrome.webview.addEventListener("message", async ev => {
     case "peerDeaf": if (m.on) peerDeaf.add(m.identity); else peerDeaf.delete(m.identity); { const p = room && room.remoteParticipants.get(m.identity); if (p) refreshMuteIcon(p); } break;
     case "settings": {
       const old = settings; settings = Object.assign({}, settings, m.settings || {});
-      if (old.micName !== settings.micName || old.ns !== settings.ns || old.aec !== settings.aec || old.agc !== settings.agc || old.ai !== settings.ai) await setupMic();
+      if (old.micName !== settings.micName || old.ns !== settings.ns || old.aec !== settings.aec || old.agc !== settings.agc || old.ai !== settings.ai
+          || old.pcEcho !== settings.pcEcho || old.strong !== settings.strong) { if (old.strong !== settings.strong) dfSlow = false; await setupMic(); }   // v7.37
       if (gainNode) gainNode.gain.value = Math.max(0, settings.inVol) / 100;
       if (gateWorklet) gateWorklet.port.postMessage(gateSettings());
       if (old.speakerName !== settings.speakerName) setSinks();
@@ -1633,6 +1686,7 @@ chrome.webview.addEventListener("message", async ev => {
     case "pip": setPip(m.on); break;   // v6.6
     case "eco": setEco(m.level); break;   // v7.17
     case "pcm": onPcm(m); break;
+    case "aecref": { const bin = atob(m.d), b = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i); onAecRef(new Int16Array(b.buffer, 0, b.length >> 1), m.rate || 48000); break; }   // v7.37 (sem memória compartilhada)
     case "videoOk": { const r = videoChecks.get(m.id); if (r) { videoChecks.delete(m.id); r({ ok: !!m.ok, reason: m.reason || "" }); } break; }   // v5.11                                                  // v5.10: som da tela
     case "screenAudioFailed": toast(m.message || "Som do PC indisponível."); break;
     case "stopMedia": if (camPub) await toggleCamera(); if (screenPub) await stopScreen(); break;

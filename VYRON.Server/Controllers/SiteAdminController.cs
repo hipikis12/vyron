@@ -203,8 +203,10 @@ public sealed class SiteAdminController(AppDbContext db, IConfiguration cfg, Mem
     {
         if (!await Allowed(StaffRole.Tech)) return Denied();
         var feats = HttpContext.RequestServices.GetRequiredService<Features>();
-        bool wasGuide = feats.Current.GuideAi;
+        bool wasGuide = feats.Current.GuideAi, wasTencent = feats.Current.TencentFallback;
         var saved = feats.Save(body);
+        if (wasTencent && !saved.TencentFallback) Vyron.Server.Hubs.VoiceModes.ReleaseVyronTencent();   // v7.37
+        if (wasTencent != saved.TencentFallback) log.LogWarning("Admin {Admin} {Acao} o Tencent do VYRON como reserva da voz", Uid, saved.TencentFallback ? "ligou" : "desligou");
         log.LogWarning("Admin {Admin} mudou as chaves das lojas e da IA: lojas {Shops}, Pix {Pix}, Mercado Pago {Mp}, sistema da loja {Ext}, IA das lojas {ShopAi}, IA do geral {Guide}, modelo {Model}",
             Uid, saved.Shops, saved.ShopPixManual, saved.ShopMpOAuth, saved.ShopExtWebhook, saved.ShopAssistantAi, saved.GuideAi, saved.AiModel);
         if (saved.GuideAi && !wasGuide) { try { await GuideAi.Announce(HttpContext.RequestServices); } catch { } }   // aviso no canal: as respostas com 🤖 são de IA

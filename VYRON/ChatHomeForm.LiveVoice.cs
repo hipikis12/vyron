@@ -48,14 +48,73 @@ public sealed partial class ChatHomeForm
         }
     }
 
+    // ── v7.37: sem VPS de voz no ar (ou a sala caiu), tenta voltar sozinho: 2 s, 3 s, 5 s, 8 s e depois a cada 10 s ──
+    sealed class VoiceRetryState { public required ChannelItem Channel; public ServerItem? Server; public string Where = ""; public int Tries; public System.Windows.Forms.Timer? Timer; }
+    VoiceRetryState? _voiceRetry;
+
+    void StopVoiceRetry() { var r = _voiceRetry; _voiceRetry = null; if (r?.Timer != null) { r.Timer.Stop(); r.Timer.Dispose(); } }
+
+    void ScheduleVoiceRetry(ChannelItem c, ServerItem? server, string where, string why)
+    {
+        var r = _voiceRetry?.Channel.Id == c.Id ? _voiceRetry : null;
+        if (r == null) { StopVoiceRetry(); r = _voiceRetry = new VoiceRetryState { Channel = c, Server = server, Where = where }; }
+        r.Tries++;
+        r.Timer?.Stop(); r.Timer?.Dispose();
+        int wait = r.Tries switch { 1 => 2000, 2 => 3000, 3 => 5000, 4 => 8000, _ => 10000 };
+        if (r.Tries == 1) Toast("🔄 " + why + " Tentando reconectar à sala sozinho…");
+        else if (r.Tries % 6 == 0) Toast("🔄 Ainda tentando voltar para " + c.Name + "…");
+        ErrorReporter.Crumb("voz", $"sala {c.Id}: nova tentativa em {wait / 1000} s ({r.Tries}ª)");
+        var t = new System.Windows.Forms.Timer { Interval = wait };
+        r.Timer = t;
+        t.Tick += async (_, _) =>
+        {
+            t.Stop();
+            if (!ReferenceEquals(_voiceRetry, r) || _voice != null || IsDisposed) return;
+            await ConnectVoice(r.Channel, r.Server, r.Where, switching: false, quiet: true);
+        };
+        t.Start();
+    }
+
+    /// <summary>
+    /// v7.37 (item 5): o Windows abaixa o resto do PC durante chamadas. Ao entrar numa sala: pede ao Windows para as sessões
+    /// de som do VYRON não dispararem isso (vale o que ele aceitar) e, uma vez só, avisa com um clique para desligar de vez.
+    /// </summary>
+    void AfterVoiceOpened()
+    {
+        _ = Task.Run(async () => { foreach (var wait in new[] { 3000, 12000 }) { await Task.Delay(wait); AudioDucking.OptOutOwnSessions(); } });
+        var s = AppSettings.Current;
+        if (s.DuckingAsked || !AudioDucking.WindowsDucks) return;
+        var st = s.Clone(); st.DuckingAsked = true; AppSettings.Save(st);
+        Notice("🔉 O Windows abaixa os outros sons nas chamadas",
+            "Jogo, música e vídeos ficam 80% mais baixos quando alguém fala. Clique para o VYRON desligar isso.",
+            () =>
+            {
+                if (ModernDialog.Confirm(this, "Som dos outros programas",
+                    "O Windows reduz o volume dos outros programas quando percebe uma chamada (Painel de som › Comunicações).\n\nDesligar agora? Vale para todos os programas e dá para voltar em Configurações › Voz e vídeo.", "Desligar"))
+                {
+                    if (AudioDucking.SetWindowsDucking(true)) Toast("✅ Pronto: o Windows não abaixa mais os outros sons.");
+                    else ModernDialog.ShowError(this, "Som dos outros programas", "Não foi possível mudar a opção do Windows. Faça pelo Painel de som › Comunicações › \"Não fazer nada\".");
+                }
+                return Task.CompletedTask;
+            }, "notify");
+    }
+
     async Task<int> ConnectVoiceCore(ChannelItem c, ServerItem? server, string where, bool switching, int gen, bool quiet = false, bool force = false)
     {
         VoiceConnectInfo info;
+        if (!quiet && _voiceRetry != null && _voiceRetry.Channel.Id != c.Id) StopVoiceRetry();   // v7.37: escolheu outra sala
         try { info = await _api.VoiceConnect(c.Id); }
         catch (Exception ex)
         {
             ErrorReporter.Crumb("voz", $"pedido de entrada na sala {c.Id} falhou: {ex.Message}");
             if (gen != _voiceGen) return -1;
+            if (ex is VoiceRetryException)
+            {
+                // v7.37: servidores de voz se reconectando — sem janela de erro; tenta de novo sozinho
+                if (switching) { _keepVoiceSeat = false; CloseVoice(); }
+                ScheduleVoiceRetry(c, server, where, switching ? "A sala caiu." : "Os servidores de voz estão se reconectando.");
+                return -1;
+            }
             if (switching) { _keepVoiceSeat = false; CloseVoice(); ModernDialog.ShowError(this, "Canal de voz", "A sala mudou de modo e não foi possível reconectar: " + ex.Message); }
             else if (!quiet)
             {
@@ -68,6 +127,7 @@ public sealed partial class ChatHomeForm
         }
         // enquanto perguntava: você desligou, foi desconectado ou abriu outra sala → não volta para esta
         if (gen != _voiceGen) return -1;
+        if (_voiceRetry != null) { if (_voiceRetry.Tries > 1) Toast("✅ De volta à sala " + c.Name + "."); StopVoiceRetry(); }   // v7.37
         if (switching && (_voice == null || _voiceChannel?.Id != c.Id)) return -1;
         if (switching && !force && info.IsLiveKit == _voice is LiveRoomForm) return gen;   // já está no modo certo
         // v5.6: o servidor próprio não funcionou para você há pouco → pede o Tencent antes de abrir (sem ficar tentando de novo)
@@ -90,6 +150,7 @@ public sealed partial class ChatHomeForm
             }
         }
         finally { _keepVoiceSeat = false; }
+        if (!switching) AfterVoiceOpened();   // v7.37
         gen = _voiceGen;
         try
         {

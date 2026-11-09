@@ -18,6 +18,8 @@ internal sealed class AppSettings
     public string SpeakerDevice { get; set; } = "";
     public int InputVolume { get; set; } = 100;     // 0–150
     public int OutputVolume { get; set; } = 100;    // 0–150
+    /// <summary>v7.37: 1 = o volume de saída já está na barra nova (curva do ouvido).</summary>
+    public int OutputVolumeCurve { get; set; }
     public bool PushToTalk { get; set; }
     /// <summary>Tecla do push-to-talk (System.Windows.Forms.Keys; aceita botões laterais do mouse).</summary>
     public int PushToTalkKey { get; set; } = (int)Keys.Oemtilde;
@@ -48,6 +50,18 @@ internal sealed class AppSettings
     public bool ShowGameActivity { get; set; } = true;
     /// <summary>v5.3: som quando alguém entra ou sai da sua sala de voz (e quando você conecta/desconecta).</summary>
     public bool VoiceRoomSounds { get; set; } = true;
+    // v7.37: som dos outros programas durante as chamadas
+    /// <summary>"Abaixar os outros sons quando alguém falar" (do VYRON; desligado por padrão) e quanto abaixar (10–95%).</summary>
+    public bool DuckOthers { get; set; }
+    public int DuckOthersPct { get; set; } = 60;
+    /// <summary>O que estava na opção "Comunicações" do Windows antes de o VYRON desligar (-1 = não mexeu).</summary>
+    public int WindowsDuckingBefore { get; set; } = -1;
+    /// <summary>Já avisou (uma vez) que o Windows abaixa os outros sons nas chamadas.</summary>
+    public bool DuckingAsked { get; set; }
+    /// <summary>v7.37: tirar do microfone o som do PC que vaza (jogo, música, vídeo) usando o som do PC como referência.</summary>
+    public bool PcEchoCancel { get; set; } = true;
+    /// <summary>v7.37: supressão de ruído "forte" (DeepFilterNet) em vez da leve (RNNoise), quando o arquivo dela estiver instalado.</summary>
+    public bool StrongNoiseSuppression { get; set; }
     /// <summary>v5.5: suas mensagens somem sozinhas depois de X minutos (0 = nunca; 60 = 1 hora; 1440 = 1 dia; 10080 = 1 semana).</summary>
     public int ExpireChannelMinutes { get; set; }
     public int ExpireDmMinutes { get; set; }
@@ -116,6 +130,7 @@ internal sealed class AppSettings
         s.ScreenQuality = Vyron.ScreenQuality.Normalize(s.ScreenQuality);
         s.InputVolume = Math.Clamp(s.InputVolume, 0, 150);
         s.OutputVolume = Math.Clamp(s.OutputVolume, 0, 150);
+        if (s.OutputVolumeCurve == 0) { s.OutputVolume = VolumeCurve.FromOldLinear(s.OutputVolume); s.OutputVolumeCurve = 1; }   // v7.37: mesmo som na barra nova
         s.PushToTalkReleaseMs = Math.Clamp(s.PushToTalkReleaseMs, 0, 2000);
         s.NoiseGateDb = Math.Clamp(s.NoiseGateDb, -100, 0);
         if (s.PushToTalkKey <= 0) s.PushToTalkKey = (int)Keys.Oemtilde;

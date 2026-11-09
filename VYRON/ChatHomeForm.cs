@@ -647,6 +647,7 @@ public sealed partial class ChatHomeForm : Form
         if (_voice == null) return;
         ExitRoomFullscreen();   // v7.03
         var v = _voice; _voice = null;
+        var ducker = _ducker; _ducker = null; ducker?.Dispose();   // v7.37: devolve o volume dos outros programas
         try { (v as ICallSurface)?.Disconnect(); } catch { }
         if (_contentHost.Controls.Contains(v)) _contentHost.Controls.Remove(v);
         if (!v.IsDisposed) v.Dispose();
@@ -798,14 +799,23 @@ public sealed partial class ChatHomeForm : Form
         if (_voiceChannel != null && _voiceServer?.Id == serverId && !_sidebar.Channels.VoiceUsers.Values.SelectMany(x => x).Any(x => x.UserId == ClientSession.UserId))
             PutVoiceUser(_voiceChannel.Id, new VoiceUser { Name = _myName, Seed = ClientSession.UserId, AvatarUrl = _myAvatar, Muted = MicOff, Deafened = _deafened, Video = _video, Streaming = _streaming });
         _sidebar.Channels.RefreshVoice();
+        SyncRoomOrder();   // v7.37
         Room?.RecheckForeign();
+    }
+
+    /// <summary>v7.37: a sala (blocos) segue a ordem de entrada da lista lateral.</summary>
+    void SyncRoomOrder()
+    {
+        if (_voice is not LiveRoomForm lrf || _voiceChannel == null || !_sidebar.Channels.VoiceUsers.TryGetValue(_voiceChannel.Id, out var users)) return;
+        lrf.SetJoinOrder(users.Select(u => u.UserId).ToList());
     }
 
     static VoiceUser FromState(VoiceMemberItem m, bool speaking) => new()
     {
         Name = m.Name, Seed = m.UserId, AvatarUrl = string.IsNullOrWhiteSpace(m.AvatarUrl) ? null : m.AvatarUrl,
         Muted = m.Muted, Deafened = m.Deafened, Video = m.Video, Streaming = m.Streaming, Speaking = speaking,
-        ServerMuted = m.ServerMuted, ServerDeafened = m.ServerDeafened, Hot = m.Hot, Mobile = m.Mobile
+        ServerMuted = m.ServerMuted, ServerDeafened = m.ServerDeafened, Hot = m.Hot, Mobile = m.Mobile,
+        JoinedAt = m.JoinedAt is { } j && j.Year > 2000 ? j.ToUniversalTime() : DateTime.MaxValue, Dropping = m.Dropping   // v7.37
     };
 
     void OnVoiceState(VoiceMemberItem m, bool joined)
@@ -815,6 +825,7 @@ public sealed partial class ChatHomeForm : Form
         RemoveVoiceUser(m.UserId);
         if (joined) PutVoiceUser(m.ChannelId, FromState(m, wasSpeaking));
         _sidebar.Channels.RefreshVoice();
+        SyncRoomOrder();   // v7.37
         if (joined && _voiceChannel?.Id == m.ChannelId) { Room?.SetUserDeafened(m.UserId, m.Deafened || m.ServerDeafened); Room?.SetUserHot(m.UserId, m.Hot); }   // v6.39
         Room?.RecheckForeign();
     }
@@ -832,7 +843,9 @@ public sealed partial class ChatHomeForm : Form
     {
         RemoveVoiceUser(u.UserId);
         if (!_sidebar.Channels.VoiceUsers.TryGetValue(channelId, out var list)) _sidebar.Channels.VoiceUsers[channelId] = list = new List<VoiceUser>();
-        list.Add(u);
+        // v7.37: em ordem de entrada na sala (reconectar ou o servidor reiniciar não embaralha); sem horário = no fim
+        int at = list.FindIndex(x => x.JoinedAt > u.JoinedAt || (x.JoinedAt == u.JoinedAt && x.UserId > u.UserId));
+        if (at < 0) list.Add(u); else list.Insert(at, u);
     }
 
     void RemoveVoiceUser(int userId)
@@ -845,10 +858,14 @@ public sealed partial class ChatHomeForm : Form
         }
     }
 
+    OtherAppsDucker? _ducker;   // v7.37
+
     void ApplySpeaking(IReadOnlyCollection<string> trtcIds)
     {
         if (_voiceChannel == null || !_sidebar.Channels.VoiceUsers.TryGetValue(_voiceChannel.Id, out var users)) return;
         var ids = trtcIds.Select(MainForm.ParseUserId).Where(x => x != null).Select(x => x!.Value).ToHashSet();
+        // v7.37: "abaixar os outros sons quando alguém falar" (você mesmo não conta)
+        if (AppSettings.Current.DuckOthers || _ducker != null) (_ducker ??= new OtherAppsDucker()).Speaking(ids.Any(id => id != ClientSession.UserId));
         foreach (var u in users) u.Speaking = ids.Contains(u.UserId);
         _sidebar.Channels.RefreshVoice();
     }

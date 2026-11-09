@@ -26,7 +26,14 @@
   const qOf = id => QUALITIES.find(q => q.id === id) || QUALITIES[1];
   /** v6.10: acima do que o plano libera (o menu da sua tela durante a transmissão mostrava todas). */
   const qLocked = q => { const mi = V.ent ? QUALITIES.findIndex(x => x.id === V.ent.maxQuality) : -1; return mi >= 0 && QUALITIES.indexOf(q) > mi; };
-  try { const v = JSON.parse(localStorage.getItem("vyron.voiceVolumes") || "{}"); for (const k in v) V.volumes.set(k, +v[k]); } catch (e) {}
+  // v7.37: barra do volume na curva do ouvido (ver volGain). Volumes guardados na escala antiga viram a posição nova com o mesmo som.
+  const volGain = pct => { pct = +pct || 0; return pct <= 0 ? 0 : pct <= 100 ? Math.pow(pct / 100, 3) : 1 + (Math.min(pct, 200) - 100) / 100; };
+  try {
+    let raw = localStorage.getItem("vyron.voiceVolumes2"), v;
+    if (raw == null) { const old = JSON.parse(localStorage.getItem("vyron.voiceVolumes") || "{}"); v = {}; for (const k in old) { const o = +old[k]; v[k] = o > 0 && o < 100 ? Math.max(1, Math.round(100 * Math.cbrt(o / 100))) : o; } }
+    else v = JSON.parse(raw || "{}");
+    for (const k in v) V.volumes.set(k, +v[k]);
+  } catch (e) {}
 
   function loadLib() {
     if (window.LivekitClient) return Promise.resolve(window.LivekitClient);
@@ -40,10 +47,24 @@
 
   /** clicou num canal de voz: entra (se ainda não está) e mostra a sala */
   async function open(c) {
+    if (!V.channel && V.retry && V.retry.ch.id !== c.id) stopRetry();   // v7.37: escolheu outra sala
     if (V.channel && V.channel.id === c.id) { show(); return; }
     if (V.joining) return;
     if (V.channel) await leave(true);
     await join(c);
+  }
+
+  // ── v7.37: sem nenhuma VPS de voz no ar (ou a conexão caiu), a sala tenta de novo sozinha a cada poucos segundos ──
+  function stopRetry() { if (V.retry) { clearTimeout(V.retry.timer); V.retry = null; } }
+  function scheduleRejoin(ch, why) {
+    if (!ch) return;
+    const r = V.retry && V.retry.ch.id === ch.id ? V.retry : (V.retry = { ch, n: 0, timer: 0 });
+    r.n++;
+    clearTimeout(r.timer);
+    const wait = [2000, 3000, 5000, 8000][r.n - 1] || 10000;
+    if (r.n === 1) A().toast((why ? why + " " : "") + "Tentando reconectar à sala sozinho…");
+    else if (r.n % 6 === 0) A().toast("Ainda tentando voltar para " + ch.name + "…");
+    r.timer = setTimeout(() => { if (V.retry === r && !V.channel && !V.joining) join(ch); }, wait);
   }
 
   async function join(c) {
@@ -131,12 +152,12 @@
           const kicked = reason === LK.DisconnectReason.PARTICIPANT_REMOVED;
           // v6.18: motivo 2 = a mesma conta entrou nesta sala em outro aparelho (app, outra aba): sai sem voltar sozinho
           if (reason === 2 || (LK.DisconnectReason.DUPLICATE_IDENTITY !== undefined && reason === LK.DisconnectReason.DUPLICATE_IDENTITY)) { await elsewhere(); return; }
-          // v6.5: caiu (ex.: a VPS de voz da sala parou) → entra de novo uma vez sozinho; o servidor manda para outra VPS
-          const retry = !kicked && Date.now() - (V.lastAutoRejoin || 0) > 60000;
-          A().toast(kicked ? "Você foi desconectado da sala por um moderador." : retry ? "A conexão de voz caiu. Entrando de novo..." : "A conexão de voz caiu.");
+          // v6.5: caiu (ex.: a VPS de voz da sala parou) → entra de novo sozinho; o servidor manda para outra VPS
+          // v7.37: tenta quantas vezes precisar (2 s, 3 s, 5 s, 8 s, depois a cada 10 s) até voltar ou você sair
+          if (kicked) A().toast("Você foi desconectado da sala por um moderador.");
           const ch = V.channel;
           await cleanup(true);
-          if (retry && ch) { V.lastAutoRejoin = Date.now(); setTimeout(() => { if (!V.channel && !V.joining) join(ch); }, 1500); }
+          if (!kicked && ch) scheduleRejoin(ch, "A conexão de voz caiu.");
         });
       // v6.96: voz nativa — o app entra com o seu nome (microfone, som, câmera); a página assiste escondida
       V.nv = null;
@@ -162,6 +183,7 @@
       }
       await pushState();
       V.joining = false;
+      if (V.retry) { if (V.retry.n > 1) A().toast("De volta à sala " + c.name + ".", true); stopRetry(); }   // v7.37
       saveResume();   // v6.14: lembra a sala (recarregou a página ou a internet caiu → oferece voltar)
       if (window.VyNative) VyNative.haptic("confirm");   // v6.88: entrou na sala
       if (window.VyMedia && VyMedia.reapplyAudioOut) VyMedia.reapplyAudioOut();   // v6.94: a saída de som escolhida
@@ -169,8 +191,11 @@
       status(""); render(); dock();
     } catch (e) {
       V.joining = false;
-      A().toast(e.message || String(e));
+      // v7.37: servidor de voz fora do ar / sem internet → tenta de novo sozinho (não desiste da sala)
+      const again = e && (e.status === 503 || e.status === 502 || e.status === 504 || e instanceof TypeError || /network|fetch|timeout|websocket|signal/i.test(e.message || ""));
+      if (!again) A().toast(e.message || String(e));
       await cleanup(true);
+      if (again) scheduleRejoin(c, "Servidor de voz indisponível agora."); else stopRetry();
     }
   }
 
@@ -323,6 +348,7 @@
   if (window.VyAudio) {
     VyAudio.on("send", () => { if (V.micPub || V.trtc) syncVyMic(); });
     VyAudio.on("out", () => applyPlayback());
+    VyAudio.on("notice", t => A().toast(t));   // v7.37: ex.: a IA forte pesou e voltou para a normal
   }
   /** v6.96: quem é você na sala — com a voz nativa, o app (a página é a espectadora escondida "….app") */
   const myId = () => V.nv ? V.nv.identity : V.room ? V.room.localParticipant.identity : "";
@@ -339,7 +365,7 @@
     try {
       await VyNative.nativeVoice.start({ url: info.url, token: info.token, ice: ice || [], mic });
       if (V.deaf) VyNative.nativeVoice.deaf(true);
-      for (const [id, v] of V.volumes) VyNative.nativeVoice.volume(id, v);
+      for (const [id, v] of V.volumes) VyNative.nativeVoice.volume(id, Math.round(Math.min(1, volGain(v)) * 100));   // v7.37
       return { identity: info.identity };
     } catch (e) {
       VyNative.nativeVoice.stop();
@@ -375,7 +401,7 @@
   }
 
   async function leave(silent) {
-    if (!silent) clearResume();   // v6.14: saiu de propósito
+    if (!silent) { clearResume(); stopRetry(); }   // v6.14: saiu de propósito (v7.37: e para de tentar voltar)
     V.leaving = true;
     try { if (V.room) await V.room.disconnect(); } catch (e) {}
     await cleanup(true);
@@ -434,11 +460,12 @@
     await pushState(); render(); dock();
   }
   function applyPlayback() {
-    if (V.nv) { VyNative.nativeVoice.deaf(V.deaf); for (const [id, v] of V.volumes) VyNative.nativeVoice.volume(id, v); }   // v6.96: o som está no app
-    if (V.trtc) for (const id of V.trtc.users.keys()) V.trtc.setVolume(id, V.deaf ? 0 : (V.volumes.get(id) ?? 100));   // v6.16
+    // v7.37: todos os caminhos usam a curva do ouvido (volGain): app Android, Tencent e o navegador
+    if (V.nv) { VyNative.nativeVoice.deaf(V.deaf); for (const [id, v] of V.volumes) VyNative.nativeVoice.volume(id, Math.round(Math.min(1, volGain(v)) * 100)); }   // v6.96: o som está no app
+    if (V.trtc) for (const id of V.trtc.users.keys()) V.trtc.setVolume(id, V.deaf ? 0 : Math.round(Math.min(1, volGain(V.volumes.get(id) ?? 100)) * 100));   // v6.16
     const out = (el, v) => { if (window.VyAudio) VyAudio.applyOut(el, v); else el.volume = Math.max(0, Math.min(1, v)); };   // v7.0: saída e volume do som escolhidos
-    for (const [id, el] of V.audios) { el.muted = V.deaf; out(el, (V.volumes.get(id) ?? 100) / 100); }
-    for (const [id, sa] of V.screenAudios) { const s = V.screenVol.get(id) || { muted: false, v: 100 }; sa.el.muted = V.deaf || s.muted; out(sa.el, s.v / 100); }   // v5.11
+    for (const [id, el] of V.audios) { el.muted = V.deaf; out(el, volGain(V.volumes.get(id) ?? 100)); }
+    for (const [id, sa] of V.screenAudios) { const s = V.screenVol.get(id) || { muted: false, v: 100 }; sa.el.muted = V.deaf || s.muted; out(sa.el, volGain(s.v)); }   // v5.11
   }
 
   // ── v6.55: tela nativa do app ("u12_ana.tela" = a tela da Ana, transmitida pela placa de vídeo) ──
@@ -1171,7 +1198,14 @@
     return a.decoOf(uid, decoCache.get(uid));
   }
   const seen = { room: null, ids: new Set() };
-  function people() {
+  /** v7.37: os blocos da sala na ordem de entrada (a mesma da lista ao lado), não na ordem em que cada um reconectou. */
+  function people() { return sortByJoin(peopleRaw()); }
+  function sortByJoin(list) {
+    const S = A().S, at = new Map((S.voice || []).filter(v => V.channel && v.channelId === V.channel.id).map(v => [v.userId, Date.parse(v.joinedAt || 0) || 0]));
+    const t = p => at.has(p.uid) ? at.get(p.uid) : Number.MAX_SAFE_INTEGER;
+    return list.map((p, i) => ({ p, i })).sort((a, b) => t(a.p) - t(b.p) || a.i - b.i).map(x => x.p);
+  }
+  function peopleRaw() {
     const list = [];
     const me = A().S.me;
     if (V.trtc) {   // v6.16: quem está na sala do Tencent (identidade "u{id}_nome", igual no app)
@@ -1320,7 +1354,7 @@
     });
     grid.querySelectorAll("input[type=range]").forEach(r => r.oninput = () => {
       const id = r.closest(".vtile").dataset.id; V.volumes.set(id, +r.value); applyPlayback();
-      try { localStorage.setItem("vyron.voiceVolumes", JSON.stringify(Object.fromEntries(V.volumes))); } catch (e) {}
+      try { localStorage.setItem("vyron.voiceVolumes2", JSON.stringify(Object.fromEntries(V.volumes))); } catch (e) {}
     });
   }
   // ── v7.03: "carregando" até o primeiro quadro e tela cheia para quem assiste ──
@@ -1630,7 +1664,7 @@
   const diag = () => ({ saindo: V.outDiag || "", agora: V.liveQ || "", teto: V.screenPub ? V.quality : "", chegando: Object.fromEntries([...V.inq].map(([k, v]) => [k, v.text + (v.tip ? " | " + v.tip.replace(/\n/g, " | ") : "")])) });
   // ── v7.36: o que o menu da pessoa (app.js › userMenu) usa: volume e silenciar só para você ──
   function peerOf(uid) { if (!V.channel || !uid) return null; const p = people().find(x => !x.local && x.uid === uid); return p ? p.id : null; }
-  function saveVolumes() { try { localStorage.setItem("vyron.voiceVolumes", JSON.stringify(Object.fromEntries(V.volumes))); } catch (e) {} }
+  function saveVolumes() { try { localStorage.setItem("vyron.voiceVolumes2", JSON.stringify(Object.fromEntries(V.volumes))); } catch (e) {} }
   const prevVol = new Map();
   const peer = {
     has: uid => !!peerOf(uid),

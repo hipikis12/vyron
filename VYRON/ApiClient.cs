@@ -189,7 +189,10 @@ public sealed class ApiClient
         if(!r.IsSuccessStatusCode)
         {
             if(body.TrimStart().StartsWith("{")){try{body=JsonDocument.Parse(body).RootElement.TryGetProperty("detail",out var d)?d.GetString()??"":"";}catch{body="";}}
-            throw new Exception(string.IsNullOrWhiteSpace(body)?$"Falha ao entrar no canal de voz: HTTP {(int)r.StatusCode}":body.Trim().Trim('"'));
+            var msg=string.IsNullOrWhiteSpace(body)?$"Falha ao entrar no canal de voz: HTTP {(int)r.StatusCode}":body.Trim().Trim('"');
+            // v7.37: servidores de voz fora do ar agora (sem Tencent de reserva) → o app tenta de novo sozinho
+            if((int)r.StatusCode is 502 or 503 or 504&&!r.Headers.Contains("X-Vyron-Maintenance"))throw new VoiceRetryException(msg);
+            throw new Exception(msg);
         }
         var info=JsonSerializer.Deserialize<VoiceConnectInfo>(body,new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         if(!info.IsLiveKit&&info.Trtc==null)throw new Exception("Resposta inválida do servidor de voz.");
@@ -514,3 +517,6 @@ public sealed class ApiClient
     public async Task<string> IceServers(){Auth();var r=await _http.GetAsync(Url("/api/rtc/ice"));await EnsureOk(r);return await r.Content.ReadAsStringAsync();}
     public async Task<VoiceSession> DirectVoiceSession(long id){Auth();var r=await _http.GetAsync(Url($"/api/trtc/direct/{id}/session"));await EnsureOk(r);return (await r.Content.ReadFromJsonAsync<VoiceSession>())!;}
 }
+
+/// <summary>v7.37: a sala de voz não abriu agora (servidores de voz se reconectando, cheios ou fora do ar) — vale tentar de novo sozinho.</summary>
+public sealed class VoiceRetryException : Exception { public VoiceRetryException(string message) : base(message) { } }

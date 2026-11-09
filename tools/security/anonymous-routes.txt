@@ -17,6 +17,7 @@ anon GET /media/{kind}/{file}
 anon GET /api/sounds
 anon GET /api/sounds/file/{id}
 anon GET /vendor/{file}
+anon GET /vendor/deepfilter/{file}
 # entrar, criar conta (com desafio anti-robô), sair e recuperar senha
 anon GET /api/auth/challenge
 anon POST /api/auth/login

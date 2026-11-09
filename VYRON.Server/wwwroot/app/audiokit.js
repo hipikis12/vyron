@@ -9,13 +9,14 @@
   const KEY = "vyron.audio";
   const touch = (() => { try { return matchMedia("(pointer: coarse)").matches && !matchMedia("(pointer: fine)").matches; } catch (e) { return false; } })();
   const D = { micId: "", spkId: "", aec: true, ns: true, agc: true, ai: !touch, gate: true, gateAuto: true, gateDb: -50,
-              inVol: 100, outVol: 100, ptt: false, pttKey: "Backquote", pttRelease: 200 };
+              inVol: 100, outVol: 100, ptt: false, pttKey: "Backquote", pttRelease: 200, strong: false };
   let P = load();
   function load() {
     let o = {};
     try { o = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) {}
     const p = Object.assign({}, D, o);
     p.gateDb = clamp(+p.gateDb, -100, 0, -50); p.inVol = clamp(+p.inVol, 0, 200, 100); p.outVol = clamp(+p.outVol, 0, 100, 100);
+    if (!p.outCurve) { if (p.outVol > 0 && p.outVol < 100) p.outVol = Math.max(1, Math.round(100 * Math.cbrt(p.outVol / 100))); p.outCurve = 1; }   // v7.37: mesmo som na barra nova
     p.pttRelease = clamp(+p.pttRelease, 0, 2000, 200); if (typeof p.pttKey !== "string" || !p.pttKey) p.pttKey = D.pttKey;
     return p;
   }
@@ -64,7 +65,7 @@ registerProcessor("vyron-gate", VyronGate);`;
 
   const S = { ctx: null, raw: null, src: null, ai: null, aiOk: false, aiTried: false, gate: null, gain: null, open: null, dest: null, out: null,
               clones: new Set(), transmit: true, pttOpen: false, pttTimer: 0, meter: { db: -100, limit: -50, open: true }, building: null, noAi48: false };
-  const listeners = { send: new Set(), out: new Set(), meter: new Set() };
+  const listeners = { send: new Set(), out: new Set(), meter: new Set(), notice: new Set() };
   const emit = (k, v) => { for (const f of listeners[k]) { try { f(v); } catch (e) {} } };
 
   async function openRaw() {
@@ -94,6 +95,13 @@ registerProcessor("vyron-gate", VyronGate);`;
     return S.aiOk;
   }
 
+  // v7.37: IA "forte" (DeepFilterNet) — só se o servidor tiver os arquivos e o navegador estiver em 48 kHz
+  let dfAvail = null;
+  function deepFilterAvailable() {
+    if (dfAvail === null) dfAvail = fetch("/vendor/deepfilter/VERSION", { cache: "no-store" }).then(r => r.ok && !!window.VyDeepFilter && typeof Worker === "function", () => false);
+    return dfAvail;
+  }
+
   /** monta (ou remonta, mantendo a trilha enviada) a cadeia do microfone */
   async function build() {
     if (S.building) return S.building;
@@ -111,7 +119,7 @@ registerProcessor("vyron-gate", VyronGate);`;
       try { await S.ctx.resume(); } catch (e) {}
       if (S.raw) S.raw.getTracks().forEach(t => t.stop());
       if (S.src) { try { S.src.disconnect(); } catch (e) {} }
-      if (S.ai) { try { S.ai.disconnect(); } catch (e) {} S.ai = null; }
+      if (S.ai) { try { S.ai.vyClose ? S.ai.vyClose() : S.ai.disconnect(); } catch (e) {} S.ai = null; }
       S.raw = raw; S.isLinked = false;
       try { S.src = S.ctx.createMediaStreamSource(raw); }
       catch (e) {   // Firefox: taxa diferente — refaz tudo na taxa do aparelho (sem a IA)
@@ -121,7 +129,17 @@ registerProcessor("vyron-gate", VyronGate);`;
         return await buildFallback();
       }
       let head = S.gate;
-      if (P.ai && await loadAi(S.ctx)) {
+      // v7.37: forte (DeepFilterNet) no lugar do RNNoise; se o PC não der conta, volta sozinho para o RNNoise
+      if (P.ai && P.strong && !S.dfSlow && S.ctx.sampleRate === 48000 && await deepFilterAvailable()) {
+        try {
+          S.ai = await VyDeepFilter.create(S.ctx, "/vendor/deepfilter/", "/app/df-worker.js?v=7370", () => {
+            S.dfSlow = true; emit("notice", "A supressão de ruído forte pesou demais neste aparelho — voltando para a normal.");
+            build().catch(() => {});
+          });
+          S.ai.connect(S.gate); head = S.ai;
+        } catch (e) { S.ai = null; S.dfErr = String(e && e.message || e); }
+      }
+      if (head === S.gate && P.ai && await loadAi(S.ctx)) {
         try { S.ai = new AudioWorkletNode(S.ctx, "@sapphi-red/web-noise-suppressor/rnnoise", { processorOptions: { maxChannels: 1, wasmBinary: S.aiWasm } }); S.ai.connect(S.gate); head = S.ai; }
         catch (e) { S.ai = null; S.aiOk = false; }
       }
@@ -199,7 +217,7 @@ registerProcessor("vyron-gate", VyronGate);`;
   // ── saída do som ──
   function applyOut(el, vol) {
     if (!el) return;
-    el.volume = Math.max(0, Math.min(1, (vol == null ? 1 : vol) * P.outVol / 100));
+    el.volume = Math.max(0, Math.min(1, (vol == null ? 1 : vol) * Math.pow(P.outVol / 100, 3)));   // v7.37: volume geral na curva do ouvido
     const want = P.spkId || "";
     if (canSink && el.__vySink !== want) { el.__vySink = want; el.setSinkId(want).catch(() => { el.__vySink = null; }); }
   }
@@ -208,7 +226,7 @@ registerProcessor("vyron-gate", VyronGate);`;
   async function set(patch) {
     const old = Object.assign({}, P);
     Object.assign(P, patch); P = Object.assign({}, D, P); save();
-    if (["micId", "aec", "ns", "agc", "ai"].some(k => old[k] !== P[k]) && S.ctx) await reopen();
+    if (["micId", "aec", "ns", "agc", "ai", "strong"].some(k => old[k] !== P[k]) && S.ctx) await reopen();
     else applyLevels();
     if (old.ptt !== P.ptt) { S.pttOpen = false; applyLevels(); emit("send", sending()); }
     if (old.outVol !== P.outVol || old.spkId !== P.spkId) emit("out", P);
@@ -242,6 +260,7 @@ registerProcessor("vyron-gate", VyronGate);`;
       '<div class="aud-test"><button class="btn sm" id="audTest">🎙️ Testar o microfone</button><span class="muted small" id="audTestTip">' + (inCall ? "Falando na sala agora: o medidor mostra o seu som." : "Ouça como você chega para os outros (use fone).") + "</span></div></div>" +
       '<h3 style="margin-top:20px">Tratamento da voz</h3><div class="card">' +
       tg("audAi", P.ai && !S.noAi48, "Supressão de ruído com IA", "Tira teclado, cliques, cachorro latindo e barulho da rua deixando só a voz. Roda no seu computador (gasta um pouco de processador)." + (S.noAi48 ? " Indisponível neste navegador." : ""), S.noAi48) +
+      '<div id="audStrongRow" style="display:none">' + tg("audStrong", P.strong, "Supressão de ruído forte (DeepFilterNet)", "IA mais forte: separa a voz de música e de jogo. Pesa mais (no celular ou PC simples, deixe desligado — se pesar demais, o VYRON volta sozinho para a normal).") + "</div>" +
       tg("audNs", P.ns, "Supressão de ruído do navegador", "Remove ruídos constantes (ventilador, ar-condicionado).") +
       tg("audAec", P.aec, "Cancelamento de eco", "Não deixa o som da sala voltar pelo microfone quando você usa caixa de som.") +
       tg("audAgc", P.agc, "Ganho automático", "Deixa a sua voz no mesmo volume, perto ou longe do microfone.") + "</div>" +
@@ -278,6 +297,8 @@ registerProcessor("vyron-gate", VyronGate);`;
     on("#audGate", "onchange", e => { set({ gate: e.target.checked }); paint(); });
     on("#audGateAuto", "onchange", e => { set({ gateAuto: e.target.checked }); paint(); });
     on("#audAi", "onchange", e => set({ ai: e.target.checked }));
+    on("#audStrong", "onchange", e => { S.dfSlow = false; set({ strong: e.target.checked }); });   // v7.37
+    deepFilterAvailable().then(ok => { const r = $("#audStrongRow"); if (r && ok && !S.noAi48) r.style.display = ""; });
     on("#audNs", "onchange", e => set({ ns: e.target.checked }));
     on("#audAec", "onchange", e => { set({ aec: e.target.checked }); if (!e.target.checked) A.toast("Sem o cancelamento de eco, use fone para os outros não ouvirem a si mesmos."); });
     on("#audAgc", "onchange", e => set({ agc: e.target.checked }));

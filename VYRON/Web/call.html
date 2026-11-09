@@ -142,6 +142,7 @@ let shareAudio = true, sysAudioOn = false, pcmNode = null, screenAudioTrack = nu
 let rawMic = null, sendTrack = null, audioCtx = null, gainNode = null, micSource = null;
 let aiNode = null, aiReady = false;   // v5.0: supressão de ruído com IA (RNNoise)
 let camTrack = null, screenTrack = null, remoteScreen = null;
+const volGain = pct => { pct = +pct || 0; return pct <= 0 ? 0 : pct <= 100 ? Math.pow(pct / 100, 3) : 1 + (Math.min(pct, 200) - 100) / 100; };   // v7.37
 let settings = { micName: "", speakerName: "", ns: true, aec: true, agc: true, ai: false, inVol: 100, outVol: 100, ptt: false,
                  gate: true, gateAuto: true, gateDb: -50, screenAudio: true };
 let gateNode = null, gateWorklet = null;   // v5.0.1: corte de sons de fundo na thread de áudio
@@ -497,7 +498,7 @@ function onRemoteTrack(e) {
   const stream = new MediaStream([e.track]);
   if (i === 0) {
     const a = $("peerAudio"); a.srcObject = stream; a.muted = deaf;
-    a.volume = Math.min(1, Math.max(0, settings.outVol / 100));
+    a.volume = Math.min(1, volGain(settings.outVol));   // v7.37: curva do ouvido
     setSpeaker();
     a.play().catch(() => {});
     remoteMeter = makeMeter(stream);
@@ -924,7 +925,7 @@ chrome.webview.addEventListener("message", async ev => {
       if (old.micName !== settings.micName || old.ns !== settings.ns || old.aec !== settings.aec || old.agc !== settings.agc || old.ai !== settings.ai) await setupMic();
       if (gainNode) gainNode.gain.value = Math.max(0, settings.inVol) / 100;
       if (gateWorklet) gateWorklet.port.postMessage(gateSettings());
-      $("peerAudio").volume = Math.min(1, Math.max(0, settings.outVol / 100));
+      $("peerAudio").volume = Math.min(1, volGain(settings.outVol));
       if (old.speakerName !== settings.speakerName) { setSpeaker(); const sa = $("screenAudio"); if (sa.setSinkId) findDevice("audiooutput", settings.speakerName).then(id => sa.setSinkId(id || "").catch(() => {})); }
       applyMute();
       break;

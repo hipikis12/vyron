@@ -219,7 +219,8 @@ internal static class WebPcm
 {
     static bool _noShared;
 
-    public static void Send(Microsoft.Web.WebView2.Core.CoreWebView2? core, byte[] data, int len, int rate, Action<object> fallback)
+    /// <param name="kind">v7.37: "pcm" (som da tela) ou "aecref" (referência do anti-vazamento).</param>
+    public static void Send(Microsoft.Web.WebView2.Core.CoreWebView2? core, byte[] data, int len, int rate, Action<object> fallback, string kind = "pcm")
     {
         if (len <= 0) return;
         if (core != null && !_noShared)
@@ -229,12 +230,12 @@ internal static class WebPcm
             {
                 buf = core.Environment.CreateSharedBuffer((ulong)len);
                 using (var st = buf.OpenStream()) st.Write(data, 0, len);
-                core.PostSharedBufferToScript(buf, Microsoft.Web.WebView2.Core.CoreWebView2SharedBufferAccess.ReadOnly, "{\"type\":\"pcm\",\"rate\":" + rate + "}");
+                core.PostSharedBufferToScript(buf, Microsoft.Web.WebView2.Core.CoreWebView2SharedBufferAccess.ReadOnly, "{\"type\":\"" + kind + "\",\"rate\":" + rate + "}");
                 return;
             }
             catch { _noShared = true; }
             finally { try { buf?.Close(); } catch { } }
         }
-        fallback(new { type = "pcm", rate, d = Convert.ToBase64String(data, 0, len) });
+        fallback(new { type = kind, rate, d = Convert.ToBase64String(data, 0, len) });
     }
 }

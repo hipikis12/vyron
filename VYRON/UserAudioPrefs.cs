@@ -10,7 +10,8 @@ namespace Vyron;
 /// </summary>
 internal static class UserAudioPrefs
 {
-    public sealed class Entry { public int Volume { get; set; } = 100; public bool Muted { get; set; } }
+    /// <param name="Curve">v7.37: 1 = volume já na barra nova (curva do ouvido); 0 = guardado na escala antiga (convertido ao ler).</param>
+    public sealed class Entry { public int Volume { get; set; } = 100; public bool Muted { get; set; } public int Curve { get; set; } }
 
     static Dictionary<string, Entry>? _map;
     static System.Threading.Timer? _saveTimer;
@@ -29,7 +30,10 @@ internal static class UserAudioPrefs
         {
             if (_map != null) return _map;
             try { if (File.Exists(FilePath)) _map = JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(FilePath)); } catch { }
-            return _map ??= new();
+            _map ??= new();
+            // v7.37: volumes guardados na escala antiga viram a posição da barra nova com o mesmo som
+            foreach (var e in _map.Values) if (e.Curve == 0) { e.Volume = VolumeCurve.FromOldLinear(e.Volume); e.Curve = 1; _dirty = true; }
+            return _map;
         }
     }
 
@@ -45,7 +49,7 @@ internal static class UserAudioPrefs
         lock (Lock)
         {
             var key = Scope + userId;
-            if (!Map.TryGetValue(key, out var e)) Map[key] = e = new Entry();
+            if (!Map.TryGetValue(key, out var e)) Map[key] = e = new Entry { Curve = 1 };
             change(e);
             if (e.Volume == 100 && !e.Muted) Map.Remove(key);   // padrão: não precisa guardar
             _dirty = true;

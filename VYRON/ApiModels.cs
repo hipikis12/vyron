@@ -66,7 +66,7 @@ public record InviteItem(string Code,DateTime? ExpiresAt,int MaxUses,int Uses,in
 // v2.9: convites para canal/sala
 // v3.0: quem está em cada sala de voz
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
-public record VoiceMemberItem(int ServerId,int ChannelId,int UserId,string Name,string AvatarUrl,bool Muted,bool Deafened,bool Video,bool Streaming,bool ServerMuted=false,bool ServerDeafened=false,bool Hot=false,bool Mobile=false);   // v6.41: Mobile = entrou pelo celular
+public record VoiceMemberItem(int ServerId,int ChannelId,int UserId,string Name,string AvatarUrl,bool Muted,bool Deafened,bool Video,bool Streaming,bool ServerMuted=false,bool ServerDeafened=false,bool Hot=false,bool Mobile=false,DateTime? JoinedAt=null,bool Dropping=false);   // v6.41: Mobile = entrou pelo celular; v7.37: JoinedAt (ordem da lista) e Dropping (caiu, esperando voltar)
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record JoinInviteResult(int ServerId,int? ChannelId,string? ChannelType);
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]

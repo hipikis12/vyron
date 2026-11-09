@@ -15,7 +15,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
     <!-- v3.4: versão usada pelo instalador/atualizador (o script publish-release.ps1 troca na hora de publicar) -->
-    <Version>7.34.0</Version>
+    <Version>7.37.0</Version>
     <!-- v3.9: marca VYRON (nome no Gerenciador de Tarefas, propriedades do .exe e atalhos) -->
     <Product>VYRON</Product>
     <AssemblyTitle>VYRON</AssemblyTitle>
@@ -41,6 +41,11 @@
     <!-- v4.1: chamada de DM em P2P (WebRTC) -->
     <EmbeddedResource Include="Web\call.html" LogicalName="call.html" />
     <EmbeddedResource Include="Web\room.html" LogicalName="room.html" />
+    <!-- v7.37: anti-vazamento do som do PC e a IA forte (DeepFilterNet) — arquivos ao lado da sala (o worklet e o Worker precisam de endereço) -->
+    <EmbeddedResource Include="Web\pcecho-worklet.js" LogicalName="pcecho-worklet.js" />
+    <EmbeddedResource Include="Web\pcecho.js" LogicalName="pcecho.js" />
+    <EmbeddedResource Include="Web\deepfilter.js" LogicalName="deepfilter.js" />   <!-- igual a VYRON.Server/wwwroot/app/deepfilter.js -->
+    <EmbeddedResource Include="Web\df-worker.js" LogicalName="df-worker.js" />     <!-- igual a VYRON.Server/wwwroot/app/df-worker.js -->
     <EmbeddedResource Include="Web\phonecam.js" LogicalName="phonecam.js" />   <!-- v6.31: câmera do celular nas chamadas (vai dentro das páginas) -->
     <EmbeddedResource Include="Web\phonecam.html" LogicalName="phonecam.html" />
     <EmbeddedResource Include="Web\relief.js" LogicalName="relief.js" />

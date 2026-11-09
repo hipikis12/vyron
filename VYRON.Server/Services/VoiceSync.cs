@@ -160,7 +160,7 @@ public sealed class VoiceSync(LiveKitService livekit, IServiceProvider services,
                     }
                     _strikes.Remove(sk);
                     log.LogInformation("Compatibilidade: usuário {Uid} na sala {Ch} não está no servidor de mídia próprio (app antigo?) — sala vai para o Tencent", uid, ch);
-                    ErrorSink.CaptureMessage("Compatibilidade", "voz:compat", $"Usuário {uid} ficou fora do áudio da sala {ch} (versão {VersionOf(live)}); a sala passou para o Tencent para todos se ouvirem");
+                    ErrorSink.CaptureMessage("Compatibilidade", "voz:compat", $"Usuário {uid} ficou fora do áudio da sala {ch} (versão {VersionOf(live)}); " + (VoiceModes.CanUseVyronTencent(ch) ? "a sala passou para o Tencent para todos se ouvirem" : "sem Tencent de reserva: a sala continua nas VPS"));
                     await VoiceModes.PinNetwork(ch, uid);
                 }
                 // no áudio sem estar na lista (app que não avisou a sala ao reconectar): devolve o lugar

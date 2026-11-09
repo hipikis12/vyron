@@ -56,13 +56,14 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
         VoiceSeats.Confirmed(Context.ConnectionId);   // v5.9.2
         var cur=VoiceTracker.Get(Context.ConnectionId);
         if(cur!=null&&cur.ChannelId==channelId){await VoiceRooms.DropPendingOf(Uid,Context.ConnectionId);await Broadcast(cur,true);foreach(var (sharer,names) in ScreenWatchers.InChannel(channelId))await Clients.Caller.SendAsync("ScreenViewers",channelId,sharer,names);if(cur.ServerMuted||cur.ServerDeafened)await Clients.Caller.SendAsync("VoiceModerated",ch.ServerId,cur.ServerMuted,cur.ServerDeafened,"");return;}
+        var since=VoiceTracker.JoinedSince(Uid,channelId);   // v7.37: voltou para a mesma sala (internet piscou) → mantém o lugar na lista
         await LeaveVoiceInternal();
         bool wasEmpty=!VoiceTracker.All().Any(v=>v.ChannelId==channelId&&v.UserId!=Uid);   // v6.22: a sala estava vazia (aviso "começou a conversar")
         bool rejoin=VoiceTracker.UserStillIn(Uid,channelId);   // conexão antiga esperando voltar (internet piscou): não é entrada nova
         var p=await db.UserProfiles.AsNoTracking().FirstOrDefaultAsync(x=>x.UserId==Uid);
         var username=await db.Users.AsNoTracking().Where(x=>x.Id==Uid).Select(x=>x.Username).FirstOrDefaultAsync()??"";
         var mod=VoiceTracker.GetModeration(ch.ServerId,Uid);
-        var m=new VoiceMember(ch.ServerId,ch.Id,Uid,string.IsNullOrWhiteSpace(p?.DisplayName)?username:p!.DisplayName,p?.AvatarUrl??"",false,false,false,false,mod.Mute,mod.Deaf){Mobile=VoiceSeats.IsMobile(Context.ConnectionId)};   // v6.41
+        var m=new VoiceMember(ch.ServerId,ch.Id,Uid,string.IsNullOrWhiteSpace(p?.DisplayName)?username:p!.DisplayName,p?.AvatarUrl??"",false,false,false,false,mod.Mute,mod.Deaf){Mobile=VoiceSeats.IsMobile(Context.ConnectionId),JoinedAt=since??DateTime.UtcNow};   // v6.41 (v7.37: ordem de entrada)
         VoiceTracker.Set(Context.ConnectionId,m);
         VoiceTracker.ResetMuted(Context.ConnectionId);
         // v6.18: a mesma conta fica numa sala de cada vez (como no Discord). O outro aparelho (app ↔ web, outro PC) é avisado e
@@ -134,6 +135,7 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
         if(!await perms.CanAccessChannel(channelId,Uid))throw new HubException("Sem acesso à sala.");
         if(await db.Servers.AsNoTracking().AnyAsync(s=>s.AfkChannelId==channelId))throw new HubException("Na sala Ausente não dá para ligar câmera nem tela.");
         if(VoiceModes.Get(channelId,livekit.Enabled)==VoiceModes.Video)return;
+        if(!VoiceModes.CanUseVyronTencent(channelId))throw new HubException("Câmera e tela rodam nos servidores do VYRON e eles estão no limite agora. Tente de novo em instantes.");   // v7.37: sem Tencent de reserva
         // v6.0: levar a sala para o Tencent do VYRON custa: só quem o plano libera (Premium, ou Grátis se o painel permitir)
         var ent=await ents.For(Uid,me.ServerId);
         if(!ent.CanUseVyronTencent)throw new HubException(ent.PlansOn?"Câmera e tela pelo Tencent do VYRON são do Premium (💎 na barra de servidores). No servidor próprio elas funcionam quando houver capacidade.":"Câmera e tela pelo Tencent estão indisponíveis agora (limite do mês).");
@@ -154,7 +156,7 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
         var now=DateTime.UtcNow;
         if(LastNeedsTrtc.TryGetValue(Uid,out var last)&&(now-last).TotalSeconds<10&&VoiceModes.Get(channelId,livekit.Enabled)==VoiceModes.Video)return;
         LastNeedsTrtc[Uid]=now;
-        ErrorSink.CaptureMessage("Rede","voz:livekit",$"Usuário {Uid} não conectou ao servidor de mídia na sala {channelId}; sala passou para o Tencent",ErrorSink.Clip(reason,500));
+        ErrorSink.CaptureMessage("Rede","voz:livekit",$"Usuário {Uid} não conectou ao servidor de mídia na sala {channelId}; "+(VoiceModes.CanUseVyronTencent(channelId)?"sala passou para o Tencent":"sem Tencent de reserva: o app tenta de novo nas VPS"),ErrorSink.Clip(reason,500));
         await VoiceModes.PinNetwork(channelId,Uid);
     }
 

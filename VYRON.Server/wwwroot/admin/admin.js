@@ -809,6 +809,18 @@
         "<div><h3>Rede (Mbps)</h3>" + chart(n.series, [{ k: "netOutMbps", c: "#faa61a", t: "Enviando" }, { k: "netInMbps", c: "#3ba55c", t: "Recebendo" }], L.bandwidthLimitMbps || 0, " Mbps") + "</div>" +
         "</div></div>";
     }
+    // v7.37: tempo de resposta app → VPS (número + mini gráfico; vermelho = sem resposta)
+    function pingCell(n) {
+      const p = (n.pings || []).slice(-90);
+      if (!p.length) return '<span class="muted">—</span>';
+      const ok = p.filter(x => x >= 0), max = Math.max(50, ...ok), W = 120, H = 26, step = W / Math.max(1, p.length - 1);
+      const pts = p.map((x, i) => (i * step).toFixed(1) + "," + (x < 0 ? H : (H - 2 - (x / max) * (H - 4))).toFixed(1)).join(" ");
+      const fails = p.map((x, i) => x < 0 ? '<rect x="' + (i * step - 1).toFixed(1) + '" y="0" width="2" height="' + H + '" fill="#da373c"/>' : "").join("");
+      const lost = p.length - ok.length;
+      return '<b>' + (n.lastMs != null ? n.lastMs + " ms" : "sem resposta") + "</b>" + (n.lastPath && n.lastPath !== "interno" ? ' <span class="tag warn">pelo endereço público</span>' : "") +
+        '<div><svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + " " + H + '" style="display:block">' + fails + '<polyline fill="none" stroke="#3ba55c" stroke-width="1.5" points="' + pts + '"/></svg></div>' +
+        '<div class="muted small">' + (lost ? lost + " sem resposta em " + p.length : "todas responderam") + "</div>";
+    }
     // v6.5: VPS de voz — onde cada sala está, quem ainda entra (prioridade Premium) e ajustes
     const vo = u.voice || { nodes: [] };
     if (vo.nodes.length) {
@@ -816,16 +828,21 @@
       html += '<div class="panel"><h2>🎙️ Servidores de voz</h2><p class="muted">Cada sala fica inteira numa VPS. Sala nova vai para a mais folgada. ' +
         'Reserva do Premium: <b>' + vo.reservePct + '%</b> de cada VPS (pessoas, CPU e rede) — o Grátis entra só no que sobra (mude em <a href="#settings" id="toSettings">Configurações</a>). ' +
         'Ninguém é tirado de uma sala para dar lugar a outro.</p>' +
-        '<table class="grid"><thead><tr><th>VPS</th><th>Situação</th><th>Pessoas</th><th>Salas</th><th>Ocupação</th><th>Ajustes</th></tr></thead><tbody>' +
+        '<table class="grid"><thead><tr><th>VPS</th><th>Situação</th><th>Resposta ao app</th><th>Pessoas</th><th>Salas</th><th>Ocupação</th><th>Ajustes</th></tr></thead><tbody>' +
         vo.nodes.map(n => "<tr><td><b>" + esc(n.name) + '</b><div class="muted small">' + esc(n.url) + "</div></td>" +
           '<td><span class="tag ' + stCls(n.state) + '">' + esc(n.state) + "</span>" + (n.premiumOnly ? ' <span class="tag">só Premium</span>' : "") + (n.hasUsage ? "" : '<div class="muted small">sem agente de uso: só conta pessoas</div>') + "</td>" +
+          "<td>" + pingCell(n) + "</td>" +   // v7.37: quanto a VPS demora para responder ao app (últimos ~15 min)
           "<td>" + num(n.people) + (n.maxPeople ? " / " + num(n.maxPeople) : "") + "</td><td>" + num(n.rooms) + "</td><td>" + (n.healthy ? num(n.busy) + "%" : "—") + "</td>" +
           '<td><label class="check small"><input type="checkbox" data-mn="drain" data-node="' + esc(n.name) + '"' + (n.draining ? " checked" : "") + "> Não receber salas novas</label>" +
           '<label class="check small"><input type="checkbox" data-mn="vip" data-node="' + esc(n.name) + '"' + (n.premiumOnly ? " checked" : "") + "> Só Premium</label>" +
           '<div class="unit small"><input class="input sm" type="number" min="0" max="100000" data-mn="max" data-node="' + esc(n.name) + '" value="' + (n.maxPeople || 0) + '" title="0 = sem número fixo (vale a CPU e a rede)"><span>pessoas no máx.</span></div></td></tr>').join("") +
         "</tbody></table>" +
         '<p class="muted small">"Não receber salas novas": para desligar ou trocar uma VPS sem cortar ninguém — as salas que já estão nela continuam até esvaziar. ' +
-        'Se uma VPS cair, as salas dela passam sozinhas para outra (os apps reconectam em 1–2 s). Para adicionar uma VPS de voz: <code>cluster.sh media-add</code> (veja INFRA-3VPS.md).</p></div>';
+        'Se uma VPS cair, as salas dela passam sozinhas para outra (os apps reconectam em 1–2 s). Para adicionar uma VPS de voz: <code>cluster.sh media-add</code> (veja INFRA-3VPS.md).</p>' +
+        // v7.37: oscilações do lado do app (não derrubam nada; só viram erro se durarem)
+        ((vo.blips || []).length ? '<h3 style="margin-top:14px">Oscilações do app (não contaram como queda)</h3><table class="grid"><thead><tr><th>Quando</th><th>O que houve</th><th>Como o app estava</th></tr></thead><tbody>' +
+          vo.blips.map(b => "<tr><td>" + esc(fmtDate(b.at, true)) + "</td><td>" + esc(b.reason) + '</td><td class="small">' + esc(b.app) + "</td></tr>").join("") + "</tbody></table>"
+          : '<p class="muted small">Nenhuma oscilação do app com as VPS desde que o app ligou.</p>') + "</div>";
     }
     if ((u.rooms || []).length) html += '<div class="panel"><h2>Salas de voz agora</h2><table class="grid"><thead><tr><th>Canal</th><th>Pessoas</th><th>Câmera/tela</th><th>Onde</th></tr></thead><tbody>' +
       u.rooms.map(r => "<tr><td>#" + r.channelId + "</td><td>" + r.users + "</td><td>" + (r.video ? "sim" : "não") + "</td><td>" + (r.mode === "trtc" ? "Tencent" : "Servidor próprio") + "</td></tr>").join("") + "</tbody></table></div>";
@@ -909,6 +926,9 @@
         : "Falta a aplicação do Mercado Pago do VYRON: <code>MercadoPago__ShopClientId</code> e <code>MercadoPago__ShopClientSecret</code> em /etc/vyron.env. Endereço de retorno: <code>" + esc(r.mpRedirect) + "</code>") +
       ck("shopExtWebhook", "Sistema da própria loja (webhook)", "As chaves do Mercado Pago ficam só com a loja; o sistema dela avisa o VYRON (assinado) quando o Pix é pago.") +
       ck("shopAssistantAi", "IA no atendimento automático das lojas", "Desligado: as respostas automáticas usam só a pergunta frequente mais parecida.") + "</div>" +
+      // v7.37: Tencent do VYRON como reserva (desligado: tudo nas VPS, uma cobrindo a outra)
+      '<div class="panel"><h2>🎙️ Voz — reserva no Tencent</h2>' +
+      ck("tencentFallback", "Usar o Tencent do VYRON como reserva", "Desligado (recomendado com VPS em redundância): voz, câmera e tela ficam só nas VPS; se uma cai, as salas vão para a outra; sem nenhuma no ar, as salas tentam reconectar sozinhas a cada poucos segundos. Ligado: como antes (VPS fora, cheia, câmera/tela com a VPS no limite ou rede bloqueada vão para o Tencent, que cobra por minuto). Servidores com o Tencent próprio do dono não mudam.") + "</div>" +
       '<div class="panel"><h2>🤖 VYRON IA (OpenRouter)</h2>' +
       (r.openRouter ? '<p class="muted small">Chave do OpenRouter configurada no servidor.</p>' : '<div class="banner bad">Falta a chave: <code>OpenRouter__ApiKey=...</code> em /etc/vyron.env (e reiniciar o serviço). Ela nunca vai para o app nem para a página.</div>') +
       ck("guideAi", "IA no canal geral do servidor geral", (r.publicServer ? "Responde perguntas (com \"?\") e quem chama @ia, para orientar os novos usuários. Ao ligar, ela se apresenta no canal." : "Crie o servidor geral em Servidores para a IA ter onde conversar.")) +

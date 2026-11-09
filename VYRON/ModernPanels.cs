@@ -441,6 +441,9 @@ internal sealed class VoiceUser
     /// <summary>v3.1: silenciado / ensurdecido por um moderador (ícones em vermelho).</summary>
     public bool ServerMuted { get; set; }
     public bool ServerDeafened { get; set; }
+    /// <summary>v7.37: quando entrou na sala (a lista fica nesta ordem) e se a conexão caiu (aparece apagado até voltar).</summary>
+    public DateTime JoinedAt { get; set; } = DateTime.MaxValue;
+    public bool Dropping { get; set; }
 }
 
 internal sealed class ChannelList : ScrollCanvas
@@ -893,6 +896,7 @@ internal sealed class ChannelList : ScrollCanvas
                     // servidor (moderador) = vermelho; o próprio usuário = cinza, como no Discord
                     if (showDeaf) { ModernTheme.DrawCenter(g, ModernTheme.Glyph.Headphone, ModernTheme.Icon(10f), new Rectangle(gx, r.Y, 18, r.Height), u.ServerDeafened ? ModernTheme.Red : ModernTheme.Interactive); gx -= 20; }
                     if (showMute) ModernTheme.DrawCenter(g, ModernTheme.Glyph.MicOff, ModernTheme.Icon(10f), new Rectangle(gx, r.Y, 18, r.Height), u.ServerMuted ? ModernTheme.Red : ModernTheme.Interactive);
+                    if (u.Dropping) { using var veil = new SolidBrush(Color.FromArgb(160, hov ? ModernTheme.Hover : ModernTheme.Panel)); g.FillRectangle(veil, r); }   // v7.37: caiu, esperando voltar
                     break;
                 }
             }

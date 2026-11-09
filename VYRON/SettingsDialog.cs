@@ -36,6 +36,10 @@ internal sealed class SettingsDialog : ModernModal
     readonly ToggleSwitch _gate = new(), _gateAuto = new(), _screenAudio = new(), _nativeScreen = new(), _showCursor = new(), _windowCrop = new(), _lightScreen = new(), _bgSaver = new();   // v7.17: PC fraco e economia em segundo plano   // v6.55: tela nativa; v6.57: cursor
     readonly ToggleSwitch _reports = new();   // v5.6: relatórios de erro
     readonly ModernSlider _gateDb = new() { Maximum = 100 };   // 0..100 = -100..0 dB
+    // v7.37: anti-vazamento do som do PC, IA forte, atenuação do Windows e "abaixar os outros sons"
+    readonly ToggleSwitch _pcEcho = new(), _strongNs = new(), _winDuck = new(), _duckOthers = new();
+    readonly ModernSlider _duckPct = new() { Minimum = 10, Maximum = 95, Step = 5 };
+    bool _winDuckLoading;
     // notificações
     readonly ToggleSwitch _desktop = new(), _sound = new(), _flash = new(), _tray = new();
     // v3.9: aparência
@@ -289,6 +293,32 @@ internal sealed class SettingsDialog : ModernModal
         y = ToggleRow(p, _ai, "Supressão de ruído com IA (RNNoise)", "Remove teclado, cliques, cachorro latindo e barulho da rua mantendo só a voz. Roda no seu computador (salas de áudio e DMs).", y, w);
         y = ToggleRow(p, _aec, "Cancelamento de eco", "Evita que o som dos seus alto-falantes volte pelo microfone.", y, w);
         y = ToggleRow(p, _agc, "Controle automático de ganho", "Ajusta o volume do microfone para você não ficar baixo nem estourado.", y, w);
+        // v7.37: item 7 — vazamento do som do PC (cabo do fone/crosstalk ou alto-falante) e IA forte
+        y = ToggleRow(p, _pcEcho, "Tirar do microfone o som do PC (anti-vazamento)",
+            ProcessLoopbackCapture.IsSupported ? "Usa o que está tocando no PC (jogo, música, vídeo) como referência e remove esse som do seu microfone — resolve o vazamento pelo cabo do fone. Salas do servidor VYRON."
+                                               : "Precisa do Windows 10 versão 2004 ou mais novo.", y, w);
+        y = ToggleRow(p, _strongNs, "Supressão de ruído forte (DeepFilterNet)",
+            WebVendor.HasDeepFilter ? "IA mais forte que o RNNoise: separa a voz de música e de jogo. Usa mais processador — em PC simples, deixe desligado."
+                                    : "Ainda não instalada neste servidor (o RNNoise continua valendo). Veja o LEIA-ME de tools/deepfilternet.", y, w);
+        if (!WebVendor.HasDeepFilter) _strongNs.Enabled = false;
+        if (MicDevices.NvidiaBroadcast() is string nv)
+        { Note(p, "💚 NVIDIA Broadcast encontrado: escolha \"" + nv + "\" como microfone acima para usar a IA da sua placa RTX.", 28, y, w, 36); y += 42; }
+
+        // v7.37: item 5 — o Windows abaixando o som do resto do PC nas chamadas
+        Separator(p, y, w); y += 10;
+        Cap(p, "Som dos outros programas nas chamadas", 28, y); y += 30;
+        y = ToggleRow(p, _winDuck, "Não deixar o Windows abaixar o som dos outros programas",
+            "O Windows reduz em 80% o jogo, a música e os vídeos quando percebe uma chamada (Painel de som › Comunicações). Ligado: \"Não fazer nada\" (vale na hora, para todos os programas).", y, w);
+        y = ToggleRow(p, _duckOthers, "Abaixar os outros sons quando alguém falar",
+            "Do VYRON: só enquanto alguém da sala fala, e volta sozinho. Bom para ouvir a call por cima do jogo.", y, w);
+        Cap(p, "Quanto abaixar", 28, y); y += 26;
+        _duckPct.SetBounds(28, y, w, 28); _duckPct.Format = v => $"{v}%"; p.Controls.Add(_duckPct); y += 40;
+        _duckOthers.CheckedChanged += (_, _) => _duckPct.Enabled = _duckOthers.Checked;
+        _winDuck.CheckedChanged += (_, _) =>
+        {
+            if (_winDuckLoading) return;
+            if (!AudioDucking.SetWindowsDucking(_winDuck.Checked)) { _winDuckLoading = true; _winDuck.Checked = !AudioDucking.WindowsDucks; _winDuckLoading = false; }
+        };
 
         // v4.2: o que toca no PC (jogo, música, vídeo) e vaza do alto-falante para o microfone
         Separator(p, y, w); y += 10;
@@ -480,6 +510,9 @@ internal sealed class SettingsDialog : ModernModal
         _pttKey.Key = s.PushToTalkKey;
         SetMode(s.PushToTalk);
         _ns.Checked = s.NoiseSuppression; _aec.Checked = s.EchoCancellation; _agc.Checked = s.AutoGain; _ai.Checked = s.AiNoiseSuppression; _hideIpLoading = true; _hideIp.Checked = PrivacyState.HideIp; _hideIpLoading = false;   // v6.3: vem da conta
+        _pcEcho.Checked = s.PcEchoCancel && ProcessLoopbackCapture.IsSupported; _strongNs.Checked = s.StrongNoiseSuppression && WebVendor.HasDeepFilter;   // v7.37
+        _winDuckLoading = true; _winDuck.Checked = !AudioDucking.WindowsDucks; _winDuckLoading = false;
+        _duckOthers.Checked = s.DuckOthers; _duckPct.Value = Math.Clamp(s.DuckOthersPct, 10, 95); _duckPct.Enabled = s.DuckOthers;
         _gate.Checked = s.NoiseGate; _gateAuto.Checked = s.NoiseGateAuto; _gateDb.Value = s.NoiseGateDb + 100; _screenAudio.Checked = s.ShareScreenAudio; _nativeScreen.Checked = s.ScreenEngine != "browser"; _showCursor.Checked = s.ScreenShowCursor; _windowCrop.Checked = s.ScreenWindowCrop; _lightScreen.Checked = s.ScreenLight; _bgSaver.Checked = s.BackgroundSaver;
         UpdateGateUi();
         _reports.Checked = s.SendErrorReports;   // v5.6
@@ -496,6 +529,7 @@ internal sealed class SettingsDialog : ModernModal
         s.InputVolume = _inVol.Value; s.OutputVolume = _outVol.Value;
         s.PushToTalk = _ptt.Checked; s.PushToTalkKey = _pttKey.Key; s.PushToTalkReleaseMs = _release.Value;
         s.NoiseSuppression = _ns.Checked; s.EchoCancellation = _aec.Checked; s.AutoGain = _agc.Checked; s.AiNoiseSuppression = _ai.Checked; s.HideIpAlways = _hideIp.Checked;
+        s.PcEchoCancel = _pcEcho.Checked; s.StrongNoiseSuppression = _strongNs.Checked; s.DuckOthers = _duckOthers.Checked; s.DuckOthersPct = _duckPct.Value; s.DuckingAsked = true;   // v7.37
         s.NoiseGate = _gate.Checked; s.NoiseGateAuto = _gateAuto.Checked; s.NoiseGateDb = _gateDb.Value - 100; s.ShareScreenAudio = _screenAudio.Checked; s.ScreenEngine = _nativeScreen.Checked ? "" : "browser"; s.ScreenShowCursor = _showCursor.Checked; s.ScreenWindowCrop = _windowCrop.Checked; s.ScreenLight = _lightScreen.Checked; s.BackgroundSaver = _bgSaver.Checked;
         s.ExpireChannelMinutes = Expiries[Math.Max(0, _expChannels.SelectedIndex)].Minutes; s.ExpireDmMinutes = Expiries[Math.Max(0, _expDms.SelectedIndex)].Minutes;   // v5.5
         s.DesktopNotifications = _desktop.Checked; s.NotificationSound = _sound.Checked; s.TaskbarFlash = _flash.Checked; s.CloseToTray = _tray.Checked; s.ShowGameActivity = _game.Checked; s.VoiceRoomSounds = _roomSounds.Checked;

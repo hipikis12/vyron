@@ -20,8 +20,17 @@ public sealed class Features
     /// <param name="GuideKnowledge">O que a IA precisa saber além da Central de ajuda (texto livre do dono do VYRON).</param>
     /// <param name="GuideDailyCap">Respostas da IA do servidor geral por dia (o VYRON inteiro).</param>
     /// <param name="GuidePerUserHour">Respostas por pessoa por hora.</param>
+    /// <param name="TencentFallback">v7.37: Tencent do VYRON como reserva automática (VPS fora, VPS cheia, câmera/tela, rede de alguém bloqueada).
+    /// Desligado (padrão): voz e transmissão ficam só nas VPS (uma cobre a outra); sem nenhuma VPS no ar a sala tenta de novo sozinha.
+    /// Servidores com o Tencent próprio do dono continuam no Tencent deles.</param>
     public sealed record Values(bool Shops = true, bool ShopPixManual = true, bool ShopMpOAuth = true, bool ShopExtWebhook = true, bool ShopAssistantAi = true,
-        bool GuideAi = false, string AiModel = "openai/gpt-4o-mini", string GuideKnowledge = "", int GuideDailyCap = 300, int GuidePerUserHour = 10);
+        bool GuideAi = false, string AiModel = "openai/gpt-4o-mini", string GuideKnowledge = "", int GuideDailyCap = 300, int GuidePerUserHour = 10,
+        bool TencentFallback = false);
+
+    /// <summary>v7.37: para quem não recebe por injeção (VoiceModes, monitores estáticos).</summary>
+    public static Features? Instance { get; private set; }
+    /// <summary>v7.37: o Tencent do VYRON pode entrar sozinho como reserva?</summary>
+    public static bool TencentFallbackOn => Instance?.Current.TencentFallback ?? false;
 
     static string FilePath => Path.Combine("Data", "features.json");
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
@@ -30,6 +39,7 @@ public sealed class Features
 
     public Features(ILogger<Features> log)
     {
+        Instance = this;
         try { if (File.Exists(FilePath) && JsonSerializer.Deserialize<Values>(File.ReadAllText(FilePath), Json) is { } v) _v = Clean(v); }
         catch (Exception ex) { log.LogWarning("Chaves do painel ignoradas (arquivo inválido): {Error}", ex.Message); }
     }

@@ -62,6 +62,7 @@ public static class VoiceModes
     /// <summary>Muda o modo e avisa quem enxerga o canal.</summary>
     public static async Task Set(int channelId, string mode)
     {
+        if (mode == Video && !CanUseVyronTencent(channelId)) return;   // v7.37: Tencent do VYRON fora da reserva (painel)
         var old = Modes.TryGetValue(channelId, out var m) ? m : Audio;
         if (mode == Audio) Modes.TryRemove(channelId, out _); else Modes[channelId] = mode;
         if (old == mode || _services == null) return;
@@ -78,6 +79,7 @@ public static class VoiceModes
     /// </summary>
     public static async Task PinLegacy(int channelId)
     {
+        if (!CanUseVyronTencent(channelId)) return;   // v7.37
         Legacy[channelId] = 1;
         if (BackTimers.TryRemove(channelId, out var t)) t.Cancel();
         await Set(channelId, Video);
@@ -90,6 +92,7 @@ public static class VoiceModes
     /// </summary>
     public static async Task PinNetwork(int channelId, int userId)
     {
+        if (!CanUseVyronTencent(channelId)) return;   // v7.37: a pessoa tenta de novo nas VPS (o app reconecta sozinho)
         NetPins.GetOrAdd(channelId, _ => new())[userId] = DateTime.UtcNow;
         if (BackTimers.TryRemove(channelId, out var t)) t.Cancel();
         await Set(channelId, Video);
@@ -99,8 +102,23 @@ public static class VoiceModes
     /// v6.5: um Premium abriu a sala quando todas as VPS de voz estavam cheias → a sala abre no Tencent do VYRON.
     /// Ela tenta voltar para só áudio de vez em quando (a cada 1 min), quando alguma VPS tiver lugar para a sala inteira.
     /// </summary>
+    /// <summary>v7.37: a sala pode ir para o Tencent? Sempre que o painel liga a reserva, ou o servidor usa o Tencent próprio do dono.</summary>
+    public static bool CanUseVyronTencent(int channelId) => Features.TencentFallbackOn || TencentServers.IsForced(channelId) || Policy == SiteConfig.VoiceTencent;
+
+    /// <summary>v7.37: o painel desligou a reserva → salas que estavam no Tencent do VYRON voltam para as VPS em instantes.</summary>
+    public static void ReleaseVyronTencent()
+    {
+        foreach (var ch in Modes.Where(x => x.Value == Video).Select(x => x.Key).ToList())
+        {
+            if (TencentServers.IsForced(ch)) continue;
+            Legacy.TryRemove(ch, out _); NetPins.TryRemove(ch, out _); Capacity.TryRemove(ch, out _);
+            ScheduleBackToAudio(ch, 5);
+        }
+    }
+
     public static async Task PinCapacity(int channelId)
     {
+        if (!CanUseVyronTencent(channelId)) return;   // v7.37
         Capacity[channelId] = 1;
         await Set(channelId, Video);
         ScheduleBackToAudio(channelId, 60);
@@ -171,7 +189,7 @@ public static class VoiceModes
     public static void ScheduleBackToAudio(int channelId, int seconds = 20)
     {
         if (!Modes.TryGetValue(channelId, out var m) || m != Video || Legacy.ContainsKey(channelId) || HasNetPins(channelId)) return;
-        if (VoiceTracker.ChannelHasVideo(channelId))
+        if (VoiceTracker.ChannelHasVideo(channelId) && Features.TencentFallbackOn)   // v7.37: sem reserva, volta mesmo com câmera/tela (elas rodam nas VPS)
         {
             if (BackTimers.TryRemove(channelId, out var running)) running.Cancel();
             return;
@@ -186,7 +204,7 @@ public static class VoiceModes
                 await Task.Delay(TimeSpan.FromSeconds(seconds), cts.Token);
                 BackTimers.TryRemove(new KeyValuePair<int, CancellationTokenSource>(channelId, cts));
                 if (Legacy.ContainsKey(channelId) || HasNetPins(channelId)) return;
-                if (!VoiceTracker.ChannelHasVideo(channelId) && VoiceTracker.ChannelCount(channelId) > 0)
+                if ((!VoiceTracker.ChannelHasVideo(channelId) || !Features.TencentFallbackOn) && VoiceTracker.ChannelCount(channelId) > 0)
                 {
                     // v6.5: só volta se alguma VPS de voz tiver lugar para a sala inteira (já reserva); senão tenta de novo em 1 min
                     var lk = _services?.GetService(typeof(LiveKitService)) as LiveKitService;

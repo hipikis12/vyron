@@ -481,6 +481,7 @@
       if (S.channelId) { try { await rt.invoke("JoinChannel", S.channelId); } catch (e) {} await reloadHistory(); }
       if (S.dmId) { try { await rt.invoke("JoinDirect", S.dmId); } catch (e) {} await reloadHistory(); }
       loadUnread(); loadDms();
+      if (S.serverId > 0) loadVoice();   // v7.37: o que mudou nas salas enquanto a conexão estava fora
       if (window.VyVoice) window.VyVoice.onReconnected();
     };
     const on = (n, f) => rt.on(n, f);
@@ -564,7 +565,7 @@
       if (S.view === "friends" && S.serverId === null) renderFriendsSoon();
       if (S.view === "home") { const f = (homeFriends || []).find(x => x.id === uid); if (f) f.status = status; const d = S.dms.find(x => x.otherUserId === uid); if (d) d.status = status; renderHomeSoon(false); }   // v6.97
     });
-    on("VoiceStateChanged", (m, joined) => { roomSounds(m, joined); if (m && m.serverId === S.serverId) loadVoice(); });
+    on("VoiceStateChanged", (m, joined) => { roomSounds(m, joined); applyVoiceEvent(m, joined); });   // v7.37: na hora, sem esperar a busca
     on("SoundsChanged", v => { if (window.VySound) VySound.refresh(v); });   // v6.22: sons mudaram no painel
     on("TvChanged", cid => { if (window.VyTv) VyTv.changed(cid); });   // v6.23: admins mudaram o canal de TV
     on("VoiceAlert", ev => { if (ev) onVoiceAlert(ev); });                    // v6.22: alguém entrou numa sala de voz
@@ -975,11 +976,28 @@
     } catch (e) {}
     renderMembers(); renderSidebar();
   }
+  // v7.37: a resposta mais nova sempre ganha (duas buscas seguidas não trazem a lista velha de volta) e a ordem é a de entrada
+  let voiceSeq = 0, voiceSoon = 0;
+  const byJoin = (a, b) => (Date.parse(a.joinedAt || 0) || 0) - (Date.parse(b.joinedAt || 0) || 0) || a.userId - b.userId;
   async function loadVoice() {
     const sid = S.serverId; if (!sid) return;
-    try { const v = await Api.get("/api/servers/" + sid + "/voice"); if (S.serverId === sid) S.voice = v; } catch (e) {}
-    renderSidebar();
+    const my = ++voiceSeq;
+    try { const v = await Api.get("/api/servers/" + sid + "/voice"); if (S.serverId === sid && my === voiceSeq) S.voice = (v || []).slice().sort(byJoin); } catch (e) {}
+    if (my === voiceSeq) renderSidebar();
   }
+  /** v7.37: entrou/saiu/mudou alguém — aplica na hora com o próprio aviso e confere com o servidor logo depois. */
+  function applyVoiceEvent(m, joined) {
+    if (!m || m.serverId !== S.serverId) return;
+    voiceSeq++;   // uma busca que já estava em andamento chegou atrasada: ignora
+    S.voice = (S.voice || []).filter(v => v.userId !== m.userId || (!joined && v.channelId !== m.channelId));
+    if (joined) S.voice.push(m);
+    S.voice.sort(byJoin);
+    renderSidebar();
+    clearTimeout(voiceSoon); voiceSoon = setTimeout(loadVoice, 1500);
+  }
+  // v7.37: depois de a conexão voltar, de a aba voltar a aparecer e a cada 30 s (rede de segurança) a lista das salas é conferida
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.serverId > 0) loadVoice(); });
+  setInterval(() => { if (document.visibilityState === "visible" && S.serverId > 0 && S.me) loadVoice(); }, 30000);
   async function loadEmojis() {
     const sid = S.serverId; if (!sid) return;
     try {
@@ -1020,7 +1038,7 @@
         if (voice) {
           const people = S.voice.filter(v => v.channelId === c.id);
           const dragOk = uid => uid === S.me.id || can(PERM.ModerateVoice);   // v6.11: arrastar para outra sala (o servidor confere o cargo)
-          if (people.length) h += '<div class="voice-users">' + people.map(v => '<div class="voice-user' + (dragOk(v.userId) ? " drag" : "") + '" data-act="vuser" data-uid="' + v.userId + '" data-from="' + c.id + '"' + (dragOk(v.userId) ? ' title="Clique para ver as opções — arraste para outra sala de voz"' : ' title="Clique para ver as opções"') + ">" + avatar(v.userId, v.name, v.avatarUrl) + "<span>" + esc(v.name) + '</span><span class="flags">' +
+          if (people.length) h += '<div class="voice-users">' + people.map(v => '<div class="voice-user' + (dragOk(v.userId) ? " drag" : "") + (v.dropping ? " dropping" : "") + '" data-act="vuser" data-uid="' + v.userId + '" data-from="' + c.id + '"' + (v.dropping ? ' title="A conexão caiu — esperando voltar (até 20 s)"' : dragOk(v.userId) ? ' title="Clique para ver as opções — arraste para outra sala de voz"' : ' title="Clique para ver as opções"') + ">" + avatar(v.userId, v.name, v.avatarUrl) + "<span>" + esc(v.name) + '</span><span class="flags">' +
             (v.mobile ? '<span title="No celular">📱</span>' : "") + (v.hot ? '<span title="PC no limite">⚠️</span>' : "") +   // v6.41
             (v.streaming ? "🖥️" : "") + (v.video ? "📷" : "") + (v.muted || v.serverMuted ? "🔇" : "") + (v.deafened || v.serverDeafened ? "🎧" : "") + "</span></div>").join("") + "</div>";
         }

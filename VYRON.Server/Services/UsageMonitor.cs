@@ -44,7 +44,8 @@ public sealed class UsageMonitor(SiteConfig site, LiveKitService livekit, IConfi
     int _hot, _cool;
 
     /// <summary>Câmera e tela podem rodar no servidor próprio agora? (tudo no próprio e a VPS não está no limite)</summary>
-    public bool VideoAllowedOnOwnServer => site.VideoOnOwnServer && !(Overloaded && site.Current.AutoFallback);
+    /// v7.37: sem o Tencent como reserva, câmera e tela sempre rodam nas VPS (o "vídeo no servidor próprio" vale como ligado).
+    public bool VideoAllowedOnOwnServer => (site.VideoOnOwnServer || !Features.TencentFallbackOn) && !(Overloaded && site.Current.AutoFallback);
 
     public IReadOnlyCollection<Node> Nodes => _nodes.Values.ToList();
 
@@ -199,7 +200,7 @@ public sealed class UsageMonitor(SiteConfig site, LiveKitService livekit, IConfi
             Overloaded = true; OverloadReason = reason; OverloadSince = DateTime.UtcNow;
             log.LogWarning("VPS perto do limite: {Reason}", reason);
             ErrorSink.CaptureMessage("Capacidade", "vps:limite", $"VPS {LocalName} perto do limite: {reason}" + (site.VideoOnOwnServer && v.AutoFallback ? " — câmera e tela passam para o Tencent" : ""));
-            if (site.VideoOnOwnServer && v.AutoFallback) await MoveVideoToTencent();
+            if (site.VideoOnOwnServer && v.AutoFallback && Features.TencentFallbackOn) await MoveVideoToTencent();   // v7.37: só com a reserva ligada
         }
         else if (Overloaded && _cool >= 12)
         {

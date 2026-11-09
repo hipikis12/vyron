@@ -51,6 +51,8 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
             bool already = VoiceTracker.UserStillIn(Uid, channelId);
             var place = await livekit.Place(channelId, Uid, ent.Premium, already, channel.ServerId);
             if (place.Node == null && place.Problem == LiveKitService.PinnedDown) return StatusCode(503, place.Problem);   // v7.30: VPS fixa do servidor fora do ar
+            if (place.Node == null && place.NoneUp && !VoiceModes.CanUseVyronTencent(channelId))
+                return StatusCode(503, "Os servidores de voz estão se reconectando — tentando de novo sozinho.");   // v7.37: sem Tencent de reserva, o app/página tenta de novo
             if (place.Node == null && place.NoneUp && TencentHealth.Suspended)
                 return StatusCode(503, "Os servidores de voz estão se reconectando — tente de novo em instantes.");   // v7.23: o Tencent está suspenso
             if (place.Node == null && place.NoneUp)
@@ -63,7 +65,7 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
             else if (place.Node == null)
             {
                 // Premium sem lugar numa sala nova: abre no Tencent do VYRON (se o plano deixar). Senão: cheio, tenta daqui a pouco.
-                if (ent.Premium && ent.CanUseVyronTencent && !TencentHealth.Suspended && VoiceTracker.ChannelCount(channelId) == 0)
+                if (ent.Premium && ent.CanUseVyronTencent && !TencentHealth.Suspended && VoiceTracker.ChannelCount(channelId) == 0 && VoiceModes.CanUseVyronTencent(channelId))
                 {
                     await VoiceModes.PinCapacity(channelId);
                     mode = VoiceModes.Video;
@@ -234,6 +236,21 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
         Response.Headers.CacheControl = "no-cache";
         return PhysicalFile(path, type);
     }
+    /// <summary>
+    /// v7.37: supressão de ruído forte (DeepFilterNet 3, MIT/Apache-2.0) — instalada pelo tools/deepfilternet/build.sh em
+    /// Vendor/deepfilter/. Só estes 4 arquivos; sem eles a opção não aparece (vale o RNNoise).
+    /// </summary>
+    [AllowAnonymous, HttpGet("vendor/deepfilter/{file}")]
+    public IActionResult VendorDeepFilter(string file)
+    {
+        if (file is not ("df.js" or "df_bg.wasm" or "model.tar.gz" or "VERSION")) return NotFound();
+        var path = Path.Combine(VendorDir(), "deepfilter", file);
+        if (!System.IO.File.Exists(path)) return NotFound();
+        var type = file switch { "df.js" => "text/javascript", "df_bg.wasm" => "application/wasm", "model.tar.gz" => "application/octet-stream", _ => "text/plain" };
+        Response.Headers.CacheControl = "no-cache";
+        return PhysicalFile(path, type);
+    }
+
     /// <summary>v7.04: moldura e efeito de entrada na sala (vão no passe do LiveKit — a página da sala desenha para todos).</summary>
     static object? DecoMeta(Vyron.Server.Models.UserProfile? p)
     {
