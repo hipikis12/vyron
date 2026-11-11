@@ -65,6 +65,9 @@ pg_dump "$SRC" -Fc -Z 6 -n public --no-owner --no-acl --no-comments -f "$TMP/vyr
 echo "    $(du -h "$TMP/vyron.dump" | cut -f1)"
 # só o que é do VYRON: tabelas, dados, sequências, valores padrão, índices e chaves (nada de esquema/extensão/comentário)
 pg_restore -l "$TMP/vyron.dump" | grep -E '^[0-9]+; [0-9]+ [0-9]+ (TABLE|TABLE DATA|SEQUENCE|SEQUENCE SET|SEQUENCE OWNED BY|DEFAULT|INDEX|CONSTRAINT|FK CONSTRAINT) public ' > "$TMP/list" || true
+# v7.40: índices que dependem de extensão (busca por trigramas) ficam de fora — o servidor cria de novo ao ligar, no esquema
+# certo do destino (na Supabase as extensões ficam em "extensions", não em "public")
+sed -i -E '/ INDEX public [^ ]*_trgm /d' "$TMP/list"
 [ -s "$TMP/list" ] || die "a cópia veio vazia."
 say "Restaurando no destino ($(grep -c ' TABLE DATA ' "$TMP/list") tabelas com dados; tudo ou nada)"
 pg_restore --no-owner --no-acl --exit-on-error --single-transaction -L "$TMP/list" -d "$DST" "$TMP/vyron.dump" \
