@@ -169,10 +169,10 @@ check("report-uri /api/diagnostics/csp" in csp and "script-src 'self' 'wasm-unsa
 # v7.40: sem o Tencent ligado, nada de blob: e a regra sem <style> embutido vale de verdade (não fica mais só avisando)
 check("blob:" not in csp.split("script-src", 1)[1].split(";", 1)[0] and "style-src-elem 'self'" in csp and not ro, "CSP do app sem blob: nos scripts e sem <style> embutido (style-src-elem 'self')")
 try:
-    with urllib.request.urlopen(BASE + "/", timeout=10) as r: hs = r.headers
+    with urllib.request.urlopen(BASE + "/termos/", timeout=10) as r: hs = r.headers   # (sem wwwroot, "/" redireciona para /app/)
 except urllib.error.HTTPError as e: hs = e.headers
 cs = hs.get("Content-Security-Policy") or ""
-check("style-src 'self';" in cs and "unsafe-inline" not in cs and "wasm" not in cs and "blob:" not in cs, "CSP do site (página inicial) sem nada embutido: " + cs[:120])
+check("style-src 'self';" in cs and "unsafe-inline" not in cs and "wasm" not in cs and "blob:" not in cs, "CSP do site (termos) sem nada embutido: " + cs[:120])
 try:
     with urllib.request.urlopen(BASE + "/admin/admin.js", timeout=10) as r: adm = r.status
 except urllib.error.HTTPError as e: adm = e.code
