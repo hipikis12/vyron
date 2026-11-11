@@ -167,7 +167,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         try { if (!File.Exists(path) || File.ReadAllText(path, Encoding.UTF8) != html) File.WriteAllText(path, html, Encoding.UTF8); }
         catch (IOException) { }
         // v7.37: anti-vazamento (processador e medida do atraso) e a IA forte (ponte e Worker) ao lado da sala
-        foreach (var name in new[] { "pcecho-worklet.js", "pcecho.js", "deepfilter.js", "df-worker.js" })
+        foreach (var name in new[] { "pcecho-worklet.js", "pcecho.js", "deepfilter.js", "df-worker.js", "df-bridge-worklet.js" })
         {
             try
             {

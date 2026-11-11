@@ -142,3 +142,6 @@ html:has(body.site){background:#040a17;height:auto}
 .copy{color:#5b7090;font-size:13px;margin-top:26px}
 
 @media (prefers-reduced-motion:reduce){.mock-pet,.vu.speak i{animation:none}.mock-win{transform:none}}
+
+/* v7.40: cores dos avatares do exemplo (antes em style="" — a CSP do site não aceita estilo embutido) */
+html body i.av-ma{background:#f472b6}html body i.av-le{background:#60a5fa}html body i.av-vc{background:#7c5cf6}html body b.n-ma{color:#f9a8d4}html body b.n-le{color:#93c5fd}

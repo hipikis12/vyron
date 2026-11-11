@@ -164,6 +164,7 @@ public sealed class StorageJanitor(IServiceProvider services, IConfiguration cfg
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         try { await Task.Delay(TimeSpan.FromMinutes(10), stop); } catch (TaskCanceledException) { return; }
         while (!stop.IsCancellationRequested)
         {

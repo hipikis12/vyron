@@ -14,10 +14,12 @@ ROOT = os.path.abspath(sys.argv[1])
 WNS = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else ""
 LKS = os.path.abspath(sys.argv[3]) if len(sys.argv) > 3 else ""
 LKJS = os.path.abspath(sys.argv[4]) if len(sys.argv) > 4 else ""
-CSP = "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://127.0.0.1:7880 http://127.0.0.1:7880; worker-src 'self' blob:; media-src 'self' blob:"
+# v7.40: sem blob: nos scripts (o corte de fundo é o arquivo /app/gate-worklet.js), igual à página do app com o Tencent desligado
+CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://127.0.0.1:7880 http://127.0.0.1:7880; worker-src 'self'; media-src 'self' blob:"
 
 d = tempfile.mkdtemp()
 shutil.copy(os.path.join(ROOT, "audiokit.js"), d)
+os.makedirs(os.path.join(d, "app")); shutil.copy(os.path.join(ROOT, "gate-worklet.js"), os.path.join(d, "app"))   # v7.40
 os.makedirs(os.path.join(d, "vendor"))
 if WNS:
     shutil.copy(os.path.join(WNS, "rnnoise", "workletProcessor.js"), os.path.join(d, "vendor", "rnnoise-worklet.js"))

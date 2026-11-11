@@ -13,6 +13,8 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
     // v3.5: conexões abertas por usuário, para derrubar na hora quando a sessão é revogada
     static readonly System.Collections.Concurrent.ConcurrentDictionary<int,System.Collections.Concurrent.ConcurrentDictionary<string,HubCallerContext>> Live=new();
     /// <summary>v5.6.1: conexões abertas agora de uma pessoa (para tirá-la dos canais quando perde o acesso).</summary>
+    /// <summary>v7.40: conexões do tempo real abertas agora (painel de desempenho).</summary>
+    public static int ConnectionCount=>Live.Values.Sum(m=>m.Count);
     public static IReadOnlyList<string> ConnectionIds(int uid)=>Live.TryGetValue(uid,out var m)?m.Keys.ToList():new List<string>();
     /// <summary>v6.2: encerra só as conexões de uma sessão (aparelho) — "encerrar sessão" e "sair".</summary>
     public static void AbortSession(int uid,string sid){if(!Live.TryGetValue(uid,out var m))return;foreach(var (id,c) in m.ToList()){if(c.User?.FindFirst(Sessions.Claim)?.Value!=sid)continue;m.TryRemove(id,out _);_=VoiceRooms.LeaveAsync(c.ConnectionId);try{c.Abort();}catch{}}}
@@ -25,9 +27,10 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
     public override async Task OnDisconnectedAsync(Exception? ex){if(Live.TryGetValue(Uid,out var mine))mine.TryRemove(Context.ConnectionId,out _);calls.Disconnected(Uid,Context.ConnectionId);   // v7.39
         // v5.6: a conexão caiu (internet ruim, tempo esgotado...) → espera 20 s a pessoa voltar antes de tirá-la da sala.
         // Quem sai de propósito (desconectar, fechar o app) manda "VoiceLeave" antes e já saiu na hora.
-        VoiceRooms.ScheduleLeave(Context.ConnectionId);VoiceSeats.Forget(Context.ConnectionId);if(PresenceTracker.Disconnected(Uid)){var aud=await PresenceAudience.For(db,Uid);await Clients.Users(aud).SendAsync("PresenceChanged",Uid,"Offline");if(ActivityTracker.Clear(Uid))await Clients.Users(aud).SendAsync("ActivityChanged",Uid,null,null);}else if(ActivityTracker.DropConnection(Uid,Context.ConnectionId))await Clients.Users(await PresenceAudience.For(db,Uid)).SendAsync("ActivityChanged",Uid,null,null);await base.OnDisconnectedAsync(ex);}
-    public async Task JoinChannel(int channelId){if(!await perms.CanAccessChannel(channelId,Uid))throw new HubException("Sem acesso ao canal.");await Groups.AddToGroupAsync(Context.ConnectionId,$"channel:{channelId}");}
-    public Task LeaveChannel(int channelId)=>Groups.RemoveFromGroupAsync(Context.ConnectionId,$"channel:{channelId}");
+        VoiceRooms.ScheduleLeave(Context.ConnectionId);VoiceSeats.Forget(Context.ConnectionId);PresenceAudience.ConnectionGone(Context.ConnectionId);   /* v7.40 */if(PresenceTracker.Disconnected(Uid)){var aud=await PresenceAudience.For(db,Uid);await Clients.Users(aud).SendAsync("PresenceChanged",Uid,"Offline");if(ActivityTracker.Clear(Uid))await Clients.Users(aud).SendAsync("ActivityChanged",Uid,null,null);}else if(ActivityTracker.DropConnection(Uid,Context.ConnectionId))await Clients.Users(await PresenceAudience.For(db,Uid)).SendAsync("ActivityChanged",Uid,null,null);await base.OnDisconnectedAsync(ex);}
+    public async Task JoinChannel(int channelId){if(!await perms.CanAccessChannel(channelId,Uid))throw new HubException("Sem acesso ao canal.");await Groups.AddToGroupAsync(Context.ConnectionId,$"channel:{channelId}");
+        if(PublicServer.Id is int pub&&await HotCache.ServerOf(db,channelId)==pub)PresenceAudience.ViewingPublic(Context.ConnectionId,Uid,channelId);}   // v7.40: está olhando o servidor geral → recebe o online de quem está nele
+    public Task LeaveChannel(int channelId){PresenceAudience.LeftPublicChannel(Context.ConnectionId,channelId);return Groups.RemoveFromGroupAsync(Context.ConnectionId,$"channel:{channelId}");}
     // v7.01: quem é da conversa não muda (a conversa é sempre das mesmas duas pessoas) — guardado 10 min, sem ir ao banco a cada "digitando"
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(long,int),DateTime> DmMembers=new();
     async Task<bool> DmMember(long conversationId)
@@ -44,7 +47,7 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
     public async Task TypingDirect(long conversationId,bool typing){if(!await DmMember(conversationId))throw new HubException("Sem acesso à conversa.");await Clients.OthersInGroup($"dm:{conversationId}").SendAsync("DirectTyping",conversationId,Uid,typing);}
     // ── v3.0: presença em salas de voz ──────────────────────────
     // v3.8: só quem tem acesso ao canal fica sabendo quem está nele (salas privadas não aparecem para os outros)
-    async Task<IReadOnlyList<string>> ChannelAudience(int channelId)=>(await perms.ChannelAudience(channelId)).Select(x=>x.ToString()).ToList();
+    async Task<IReadOnlyList<string>> ChannelAudience(int channelId)=>HotCache.OnlineOnly(await perms.ChannelAudience(channelId));
     async Task Broadcast(VoiceMember m,bool joined)=>await Clients.Users(await ChannelAudience(m.ChannelId)).SendAsync("VoiceStateChanged",m,joined);
     /// <summary>v5.6: a lógica de saída foi para VoiceRooms (também usada pela saída atrasada de quem caiu).</summary>
     Task LeaveVoiceInternal()=>VoiceRooms.LeaveAsync(Context.ConnectionId);

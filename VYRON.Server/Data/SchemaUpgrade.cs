@@ -292,6 +292,12 @@ public static class SchemaUpgrade
    "CREATE UNIQUE INDEX IF NOT EXISTS IX_ShopReferrals_ServerId_ReferredUserId ON ShopReferrals (ServerId, ReferredUserId)",
    "CREATE INDEX IF NOT EXISTS IX_ShopReferrals_ReferrerUserId ON ShopReferrals (ReferrerUserId)"})
    await db.Database.ExecuteSqlRawAsync(sql9);
+  foreach(var sql10 in new[]{   // v7.40: menções gravadas no envio
+   "CREATE TABLE IF NOT EXISTS MessageMentions (Id INTEGER NOT NULL CONSTRAINT PK_MessageMentions PRIMARY KEY AUTOINCREMENT, ChannelId INTEGER NOT NULL, MessageId INTEGER NOT NULL, UserId INTEGER NOT NULL, At TEXT NOT NULL)",
+   "CREATE INDEX IF NOT EXISTS IX_MessageMentions_UserId_ChannelId_MessageId ON MessageMentions (UserId, ChannelId, MessageId)",
+   "CREATE INDEX IF NOT EXISTS IX_MessageMentions_MessageId ON MessageMentions (MessageId)",
+   "CREATE INDEX IF NOT EXISTS IX_MessageMentions_At ON MessageMentions (At)"})
+   await db.Database.ExecuteSqlRawAsync(sql10);
   // v7.01: índices das buscas "por pessoa"
   foreach(var ix in new[]{"CREATE INDEX IF NOT EXISTS IX_ServerMembers_UserId ON ServerMembers (UserId)","CREATE INDEX IF NOT EXISTS IX_Channels_ServerId ON Channels (ServerId)",
    "CREATE INDEX IF NOT EXISTS IX_Friendships_AddresseeUserId ON Friendships (AddresseeUserId)","CREATE INDEX IF NOT EXISTS IX_UserBlocks_BlockedUserId ON UserBlocks (BlockedUserId)",

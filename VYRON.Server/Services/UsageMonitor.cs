@@ -129,6 +129,7 @@ public sealed class UsageMonitor(SiteConfig site, LiveKitService livekit, IConfi
     // ── laço principal ─────────────────────────────────────────
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         Load();
         var local = _nodes.GetOrAdd(LocalName, k => new Node { Name = k, Role = "principal", Local = true });
         Measure();   // primeira leitura só serve de base para a próxima

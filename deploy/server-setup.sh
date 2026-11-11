@@ -340,6 +340,19 @@ UNIT
   systemctl daemon-reload
   systemctl enable "$SVC"
 fi
+# v7.40: vigia (o servidor avisa o systemd a cada 20 s que está respondendo; 60 s calado = travou → reinicia sozinho),
+# limite de memória (passou → reinicia em vez de travar a VPS) e 30 s para desligar com calma (salas e avisos salvos)
+mkdir -p "/etc/systemd/system/$SVC.service.d"
+cat > "/etc/systemd/system/$SVC.service.d/v740-vigia.conf" <<'UNIT'
+[Service]
+WatchdogSec=60
+NotifyAccess=main
+MemoryHigh=80%
+MemoryMax=90%
+TimeoutStopSec=30
+LimitNOFILE=65536
+UNIT
+systemctl daemon-reload
 
 # v6.13: na VPS do servidor das 3 VPS o site entra SÓ pelo Cloudflare Tunnel — a publicação nunca mais religa o Caddy
 # (mesmo que o -Domain seja passado por engano) e mantém as portas 80/443 fechadas
@@ -371,6 +384,11 @@ $DOMAIN {
     handle {
         reverse_proxy 127.0.0.1:5080
     }
+}
+# v7.40: a porta 80 (que só manda para o HTTPS) também não anuncia o Caddy
+http://$DOMAIN {
+    header -Server
+    redir https://{host}{uri} permanent
 }
 CADDY
   systemctl reload caddy || systemctl restart caddy

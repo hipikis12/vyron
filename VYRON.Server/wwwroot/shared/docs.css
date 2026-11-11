@@ -53,3 +53,6 @@ footer.doc-foot{max-width:1180px;margin:0 auto;padding:0 20px 40px;color:var(--m
   .doc-top nav a{padding:6px 8px;font-size:14px}
 }
 @media print{.doc-top,.toc{display:none}.doc-wrap{display:block}article{border:0}}
+
+/* v7.40: no lugar de style="" (CSP do site sem estilo embutido) */
+html body .mt0{margin-top:0}html body .mt16{margin-top:16px}

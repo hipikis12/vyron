@@ -227,14 +227,20 @@ public sealed class Pearls(AppDbContext db, PearlConfig cfg)
     {
         if (delta == 0) return await Balance(uid);
         await EnsureProfile(uid);
-        int n = delta < 0 && !allowNegative
-            ? await db.UserProfiles.Where(p => p.UserId == uid && p.Pearls >= -delta).ExecuteUpdateAsync(s => s.SetProperty(p => p.Pearls, p => p.Pearls + delta))
-            : await db.UserProfiles.Where(p => p.UserId == uid).ExecuteUpdateAsync(s => s.SetProperty(p => p.Pearls, p => p.Pearls + delta));
-        if (n == 0) return null;
-        var bal = await Balance(uid);
-        db.PearlEntries.Add(new PearlEntry { UserId = uid, Delta = delta, Balance = bal, Reason = reason.Length > 60 ? reason[..60] : reason, Ref = refId.Length > 80 ? refId[..80] : refId });
-        await db.SaveChangesAsync();
-        return bal;
+        // v7.40: saldo e extrato juntos (antes, uma queda entre os dois deixava o saldo mudado sem a linha no extrato)
+        return await DbTx.Run<int?>(db, async () =>
+        {
+            int n = delta < 0 && !allowNegative
+                ? await db.UserProfiles.Where(p => p.UserId == uid && p.Pearls >= -delta).ExecuteUpdateAsync(s => s.SetProperty(p => p.Pearls, p => p.Pearls + delta))
+                : await db.UserProfiles.Where(p => p.UserId == uid).ExecuteUpdateAsync(s => s.SetProperty(p => p.Pearls, p => p.Pearls + delta));
+            if (n == 0) return null;
+            var bal = await Balance(uid);
+            var entry = new PearlEntry { UserId = uid, Delta = delta, Balance = bal, Reason = reason.Length > 60 ? reason[..60] : reason, Ref = refId.Length > 80 ? refId[..80] : refId };
+            db.PearlEntries.Add(entry);
+            try { await db.SaveChangesAsync(); }
+            catch { db.Entry(entry).State = EntityState.Detached; throw; }   // tentativa de novo não grava a linha duas vezes
+            return bal;
+        });
     }
 
     async Task<PearlDay> Day(int uid)
@@ -314,6 +320,7 @@ public sealed class ItemRewards(IServiceProvider services, ILogger<ItemRewards> 
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         var msgLoop = Task.Run(async () =>
         {
             await foreach (var uid in Msgs.Reader.ReadAllAsync(stop))

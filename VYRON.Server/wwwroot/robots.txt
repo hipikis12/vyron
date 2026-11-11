@@ -13,7 +13,6 @@ Allow: /api/public/
 Allow: /media/products/
 Allow: /media/icons/
 Allow: /llms.txt
-Disallow: /admin/
 Disallow: /api/
 Disallow: /hubs/
 Disallow: /media/

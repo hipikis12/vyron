@@ -551,14 +551,23 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
         if (open.Count >= 3) return BadRequest("Você já tem 3 tickets abertos nesta loja. Termine um antes de abrir outro.");
         await EnsureChannels(s);
         var me = await db.Users.AsNoTracking().Where(u => u.Id == Uid).Select(u => u.Username).FirstAsync();
-        int number = s.NextTicket; s.NextTicket++;
-        var pos = (await db.Channels.Where(x => x.ServerId == serverId && x.CategoryId == s.TicketCategoryId).MaxAsync(x => (int?)x.Position) ?? -1) + 1;
-        var ch = new Channel { ServerId = serverId, Name = "ticket-" + number.ToString("0000") + "-" + me, Type = "Text", IsPrivate = true, CategoryId = s.TicketCategoryId, Position = pos };
-        db.Channels.Add(ch); await db.SaveChangesAsync();
-        db.ChannelAccesses.Add(new ChannelAccess { ChannelId = ch.Id, UserId = Uid });
-        var t = new ShopTicket { ServerId = serverId, Number = number, ProductId = p.Id, ProductName = p.Name, AmountCents = p.PriceCents, CustomerUserId = Uid, ChannelId = ch.Id };
-        db.ShopTickets.Add(t);
-        await db.SaveChangesAsync();
+        // v7.40: número do ticket somado direto no banco (duas compras juntas não pegam o mesmo número) e canal + acesso + ticket
+        // gravados juntos (antes, uma falha no meio deixava um canal de ticket sem ticket)
+        int number = 0; Channel ch = null!; ShopTicket t = null!; ChannelAccess? acc = null;
+        await DbTx.Run(db, async () =>
+        {
+            foreach (var old in new object?[] { t, acc, ch }) if (old != null) db.Entry(old).State = EntityState.Detached;   // tentativa de novo
+            await db.ShopSettings.Where(x => x.Id == s.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.NextTicket, x => x.NextTicket + 1));
+            number = await db.ShopSettings.AsNoTracking().Where(x => x.Id == s.Id).Select(x => x.NextTicket).FirstAsync() - 1;
+            var pos = (await db.Channels.Where(x => x.ServerId == serverId && x.CategoryId == s.TicketCategoryId).MaxAsync(x => (int?)x.Position) ?? -1) + 1;
+            ch = new Channel { ServerId = serverId, Name = "ticket-" + number.ToString("0000") + "-" + me, Type = "Text", IsPrivate = true, CategoryId = s.TicketCategoryId, Position = pos };
+            db.Channels.Add(ch); await db.SaveChangesAsync();
+            acc = new ChannelAccess { ChannelId = ch.Id, UserId = Uid }; db.ChannelAccesses.Add(acc);
+            t = new ShopTicket { ServerId = serverId, Number = number, ProductId = p.Id, ProductName = p.Name, AmountCents = p.PriceCents, CustomerUserId = Uid, ChannelId = ch.Id };
+            db.ShopTickets.Add(t);
+            await db.SaveChangesAsync();
+        });
+        s.NextTicket = number + 1; db.Entry(s).Property(x => x.NextTicket).IsModified = false;
         PermCache.Bump();
         await events.ChannelsChanged(serverId);
         var (content, card) = TicketCard(t, s, me);
@@ -603,8 +612,14 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
     {
         t.Sold = true; t.SoldAt = DateTime.UtcNow;
         var p = t.ProductId is int pid ? await db.ShopProducts.FirstOrDefaultAsync(x => x.Id == pid) : null;
-        if (p?.Stock is int st && st > 0) p.Stock = st - 1;   // estoque baixa sozinho
-        await db.SaveChangesAsync();
+        // v7.40: venda e estoque juntos; o estoque baixa direto no banco (duas vendas ao mesmo tempo não deixam o número errado)
+        await DbTx.Run(db, async () =>
+        {
+            await db.SaveChangesAsync();
+            if (p != null && await db.ShopProducts.Where(x => x.Id == p.Id && x.Stock != null && x.Stock > 0).ExecuteUpdateAsync(s => s.SetProperty(x => x.Stock, x => x.Stock - 1)) > 0)
+                p.Stock = await db.ShopProducts.AsNoTracking().Where(x => x.Id == p.Id).Select(x => x.Stock).FirstOrDefaultAsync();
+        });
+        if (p != null) db.Entry(p).State = EntityState.Unchanged;   // o número novo já está no banco
         if (p != null) await RefreshProductCards(p);
         await audit.Add(t.ServerId, actorId, paid ? "Pix aprovado (venda automática)" : "Marcou venda", t.CustomerUserId, "ticket nº " + t.Number.ToString("0000"));
         await Deliver(t, p);

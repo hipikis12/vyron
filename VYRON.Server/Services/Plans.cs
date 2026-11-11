@@ -235,6 +235,8 @@ public static class TencentServers
     static readonly ConcurrentDictionary<int, int> ForcedChannels = new();   // canal → servidor
 
     public static bool IsForced(int channelId) => ForcedChannels.ContainsKey(channelId);
+    /// <summary>v7.40: algum servidor usa Tencent próprio (a página do app precisa liberar os endereços do Tencent)</summary>
+    public static bool Any => !ForcedChannels.IsEmpty;
     public static int? ServerOf(int channelId) => ForcedChannels.TryGetValue(channelId, out var s) ? s : null;
     public static void Mark(int channelId, int serverId) => ForcedChannels[channelId] = serverId;
     public static void Unmark(int channelId) => ForcedChannels.TryRemove(channelId, out _);

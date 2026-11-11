@@ -178,9 +178,11 @@ public sealed class ShopPayWatch(IServiceProvider services, ILogger<ShopPayWatch
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         try { await Task.Delay(TimeSpan.FromSeconds(40), stop); } catch (TaskCanceledException) { return; }
         while (!stop.IsCancellationRequested)
         {
+            bool idle = false;
             try
             {
                 using var scope = services.CreateScope();
@@ -189,6 +191,7 @@ public sealed class ShopPayWatch(IServiceProvider services, ILogger<ShopPayWatch
                 if (++_tick % 20 == 1) await RenewTokens(scope.ServiceProvider, stop);
                 var cut = DateTime.UtcNow.AddHours(-24);
                 var pend = await db.ShopTickets.AsNoTracking().Where(t => t.MpPaymentId != null && t.PaidAt == null && t.Status == "open" && t.PixAt > cut).Take(200).ToListAsync(stop);
+                idle = pend.Count == 0;
                 if (pend.Count > 0)
                 {
                     var box = scope.ServiceProvider.GetRequiredService<SecretBox>();
@@ -206,7 +209,8 @@ public sealed class ShopPayWatch(IServiceProvider services, ILogger<ShopPayWatch
                 }
             }
             catch (Exception ex) { log.LogWarning("Pix das lojas: {Error}", ex.Message); }
-            try { await Task.Delay(TimeSpan.FromSeconds(30), stop); } catch (TaskCanceledException) { break; }
+            // v7.40: sem Pix esperando, confere a cada 1 min (antes: a cada 30 s, sempre)
+            try { await Task.Delay(TimeSpan.FromSeconds(idle ? 60 : 30), stop); } catch (TaskCanceledException) { break; }
         }
     }
 }

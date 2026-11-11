@@ -994,6 +994,7 @@ public sealed class MediaNodeWatch(LiveKitService livekit, SiteConfig site, ISer
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         try { await Task.Delay(TimeSpan.FromSeconds(20), stop); } catch (TaskCanceledException) { return; }
         int tick = 0;
         while (!stop.IsCancellationRequested)

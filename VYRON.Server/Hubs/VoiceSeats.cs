@@ -120,7 +120,7 @@ public static class VoiceSeats
             }
             if (VoiceTracker.ConnectionsOf(userId).Count > 0) return false;   // entrou sozinho enquanto isso
             VoiceTracker.Set(connectionId, m);
-            var audience = (await perms.ChannelAudience(channelId)).Select(x => x.ToString()).ToList();
+            var audience = HotCache.OnlineOnly(await perms.ChannelAudience(channelId));
             await hub.Clients.Users(audience).SendAsync("VoiceStateChanged", m, true);
             foreach (var (sharer, names) in ScreenWatchers.InChannel(channelId)) await hub.Clients.Client(connectionId).SendAsync("ScreenViewers", channelId, sharer, names);
             return true;

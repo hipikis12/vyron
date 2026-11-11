@@ -27,41 +27,7 @@
   const canSink = typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype;
 
   // ── corte de sons de fundo (o mesmo do app: decide a cada ~2,7 ms na thread de áudio) + medidor ──
-  const GATE = `
-class VyronGate extends AudioWorkletProcessor {
-  constructor() {
-    super();
-    this.on = true; this.auto = true; this.manualDb = -50; this.floor = -60; this.open = true; this.hold = 0; this.g = 1;
-    this.peak = -100; this.n = 0;
-    this.port.onmessage = e => { const d = e.data || {}; if ("on" in d) this.on = !!d.on; if ("auto" in d) this.auto = !!d.auto; if ("db" in d) this.manualDb = +d.db; };
-  }
-  process(inputs, outputs) {
-    const inp = inputs[0] && inputs[0][0], out = outputs[0] && outputs[0][0];
-    if (!out) return true;
-    if (!inp) { out.fill(0); if (++this.n >= 36) { this.port.postMessage({ db: -100, limit: -100, open: false }); this.n = 0; } return true; }
-    const n = inp.length;
-    let s = 0; for (let i = 0; i < n; i++) s += inp[i] * inp[i];
-    const db = 10 * Math.log10(s / n + 1e-12);
-    const limit = this.auto ? Math.max(-65, Math.min(-40, this.floor + 10)) : this.manualDb;
-    if (!this.on) this.open = true;
-    else {
-      if (db < this.floor) this.floor += (db - this.floor) * 0.02;
-      else if (!this.open) this.floor = Math.min(this.floor + 0.0027, -30);
-      if (db > limit) { this.open = true; this.hold = Math.round(0.45 * sampleRate / n); }
-      else if (this.hold > 0) this.hold--;
-      else this.open = false;
-    }
-    const target = this.open ? 1 : 0;
-    const k = target > this.g ? 1 - Math.exp(-1 / (0.002 * sampleRate)) : 1 - Math.exp(-1 / (0.06 * sampleRate));
-    let g = this.g;
-    for (let i = 0; i < n; i++) { g += (target - g) * k; out[i] = inp[i] * g; }
-    this.g = g;
-    if (db > this.peak) this.peak = db;
-    if (++this.n >= 36) { this.port.postMessage({ db: this.peak, limit: this.on ? limit : -100, open: this.open }); this.peak = -100; this.n = 0; }
-    return true;
-  }
-}
-registerProcessor("vyron-gate", VyronGate);`;
+  const GATE_URL = "/app/gate-worklet.js?v=7400";   // v7.40: arquivo (sem blob: na regra de segurança)
 
   const S = { ctx: null, raw: null, src: null, ai: null, aiOk: false, aiTried: false, gate: null, gain: null, open: null, dest: null, out: null,
               clones: new Set(), transmit: true, pttOpen: false, pttTimer: 0, meter: { db: -100, limit: -50, open: true }, building: null, noAi48: false };
@@ -109,7 +75,7 @@ registerProcessor("vyron-gate", VyronGate);`;
       const raw = await openRaw();
       if (!S.ctx) {
         S.ctx = newCtx();
-        await S.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([GATE], { type: "text/javascript" })));
+        await S.ctx.audioWorklet.addModule(GATE_URL);
         S.gate = new AudioWorkletNode(S.ctx, "vyron-gate", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
         S.gate.port.onmessage = e => { S.meter = e.data; emit("meter", S.meter); };
         S.gain = S.ctx.createGain(); S.open = S.ctx.createGain(); S.dest = S.ctx.createMediaStreamDestination();
@@ -132,7 +98,7 @@ registerProcessor("vyron-gate", VyronGate);`;
       // v7.37: forte (DeepFilterNet) no lugar do RNNoise; se o PC não der conta, volta sozinho para o RNNoise
       if (P.ai && P.strong && !S.dfSlow && S.ctx.sampleRate === 48000 && await deepFilterAvailable()) {
         try {
-          S.ai = await VyDeepFilter.create(S.ctx, "/vendor/deepfilter/", "/app/df-worker.js?v=7390", () => {
+          S.ai = await VyDeepFilter.create(S.ctx, "/vendor/deepfilter/", "/app/df-worker.js?v=7400", () => {
             S.dfSlow = true; emit("notice", "A supressão de ruído forte pesou demais neste aparelho — voltando para a normal.");
             build().catch(() => {});
           });
@@ -153,7 +119,7 @@ registerProcessor("vyron-gate", VyronGate);`;
   async function buildFallback() {   // a mesma cadeia sem forçar 48 kHz
     const raw = await openRaw();
     S.ctx = new AudioContext({ latencyHint: "interactive" });
-    await S.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([GATE], { type: "text/javascript" })));
+    await S.ctx.audioWorklet.addModule(GATE_URL);
     S.gate = new AudioWorkletNode(S.ctx, "vyron-gate", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
     S.gate.port.onmessage = e => { S.meter = e.data; emit("meter", S.meter); };
     S.gain = S.ctx.createGain(); S.open = S.ctx.createGain(); S.dest = S.ctx.createMediaStreamDestination();

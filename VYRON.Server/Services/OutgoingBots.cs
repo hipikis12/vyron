@@ -107,6 +107,7 @@ public sealed class OutgoingBots(IServiceProvider services, ILogger<OutgoingBots
     // ── fila ───────────────────────────────────────────────────
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         try
         {
             using var scope = services.CreateScope();

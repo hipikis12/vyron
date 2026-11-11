@@ -12,7 +12,7 @@
   const ROLE_LABEL = { owner: "Dono", mod: "Moderação de conteúdo", sales: "Planos e promoções", tech: "Suporte técnico" };
   const can = (...a) => roles.has("owner") || a.some(x => roles.has(x));
   const PAGES = [["overview", "📊 Visão geral", []], ["users", "👤 Usuários", []], ["servers", "🗂️ Servidores", []], ["moderation", "🛡️ Moderação", ["mod"]], ["feedback", "💬 Opiniões", []],
-    ["plans", "💎 Planos", ["sales"]], ["pearls", "🔱 Pérolas e itens", ["sales"]], ["steam", "🎮 Steam", ["tech"]], ["emails", "📧 E-mails", ["mod", "tech"]], ["messages", "📣 Mensagens e avisos", ["sales", "tech"]], ["errors", "⚠️ Erros", ["tech"]], ["usage", "📈 Uso das VPS", ["tech"]], ["calls", "📞 Chamadas", ["tech"]],
+    ["plans", "💎 Planos", ["sales"]], ["pearls", "🔱 Pérolas e itens", ["sales"]], ["steam", "🎮 Steam", ["tech"]], ["emails", "📧 E-mails", ["mod", "tech"]], ["messages", "📣 Mensagens e avisos", ["sales", "tech"]], ["errors", "⚠️ Erros", ["tech"]], ["usage", "📈 Uso das VPS", ["tech"]], ["calls", "📞 Chamadas", ["tech"]], ["perf", "⏱️ Desempenho", ["tech"]],
     ["settings", "⚙️ Configurações", ["tech"]], ["sounds", "🔔 Sons", ["tech"]], ["maintenance", "🛠️ Manutenção", ["tech"]], ["security", "🔐 Segurança", []], ["audit", "📜 Registro", ["owner"]]];
   const st = { users: { q: "", filter: "", skip: 0 }, servers: { q: "", skip: 0 }, errors: { days: 7, source: "", q: "" } };
 
@@ -423,7 +423,7 @@
     $$("[data-page]").forEach(b => b.classList.toggle("active", b.dataset.page === p));
     clearTimeout(usageTimer);
     clearTimeout(fbTimer);
-    ({ overview, users, servers, errors, plans, pearls, steam, emails, usage, calls, settings, moderation, security, audit, messages, maintenance, feedback, sounds })[p]();
+    ({ overview, users, servers, errors, plans, pearls, steam, emails, usage, calls, perf, settings, moderation, security, audit, messages, maintenance, feedback, sounds })[p]();
   }
 
   // ── v6.22: sons do VYRON (app e web) ─────────────────────
@@ -801,6 +801,39 @@
       const c = d.recent[+b.dataset.log];
       modal("Chamada " + c.id, "<pre style='white-space:pre-wrap;font-size:12px;line-height:1.6'>" + esc((c.log || []).join("\n")) + "</pre>");
     });
+  }
+
+  // ── v7.40: desempenho — rotas mais pesadas, conexões do banco, tempo real e caches (memória do servidor; zera ao reiniciar) ──
+  let perfTimer = null;
+  async function perf() {
+    const pg = $("#pg");
+    const head = "<h1>Desempenho</h1><p class='lead'>Quanto tempo as rotas da API levam, quantas conexões do banco estão em uso e quantas pessoas estão conectadas no tempo real. Atualiza a cada 10 s.</p>";
+    if (!$("#perfRoot")) pg.innerHTML = head + "<div id='perfRoot'><p class='muted'>Carregando...</p></div>";
+    let d;
+    try { d = await Api.get("/api/admin/metrics"); } catch (e) { $("#perfRoot").innerHTML = '<p class="error-text">' + esc(e.message) + "</p>"; return; }
+    if (page !== "perf") return;
+    const card = (k, v, sub, cls) => '<div class="stat ' + (cls || "") + '"><div class="k">' + esc(k) + '</div><div class="v">' + v + '</div><div class="s">' + esc(sub || "") + "</div></div>";
+    const db = d.db, rt = d.realtime, c = d.cache, p = d.process;
+    const hitPct = c.hits + c.misses > 0 ? Math.round(100 * c.hits / (c.hits + c.misses)) + "%" : "—";
+    let html = '<div class="toolbar"><button class="btn sm" id="pfRe">↻ Atualizar</button> <button class="btn sm" id="pfZero">Zerar contagem</button> <span class="muted small">contando desde ' + esc(fmtDate(d.since, true)) + "</span></div>";
+    html += '<div class="cards">' +
+      card("Banco: pedidos", db.inUse + " / " + db.max, "em uso agora · pico " + db.peak, db.peak >= db.max ? "bad" : "") +
+      card("Banco: tarefas de fundo", db.bgInUse + " / " + db.bgMax, "em uso agora · pico " + db.bgPeak, db.bgPeak >= db.bgMax ? "warn" : "") +
+      card("Espera por conexão", num(db.waitAvgMs) + " ms", "média · pior " + num(db.waitMaxMs) + " ms · " + num(db.waitSlow) + " acima de 0,5 s", db.waitMaxMs > 2000 ? "bad" : "") +
+      card("Tempo real", num(rt.connections), num(rt.online) + " pessoas online · " + num(rt.publicViewers) + " vendo o geral") +
+      card("Memória guardada", hitPct, "aproveitamento · " + num(c.audiences) + " públicos de canal · " + num(c.authors) + " perfis") +
+      card("Processo", num(p.memoryMb) + " MB", num(p.threads) + " threads · " + num(p.pendingWork) + " na fila · ligado há " + num(p.uptimeMin) + " min", p.pendingWork > 100 ? "bad" : "") +
+      (db.down ? card("Banco", "fora do ar", "o servidor responde 'instabilidade' até voltar", "bad") : "") +
+      (p.watchdog ? card("Vigia do systemd", "ok", "último aviso " + esc(ago(p.watchdog))) : "") +
+      "</div>";
+    html += '<div class="panel"><h2>Rotas mais pesadas (tempo total)</h2>' + (d.routes.length ? '<table class="grid"><thead><tr><th>Rota</th><th>Vezes</th><th>Média</th><th>Pior</th><th>&gt; 1 s</th><th>Erros</th></tr></thead><tbody>' +
+      d.routes.map(r => "<tr><td><code>" + esc(r.route) + "</code></td><td>" + num(r.count) + "</td><td>" + num(r.avgMs) + " ms</td><td>" + num(r.maxMs) + " ms</td><td>" + (r.slow ? "<b>" + num(r.slow) + "</b>" : "0") + "</td><td>" + (r.errors ? "<b>" + num(r.errors) + "</b>" : "0") + "</td></tr>").join("") +
+      "</tbody></table>" : "<p class='muted'>Nenhum pedido contado ainda.</p>") + "</div>";
+    $("#perfRoot").innerHTML = html;
+    $("#pfRe").onclick = () => perf();
+    $("#pfZero").onclick = async () => { try { await Api.post("/api/admin/metrics/reset"); perf(); } catch (e) { toast(e.message); } };
+    clearTimeout(perfTimer);
+    perfTimer = setTimeout(() => { if (page === "perf") perf(); }, 10000);
   }
 
   async function usage() {

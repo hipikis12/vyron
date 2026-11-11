@@ -70,6 +70,8 @@ public static class PublicServer
     public static void Forget(int serverId) { lock (Gate) { if (Current?.ServerId != serverId) return; _state = null; Save(); } }
 
     public static void MarkLeft(int serverId, int userId) { lock (Gate) { if (Current is { } s && s.ServerId == serverId && s.Left.Add(userId)) Save(); } }
+    /// <summary>v7.40: a pessoa saiu do servidor geral (não é mais membro dele).</summary>
+    public static bool HasLeft(int serverId, int userId) { lock (Gate) return Current is { } s && s.ServerId == serverId && s.Left.Contains(userId); }
     public static void MarkBack(int serverId, int userId) { lock (Gate) { if (Current is { } s && s.ServerId == serverId && s.Left.Remove(userId)) Save(); } }
 
     /// <summary>Coloca a pessoa no servidor geral (se existir, se ela não saiu e não está banida). Devolve true se entrou agora.</summary>

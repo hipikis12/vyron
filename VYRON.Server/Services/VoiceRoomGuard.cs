@@ -15,6 +15,7 @@ public sealed class VoiceRoomGuard(LiveKitService livekit, Microsoft.AspNetCore.
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         // servidor acabou de iniciar: espera os apps reconectarem e avisarem em que sala estão
         try { await Task.Delay(TimeSpan.FromMinutes(2), stop); } catch (TaskCanceledException) { return; }
         while (!stop.IsCancellationRequested)

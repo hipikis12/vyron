@@ -64,7 +64,7 @@ public static class VoiceRooms
         using var scope = _services.CreateScope();
         var hub = scope.ServiceProvider.GetRequiredService<IHubContext<ChatHub>>();
         var perms = scope.ServiceProvider.GetRequiredService<ServerPermissionService>();
-        var audience = (await perms.ChannelAudience(m.ChannelId)).Select(x => x.ToString()).ToList();
+        var audience = HotCache.OnlineOnly(await perms.ChannelAudience(m.ChannelId));
         await hub.Clients.Users(audience).SendAsync("VoiceStateChanged", m, joined);
     }
 
@@ -85,7 +85,7 @@ public static class VoiceRooms
                 var perms = sp.GetRequiredService<ServerPermissionService>();
                 var livekit = sp.GetRequiredService<LiveKitService>();
                 var db = sp.GetRequiredService<AppDbContext>();
-                var audience = (await perms.ChannelAudience(old.ChannelId)).Select(x => x.ToString()).ToList();
+                var audience = HotCache.OnlineOnly(await perms.ChannelAudience(old.ChannelId));
                 await hub.Clients.Users(audience).SendAsync("VoiceStateChanged", old, false);
                 if (livekit.Enabled)
                 {

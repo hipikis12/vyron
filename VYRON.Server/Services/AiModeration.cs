@@ -63,6 +63,7 @@ public sealed class AiModeration(IServiceScopeFactory scopes, IConfiguration cfg
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         await foreach (var id in _queue.Reader.ReadAllAsync(stop))
         {
             try { await Review(id, stop); }

@@ -80,7 +80,10 @@
       if (this.stopped) return;
       this._set("connecting");
       const delays = [0, 2000, 5000, 10000, 15000, 30000];
-      const wait = delays[Math.min(this.attempt, delays.length - 1)];
+      // v7.40: espera aleatória — quando o servidor reinicia, milhares de páginas voltavam no MESMO segundo e derrubavam o banco.
+      // 1ª tentativa: 0 a 3 s; depois a espera da tabela ±30%.
+      const base = delays[Math.min(this.attempt, delays.length - 1)];
+      const wait = this.attempt === 0 ? Math.random() * 3000 : base * (0.7 + Math.random() * 0.6);
       this.attempt++;
       setTimeout(() => { if (!this.stopped && !this.ws) this._connect(true).catch(() => {}); }, wait);
     }

@@ -167,6 +167,7 @@ public sealed class SessionJanitor(IServiceScopeFactory scopes, ILogger<SessionJ
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         await Task.Delay(TimeSpan.FromMinutes(2), stop);
         while (!stop.IsCancellationRequested)
         {
@@ -183,6 +184,10 @@ public sealed class SessionJanitor(IServiceScopeFactory scopes, ILogger<SessionJ
                 await db.Infractions.Where(x => x.ExpiresAt < year).ExecuteDeleteAsync(stop);
                 await db.Sanctions.Where(x => x.Until < year).ExecuteDeleteAsync(stop);
                 await db.PasswordResets.Where(x => x.CreatedAt < DateTime.UtcNow.AddDays(-7)).ExecuteDeleteAsync(stop);   // v6.4: links de "esqueci a senha"   // 6 meses (Marco Civil) + 1 semana de folga
+                // v7.40: registro dos servidores (auditoria) com mais de 1 ano, links de confirmar e-mail vencidos e menções com mais de 4 meses
+                await db.AuditEntries.Where(x => x.CreatedAt < year).ExecuteDeleteAsync(stop);
+                await db.EmailTokens.Where(x => x.ExpiresAt < DateTime.UtcNow.AddDays(-7)).ExecuteDeleteAsync(stop);
+                await db.MessageMentions.Where(x => x.At < DateTime.UtcNow.AddDays(-120)).ExecuteDeleteAsync(stop);
                 if (n > 0) log.LogInformation("Sessões antigas apagadas: {N}", n);
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning("Limpeza de sessões falhou: {Erro}", ex.Message); }

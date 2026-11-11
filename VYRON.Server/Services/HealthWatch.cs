@@ -27,6 +27,7 @@ public sealed class HealthWatch(IServiceProvider services, IConfiguration cfg, L
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         try { await Task.Delay(TimeSpan.FromSeconds(90), stop); } catch (TaskCanceledException) { return; }
         while (!stop.IsCancellationRequested)
         {

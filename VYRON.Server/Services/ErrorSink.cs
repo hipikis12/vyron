@@ -92,6 +92,7 @@ public sealed class ErrorSink(IServiceProvider services, ILogger<ErrorSink> log)
     // ── gravação ───────────────────────────────────────────────
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         var lastPurge = DateTime.MinValue;
         var batch = new List<ErrorReport>();
         while (!stop.IsCancellationRequested)

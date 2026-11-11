@@ -55,7 +55,7 @@ public static class VoiceModes
         using var scope = _services!.CreateScope();
         var perms = scope.ServiceProvider.GetRequiredService<ServerPermissionService>();
         var hub = scope.ServiceProvider.GetRequiredService<IHubContext<ChatHub>>();
-        var audience = (await perms.ChannelAudience(channelId)).Select(x => x.ToString()).ToList();
+        var audience = HotCache.OnlineOnly(await perms.ChannelAudience(channelId));
         await hub.Clients.Users(audience).SendAsync("VoiceModeChanged", channelId, mode);
     }
 
@@ -69,7 +69,7 @@ public static class VoiceModes
         using var scope = _services.CreateScope();
         var perms = scope.ServiceProvider.GetRequiredService<ServerPermissionService>();
         var hub = scope.ServiceProvider.GetRequiredService<IHubContext<ChatHub>>();
-        var audience = (await perms.ChannelAudience(channelId)).Select(x => x.ToString()).ToList();
+        var audience = HotCache.OnlineOnly(await perms.ChannelAudience(channelId));
         await hub.Clients.Users(audience).SendAsync("VoiceModeChanged", channelId, mode);
     }
 

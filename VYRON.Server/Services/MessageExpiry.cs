@@ -13,6 +13,7 @@ public sealed class MessageExpiry(IServiceProvider services, ILogger<MessageExpi
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         // v5.6.1: uma vez ao iniciar — mensagens e arquivos de canais/servidores excluídos em versões antigas (ficavam no disco)
         try { await Task.Delay(TimeSpan.FromSeconds(20), stop); await CleanOrphans(); }
         catch (TaskCanceledException) { return; }

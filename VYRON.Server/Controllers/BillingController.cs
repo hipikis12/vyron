@@ -285,21 +285,33 @@ public sealed class BillingController(AppDbContext db, IConfiguration cfg, PlanC
                 return;
             }
             // v7.11: só UM pedido consegue passar para "approved" (os outros param aqui)
-            int won = await db.Payments.Where(x => x.Id == pay.Id && x.Status != "approved")
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, "approved").SetProperty(x => x.ApprovedAt, now).SetProperty(x => x.ProviderPaymentId, mpId)
-                    .SetProperty(x => x.Method, method).SetProperty(x => x.UpdatedAt, now));
-            if (won == 0) return;
-            db.Entry(pay).State = EntityState.Detached;
-            if (pay.Pearls > 0)   // v7.04: pacote de pérolas
+            // v7.40: "aprovado" e o que ele dá (pérolas ou dias de Premium) gravam juntos — antes, uma queda no meio deixava pago sem entregar
+            int won = 0;
+            var oldUntil = user.PremiumUntil; var oldPlan = user.PremiumPlan;
+            await DbTx.Run(db, async () =>
             {
-                if (!await db.PearlEntries.AnyAsync(x => x.Ref == "pay:" + pay.Id && x.Delta > 0)) await pearls.Add(user.Id, pay.Pearls, $"comprou {pay.Pearls} pérolas", "pay:" + pay.Id);
+                user.PremiumUntil = oldUntil; user.PremiumPlan = oldPlan;   // se o banco piscar e rodar de novo, não soma os dias duas vezes
+                won = await db.Payments.Where(x => x.Id == pay.Id && x.Status != "approved")
+                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, "approved").SetProperty(x => x.ApprovedAt, now).SetProperty(x => x.ProviderPaymentId, mpId)
+                        .SetProperty(x => x.Method, method).SetProperty(x => x.UpdatedAt, now));
+                if (won == 0) return;
+                db.Entry(pay).State = EntityState.Detached;
+                if (pay.Pearls > 0)   // v7.04: pacote de pérolas
+                {
+                    if (!await db.PearlEntries.AnyAsync(x => x.Ref == "pay:" + pay.Id && x.Delta > 0)) await pearls.Add(user.Id, pay.Pearls, $"comprou {pay.Pearls} pérolas", "pay:" + pay.Id);
+                    return;
+                }
+                var start = Entitlements.IsPremium(oldUntil) ? oldUntil!.Value : DateTime.UtcNow;
+                user.PremiumUntil = start.AddDays(pay.Days); user.PremiumPlan = pay.Plan;
+                await db.SaveChangesAsync();
+            });
+            if (won == 0) return;
+            if (pay.Pearls > 0)
+            {
                 log.LogInformation("Pérolas: usuário {Uid} comprou {Pearls} ({Amount} BRL)", user.Id, pay.Pearls, pay.Amount);
                 try { await hub.Clients.User(user.Id.ToString()).SendAsync("PearlsChanged", await pearls.Balance(user.Id)); } catch { }
                 return;
             }
-            var start = Entitlements.IsPremium(user.PremiumUntil) ? user.PremiumUntil!.Value : DateTime.UtcNow;
-            user.PremiumUntil = start.AddDays(pay.Days); user.PremiumPlan = pay.Plan;
-            await db.SaveChangesAsync();
             log.LogInformation("Premium: usuário {Uid} pagou {Plan} ({Amount} BRL) — vale até {Until}", user.Id, pay.Plan, pay.Amount, user.PremiumUntil);
             await Notify(user.Id);
         }

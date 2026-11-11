@@ -227,6 +227,7 @@ public sealed class SteamWorker(IServiceProvider sp, SteamService steam, SteamCo
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         // só o teste automático muda o intervalo (Steam__TestWorkerSeconds); em produção: 40 s para começar e depois a cada 5 min
         int test = Math.Clamp(cfg.GetValue<int?>("Steam:TestWorkerSeconds") ?? 0, 0, 300);
         var every = test > 0 ? TimeSpan.FromSeconds(Math.Max(3, test)) : TimeSpan.FromMinutes(5);

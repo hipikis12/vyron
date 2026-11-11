@@ -582,6 +582,11 @@ $MEDIA_DOMAIN {
     header -Server
     reverse_proxy 127.0.0.1:7880
 }
+# v7.40: a porta 80 (que só manda para o HTTPS) também não anuncia o Caddy. A renovação do certificado continua por ela.
+http://$MEDIA_DOMAIN {
+    header -Server
+    redir https://{host}{uri} permanent
+}
 CADDY
   systemctl reload caddy 2>/dev/null || systemctl restart caddy
   local resolved; resolved=$(getent ahostsv4 "$MEDIA_DOMAIN" | awk '{print $1; exit}' || true)

@@ -17,6 +17,16 @@ public static class DbSetup
     public static bool IsPostgres(IConfiguration cfg) => string.Equals(cfg["Database:Provider"], "postgres", StringComparison.OrdinalIgnoreCase);
     public static bool IsPostgres(AppDbContext db) => db.Database.ProviderName == NpgsqlProvider;
 
+    // ── v7.40: tarefas de fundo com conexões próprias ─────────────────────────────────────────────
+    // As 17 tarefas de fundo (limpezas, pérolas, mensagens temporárias, Steam, pagamentos…) usavam as mesmas conexões dos pedidos.
+    // Quando várias acordavam juntas, o envio de mensagem esperava conexão livre. Agora cada tarefa marca o próprio fluxo
+    // (DbSetup.Background()) e o banco dela sai de um grupo separado e pequeno (Database:BackgroundMaxPool, padrão 3).
+    static readonly AsyncLocal<bool> _background = new();
+    public static bool InBackground => _background.Value;
+    /// <summary>Marca este fluxo (e o que ele chamar) como tarefa de fundo. Use no começo do ExecuteAsync: using var _ = DbSetup.Background();</summary>
+    public static IDisposable Background() { var prev = _background.Value; _background.Value = true; return new Restore(prev); }
+    sealed class Restore(bool prev) : IDisposable { public void Dispose() => _background.Value = prev; }
+
     public static void Configure(DbContextOptionsBuilder o, IConfiguration cfg)
     {
         var cs = cfg.GetConnectionString("Default") ?? "Data Source=Data/vyron.db";
@@ -25,7 +35,9 @@ public static class DbSetup
             // v6.17: falhar rápido — antes: 10 s para abrir × 4 tentativas com espera crescente (~40 s por pedido) quando a rede
             // entre as VPS piscava. Agora: até 4 s para abrir, 2 novas tentativas rápidas e o DbGate recusa na hora enquanto o banco
             // estiver fora (1 teste por segundo libera tudo quando voltar).
-            o.UseNpgsql(Tune(cs, cfg), x => x.EnableRetryOnFailure(2, TimeSpan.FromSeconds(1), null));
+            var tuned = Tune(cs, cfg);
+            if (InBackground) tuned = BackgroundPool(tuned, cfg);   // v7.40
+            o.UseNpgsql(tuned, x => x.EnableRetryOnFailure(2, TimeSpan.FromSeconds(1), null));
             o.AddInterceptors(Vyron.Server.Services.DbGateInterceptor.Instance);
         }
         else o.UseSqlite(cs);
@@ -69,6 +81,22 @@ public static class DbSetup
             return b.ConnectionString;
         }
         catch { return cs; }
+    }
+
+    /// <summary>v7.40: mesma conexão, outro grupo (o Npgsql separa os grupos pelo texto da conexão): poucas conexões, nenhuma sempre aberta.</summary>
+    public static string BackgroundPool(string tuned, IConfiguration cfg)
+    {
+        try
+        {
+            var b = new Npgsql.NpgsqlConnectionStringBuilder(tuned);
+            var max = Math.Clamp(cfg.GetValue<int?>("Database:BackgroundMaxPool") ?? 3, 1, 20);
+            b.MaxPoolSize = Math.Min(max, Math.Max(1, b.MaxPoolSize));
+            b.MinPoolSize = 0;
+            b.ConnectionIdleLifetime = 60;
+            b.ApplicationName = "vyron-fundo";
+            return b.ConnectionString;
+        }
+        catch { return tuned; }
     }
 
     public static async Task InitAsync(AppDbContext db, ILogger? log = null)
@@ -127,6 +155,10 @@ public static class DbSetup
     /// <summary>Índices que o SQLite ganhava pelo SchemaUpgrade (mesmos nomes), no formato do PostgreSQL.</summary>
     static readonly string[] PgIndexes =
     {
+        // v7.40: busca nas mensagens ("contém a palavra") pelo índice de trigramas, sem ler a tabela inteira; e "@nome" sem diferença de maiúsculas
+        "CREATE EXTENSION IF NOT EXISTS pg_trgm",
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS \"IX_Messages_Content_trgm\" ON \"Messages\" USING gin (lower(\"Content\") gin_trgm_ops)",
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS \"IX_Users_Username_lower\" ON \"Users\" (lower(\"Username\"))",
         "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_ServerBans_ServerId_UserId\" ON \"ServerBans\" (\"ServerId\", \"UserId\")",
         "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_ServerInvites_Code\" ON \"ServerInvites\" (\"Code\")",
         "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_ChannelAccesses_ChannelId_UserId\" ON \"ChannelAccesses\" (\"ChannelId\", \"UserId\")",

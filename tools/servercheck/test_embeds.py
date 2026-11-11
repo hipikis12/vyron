@@ -171,8 +171,12 @@ code, m = call("POST", f"/api/channels/{text_ch}/messages", {"content": "olha is
 check(code == 200 and m.get("username") == "lpana", f"enviar mensagem com link ({code})")
 code, hist = call("GET", f"/api/channels/{text_ch}/messages", token=B)
 check(code == 200 and any(x.get("id") == m.get("id") and x.get("username") == "lpana" for x in hist), "histórico com o autor certo")
-code, un = call("GET", "/api/unread", token=B)
-row = [u for u in un if u.get("channelId") == text_ch] if isinstance(un, list) else []
+# v7.40: as menções são gravadas logo depois da resposta do envio (em segundo plano) — espera até 3 s
+for _ in range(15):
+    code, un = call("GET", "/api/unread", token=B)
+    row = [u for u in un if u.get("channelId") == text_ch] if isinstance(un, list) else []
+    if row and row[0].get("mentions") == 1: break
+    time.sleep(0.2)
 check(code == 200 and len(row) == 1 and row[0].get("mentions") == 1, f"não lidas: 1 canal com 1 menção ({un})")
 code, sv = call("GET", "/api/servers", token=B)
 check(code == 200 and any(x.get("id") == sid for x in sv), "lista de servidores")

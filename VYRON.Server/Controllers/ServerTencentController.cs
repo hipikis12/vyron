@@ -102,7 +102,7 @@ public sealed class ServerTencentController(AppDbContext db, PlanConfig plans, S
         foreach (var ch in channels)
         {
             if (VoiceTracker.ChannelCount(ch) == 0) continue;
-            var audience = (await perms.ChannelAudience(ch)).Select(x => x.ToString()).ToList();
+            var audience = HotCache.OnlineOnly(await perms.ChannelAudience(ch));
             if (!now) VoiceModes.ScheduleBackToAudio(ch, 5);
             // apps antigos trocam pelo aviso de modo; os 6.0+ entram de novo mesmo no mesmo modo (outro app TRTC)
             await hub.Clients.Users(audience).SendAsync("VoiceModeChanged", ch, VoiceModes.Get(ch, livekit.Enabled));

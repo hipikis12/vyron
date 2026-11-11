@@ -10,7 +10,7 @@ namespace Vyron.Server.Controllers;
   return list.Select(x=>new{x.Id,x.Name,x.Role,x.IconUrl,x.AfkChannelId,x.AfkTimeoutMinutes,x.VoiceAlerts,x.FileRetentionDays,AlertMode=modes.GetValueOrDefault(x.Id,"open")}).ToList();
  }
  /// <summary>v6.3: servidor do canal (para o filtro do servidor).</summary>
- async Task<int?> ServerOf(int channelId)=>await db.Channels.AsNoTracking().Where(c=>c.Id==channelId).Select(c=>(int?)c.ServerId).FirstOrDefaultAsync();
+ async Task<int?> ServerOf(int channelId)=>await HotCache.ServerOf(db,channelId);   // v7.40: da memória (muda quando o canal muda)
  [HttpPost("servers")] public async Task<IActionResult> CreateServer(CreateServerRequest r)
  {
   var name=(r.Name??"").Trim();if(name.Length==0)return BadRequest("Dê um nome ao servidor.");if(name.Length>100)name=name[..100];
@@ -84,7 +84,7 @@ namespace Vyron.Server.Controllers;
    m.ReplyToId,Reply=m.ReplyToId is long rid&&replies.TryGetValue(rid,out var rp)?rp:null,m.EditedAt,Reactions=reactions.TryGetValue(m.Id,out var rs)?rs:new List<ReactionDto>(),m.PinnedAt,m.ExpiresAt,
    m.ThreadId,ThreadCount=th.Count,ThreadLastAt=th.Count>0?th.Last:(DateTime?)null,Bot=m.WebhookId!=null,a.Deco,Card=CardOf(m.CardJson)};}).ToList();
  }
- [HttpPost("channels/{channelId:int}/messages"),EnableRateLimiting("write")] public async Task<IActionResult> Send(int channelId,SendMessageRequest r){if(!await perms.CanAccessChannel(channelId,Uid))return Forbid();if(string.IsNullOrWhiteSpace(r.Content))return BadRequest("Mensagem vazia.");if(r.Content.Length>SecurityPolicy.MaxMessageLength)return BadRequest($"A mensagem pode ter no máximo {SecurityPolicy.MaxMessageLength} caracteres.");var sid0=await ServerOf(channelId);if(await Discipline.WriteBlock(db,Uid,sid0) is string wb)return StatusCode(403,wb);var fr=await this.Filter().Check(r.Content,sid0);await this.Disc().FromFilter(fr,Uid,sid0);if(fr.Blocked)return BadRequest(fr.BlockMessage);   /* v6.3: filtro de palavras (global + do servidor) */long? reply=r.ReplyToId is long rid&&await db.Messages.AnyAsync(x=>x.Id==rid&&x.ChannelId==channelId)?rid:null;var m=new Message{ChannelId=channelId,UserId=Uid,Type=MessageExtras.TextType(r.Type),Content=fr.Text,ReplyToId=reply,ExpiresAt=MessageExtras.ExpiryFrom(r.ExpiresInMinutes)};db.Messages.Add(m);await db.SaveChangesAsync();await this.Mod().AutoReport(fr,"message",m.Id,Uid);await this.Care().After(fr,"message",m.Id,Uid,sid0);var dto=await Dto(m);await hub.Clients.Group($"channel:{channelId}").SendAsync("MessageCreated",dto);await NotifyActivity(channelId,m);bots.MaybeDispatch(channelId,m.Id,Uid,m.Content);HttpContext.RequestServices.GetRequiredService<LinkPreviews>().Warm(m.Content);ItemRewards.MessageSent(Uid);
+ [HttpPost("channels/{channelId:int}/messages"),EnableRateLimiting("write")] public async Task<IActionResult> Send(int channelId,SendMessageRequest r){if(!await perms.CanAccessChannel(channelId,Uid))return Forbid();if(string.IsNullOrWhiteSpace(r.Content))return BadRequest("Mensagem vazia.");if(r.Content.Length>SecurityPolicy.MaxMessageLength)return BadRequest($"A mensagem pode ter no máximo {SecurityPolicy.MaxMessageLength} caracteres.");var sid0=await ServerOf(channelId);if(await Discipline.WriteBlock(db,Uid,sid0) is string wb)return StatusCode(403,wb);var fr=await this.Filter().Check(r.Content,sid0);await this.Disc().FromFilter(fr,Uid,sid0);if(fr.Blocked)return BadRequest(fr.BlockMessage);   /* v6.3: filtro de palavras (global + do servidor) */long? reply=r.ReplyToId is long rid&&await db.Messages.AnyAsync(x=>x.Id==rid&&x.ChannelId==channelId)?rid:null;var m=new Message{ChannelId=channelId,UserId=Uid,Type=MessageExtras.TextType(r.Type),Content=fr.Text,ReplyToId=reply,ExpiresAt=MessageExtras.ExpiryFrom(r.ExpiresInMinutes)};db.Messages.Add(m);await db.SaveChangesAsync();await this.Mod().AutoReport(fr,"message",m.Id,Uid);await this.Care().After(fr,"message",m.Id,Uid,sid0);var dto=await Dto(m,fresh:true);await hub.Clients.Group($"channel:{channelId}").SendAsync("MessageCreated",dto);NotifyLater(channelId,m);   /* v7.40: avisos depois de responder */bots.MaybeDispatch(channelId,m.Id,Uid,m.Content);HttpContext.RequestServices.GetRequiredService<LinkPreviews>().Warm(m.Content);ItemRewards.MessageSent(Uid);
   // v7.32: link de pagamento mandado no ticket por quem não é da equipe da loja → aviso (uma vez por ticket)
   if(await ShopTrust.PaymentLinkFromOutsider(db,perms,channelId,Uid,m.Content) is ShopTicket wt){var wshop=await db.ShopSettings.AsNoTracking().Where(x=>x.ServerId==wt.ServerId).Select(x=>x.Name).FirstOrDefaultAsync()??"Loja";var wm=new Message{ChannelId=channelId,UserId=0,WebhookId=0,BotName=wshop.Length>0?wshop:"Loja",Type="Text",Content=ShopTrust.TicketPayWarning};db.Messages.Add(wm);await db.SaveChangesAsync();await hub.Clients.Group($"channel:{channelId}").SendAsync("MessageCreated",await Dto(wm));}
   ShopAssist.After(HttpContext.RequestServices.GetRequiredService<IServiceScopeFactory>(),channelId,Uid,m.Content);
@@ -225,10 +225,8 @@ namespace Vyron.Server.Controllers;
  async Task<Dictionary<int,AuthorInfo>> Authors(IEnumerable<int> userIds)
  {
   var ids=userIds.Distinct().ToList();var map=new Dictionary<int,AuthorInfo>();if(ids.Count==0)return map;
-  // v7.01: uma consulta só (usuário + perfil juntos) e sem rastrear as entidades
-  var rows=await (from u in db.Users.AsNoTracking() where ids.Contains(u.Id) join p in db.UserProfiles.AsNoTracking() on u.Id equals p.UserId into pp from p in pp.DefaultIfEmpty()
-   select new{u.Id,u.Username,Display=p==null?null:p.DisplayName,Avatar=p==null?null:p.AvatarUrl,F=p==null?null:p.EquipFrame,N=p==null?null:p.EquipName,B=p==null?null:p.EquipBadge,Bu=p==null?null:p.EquipBubble}).ToListAsync();
-  foreach(var r in rows)map[r.Id]=new AuthorInfo(r.Username,string.IsNullOrWhiteSpace(r.Display)?r.Username:r.Display,r.Avatar??"",ItemCatalog.DecoOf(r.F,r.N,r.B,r.Bu,null,null));
+  // v7.01: uma consulta só (usuário + perfil juntos) e sem rastrear as entidades; v7.40: quem escreveu há pouco vem da memória
+  foreach(var (id,r) in await HotCache.AuthorRows(db,ids))map[id]=new AuthorInfo(r.Username,r.Display,r.Avatar,ItemCatalog.DecoOf(r.Frame,r.Name,r.Badge,r.Bubble,null,null));
   return map;
  }
  static AuthorInfo Author(Dictionary<int,AuthorInfo> map,int uid)=>map.TryGetValue(uid,out var a)?a:new AuthorInfo($"usuario{uid}",$"Usuário {uid}","");
@@ -241,43 +239,67 @@ namespace Vyron.Server.Controllers;
   var rows=await db.Messages.AsNoTracking().Where(x=>x.ThreadId!=null&&ids.Contains(x.ThreadId.Value)).GroupBy(x=>x.ThreadId!.Value).Select(g=>new{g.Key,N=g.Count(),Last=g.Max(x=>x.CreatedAt)}).ToListAsync();
   return rows.ToDictionary(r=>r.Key,r=>(r.N,r.Last));
  }
- internal async Task<MessageDto> Dto(Message m)
+ /// <param name="fresh">v7.40: mensagem que acabou de ser gravada — ainda não tem tópico nem reação (não precisa ir ao banco ver)</param>
+ internal async Task<MessageDto> Dto(Message m,bool fresh=false)
  {
-  var a=AuthorOf(await Authors([m.UserId]),m);
+  var a=AuthorOf(m.WebhookId!=null?new():await Authors([m.UserId]),m);
   ReplyDto? reply=m.ReplyToId is long rid&&(await extras.ChannelReplies([rid])).TryGetValue(rid,out var rp)?rp:null;
-  var th=m.ThreadId==null&&m.Id>0&&m.Type!="Pin"?(await ThreadStats([m.Id])).GetValueOrDefault(m.Id):default;
-  return new MessageDto(m.Id,m.ChannelId,m.UserId,m.Type,m.Content,m.CreatedAt,a.Username,a.DisplayName,a.AvatarUrl,m.ReplyToId,reply,m.EditedAt,await extras.ReactionsOf("c",m.Id),m.PinnedAt,m.ExpiresAt,
+  var th=!fresh&&m.ThreadId==null&&m.Id>0&&m.Type!="Pin"?(await ThreadStats([m.Id])).GetValueOrDefault(m.Id):default;
+  return new MessageDto(m.Id,m.ChannelId,m.UserId,m.Type,m.Content,m.CreatedAt,a.Username,a.DisplayName,a.AvatarUrl,m.ReplyToId,reply,m.EditedAt,fresh?new List<ReactionDto>():await extras.ReactionsOf("c",m.Id),m.PinnedAt,m.ExpiresAt,
    m.ThreadId,th.Count,th.Count>0?th.Last:null,m.WebhookId!=null,a.Deco,CardOf(m.CardJson));
  }
 
  /// <summary>v7.01: lista vazia do mesmo tipo da consulta (sem ir ao banco).</summary>
  static List<T> EmptyOf<T>(IQueryable<T> _)=>new();
  // ── v3.2: avisar quem pode ver o canal (não lidas e menções), mesmo sem estar com ele aberto ──
+ /// <summary>v7.40: os avisos (não lidas, menções, notificação no celular) saem depois da resposta, com o próprio acesso ao banco —
+ /// quem mandou não espera por eles (antes eram até 6 idas ao banco antes do "enviado").</summary>
+ void NotifyLater(int channelId,Message m,Message? threadRoot=null)
+ {
+  var scopes=HttpContext.RequestServices.GetRequiredService<IServiceScopeFactory>();
+  _=Task.Run(async()=>
+  {
+   try{using var s=scopes.CreateScope();var c=ActivatorUtilities.CreateInstance<ChatController>(s.ServiceProvider);await c.NotifyActivity(channelId,m,threadRoot);}
+   catch(Exception e){if(DbGate.IsDbDown(e))DbGate.Saw(e);else ErrorSink.Capture(e,"chat:avisos");}
+  });
+ }
+ /// <summary>v7.40: os "@nome" escritos na mensagem (em minúsculas), para procurar só essas pessoas.</summary>
+ static readonly System.Text.RegularExpressions.Regex MentionToken=new(@"(?:^|[\s(])@([\w.\-]{2,40})",System.Text.RegularExpressions.RegexOptions.Compiled);
+ static List<string> MentionTokens(string content)
+ {
+  var set=new HashSet<string>();
+  foreach(System.Text.RegularExpressions.Match x in MentionToken.Matches(content)){var t=x.Groups[1].Value.ToLowerInvariant();set.Add(t);var tr=t.TrimEnd('.','-');if(tr.Length>=2)set.Add(tr);if(set.Count>=40)break;}
+  return set.ToList();
+ }
  internal async Task NotifyActivity(int channelId,Message m,Message? threadRoot=null)
  {
-  var ch=await db.Channels.AsNoTracking().FirstOrDefaultAsync(c=>c.Id==channelId);if(ch==null)return;
-  var audience=await perms.ChannelAudience(channelId);   // v5.6.1: mesma regra de quem pode ver o canal (inclui cargos com "Gerenciar canais")
-  // v7.01: sem "@" na mensagem não há menção — não carrega os nomes de todo o público do canal (servidor grande = milhares)
-  var namesQ=db.Users.AsNoTracking().Where(u=>audience.Contains(u.Id)).Select(u=>new{u.Id,u.Username});
-  var names=m.Content.Contains('@')?await namesQ.ToListAsync():EmptyOf(namesQ);
+  var ch=await HotCache.Channel(db,channelId);if(ch==null)return;   // v7.40: da memória
+  var audience=await perms.ChannelAudience(channelId);   // v5.6.1: mesma regra de quem pode ver o canal (inclui cargos com "Gerenciar canais"); v7.40: da memória
+  // v7.01: sem "@" na mensagem não há menção; v7.40: com "@", procura só os nomes escritos (antes: os nomes de todo o público do canal)
+  var tokens=m.Content.Contains('@')?MentionTokens(m.Content):new List<string>();
+  var audSet=audience.ToHashSet();
+  var names=tokens.Count==0?new List<(int Id,string Username)>():(await db.Users.AsNoTracking().Where(u=>tokens.Contains(u.Username.ToLower())).Select(u=>new{u.Id,u.Username}).ToListAsync())
+   .Where(u=>audSet.Contains(u.Id)).Select(u=>(u.Id,u.Username)).ToList();
   // v5.6.1: "@ana" não marca mais a "ana.silva" (o nome termina onde não vem letra, número, "_" nem ".letra")
   var mentioned=names.Where(u=>m.Content.Contains("@"+u.Username,StringComparison.OrdinalIgnoreCase)&&System.Text.RegularExpressions.Regex.IsMatch(m.Content,@"(^|[\s(])@"+System.Text.RegularExpressions.Regex.Escape(u.Username)+@"(?![\w]|\.\w)",System.Text.RegularExpressions.RegexOptions.IgnoreCase)).Select(u=>u.Id).ToList();
+  // v7.40: grava quem foi marcado (a contagem de "menções não lidas" vem desta tabela, sem ler o texto das mensagens)
+  if(mentioned.Count>0&&m.Id>0){db.MessageMentions.AddRange(mentioned.Where(id=>id!=m.UserId).Distinct().Select(id=>new MessageMention{ChannelId=channelId,MessageId=m.Id,UserId=id}));try{await db.SaveChangesAsync();}catch(Exception e)when(!DbGate.IsDbDown(e)){ErrorSink.Capture(e,"chat:mencoes");}}
   if(m.ReplyToId is long rid){var replied=await db.Messages.AsNoTracking().Where(x=>x.Id==rid).Select(x=>(int?)x.UserId).FirstOrDefaultAsync();if(replied is int ru&&!mentioned.Contains(ru))mentioned.Add(ru);}
   // v5.7: resposta num tópico avisa quem abriu o tópico (como uma menção) e não marca o canal como não lido
-  if(threadRoot!=null&&threadRoot.UserId>0&&threadRoot.WebhookId==null&&!mentioned.Contains(threadRoot.UserId)&&audience.Contains(threadRoot.UserId))mentioned.Add(threadRoot.UserId);
-  var targets=audience.Where(id=>id!=m.UserId).Select(id=>id.ToString()).ToList();
+  if(threadRoot!=null&&threadRoot.UserId>0&&threadRoot.WebhookId==null&&!mentioned.Contains(threadRoot.UserId)&&audSet.Contains(threadRoot.UserId))mentioned.Add(threadRoot.UserId);
+  var targets=HotCache.OnlineOnly(audience.Where(id=>id!=m.UserId));   // v7.40: só quem está conectado (no servidor geral, todo mundo é membro)
   if(targets.Count>0&&threadRoot==null)await hub.Clients.Users(targets).SendAsync("ChannelActivity",ch.ServerId,ch.Id,m.Id,mentioned);
   // v3.3: notificação de área de trabalho para quem foi mencionado (ou respondido)
   var notify=mentioned.Where(id=>id!=m.UserId).Select(id=>id.ToString()).ToList();
   if(notify.Count>0)
   {
    var author=m.WebhookId!=null?(m.BotName??"Bot"):(await extras.Names([m.UserId])).GetValueOrDefault(m.UserId,"Alguém");
-   var serverName=await db.Servers.AsNoTracking().Where(x=>x.Id==ch.ServerId).Select(x=>x.Name).FirstOrDefaultAsync()??"";
+   var serverName=await HotCache.ServerName(db,ch.ServerId);   // v7.40: da memória
    var preview=m.Content.Replace("\r","").Replace('\n',' ');if(preview.Length>140)preview=preview[..140]+"…";
    if(threadRoot!=null)preview="(tópico) "+preview;
    await hub.Clients.Users(notify).SendAsync("MentionNotification",new{ServerId=ch.ServerId,ServerName=serverName,ChannelId=ch.Id,ChannelName=ch.Name,MessageId=m.Id,AuthorId=m.UserId,AuthorName=author,Preview=preview,ThreadId=m.ThreadId});
    // v6.82: app Android — só quem ainda pode ver o canal
-   var pushIds=mentioned.Where(id=>id!=m.UserId&&audience.Contains(id)).Distinct().ToList();
+   var pushIds=mentioned.Where(id=>id!=m.UserId&&audSet.Contains(id)).Distinct().ToList();
    var pdata=new Dictionary<string,string>{["serverId"]=ch.ServerId.ToString(),["channelId"]=ch.Id.ToString(),["messageId"]=m.Id.ToString()};
    if(m.ThreadId is long thrId)pdata["threadId"]=thrId.ToString();
    push.SendApp(pushIds,new AppPush("mention",author+" em #"+ch.Name+(serverName.Length>0?" • "+serverName:""),preview,"mensagens",$"ch-{ch.Id}",3600,pdata));
@@ -387,7 +409,7 @@ namespace Vyron.Server.Controllers;
  [HttpGet("unread")] public async Task<IActionResult> Unread()
  {
   // v5.6.1: poucas consultas no total (antes eram 2–3 por canal de cada servidor: abrir o app ficava lento com muitos canais)
-  var username=await db.Users.AsNoTracking().Where(u=>u.Id==Uid).Select(u=>u.Username).FirstOrDefaultAsync()??"";
+  // v7.40: o nome não é mais preciso aqui (menções vêm da tabela MessageMentions)
   // v7.01: os canais de todos os servidores numa consulta só (antes: 1–2 consultas por servidor); "Gerenciar canais" só é
   // conferido no servidor que tem canal privado sem acesso direto
   var visible=new List<(int ServerId,int ChannelId)>();
@@ -411,7 +433,7 @@ namespace Vyron.Server.Controllers;
   var now=DateTime.UtcNow;
   var latest=ids.Count==0?new Dictionary<int,long>():await db.Messages.AsNoTracking().Where(m=>ids.Contains(m.ChannelId)&&m.ThreadId==null&&(m.ExpiresAt==null||m.ExpiresAt>now)).GroupBy(m=>m.ChannelId).Select(g=>new{g.Key,Max=g.Max(m=>m.Id)}).ToDictionaryAsync(x=>x.Key,x=>x.Max);
   var states=ids.Count==0?new Dictionary<int,ChannelReadState>():await db.ChannelReadStates.AsNoTracking().Where(x=>x.UserId==Uid&&ids.Contains(x.ChannelId)).ToDictionaryAsync(x=>x.ChannelId);
-  var result=new List<object>();
+  var result=new List<object>();var pending=new List<(int Sid,int Cid,long Last)>();
   bool added=false;
   foreach(var (sid,cid) in visible)
   {
@@ -419,8 +441,15 @@ namespace Vyron.Server.Controllers;
    if(!states.TryGetValue(cid,out var rs)){db.ChannelReadStates.Add(new ChannelReadState{ChannelId=cid,UserId=Uid,LastReadMessageId=top});added=true;continue;}   // canal nunca aberto começa como lido
    if(top<=rs.LastReadMessageId)continue;
    var last=rs.LastReadMessageId;
-   var mentions=username.Length==0?0:await db.Messages.CountAsync(m=>m.ChannelId==cid&&m.Id>last&&m.UserId!=Uid&&EF.Functions.Like(m.Content.ToLower(),"%@"+username.ToLower()+"%"));
-   result.Add(new{ServerId=sid,ChannelId=cid,Mentions=mentions});
+   pending.Add((sid,cid,last));
+  }
+  // v7.40: as menções de todos os canais com novidade numa consulta só, pela tabela de menções (antes: 1 consulta por canal lendo o texto)
+  if(pending.Count>0)
+  {
+   var pcids=pending.Select(p=>p.Cid).ToList();var minLast=pending.Min(p=>p.Last);
+   var marks=await db.MessageMentions.AsNoTracking().Where(x=>x.UserId==Uid&&pcids.Contains(x.ChannelId)&&x.MessageId>minLast&&db.Messages.Any(mm=>mm.Id==x.MessageId&&mm.UserId!=Uid&&(mm.ExpiresAt==null||mm.ExpiresAt>now)))
+    .Select(x=>new{x.ChannelId,x.MessageId}).ToListAsync();
+   foreach(var (sid,cid,last) in pending)result.Add(new{ServerId=sid,ChannelId=cid,Mentions=marks.Count(x=>x.ChannelId==cid&&x.MessageId>last)});
   }
   if(added)await db.SaveChangesAsync();
   return Ok(result);
@@ -453,11 +482,11 @@ namespace Vyron.Server.Controllers;
   long? reply=r.ReplyToId is long rid&&await db.Messages.AnyAsync(x=>x.Id==rid&&(x.ThreadId==id||x.Id==id))?rid:null;
   var m=new Message{ChannelId=root.ChannelId,UserId=Uid,ThreadId=id,Type=MessageExtras.TextType(r.Type),Content=fr.Text,ReplyToId=reply,ExpiresAt=MessageExtras.ExpiryFrom(r.ExpiresInMinutes)};
   db.Messages.Add(m);await db.SaveChangesAsync();await this.Mod().AutoReport(fr,"message",m.Id,Uid);await this.Care().After(fr,"message",m.Id,Uid,sid0);
-  var dto=await Dto(m);
+  var dto=await Dto(m,fresh:true);
   // apps v5.7+ mostram no tópico aberto; apps antigos ignoram (não aparece solto no canal)
   await hub.Clients.Group($"channel:{root.ChannelId}").SendAsync("ThreadMessageCreated",new{message=dto,attachment=(AttachmentDto?)null});
   await ThreadChanged(root.ChannelId,id);
-  await NotifyActivity(root.ChannelId,m,root);
+  NotifyLater(root.ChannelId,m,root);   // v7.40
   return Ok(dto);
  }
 

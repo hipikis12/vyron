@@ -30,6 +30,21 @@ public sealed class SiteAdminController(AppDbContext db, IConfiguration cfg, Mem
 
     public sealed record FlagRequest(bool Value);
 
+    // ── v7.40: desempenho (rotas, conexões do banco, tempo real, caches) ──
+    [HttpGet("metrics")]
+    public async Task<IActionResult> GetMetrics()
+    {
+        if (!await Allowed(StaffRole.Tech)) return Denied();
+        return Ok(Metrics.Snapshot(cfg));
+    }
+    [HttpPost("metrics/reset")]
+    public async Task<IActionResult> ResetMetrics()
+    {
+        if (!await Allowed(StaffRole.Tech)) return Denied();
+        Metrics.Reset();
+        return NoContent();
+    }
+
     // ── v5.10: configurações do site ──────────────────────────
     [HttpGet("settings")]
     public async Task<IActionResult> GetSettings()

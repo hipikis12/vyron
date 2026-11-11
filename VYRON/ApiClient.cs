@@ -9,7 +9,9 @@ namespace Vyron;
 
 public sealed class ApiClient
 {
-    readonly HttpClient _http = new(new SessionWatch { InnerHandler = NetFix.Handler() }) { Timeout = TimeSpan.FromSeconds(20) };   // v6.13: DNS seguro de reserva + IPv4/IPv6 juntos
+    // v7.40: as conexões são do app inteiro (cada ApiClient só tem os próprios cabeçalhos e tempo limite)
+    static readonly SessionWatch SharedHandler = new() { InnerHandler = NetFix.Handler() };
+    readonly HttpClient _http = new(SharedHandler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(20) };   // v6.13: DNS seguro de reserva + IPv4/IPv6 juntos
 
     /// <summary>v3.5: o servidor recusou o token (expirou, senha trocada, "sair de todos" ou conta desativada).</summary>
     public static event Action? SessionExpired;

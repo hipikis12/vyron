@@ -285,7 +285,7 @@ jobs:
           cmp VYRON.Server/wwwroot/shared/voicemsg.js VYRON/Web/voicemsg.js || { echo "::error::VYRON/Web/voicemsg.js ficou diferente de VYRON.Server/wwwroot/shared/voicemsg.js (copie um sobre o outro)"; exit 1; }
           cmp VYRON.Server/wwwroot/shared/items.js VYRON/Web/items.js || { echo "::error::VYRON/Web/items.js ficou diferente de VYRON.Server/wwwroot/shared/items.js (copie um sobre o outro)"; exit 1; }   # v7.04
           # v7.37: IA forte (DeepFilterNet) — os mesmos arquivos na web e no app para Windows
-          for f in deepfilter.js df-worker.js; do cmp "VYRON.Server/wwwroot/app/$f" "VYRON/Web/$f" || { echo "::error::VYRON/Web/$f ficou diferente de VYRON.Server/wwwroot/app/$f"; exit 1; }; done
+          for f in deepfilter.js df-worker.js df-bridge-worklet.js; do cmp "VYRON.Server/wwwroot/app/$f" "VYRON/Web/$f" || { echo "::error::VYRON/Web/$f ficou diferente de VYRON.Server/wwwroot/app/$f"; exit 1; }; done
           for f in VYRON/Web/pcecho.js VYRON/Web/pcecho-worklet.js; do node --check "$f"; done
       # v7.37: anti-vazamento do som do PC — o eco precisa cair e a voz ficar igual (simulação com música, voz e atrasos)
       - name: Anti-vazamento do som do PC (pcecho)

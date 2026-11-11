@@ -48,7 +48,8 @@ namespace Vyron.Server.Controllers;
   var i=await db.ServerInvites.FirstOrDefaultAsync(x=>x.Code==code);
   if(i==null||i.Revoked||(i.ExpiresAt!=null&&i.ExpiresAt<DateTime.UtcNow)||(i.MaxUses>0&&i.Uses>=i.MaxUses))return BadRequest("Convite inválido ou expirado.");
   if(await db.ServerBans.AnyAsync(x=>x.ServerId==i.ServerId&&x.UserId==Uid))return StatusCode(403,"Usuário banido deste servidor.");
-  if(!await db.ServerMembers.AnyAsync(x=>x.ServerId==i.ServerId&&x.UserId==Uid)){db.ServerMembers.Add(new ServerMember{ServerId=i.ServerId,UserId=Uid,Role="Member"});i.Uses++;
+  bool newMember=false;   // v7.40: o uso do convite é somado direto no banco (dois entrando juntos no último uso não passam do limite)
+  if(!await db.ServerMembers.AnyAsync(x=>x.ServerId==i.ServerId&&x.UserId==Uid)){db.ServerMembers.Add(new ServerMember{ServerId=i.ServerId,UserId=Uid,Role="Member"});newMember=true;
    // v7.34: entrou pelo convite de indicação de um cliente da loja (a primeira compra dá pérolas para quem indicou)
    if(i.Code.StartsWith("ind-")&&i.CreatedByUserId!=Uid&&!await db.ShopReferrals.AnyAsync(x=>x.ServerId==i.ServerId&&x.ReferredUserId==Uid))db.ShopReferrals.Add(new ShopReferral{ServerId=i.ServerId,ReferrerUserId=i.CreatedByUserId,ReferredUserId=Uid});}
   PublicServer.MarkBack(i.ServerId,Uid);   // v7.30: voltou ao servidor geral pelo convite
@@ -58,7 +59,13 @@ namespace Vyron.Server.Controllers;
    channel=await db.Channels.FirstOrDefaultAsync(x=>x.Id==i.ChannelId&&x.ServerId==i.ServerId);
    if(channel!=null&&channel.IsPrivate&&!await db.ChannelAccesses.AnyAsync(x=>x.ChannelId==channel.Id&&x.UserId==Uid))db.ChannelAccesses.Add(new ChannelAccess{ChannelId=channel.Id,UserId=Uid});
   }
-  await db.SaveChangesAsync();
+  bool full=false;
+  await DbTx.Run(db,async()=>
+  {
+   if(newMember&&await db.ServerInvites.Where(x=>x.Id==i.Id&&(x.MaxUses==0||x.Uses<x.MaxUses)).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Uses,x=>x.Uses+1))==0){full=true;return;}
+   await db.SaveChangesAsync();
+  });
+  if(full){db.ChangeTracker.Clear();return BadRequest("Convite inválido ou expirado.");}
   await events.RolesChanged(i.ServerId);   // a lista de membros mudou
   return Ok(new{i.ServerId,ChannelId=channel?.Id,ChannelType=channel?.Type});
  }

@@ -9,7 +9,7 @@
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" type="image/svg+xml" href="/shared/vyron-logo.svg">
 <link rel="apple-touch-icon" href="/shared/apple-touch-icon.png">
-<link rel="stylesheet" href="/shared/vyron.css?v=7390">
+<link rel="stylesheet" href="/shared/vyron.css?v=7400">
 <link rel="stylesheet" href="/shared/docs.css?v=6600">
 </head>
 <body>
@@ -40,7 +40,7 @@
   <a href="#novidades">📣 Novidades do VYRON</a>
   <a href="#fale" class="sub">💬 Fale com o VYRON</a>
   <a href="#atalhos">Atalhos</a>
-  <h4 style="margin-top:16px">Bots e integrações</h4>
+  <h4 class="mt16">Bots e integrações</h4>
   <a href="#bots">Visão geral</a>
   <a href="#webhook-criar" class="sub">1. Criar a integração</a>
   <a href="#webhook-enviar" class="sub">2. Mandar avisos</a>
@@ -242,7 +242,7 @@ números ou _ (ex.: <code>festa_boa</code>), em PNG, JPG, GIF animado ou WEBP de
 
 <h3 id="tencent-admin">Para a administração do VYRON (servidor do site)</h3>
 <ul>
-  <li>O Tencent do <b>próprio VYRON</b> (usado por quem não tem Tencent próprio) vai no arquivo <code>/etc/vyron.env</code> do servidor: <code>TRTC__SdkAppId=...</code> e <code>TRTC__SecretKey=...</code> (mesmos passos 1 a 3). Depois: <code>systemctl restart vyron</code>.</li>
+  <li>O Tencent do <b>próprio VYRON</b> (usado por quem não tem Tencent próprio) vai no arquivo de configuração do servidor (<code>vyron.env</code>, só o administrador da VPS acessa): <code>TRTC__SdkAppId=...</code> e <code>TRTC__SecretKey=...</code> (mesmos passos 1 a 3). Depois: <code>systemctl restart vyron</code>.</li>
   <li>Minutos oficiais no painel /admin (opcional): no console da Tencent Cloud, <b>CAM</b> → crie um <b>subusuário</b> só com leitura do TRTC → gere uma <b>chave de API</b> e coloque em <code>TencentApi__SecretId</code> e <code>TencentApi__SecretKey</code>.</li>
   <li>Essas chaves ficam só no servidor — nunca dentro do app.</li>
 </ul>

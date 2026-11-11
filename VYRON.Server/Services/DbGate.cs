@@ -181,19 +181,23 @@ public sealed class DbGateInterceptor : DbConnectionInterceptor
     {
         if (!DbGate.IsQuiet && DbGate.ShouldFailFast()) throw new DbUnavailableException();
         if (!DbGate.IsQuiet) DbGate.BeginOpen(connection);   // v7.02: teste silencioso lento não conta como "banco travado"
+        Metrics.DbOpening(connection);   // v7.40: painel de desempenho
         return result;
     }
     public override ValueTask<InterceptionResult> ConnectionOpeningAsync(DbConnection connection, ConnectionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
     {
         if (!DbGate.IsQuiet && DbGate.ShouldFailFast()) throw new DbUnavailableException();
         if (!DbGate.IsQuiet) DbGate.BeginOpen(connection);   // v7.02: teste silencioso lento não conta como "banco travado"
+        Metrics.DbOpening(connection);   // v7.40
         return ValueTask.FromResult(result);
     }
-    public override void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData) { DbGate.EndOpen(connection); DbGate.Ok(); }
+    public override void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData) { DbGate.EndOpen(connection); DbGate.Ok(); Metrics.DbOpened(connection); }
+    public override void ConnectionClosed(DbConnection connection, ConnectionEndEventData eventData) => Metrics.DbClosed(connection);   // v7.40
+    public override Task ConnectionClosedAsync(DbConnection connection, ConnectionEndEventData eventData) { Metrics.DbClosed(connection); return Task.CompletedTask; }
     public override Task ConnectionOpenedAsync(DbConnection connection, ConnectionEndEventData eventData, CancellationToken cancellationToken = default) { ConnectionOpened(connection, eventData); return Task.CompletedTask; }
     public override void ConnectionFailed(DbConnection connection, ConnectionErrorEventData eventData)
     {
-        DbGate.EndOpen(connection);
+        DbGate.EndOpen(connection); Metrics.DbFailed(connection);
         if (DbGate.IsDbDown(eventData.Exception)) DbGate.Saw(eventData.Exception);
         else if (eventData.Exception is not DbUnavailableException) Console.WriteLine($"warn: DbGate: conexão não abriu (não conta como queda): {DbGate.Describe(eventData.Exception)}");
     }

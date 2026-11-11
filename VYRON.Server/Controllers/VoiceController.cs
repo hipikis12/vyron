@@ -111,7 +111,7 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
                 ent = ent.ToClient(), ownTencent = creds.Own
             });
         }
-        catch (Exception ex) { return Problem(ex.Message, statusCode: 503); }
+        catch (Exception ex) { return ApiErrors.Unavailable(this, ex, "voz:tencent"); }   // v7.40: detalhe só nos relatórios
     }
 
     /// <summary>
@@ -203,7 +203,7 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
             var creds = await TrtcCreds.For(db, box, plans, sig, cfg, channel.ServerId, identity, checked((uint)(100000 + channel.Id)), ent.TrtcPrivileges(TencentServers.IsForced(channelId), isAfk));
             return creds.Key == null ? NoContent() : Ok(new { privateMapKey = creds.Key, ent = ent.ToClient() });
         }
-        catch (Exception ex) { return Problem(ex.Message, statusCode: 503); }
+        catch (Exception ex) { return ApiErrors.Unavailable(this, ex, "voz:tencent"); }   // v7.40: detalhe só nos relatórios
     }
 
     /// <summary>Câmera/tela no servidor próprio: painel liberou, esta VPS e a VPS de voz da sala fora do limite (v6.5).</summary>
