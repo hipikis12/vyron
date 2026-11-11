@@ -8,7 +8,7 @@ src = sys.argv[1]
 here = os.path.dirname(os.path.abspath(__file__))
 app = os.path.join(here, "..", "..", "..", "VYRON.Server", "wwwroot", "app")
 d = tempfile.mkdtemp(); os.makedirs(os.path.join(d, "vendor", "deepfilter"))
-for f in ("deepfilter.js", "df-worker.js"): shutil.copy(os.path.join(app, f), d)
+for f in ("deepfilter.js", "df-worker.js", "df-bridge-worklet.js"): shutil.copy(os.path.join(app, f), d)   # v7.40: ponte em arquivo
 for f in ("df.js", "df_bg.wasm", "model.tar.gz"): shutil.copy(os.path.join(src, f), os.path.join(d, "vendor", "deepfilter", f))
 open(os.path.join(d, "index.html"), "w").write("""<!doctype html><html><body><script src="deepfilter.js"></script><script>
 window.run = async () => {

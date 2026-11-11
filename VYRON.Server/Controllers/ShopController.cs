@@ -616,10 +616,9 @@ public sealed class ShopController(AppDbContext db, IHubContext<ChatHub> hub, Se
         await DbTx.Run(db, async () =>
         {
             await db.SaveChangesAsync();
-            if (p != null && await db.ShopProducts.Where(x => x.Id == p.Id && x.Stock != null && x.Stock > 0).ExecuteUpdateAsync(s => s.SetProperty(x => x.Stock, x => x.Stock - 1)) > 0)
-                p.Stock = await db.ShopProducts.AsNoTracking().Where(x => x.Id == p.Id).Select(x => x.Stock).FirstOrDefaultAsync();
+            if (p != null) await db.ShopProducts.Where(x => x.Id == p.Id && x.Stock != null && x.Stock > 0).ExecuteUpdateAsync(s => s.SetProperty(x => x.Stock, x => x.Stock - 1));
         });
-        if (p != null) db.Entry(p).State = EntityState.Unchanged;   // o número novo já está no banco
+        if (p != null) await db.Entry(p).ReloadAsync();   // o número novo (do banco) vale para o cartão do produto
         if (p != null) await RefreshProductCards(p);
         await audit.Add(t.ServerId, actorId, paid ? "Pix aprovado (venda automática)" : "Marcou venda", t.CustomerUserId, "ticket nº " + t.Number.ToString("0000"));
         await Deliver(t, p);
