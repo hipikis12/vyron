@@ -1123,8 +1123,8 @@ ext_restore_check() {   # ext_restore_check ARQUIVO.dump ORIGEM
   "${P[@]}" "$bin/dropdb" -p "$port" --if-exists "$db" 2>/dev/null || true
   "${P[@]}" "$bin/createdb" -p "$port" "$db"
   "${P[@]}" "$bin/psql" -p "$port" -d "$db" -qXc "CREATE EXTENSION IF NOT EXISTS pg_trgm" >/dev/null 2>&1 || true
-  chmod 644 "$f" 2>/dev/null || true
-  "${P[@]}" "$bin/pg_restore" -p "$port" -d "$db" --no-owner --no-privileges "$f" >/tmp/vyron-restore.log 2>&1 || true
+  # a pasta das cópias é só do root: o arquivo entra pela entrada padrão (o usuário postgres não precisa enxergar a pasta)
+  "${P[@]}" "$bin/pg_restore" -p "$port" -d "$db" --no-owner --no-privileges < "$f" >/tmp/vyron-restore.log 2>&1 || true
   local users msgs secs=$((SECONDS - t0))
   users=$("${P[@]}" "$bin/psql" -p "$port" -d "$db" -tAc 'SELECT count(*) FROM "Users"' 2>/dev/null || echo "")
   msgs=$("${P[@]}" "$bin/psql" -p "$port" -d "$db" -tAc 'SELECT count(*) FROM "Messages"' 2>/dev/null || echo "")
