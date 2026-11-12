@@ -72,7 +72,7 @@ warn() { echo -e "\n!!! ATENÇÃO: $*" >&2; }
 die()  { echo -e "\nERRO: $*" >&2; exit 1; }
 [ "$(id -u)" -eq 0 ] || die "rode com sudo."
 CMD="${1:-}"; shift || true
-[ -n "$CMD" ] && echo "(cluster.sh 7.18.0)"   # versão do script — se não aparecer, a VPS está com o arquivo antigo
+[ -n "$CMD" ] && echo "(cluster.sh 7.41.0)"   # versão do script — se não aparecer, a VPS está com o arquivo antigo
 
 load() {
   # o arquivo recém-copiado (/root) sempre vale mais que o já instalado (/etc)
@@ -821,7 +821,7 @@ U
   systemctl daemon-reload; systemctl enable --now vyron-app-backup.timer >/dev/null
   # v6.12: primeira cópia agora (o painel deixa de avisar sem esperar as 04:00)
   /usr/local/bin/vyron-app-backup && echo "    primeira cópia das chaves feita agora" || warn "a primeira cópia das chaves falhou (rode: sudo /usr/local/bin/vyron-app-backup)"
-  [ -s "$EXT_DB" ] && ext_backup_install
+  [ -s "$EXT_DB" ] && { ext_backup_install || true; }
   ufw_on
 
   say "[servidor] Conferindo a rede privada"
@@ -1106,7 +1106,7 @@ restore_check() {   # restore_check ARQUIVO.dump ORIGEM
 # O banco de verdade (Supabase) não é tocado.
 ext_restore_check() {   # ext_restore_check ARQUIVO.dump ORIGEM
   local f="$1" from="$2" db=vyron_restore_test
-  local m; m=$(pg_restore -l "$f" 2>/dev/null | sed -n 's/^;[[:space:]]*Dumped from database version: \([0-9]*\).*/\1/p' | head -1)
+  local m; m=$(pg_restore -l "$f" 2>/dev/null | sed -n 's/^;[[:space:]]*Dumped from database version: \([0-9]*\).*/\1/p' | head -1) || true
   [ -n "$m" ] || m=17
   local bin; bin=$(pg_tools "$m")
   if [ ! -x "/usr/lib/postgresql/$m/bin/postgres" ]; then
@@ -1117,7 +1117,7 @@ ext_restore_check() {   # ext_restore_check ARQUIVO.dump ORIGEM
   echo manual > "/etc/postgresql/$m/main/start.conf" 2>/dev/null || true   # não liga sozinho com a VPS
   sed -i "s/^#\?listen_addresses.*/listen_addresses = 'localhost'/" "/etc/postgresql/$m/main/postgresql.conf" 2>/dev/null || true
   pg_ctlcluster "$m" main start >/dev/null 2>&1 || true
-  local port; port=$(pg_lsclusters -h 2>/dev/null | awk -v v="$m" '$1==v && $2=="main" {print $3}')
+  local port; port=$(pg_lsclusters -h 2>/dev/null | awk -v v="$m" '$1==v && $2=="main" {print $3}') || true
   [ -n "$port" ] || { warn "o PostgreSQL de teste não ligou"; return 1; }
   local P=(sudo -u postgres) t0=$SECONDS
   "${P[@]}" "$bin/dropdb" -p "$port" --if-exists "$db" 2>/dev/null || true
@@ -1166,7 +1166,7 @@ cmd_backup_test() {
     if [ -z "$fe" ]; then warn "nenhuma cópia da Supabase ainda (rode: sudo /usr/local/bin/vyron-db-backup-ext)"; eok=0
     else ext_restore_check "$fe" "cópia local da Supabase" || eok=0; fi
     if [ "$remote" = 1 ] && [ -n "$R" ]; then
-      local laste; laste=$("${RC[@]}" lsf --files-only "$R/db" 2>/dev/null | grep '^vyron-ext-' | sort | tail -1)
+      local laste; laste=$("${RC[@]}" lsf --files-only "$R/db" 2>/dev/null | grep '^vyron-ext-' | sort | tail -1) || true
       if [ -z "$laste" ]; then warn "nenhuma cópia da Supabase no R2 ainda"; eok=0
       else
         local tmpe; tmpe=$(mktemp -d); chmod 755 "$tmpe"
@@ -1287,8 +1287,10 @@ wait_vyron() {   # espera o VYRON responder (401 = no ar e falando com o banco)
 # cópia diária do banco de fora, feita aqui (situação em Data/db-backup-status.txt — o painel lê e avisa)
 ext_backup_install() {
   local uri; uri=$(cat /etc/vyron-db-external.uri 2>/dev/null) || { warn "sem o endereço do banco de fora para a cópia."; return 0; }
-  local m; m=$(psql "$uri" -XtAqc "SHOW server_version_num" 2>/dev/null | awk '{print int($1/10000)}')
-  [ -n "$m" ] && [ "$m" -gt 0 ] || { warn "não conectei no banco de fora para preparar a cópia."; return 0; }
+  command -v psql >/dev/null || apt-get install -y -qq postgresql-client >/dev/null 2>&1 || true
+  # v7.41: sem "|| true" o set -e encerrava o script calado quando o psql falhava
+  local m; m=$(psql "$uri" -XtAqc "SHOW server_version_num" 2>/tmp/vyron-psql.err | awk '{print int($1/10000)}') || true
+  [ -n "$m" ] && [ "$m" -gt 0 ] || { warn "não conectei no banco de fora para preparar a cópia: $(head -c 300 /tmp/vyron-psql.err 2>/dev/null)"; return 1; }
   local bin; bin=$(pg_tools "$m"); [ -x "$bin/pg_dump" ] || { warn "faltam as ferramentas do PostgreSQL $m."; return 0; }
   mkdir -p /var/backups/vyron && chmod 700 /var/backups/vyron
   cat > /usr/local/bin/vyron-db-backup-ext <<BK
@@ -1453,7 +1455,7 @@ cmd_supabase_backup() {
   load; need_app_role
   [ -s "$EXT_DB" ] || die "o VYRON usa o banco próprio (a cópia é feita na VPS do banco)."
   say "Cópia diária da Supabase + teste mensal de restauração"
-  ext_backup_install
+  ext_backup_install || die "a cópia não foi instalada (veja o aviso acima)."
   say "Testando a restauração agora"
   cmd_backup_test
 }
@@ -1491,7 +1493,7 @@ cmd_supabase() {
   fi
   date -Iseconds > /opt/vyron/Data/db-moved-to-supabase; chown vyron:vyron /opt/vyron/Data/db-moved-to-supabase
   say "Cópia de segurança do banco agora nesta VPS"
-  ext_backup_install
+  ext_backup_install || true
   cat <<TXT
 
 Pronto: o VYRON está usando a Supabase ($(ext_host)).
