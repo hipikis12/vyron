@@ -39,7 +39,7 @@ final class CallServer {
                 c.setDoOutput(true);
                 c.setRequestProperty("Cookie", cookie);
                 c.setRequestProperty("Origin", base);   // o servidor só aceita a sessão de uma página do próprio site
-                c.setRequestProperty("X-Vyron-Version", "android-" + BuildConfig.VERSION_NAME);
+                c.setRequestProperty("X-Vyron-Version", "android-app");
                 c.setRequestProperty("Content-Type", "application/json");
                 byte[] body = "{\"device\":\"android\"}".getBytes(StandardCharsets.UTF_8);
                 try (OutputStream o = c.getOutputStream()) { o.write(body); }
