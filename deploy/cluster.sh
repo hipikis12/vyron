@@ -1389,6 +1389,8 @@ PY
   local host port dbn ref adm; read -r host port dbn ref adm <<<"$info"
   [ "$adm" = vyron_app ] && die "o endereço de administrador já é o do vyron_app — coloque o do 'postgres' em /etc/vyron-db-external.uri."
   local pass; pass=$(openssl rand -hex 24)
+  # v7.41: rodar de novo não troca a senha que o VYRON já usa (antes trocava e o VYRON ficava com a antiga)
+  if [ "$(ext_field Username | cut -d. -f1)" = vyron_app ] && [ -n "$(ext_field Password)" ]; then pass=$(ext_field Password); echo "    o VYRON já entra como vyron_app — mantendo a senha atual"; fi
   local login="vyron_app"; [ -n "$ref" ] && login="vyron_app.$ref"   # no pooler da Supabase o usuário leva o código do projeto
   say "Criando/atualizando o usuário vyron_app na Supabase"
   psql "$uri" -X -v ON_ERROR_STOP=1 -q <<SQL || die "não consegui criar o usuário (veja a mensagem acima). Nada mudou no VYRON."
@@ -1421,8 +1423,13 @@ END \$vy\$;
 SQL
   local newuri="postgresql://$login:$pass@$host:$port/$dbn?sslmode=require"
   say "Testando a entrada com o usuário novo"
-  local who; who=$(psql "$newuri" -XtAqc "SELECT current_user || ' ' || current_setting('statement_timeout') || ' ' || (SELECT count(*) FROM \"Users\")" 2>&1) \
-    || die "o vyron_app não conseguiu entrar/ler ($who). O VYRON continua como estava."
+  # o pooler da Supabase pode levar alguns segundos para aceitar uma senha nova
+  local who="" i
+  for i in 1 2 3 4 5 6; do
+    who=$(psql "$newuri" -XtAqc "SELECT current_user || ' ' || current_setting('statement_timeout') || ' ' || (SELECT count(*) FROM \"Users\")" 2>&1) && break
+    who="FALHOU: $who"; sleep 5
+  done
+  case "$who" in FALHOU:*) die "o vyron_app não conseguiu entrar/ler (${who#FALHOU: }). O VYRON continua como estava.";; esac
   echo "    entrou como: $who (usuário, limite por consulta, contas)"
   local pool; pool=$(sed -n 's/^Database__MaxPool=//p' /etc/vyron.env); pool=${pool:-10}
   local cs; cs=$(uri_to_npgsql "$newuri" "$pool") || die "não montei a conexão nova."
