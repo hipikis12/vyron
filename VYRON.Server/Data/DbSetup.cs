@@ -76,6 +76,10 @@ public static class DbSetup
                 if (b.MinPoolSize > b.MaxPoolSize) b.MinPoolSize = 0;
             }
             else if (cfg?.GetValue<int?>("Database:MaxPool") is int mp && mp > 0) b.MaxPoolSize = Math.Clamp(mp, 2, 500);
+            // v7.41: teto por consulta — uma consulta presa não segura a conexão (nem a página) por muito tempo.
+            // Pedidos: 20 s (Database:CommandTimeoutSeconds). Tarefas de fundo: 120 s. Ao ligar (tabelas e índices): sem limite.
+            // No banco, o usuário próprio do VYRON (cluster.sh db-role) tem também statement_timeout = 15 s.
+            if (b.CommandTimeout == 30) b.CommandTimeout = Math.Clamp(cfg?.GetValue<int?>("Database:CommandTimeoutSeconds") ?? 20, 5, 600);
             // v7.02: só conta como "banco travado" a conexão que passar do tempo de abrir (antes: 2 s fixos)
             Vyron.Server.Services.DbGate.SlowOpen = TimeSpan.FromSeconds(cfg?.GetValue<int?>("Database:SlowOpenSeconds") is int so && so > 0 ? so : b.Timeout + 1);
             return b.ConnectionString;
@@ -94,6 +98,7 @@ public static class DbSetup
             b.MinPoolSize = 0;
             b.ConnectionIdleLifetime = 60;
             b.ApplicationName = "vyron-fundo";
+            b.CommandTimeout = Math.Max(b.CommandTimeout, 120);   // v7.41: limpezas grandes podem demorar mais que um pedido
             return b.ConnectionString;
         }
         catch { return tuned; }
@@ -107,9 +112,23 @@ public static class DbSetup
             await SchemaUpgrade.ApplyAsync(db);
             return;
         }
-        await db.Database.EnsureCreatedAsync();
-        await PostgresUpgrade(db, log);
-        await LockdownDataApi(db, log);
+        // v7.41: criar tabelas e índices (o índice de busca numa tabela grande demora) sem o teto de tempo dos pedidos
+        db.Database.SetCommandTimeout(TimeSpan.FromMinutes(15));
+        await db.Database.OpenConnectionAsync();
+        try
+        {
+            try { await db.Database.ExecuteSqlRawAsync("SET statement_timeout = 0"); } catch (Exception ex) { log?.LogWarning("Banco: sem tirar o limite de tempo ao ligar ({Erro})", ex.Message); }
+            await db.Database.EnsureCreatedAsync();
+            await PostgresUpgrade(db, log);
+            await LockdownDataApi(db, log);
+            await IntegrityChecks(db, log);
+        }
+        finally
+        {
+            try { await db.Database.ExecuteSqlRawAsync("RESET statement_timeout"); } catch { }
+            await db.Database.CloseConnectionAsync();
+            db.Database.SetCommandTimeout((int?)null);
+        }
     }
 
     /// <summary>
@@ -131,6 +150,42 @@ public static class DbSetup
         catch (Exception ex) { log?.LogWarning("Banco: não deu para fechar as tabelas para a API da Supabase ({Erro}). Desligue a Data API no painel da Supabase.", ex.Message); }
     }
 
+    // ── v7.41: regras de integridade no próprio banco ────────────────────────────────────────────
+    // A API já confere tudo isso, mas a regra no banco vale até para quem gravar por fora (ou para um erro do próprio servidor).
+    // NOT VALID: vale para tudo que for gravado daqui em diante sem travar a tabela; o que já existe é conferido depois
+    // (VALIDATE) e, se algo antigo estiver fora da regra, só aparece um aviso no log — nada é apagado.
+    static readonly (string Table, string Name, string Check)[] Checks =
+    {
+        ("ShopProducts", "CK_ShopProducts_Price", "\"PriceCents\" >= 0"),
+        ("ShopProducts", "CK_ShopProducts_Stock", "\"Stock\" IS NULL OR \"Stock\" >= 0"),
+        ("ShopTickets", "CK_ShopTickets_Amount", "\"AmountCents\" >= 0"),
+        ("Payments", "CK_Payments_Amount", "\"Amount\" >= 0 AND \"Days\" >= 0"),
+        ("ServerInvites", "CK_ServerInvites_Uses", "\"Uses\" >= 0 AND \"MaxUses\" >= 0"),
+        ("ShopReviews", "CK_ShopReviews_Stars", "\"Stars\" BETWEEN 1 AND 5"),
+        ("MessageMentions", "CK_MessageMentions_Ids", "\"UserId\" > 0 AND \"MessageId\" > 0"),
+    };
+
+    public static async Task IntegrityChecks(AppDbContext db, ILogger? log = null)
+    {
+        foreach (var (table, name, check) in Checks)
+        {
+            try
+            {
+                var exists = (await Names(db, "SELECT conname AS \"Value\" FROM pg_constraint WHERE conname = {0}", name)).Count > 0;
+                if (!exists)
+                {
+                    var add = $"ALTER TABLE \"{table}\" ADD CONSTRAINT \"{name}\" CHECK ({check}) NOT VALID";   // nomes fixos desta lista (nada vem de pedido)
+                    await db.Database.ExecuteSqlRawAsync(add);
+                    log?.LogInformation("Banco: regra nova {Name}", name);
+                }
+                var validate = $"ALTER TABLE \"{table}\" VALIDATE CONSTRAINT \"{name}\"";
+                try { await db.Database.ExecuteSqlRawAsync(validate); }
+                catch (Exception ex) { log?.LogWarning("Banco: há linhas antigas fora da regra {Name} — vale só para o que for gravado daqui em diante ({Erro})", name, ex.Message); }
+            }
+            catch (Exception ex) { log?.LogWarning("Banco: regra {Name} não criada ({Erro})", name, ex.Message); }
+        }
+    }
+
     /// <summary>O mesmo SQL que o deploy/db-move.sh roda depois de copiar os dados.</summary>
     public const string LockdownSql = """
         DO $vy$
@@ -147,8 +202,14 @@ public static class DbSetup
               EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', ro);
               EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM %I', ro);
               EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM %I', ro);
+              -- v7.41: também as funções e o direito de criar coisas no esquema public
+              BEGIN EXECUTE format('REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM %I', ro); EXCEPTION WHEN OTHERS THEN NULL; END;
+              BEGIN EXECUTE format('REVOKE CREATE ON SCHEMA public FROM %I', ro); EXCEPTION WHEN OTHERS THEN NULL; END;
             END IF;
           END LOOP;
+          -- v7.41: ninguém cria tabela/função no public além do próprio VYRON (antes: qualquer papel podia — "sequestro" de nomes)
+          BEGIN EXECUTE format('GRANT USAGE, CREATE ON SCHEMA public TO %I', current_user); EXCEPTION WHEN OTHERS THEN NULL; END;
+          BEGIN REVOKE CREATE ON SCHEMA public FROM PUBLIC; EXCEPTION WHEN OTHERS THEN NULL; END;
         END $vy$;
         """;
 

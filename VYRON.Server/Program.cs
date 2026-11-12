@@ -450,6 +450,7 @@ app.Use(async (c, next) =>
 });
 app.UseRateLimiter();
 app.UseAuthorization();
+app.UseMiddleware<ReadAudit>();   // v7.41: quem da equipe abriu dados pessoais (registro do painel)
 app.MapControllers();
 app.MapHub<ChatHub>("/hubs/chat", o => o.CloseOnAuthenticationExpiration = true);   // token venceu → conexão fecha
 

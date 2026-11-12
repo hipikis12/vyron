@@ -67,11 +67,13 @@ public sealed class HealthWatch(IServiceProvider services, IConfiguration cfg, L
             else
             {
                 BackupDb = $"{Ago(now - b.Value.At)} • {(b.Value.Local == "ok" ? "local ok" : "local FALHOU")} • {Remote(b.Value.Remote)}" + (b.Value.Test is { } td ? $" • restauração testada em {td:dd/MM}" : " • restauração nunca testada");
+                // v7.41: cópia que nunca foi restaurada de verdade = sem garantia (a da Supabase só era listada até a 7.40)
+                if (b.Value.Test == null && production) found.Add(("bk-test", "warn", "A restauração da cópia do banco nunca foi testada. Com a Supabase, na VPS do servidor: sudo bash cluster.sh supabase-backup"));
                 if (b.Value.Local != "ok") found.Add(("bk-db", "bad", "A última cópia de segurança do banco falhou."));
                 else if (now - b.Value.At > TimeSpan.FromHours(36)) found.Add(("bk-db", "bad", $"A última cópia de segurança do banco foi há {Ago(now - b.Value.At)}."));
                 if (b.Value.Remote == "fail") found.Add(("bk-db-r", "bad", "A cópia do banco não foi enviada para fora (R2). Na VPS do banco: sudo bash cluster.sh backup-test --remote"));
                 else if (b.Value.Remote == "off") found.Add(("bk-db-r", "warn", "A cópia do banco fica só dentro da VPS do banco. Configure a cópia externa: sudo bash cluster.sh backup-r2"));
-                if (b.Value.Test is DateTime tested && now - tested > TimeSpan.FromDays(40)) found.Add(("bk-test", "warn", $"A restauração da cópia não é testada desde {tested:dd/MM}. Na VPS do banco: sudo bash cluster.sh backup-test"));
+                if (b.Value.Test is DateTime tested && now - tested > TimeSpan.FromDays(40)) found.Add(("bk-test", "warn", $"A restauração da cópia não é testada desde {tested:dd/MM}. Na VPS que faz a cópia (com a Supabase: a do servidor): sudo bash cluster.sh backup-test"));
             }
         }
         else if (!postgres) BackupDb = "SQLite (sem cópia automática)";

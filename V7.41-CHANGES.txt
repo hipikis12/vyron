@@ -1,0 +1,36 @@
+VYRON 7.41 — banco de dados mais protegido (checklist de produção)
+
+O que muda no banco (Supabase/PostgreSQL)
+• Teto de tempo por consulta: pedidos 20 s (Database__CommandTimeoutSeconds), tarefas de fundo 120 s. Ao ligar (criar
+  tabelas e o índice de busca) não há limite. Com o usuário próprio (abaixo) o banco também corta sozinho em 15 s
+  (statement_timeout) e fecha transação esquecida aberta em 60 s.
+• Regras de integridade no próprio banco (valem mesmo para quem gravar por fora da API): preço e valor do ticket ≥ 0,
+  estoque vazio ou ≥ 0, pagamento e dias ≥ 0, usos do convite ≥ 0, nota da avaliação de 1 a 5, menção com ids válidos.
+  Entram sem travar a tabela; se alguma linha antiga estiver fora da regra, só aparece um aviso no log (nada é apagado).
+• Ninguém além do VYRON cria tabela ou função no esquema public (REVOKE CREATE ... FROM PUBLIC/anon/authenticated) e as
+  funções do public não ficam liberadas para os papéis da API da Supabase. Igual no db-move.sh.
+• Usuário próprio do VYRON na Supabase (cluster.sh db-role): vyron_app, dono só das tabelas do VYRON, sem criar
+  usuários/bancos, com 15 s por consulta. O "postgres" (que manda em tudo) fica só para cópias e manutenção.
+  Troca a conexão sozinho e, se o VYRON não subir, volta para a anterior.
+• Cópia da Supabase com restauração TESTADA: até a 7.40 a cópia diária só era listada, nunca restaurada. Agora
+  "cluster.sh backup-test" (e o teste mensal automático) restaura a última cópia num PostgreSQL de teste da VPS do servidor
+  (ligado só durante o teste), conta contas e mensagens e mostra quanto tempo levou. O painel mostra a data do último teste
+  e avisa se nunca foi testada.
+
+Registro de LEITURA no painel
+• "📜 Registro" agora mostra também quem da equipe ABRIU dados pessoais: ficha de alguém, lista de contas, e-mails,
+  selos/disputas das lojas (CPF mascarado), denúncias, conversa com a equipe, assinantes e relatórios de erro com o
+  usuário. A mesma tela aberta de novo em 10 min não repete a linha.
+
+Não muda
+• FORCE ROW LEVEL SECURITY: não se aplica (o RLS do VYRON só fecha a API da Supabase; com FORCE e sem regras, o próprio
+  servidor ficaria sem acesso). search_path em funções: o VYRON não cria funções. Views mascaradas: ninguém lê o banco
+  além do servidor e o CPF já é guardado mascarado.
+
+Para publicar (só servidor — o app do Windows não mudou)
+• deploy-server.ps1 -Server root@177.153.68.22
+• Copie o cluster.sh novo para a VPS do servidor e rode, nesta ordem:
+    sudo bash cluster.sh supabase-backup     (cópia + teste de restauração agora)
+    sudo bash cluster.sh db-role             (usuário vyron_app)
+  Depois troque a senha do "postgres" no painel da Supabase e rode:
+    sudo bash cluster.sh supabase-admin 'postgresql://postgres.REF:SENHA_NOVA@HOST:5432/postgres'

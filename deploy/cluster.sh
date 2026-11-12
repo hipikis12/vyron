@@ -28,6 +28,10 @@
 #   Testar:                         sudo bash cluster.sh backup-test [--remote]   (banco: restaura num banco de teste e conta
 #                                   as linhas; com --remote baixa a última cópia do R2 e restaura essa; servidor: confere o .tgz)
 #   O banco testa sozinho uma vez por mês (vyron-restore-test.timer) e o painel /admin avisa se a cópia atrasar ou falhar.
+#   v7.41 — banco na SUPABASE (na VPS do SERVIDOR):
+#     sudo bash cluster.sh supabase-backup   (cópia diária + teste MENSAL de restauração num PostgreSQL de teste desta VPS)
+#     sudo bash cluster.sh db-role           (o VYRON passa a entrar com o usuário vyron_app, só dele, com 15 s por consulta)
+#     sudo bash cluster.sh supabase-admin 'postgresql://postgres.REF:SENHA@HOST:5432/postgres'   (depois de trocar a senha do postgres)
 #
 # v6.18 — DESEMPENHO:
 #   Na VPS do SERVIDOR: sudo bash cluster.sh tunnel http2   (túnel da Cloudflare por TCP — mais estável quando a rede perde
@@ -1098,6 +1102,40 @@ restore_check() {   # restore_check ARQUIVO.dump ORIGEM
   fi
   warn "$from: a cópia $(basename "$f") NÃO restaurou direito (veja /tmp/vyron-restore.log)"; return 1
 }
+# v7.41: restaura a cópia da Supabase num PostgreSQL de teste DESTA VPS (127.0.0.1, ligado só durante o teste) e mede o tempo.
+# O banco de verdade (Supabase) não é tocado.
+ext_restore_check() {   # ext_restore_check ARQUIVO.dump ORIGEM
+  local f="$1" from="$2" db=vyron_restore_test
+  local m; m=$(pg_restore -l "$f" 2>/dev/null | sed -n 's/^;[[:space:]]*Dumped from database version: \([0-9]*\).*/\1/p' | head -1)
+  [ -n "$m" ] || m=17
+  local bin; bin=$(pg_tools "$m")
+  if [ ! -x "/usr/lib/postgresql/$m/bin/postgres" ]; then
+    echo "    instalando um PostgreSQL $m só para o teste (fica desligado fora dele)"
+    apt-get install -y -qq "postgresql-$m" >/dev/null 2>&1 || { warn "não consegui instalar o postgresql-$m para o teste"; return 1; }
+  fi
+  [ -d "/etc/postgresql/$m/main" ] || pg_createcluster "$m" main >/dev/null 2>&1 || true
+  echo manual > "/etc/postgresql/$m/main/start.conf" 2>/dev/null || true   # não liga sozinho com a VPS
+  sed -i "s/^#\?listen_addresses.*/listen_addresses = 'localhost'/" "/etc/postgresql/$m/main/postgresql.conf" 2>/dev/null || true
+  pg_ctlcluster "$m" main start >/dev/null 2>&1 || true
+  local port; port=$(pg_lsclusters -h 2>/dev/null | awk -v v="$m" '$1==v && $2=="main" {print $3}')
+  [ -n "$port" ] || { warn "o PostgreSQL de teste não ligou"; return 1; }
+  local P=(sudo -u postgres) t0=$SECONDS
+  "${P[@]}" "$bin/dropdb" -p "$port" --if-exists "$db" 2>/dev/null || true
+  "${P[@]}" "$bin/createdb" -p "$port" "$db"
+  "${P[@]}" "$bin/psql" -p "$port" -d "$db" -qXc "CREATE EXTENSION IF NOT EXISTS pg_trgm" >/dev/null 2>&1 || true
+  chmod 644 "$f" 2>/dev/null || true
+  "${P[@]}" "$bin/pg_restore" -p "$port" -d "$db" --no-owner --no-privileges "$f" >/tmp/vyron-restore.log 2>&1 || true
+  local users msgs secs=$((SECONDS - t0))
+  users=$("${P[@]}" "$bin/psql" -p "$port" -d "$db" -tAc 'SELECT count(*) FROM "Users"' 2>/dev/null || echo "")
+  msgs=$("${P[@]}" "$bin/psql" -p "$port" -d "$db" -tAc 'SELECT count(*) FROM "Messages"' 2>/dev/null || echo "")
+  "${P[@]}" "$bin/dropdb" -p "$port" --if-exists "$db" 2>/dev/null || true
+  pg_ctlcluster "$m" main stop >/dev/null 2>&1 || true
+  if [ -n "$users" ] && [ "$users" -gt 0 ] 2>/dev/null; then
+    echo "    $from: OK — $(basename "$f") restaurou em ${secs}s ($users contas, ${msgs:-?} mensagens)"; return 0
+  fi
+  warn "$from: a cópia $(basename "$f") NÃO restaurou direito (veja /tmp/vyron-restore.log)"; return 1
+}
+
 cmd_backup_test() {
   local remote=0 quiet=0 ok=1
   for a in "$@"; do case "$a" in --remote) remote=1;; --quiet) quiet=1;; esac; done
@@ -1119,6 +1157,27 @@ cmd_backup_test() {
       fi
     fi
     [ "$ok" = 1 ] && date -u +%Y-%m-%d > /var/backups/vyron/last-restore-test
+  fi
+  # v7.41: banco na Supabase — a cópia diária é feita aqui (vyron-db-backup-ext); antes ela só era LISTADA, nunca restaurada
+  if [ -x /usr/local/bin/vyron-db-backup-ext ]; then
+    [ "$quiet" = 1 ] || say "Banco (Supabase): restaurando a última cópia num banco de teste desta VPS (a Supabase não é tocada)"
+    local fe; fe=$(ls -t /var/backups/vyron/vyron-ext-*.dump 2>/dev/null | head -1 || true)
+    local eok=1
+    if [ -z "$fe" ]; then warn "nenhuma cópia da Supabase ainda (rode: sudo /usr/local/bin/vyron-db-backup-ext)"; eok=0
+    else ext_restore_check "$fe" "cópia local da Supabase" || eok=0; fi
+    if [ "$remote" = 1 ] && [ -n "$R" ]; then
+      local laste; laste=$("${RC[@]}" lsf --files-only "$R/db" 2>/dev/null | grep '^vyron-ext-' | sort | tail -1)
+      if [ -z "$laste" ]; then warn "nenhuma cópia da Supabase no R2 ainda"; eok=0
+      else
+        local tmpe; tmpe=$(mktemp -d); chmod 755 "$tmpe"
+        "${RC[@]}" copy "$R/db/$laste" "$tmpe" --quiet && ext_restore_check "$tmpe/$laste" "cópia da Supabase no R2" || eok=0
+        rm -rf "$tmpe"
+      fi
+    fi
+    if [ "$eok" = 1 ]; then mkdir -p /var/backups/vyron; date -u +%Y-%m-%d > /var/backups/vyron/last-restore-test
+      # atualiza a situação que o painel lê (sem esperar a próxima cópia)
+      S=/opt/vyron/Data/db-backup-status.txt; [ -f "$S" ] && sed -i -E "s/ test=[^ ]*//; s/\$/ test=$(date -u +%Y-%m-%d)/" "$S"
+    else ok=0; fi
   fi
   if [ -x /usr/local/bin/vyron-app-backup ]; then
     [ "$quiet" = 1 ] || say "Servidor: conferindo a última cópia das chaves"
@@ -1247,7 +1306,8 @@ if [ "\$LOCAL" = ok ] && [ -s /etc/vyron-backup-remote ] && command -v rclone >/
   R="\$(cat /etc/vyron-backup-remote)"
   if "\${RC[@]}" copy "\$F" "\$R/db" --quiet; then REMOTE=ok; "\${RC[@]}" delete --min-age 30d "\$R/db" --quiet || true; else REMOTE=fail; fi
 fi
-echo "vyron-backup \$(date -u +%Y-%m-%dT%H:%M:%SZ) local=\$LOCAL remote=\$REMOTE size=\$(stat -c%s "\$F" 2>/dev/null || echo 0)" > "\$S"
+T=\$(cat "\$D/last-restore-test" 2>/dev/null || echo never)   # v7.41: o painel mostra quando a restauração foi testada
+echo "vyron-backup \$(date -u +%Y-%m-%dT%H:%M:%SZ) local=\$LOCAL remote=\$REMOTE size=\$(stat -c%s "\$F" 2>/dev/null || echo 0) test=\$T" > "\$S"
 chown vyron:vyron "\$S" 2>/dev/null || true
 [ "\$LOCAL" = ok ] && [ "\$REMOTE" != fail ]
 BK
@@ -1270,6 +1330,26 @@ Persistent=true
 WantedBy=timers.target
 U
   systemctl daemon-reload; systemctl enable --now vyron-db-backup-ext.timer >/dev/null
+  # v7.41: teste de restauração mensal também da cópia da Supabase (num PostgreSQL de teste nesta VPS, ligado só durante o teste)
+  install -m 750 "$HERE/cluster.sh" /usr/local/bin/vyron-cluster
+  cat > /etc/systemd/system/vyron-restore-test.service <<'U'
+[Unit]
+Description=VYRON - teste de restauracao da copia do banco
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/vyron-cluster backup-test --quiet
+U
+  cat > /etc/systemd/system/vyron-restore-test.timer <<'U'
+[Unit]
+Description=VYRON - teste mensal de restauracao
+[Timer]
+OnCalendar=*-*-05 04:30:00
+RandomizedDelaySec=30m
+Persistent=true
+[Install]
+WantedBy=timers.target
+U
+  systemctl daemon-reload; systemctl enable --now vyron-restore-test.timer >/dev/null
   /usr/local/bin/vyron-db-backup-ext && echo "    cópia do banco (Supabase) feita agora: $(ls -t /var/backups/vyron/vyron-ext-*.dump | head -1)" || warn "a primeira cópia do banco de fora falhou (rode: sudo /usr/local/bin/vyron-db-backup-ext)"
 }
 
@@ -1283,6 +1363,99 @@ switch_db() {   # switch_db CONEXAO_NOVA DESCRICAO
   warn "o VYRON não respondeu no $2 — voltando para a conexão anterior (journalctl -u vyron -n 60 --no-pager)"
   systemctl stop vyron; set_env $ENVF ConnectionStrings__Default "$old"; systemctl start vyron
   return 1
+}
+
+# ── v7.41: o VYRON entra na Supabase com um usuário SÓ DELE (vyron_app), não com o "postgres" (que manda em tudo) ──
+# O vyron_app é dono só das tabelas do VYRON, não cria usuários nem bancos e tem limite de 15 s por consulta. O "postgres"
+# continua só para as cópias de segurança e a manutenção (/etc/vyron-db-external.uri, só o root lê).
+cmd_db_role() {
+  load; need_app_role
+  [ -s "$EXT_DB" ] || die "o VYRON usa o banco próprio — lá ele já entra com o usuário 'vyron', só dele."
+  local uri; uri=$(cat /etc/vyron-db-external.uri 2>/dev/null) || true
+  [ -n "$uri" ] || die "falta /etc/vyron-db-external.uri (o endereço de administrador da Supabase)."
+  command -v psql >/dev/null || apt-get install -y -qq postgresql-client >/dev/null 2>&1 || true
+  local info; info=$(python3 - "$uri" <<'PY'
+import sys, urllib.parse as u
+p = u.urlsplit(sys.argv[1]); user = u.unquote(p.username or "")
+ref = user.split(".", 1)[1] if "." in user else ""
+print(p.hostname, p.port or 5432, (u.unquote(p.path.lstrip("/")) or "postgres"), ref, user.split(".", 1)[0])
+PY
+) || die "não entendi o endereço de administrador."
+  local host port dbn ref adm; read -r host port dbn ref adm <<<"$info"
+  [ "$adm" = vyron_app ] && die "o endereço de administrador já é o do vyron_app — coloque o do 'postgres' em /etc/vyron-db-external.uri."
+  local pass; pass=$(openssl rand -hex 24)
+  local login="vyron_app"; [ -n "$ref" ] && login="vyron_app.$ref"   # no pooler da Supabase o usuário leva o código do projeto
+  say "Criando/atualizando o usuário vyron_app na Supabase"
+  psql "$uri" -X -v ON_ERROR_STOP=1 -q <<SQL || die "não consegui criar o usuário (veja a mensagem acima). Nada mudou no VYRON."
+DO \$vy\$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vyron_app') THEN
+    CREATE ROLE vyron_app LOGIN PASSWORD '$pass' NOCREATEDB NOCREATEROLE;   -- sem superusuário, réplica nem passar por cima do RLS (padrão)
+  ELSE
+    ALTER ROLE vyron_app LOGIN PASSWORD '$pass' NOCREATEDB NOCREATEROLE;
+  END IF;
+END \$vy\$;
+ALTER ROLE vyron_app SET statement_timeout = '15s';
+ALTER ROLE vyron_app SET idle_in_transaction_session_timeout = '60s';
+ALTER ROLE vyron_app SET search_path = public, extensions;
+GRANT CONNECT ON DATABASE "$dbn" TO vyron_app;
+GRANT USAGE, CREATE ON SCHEMA public TO vyron_app;
+GRANT vyron_app TO CURRENT_USER;
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+DO \$vy\$ DECLARE r record; BEGIN
+  FOR r IN SELECT c.relname, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm') AND pg_get_userbyid(c.relowner) <> 'vyron_app'
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'e') LOOP
+    EXECUTE format('ALTER %s public.%I OWNER TO vyron_app', CASE WHEN r.relkind = 'v' THEN 'VIEW' WHEN r.relkind = 'm' THEN 'MATERIALIZED VIEW' ELSE 'TABLE' END, r.relname);
+  END LOOP;
+  FOR r IN SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = 'public' AND c.relkind = 'S' AND pg_get_userbyid(c.relowner) <> 'vyron_app'
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype IN ('a', 'i', 'e')) LOOP
+    EXECUTE format('ALTER SEQUENCE public.%I OWNER TO vyron_app', r.relname);
+  END LOOP;
+END \$vy\$;
+SQL
+  local newuri="postgresql://$login:$pass@$host:$port/$dbn?sslmode=require"
+  say "Testando a entrada com o usuário novo"
+  local who; who=$(psql "$newuri" -XtAqc "SELECT current_user || ' ' || current_setting('statement_timeout') || ' ' || (SELECT count(*) FROM \"Users\")" 2>&1) \
+    || die "o vyron_app não conseguiu entrar/ler ($who). O VYRON continua como estava."
+  echo "    entrou como: $who (usuário, limite por consulta, contas)"
+  local pool; pool=$(sed -n 's/^Database__MaxPool=//p' /etc/vyron.env); pool=${pool:-10}
+  local cs; cs=$(uri_to_npgsql "$newuri" "$pool") || die "não montei a conexão nova."
+  say "Trocando a conexão do VYRON (alguns segundos fora do ar)"
+  systemctl stop vyron
+  if switch_db "$cs" "banco da Supabase com o usuário vyron_app"; then
+    install -m 600 /dev/null "$EXT_DB"; printf '%s\n' "$cs" > "$EXT_DB"
+    cat <<TXT
+
+Pronto: o VYRON entra como vyron_app. A senha nova (só letras e números) está só em /etc/vyron.env e $EXT_DB (root).
+Agora troque a senha do "postgres" no painel da Supabase (Database › Settings › Reset database password) — a antiga foi
+exposta — e grave o endereço novo de administrador (usado só nas cópias de segurança):
+  sudo bash cluster.sh supabase-admin 'postgresql://postgres.$ref:SENHA_NOVA@$host:$port/$dbn'
+TXT
+  else die "voltei para a conexão anterior — nada mudou. Veja: journalctl -u vyron -n 60 --no-pager"; fi
+}
+
+# v7.41: troca só o endereço de administrador (cópias de segurança e manutenção) — depois de trocar a senha do "postgres"
+cmd_supabase_admin() {
+  load; need_app_role
+  local uri="${1:-}"
+  [[ "$uri" =~ ^postgres(ql)?:// ]] || die "uso: cluster.sh supabase-admin 'postgresql://postgres.REF:SENHA@HOST:5432/postgres'"
+  [[ "$uri" =~ :6543(/|$|\?) ]] && die "use o Session pooler (porta 5432)."
+  local dst; dst=$(with_ssl "$uri")
+  psql "$dst" -XtAqc "SELECT 1" >/dev/null || die "não conectei com esse endereço (senha certa? projeto ligado?)."
+  install -m 600 /dev/null /etc/vyron-db-external.uri; printf '%s\n' "$dst" > /etc/vyron-db-external.uri
+  echo "    endereço de administrador trocado; testando a cópia de segurança agora"
+  /usr/local/bin/vyron-db-backup-ext && echo "    cópia OK" || warn "a cópia falhou (sudo /usr/local/bin/vyron-db-backup-ext)"
+}
+
+# v7.41: instala (ou atualiza) só a cópia diária da Supabase e o teste mensal de restauração, sem mexer no resto
+cmd_supabase_backup() {
+  load; need_app_role
+  [ -s "$EXT_DB" ] || die "o VYRON usa o banco próprio (a cópia é feita na VPS do banco)."
+  say "Cópia diária da Supabase + teste mensal de restauração"
+  ext_backup_install
+  say "Testando a restauração agora"
+  cmd_backup_test
 }
 
 cmd_supabase() {
@@ -1453,5 +1626,8 @@ case "$CMD" in
   db-status) cmd_db_status;;
   db-check) cmd_db_check;;     # v7.14
   db-retire) cmd_db_retire;;   # v7.14
+  db-role) cmd_db_role;;       # v7.41: usuário próprio do VYRON na Supabase
+  supabase-admin) cmd_supabase_admin "$@";;   # v7.41
+  supabase-backup) cmd_supabase_backup;;      # v7.41: cópia + teste de restauração
   *) sed -n '2,50p' "$0"; exit 1;;
 esac

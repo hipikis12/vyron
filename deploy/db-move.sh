@@ -101,8 +101,13 @@ BEGIN
       EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', ro);
       EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM %I', ro);
       EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM %I', ro);
+      -- v7.41: também as funções e o direito de criar coisas no esquema public
+      BEGIN EXECUTE format('REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM %I', ro); EXCEPTION WHEN OTHERS THEN NULL; END;
+      BEGIN EXECUTE format('REVOKE CREATE ON SCHEMA public FROM %I', ro); EXCEPTION WHEN OTHERS THEN NULL; END;
     END IF;
   END LOOP;
+  BEGIN EXECUTE format('GRANT USAGE, CREATE ON SCHEMA public TO %I', current_user); EXCEPTION WHEN OTHERS THEN NULL; END;
+  BEGIN REVOKE CREATE ON SCHEMA public FROM PUBLIC; EXCEPTION WHEN OTHERS THEN NULL; END;
 END $vy$;
 SQL
   echo "    pronto (desligue também a Data API no painel da Supabase: Integrations › Data API)"
