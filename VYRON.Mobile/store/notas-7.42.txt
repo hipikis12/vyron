@@ -1,0 +1,10 @@
+<pt-BR>
+• Chamadas tocam com o app fechado e a tela bloqueada (ajuda para liberar tela cheia e bateria)
+• Atender e recusar pelo fone Bluetooth, relógio e carro
+• Recusar pelo aviso vale na hora; "Testar chamada" nas configurações
+</pt-BR>
+<en-US>
+• Calls ring with the app closed and the screen locked (help to allow full screen and battery)
+• Answer and decline from Bluetooth headsets, watches and cars
+• Declining from the notification works right away; "Test call" in settings
+</en-US>

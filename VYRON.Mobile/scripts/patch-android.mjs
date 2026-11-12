@@ -146,6 +146,7 @@ const perms = [
   '<uses-permission android:name="android.permission.WAKE_LOCK" />',
   '<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />',   // v6.94: fone Bluetooth na sala (Android 11 ou mais antigo)
   '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />',
+  '<uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />',   // v7.42: chamada no sistema de chamadas do Android (Core-Telecom)
   '<uses-feature android:name="android.hardware.microphone" android:required="false" />',
   '<uses-feature android:name="android.hardware.camera" android:required="false" />',
   '<uses-feature android:name="android.hardware.camera.front" android:required="false" />'
@@ -255,6 +256,16 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21   // igual ao Java do Capacitor (capacitor.build.gradle)
     }
+}
+`;
+}
+// v7.42: sistema de chamadas do Android (Jetpack Core-Telecom) — VyronTelecom.kt
+const TELECOM_VERSION = "1.0.0", TELECOM_MARK = "// VYRON: Core-Telecom";
+if (!gradle.includes(TELECOM_MARK)) {
+  gradle += `
+${TELECOM_MARK} (chamadas no sistema de chamadas do Android — VyronTelecom.kt)
+dependencies {
+    implementation "androidx.core:core-telecom:${TELECOM_VERSION}"
 }
 `;
 }

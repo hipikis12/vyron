@@ -160,6 +160,7 @@ public sealed partial class ChatHomeForm : Form
         InitThreads();   // v5.7: tópicos, emojis do servidor
         InitShop();      // v7.31: botões dos cartões da loja
         InitAccountReminder();   // v5.8: contas sem e-mail
+        InitTraySleep();   // v7.42: na bandeja sem chamada a página do chat dorme e a memória volta ao Windows
         InitGameSaver();   // v7.17: economia com o VYRON atrás de um jogo ou minimizado (a voz não muda)
         InitSearch();
         InitUploads();
@@ -686,6 +687,7 @@ public sealed partial class ChatHomeForm : Form
         _sidebar.Voice.Visible = false;
         _serverMuted = _serverDeafened = false; SyncAudioUi();
         _ = StopRinging();
+        MemoryTrim.Now();   // v7.42: saiu da sala/chamada — a memória da página da sala volta ao Windows
         if (_surface == Surface.Voice)
         {
             ShowTextSurface();

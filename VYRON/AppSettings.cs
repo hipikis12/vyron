@@ -46,6 +46,9 @@ internal sealed class AppSettings
     public bool NotificationSound { get; set; } = true;
     public bool TaskbarFlash { get; set; } = true;
     public bool CloseToTray { get; set; } = true;
+    /// <summary>v7.42: abrir junto com o Windows, direto na bandeja (para tocar nas chamadas).</summary>
+    public bool StartWithWindows { get; set; } = true;
+    public bool TrayStartHintShown { get; set; }
     /// <summary>v5.1: mostrar para os outros o jogo que você está jogando.</summary>
     public bool ShowGameActivity { get; set; } = true;
     /// <summary>v5.3: som quando alguém entra ou sai da sua sala de voz (e quando você conecta/desconecta).</summary>

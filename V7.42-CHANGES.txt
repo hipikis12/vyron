@@ -1,0 +1,37 @@
+VYRON 7.42 — chamadas com o app fechado/tela bloqueada e app do Windows mais leve
+
+App Android (chamadas em segundo plano)
+• Configurações › Notificações e som › "📞 Chamadas com o app fechado e a tela bloqueada": confere e abre o ajuste certo
+  do Android para o que falta — avisos do app, toque das chamadas, chamada em tela cheia na tela bloqueada (Android 14+),
+  otimização de bateria e o início automático da marca (Xiaomi, Samsung, Motorola, OPPO/realme, vivo, Huawei/Honor, ASUS),
+  com o passo a passo de cada marca. "Testar chamada": o próprio celular toca em 8 s como uma ligação de verdade.
+• Ao abrir o app, se algo impede as chamadas de tocarem, aparece o aviso "Chamadas não vão tocar direito neste celular"
+  (no máximo a cada 3 dias) com "Corrigir agora".
+• Sistema de chamadas do Android (Jetpack Core-Telecom 1.0.0, chamada "self-managed"): atender/recusar pelo fone
+  Bluetooth, relógio e carro; uma ligação do chip coloca o VYRON em espera (o microfone silencia) e o Android dá mais
+  prioridade ao app durante a chamada. Permissão nova: MANAGE_OWN_CALLS (normal, sem pedido na tela).
+• Com o app fechado: o aviso confirma "tocando no celular" para quem liga e o Recusar vale na hora (antes a recusa se
+  perdia e o outro lado ficava chamando). Usa a sessão do próprio WebView (cookie do site) — nenhuma chave no app.
+• O toque do aviso dura os mesmos 40 s da central de chamadas (antes 35 s).
+
+Servidor
+• Central de chamadas: se nenhum aparelho confirmar que tocou em 10 s, o aviso do celular/navegador é mandado de novo (uma vez).
+• /api/calls/{id}/ringing e /decline (app fechado e aviso do navegador) e /api/calls/test ("Testar chamada", 1 a cada 30 s).
+• Aviso de chamada no navegador (Web Push) com Atender/Recusar, mesmo com a aba do VYRON fechada (navegador aberto e
+  avisos do navegador ligados); se ninguém atende, o aviso vira "📞 Chamada perdida".
+
+App do Windows
+• Abre junto com o Windows direto na bandeja (ligado por padrão; Configurações › Notificações). Na Microsoft Store pela
+  tarefa de inicialização do pacote (liga/desliga em Configurações do Windows › Apps › Inicialização).
+• Memória: na bandeja e sem chamada há 10 s, a página do chat dorme, a página escondida das molduras fecha e o .NET
+  devolve a memória ao Windows; as molduras ficam guardadas no disco (a página só abre para desenhar uma nova e fecha
+  30 s depois); Chromium do WebView2 sem os serviços do Edge que o VYRON não usa; .NET com ConserveMemory e sem a
+  coleta em segundo plano; ao sair da sala/chamada a memória da página da sala volta ao Windows.
+  (O ajudante da tela nativa e o player de TV já fecham sozinhos ao parar — conferido.)
+
+Versões: servidor e app do Windows 7.42.0; app Android 7.42.0 (código 74200); web ?v=7420.
+
+Publicar
+  .\deploy-server.ps1 -Server root@177.153.68.22
+  .\publish-release.ps1 -Version 7.42.0 -NoObfuscate -Msix   (o .msix vai pelo Partner Center)
+  Google Play: o .aab do artefato vyron-android-release, com o texto de VYRON.Mobile/store/notas-7.42.txt.

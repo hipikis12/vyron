@@ -15,7 +15,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
     <!-- v3.4: versão usada pelo instalador/atualizador (o script publish-release.ps1 troca na hora de publicar) -->
-    <Version>7.41.0</Version>
+    <Version>7.42.0</Version>
     <!-- v3.9: marca VYRON (nome no Gerenciador de Tarefas, propriedades do .exe e atalhos) -->
     <Product>VYRON</Product>
     <AssemblyTitle>VYRON</AssemblyTitle>
@@ -27,6 +27,17 @@
     <!-- v3.6: ofuscação ligada pelo publish-release.ps1 (-p:Obfuscate=true); desligada no Visual Studio -->
     <Obfuscate Condition="'$(Obfuscate)' == ''">false</Obfuscate>
   </PropertyGroup>
+  <!-- v7.42: memória — o .NET compacta e devolve a memória livre ao Windows mais cedo (ConserveMemory 7 de 0–9) e sem a
+       coleta em segundo plano (um app de chat não precisa dela; menos memória reservada). Vale também para os processos
+       ajudantes (tela nativa e player de TV), que são o mesmo VYRON.exe. -->
+  <PropertyGroup>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredCompilationQuickJitForLoops>true</TieredCompilationQuickJitForLoops>
+  </PropertyGroup>
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
+    <RuntimeHostConfigurationOption Include="System.GC.RetainVM" Value="false" />
+  </ItemGroup>
   <ItemGroup>
     <Content Include="TRTCSDK\Plugins\x86_64\*.dll">
       <Link>%(Filename)%(Extension)</Link>

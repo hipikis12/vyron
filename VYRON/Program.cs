@@ -42,6 +42,7 @@ internal static class Program
         ServerConfig.Choose();   // v6.13: só o domínio (o antigo saiu); já descobre o IP (DNS do Windows ou o seguro)
         ApplicationConfiguration.Initialize();
         SingleInstance.Listen();   // v7.38
+        AutoStart.Apply();   // v7.42: abrir junto com o Windows (na bandeja)
         ModernTheme.ApplyTheme(AppSettings.Current.Theme);   // v3.9: tema VYRON escolhido (antes de abrir qualquer janela)
         ThemeSync.ApplyAtStartup();                          // v6.1: visual Premium da conta (cores e fonte), por cima do tema
         WebTooltipGuard.Start();   // v6.43: esconde dica do navegador interno que fique presa no canto da tela

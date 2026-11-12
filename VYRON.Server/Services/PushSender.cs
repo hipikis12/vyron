@@ -61,6 +61,13 @@ public sealed class PushSender(IServiceProvider services, IConfiguration cfg, Fc
         Deliver(userIds, body, AppFromWeb(body, topic, ttlSeconds), topic, ttlSeconds);
     }
 
+    /// <summary>v7.42: aviso só para os navegadores (chamada recebida com Atender/Recusar) — o app tem o seu próprio (SendApp).</summary>
+    public void SendWeb(IReadOnlyCollection<int> userIds, object payload, string topic = "", int ttlSeconds = 300)
+    {
+        if (userIds.Count == 0) return;
+        Deliver(userIds, JsonSerializer.SerializeToUtf8Bytes(payload, WebJson), null, topic, ttlSeconds);
+    }
+
     /// <summary>v6.82: aviso só para o app Android (mensagem direta, menção, chamada) — o navegador continua como antes.</summary>
     public void SendApp(IReadOnlyCollection<int> userIds, AppPush p)
     {

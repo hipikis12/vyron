@@ -12,6 +12,8 @@ namespace Vyron;
 /// perfil e lista de membros). O desenho é o MESMO da web e das páginas do app (items.js, embutido no VYRON.exe): uma
 /// página escondida desenha o SVG num canvas e devolve um PNG, que fica guardado na memória. Só ids do catálogo
 /// (items.js ignora o resto); nada vem da internet.
+/// v7.42: as imagens ficam guardadas no disco (por versão do items.js) e a página escondida fecha 30 s depois do último
+/// desenho — antes ela ficava aberta o tempo todo (um WebView2 a mais na memória só para as molduras).
 /// </summary>
 internal static class ItemArt
 {
@@ -33,17 +35,66 @@ internal static class ItemArt
         lock (Cache)
         {
             if (Cache.TryGetValue(key, out var img)) return img;
+            // v7.42: já desenhada antes (mesma versão do items.js) → do disco, sem abrir a página
+            var file = FileOf(kind, id);
+            if (file != null && File.Exists(file))
+            {
+                try { var bytes = File.ReadAllBytes(file); using var ms = new MemoryStream(bytes); using var tmp = new Bitmap(ms); var bmp = new Bitmap(tmp); Cache[key] = bmp; return bmp; }
+                catch { try { File.Delete(file); } catch { } }
+            }
             Cache[key] = null;   // pedido em andamento (null até chegar)
         }
         _ = RenderAsync(key, id, kind);
         return null;
     }
 
+    // ── v7.42: guardadas no disco e a página fecha quando não precisa ──
+    static string? _dir;
+    static string? FileOf(string kind, string id)
+    {
+        try
+        {
+            if (_dir == null)
+            {
+                using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("items.js");
+                if (s == null) return null;
+                var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(s))[..12].ToLowerInvariant();
+                var root = Path.Combine(AppPaths.LocalAppData, "VYRON", "itemart");
+                _dir = Path.Combine(root, hash);
+                Directory.CreateDirectory(_dir);
+                try { foreach (var old in Directory.GetDirectories(root)) if (!string.Equals(old, _dir, StringComparison.OrdinalIgnoreCase)) Directory.Delete(old, true); } catch { }
+            }
+            return Path.Combine(_dir, kind + "_" + id + ".png");
+        }
+        catch { return null; }
+    }
+
+    static System.Windows.Forms.Timer? _idle;
+    static void TouchIdle()
+    {
+        _idle ??= new System.Windows.Forms.Timer { Interval = 30_000 };
+        _idle.Tick -= IdleTick; _idle.Tick += IdleTick;
+        _idle.Stop(); _idle.Start();
+    }
+    static void IdleTick(object? s, EventArgs e) { _idle?.Stop(); if (Waiting.Count == 0) Release(); }
+
+    /// <summary>Fecha a página escondida (abre de novo sozinha se precisar desenhar outro item).</summary>
+    public static void Release()
+    {
+        if (Waiting.Count > 0) return;
+        try { _idle?.Stop(); } catch { }
+        var w = _web; var h = _host;
+        _web = null; _host = null; _ready = null;
+        try { w?.Dispose(); } catch { }
+        try { h?.Dispose(); } catch { }
+    }
+
     static async Task RenderAsync(string key, string id, string kind)
     {
         try
         {
-            if (!await Ready()) return;
+            if (!await Ready() || _web?.CoreWebView2 == null) return;
+            TouchIdle();
             int n = ++_seq;
             var tcs = new TaskCompletionSource<string?>();
             Waiting[n] = tcs;
@@ -54,6 +105,7 @@ internal static class ItemArt
             const string prefix = "data:image/png;base64,";
             if (data == null || !data.StartsWith(prefix, StringComparison.Ordinal)) return;
             var bytes = Convert.FromBase64String(data[prefix.Length..]);
+            if (FileOf(kind, id) is string f) { try { await File.WriteAllBytesAsync(f, bytes); } catch { } }   // v7.42
             using var ms = new MemoryStream(bytes);
             var bmp = new Bitmap(ms);
             lock (Cache) Cache[key] = bmp;

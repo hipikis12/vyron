@@ -59,9 +59,18 @@ self.addEventListener("push", e => {
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     if (d.kind !== "test" && wins.some(w => w.visibilityState === "visible" && w.focused)) return;
+    if (d.kind === "call") {   // v7.42: chamada com o VYRON fechado — Atender abre o VYRON já atendendo
+      await self.registration.showNotification(d.title || "VYRON", {
+        body: d.body || "", icon: "/shared/apple-touch-icon.png", badge: "/shared/apple-touch-icon.png",
+        tag: "call-" + (d.conversationId || 0), renotify: true, requireInteraction: true, vibrate: [600, 400, 600, 400, 600],
+        data: { kind: "call", url: d.url || "/app/", callId: d.callId || "", conversationId: d.conversationId || 0, until: d.until || 0 },
+        actions: [{ action: "answer", title: "Atender" }, { action: "decline", title: "Recusar" }]
+      });
+      return;
+    }
     await self.registration.showNotification(d.title || "VYRON", {
       body: d.body || "", icon: "/shared/apple-touch-icon.png", badge: "/shared/apple-touch-icon.png",
-      tag: d.channelId ? "voice-" + d.channelId : (d.kind || "vyron"), renotify: true,
+      tag: d.channelId ? "voice-" + d.channelId : d.kind === "missed" ? "call-" + (d.conversationId || 0) : (d.kind || "vyron"), renotify: true,
       data: { url: d.url || "/app/", serverId: d.serverId || 0, channelId: d.channelId || 0 },
       actions: d.kind === "voice" ? [{ action: "join", title: "Entrar" }] : []
     });
@@ -70,6 +79,21 @@ self.addEventListener("push", e => {
 self.addEventListener("notificationclick", e => {
   e.notification.close();
   const d = e.notification.data || {};
+  if (d.kind === "call") {   // v7.42
+    e.waitUntil((async () => {
+      const live = !d.until || Date.now() < d.until;
+      if (e.action === "decline") {
+        if (live && /^[a-f0-9]{8,32}$/.test(d.callId)) await fetch("/api/calls/" + d.callId + "/decline", { method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-Vyron-Version": "web-sw" }, body: JSON.stringify({ device: "web" }) }).catch(() => {});
+        return;
+      }
+      const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const w = wins.find(x => new URL(x.url).pathname.startsWith("/app"));
+      if (w) { await w.focus(); w.postMessage({ type: "callAnswer", callId: d.callId, conversationId: d.conversationId, live }); return; }
+      await self.clients.openWindow(live ? "/app/?call=" + encodeURIComponent(d.callId) + "&conv=" + (d.conversationId || 0) : "/app/#/dm/" + (d.conversationId || 0));
+    })());
+    return;
+  }
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const w = wins.find(x => new URL(x.url).pathname.startsWith("/app"));

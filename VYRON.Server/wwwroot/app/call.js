@@ -54,6 +54,7 @@
     const S = A().S;
     C.conv = conv; C.peer = peer; C.me = { id: S.me.id, name: S.me.displayName || S.me.username, avatar: S.me.avatarUrl };
     C.callId = callId || ""; C.video = !!video;
+    if (!ring && window.VyNative && VyNative.calls) VyNative.calls.state(conv, "active");   // v7.42: sistema de chamadas do Android
     C.offerer = C.me.id < C.peer.id;
     C.connected = C.everConnected = false; C.muted = false; C.mini = false; C.swap = false; C.fill = true;
     C.peerState = { muted: false, deaf: false, cam: false, screen: false, screenAudio: false };
@@ -114,6 +115,7 @@
   /** Desliga e limpa tudo. */
   function hangup(silent, reason) {
     if (!active()) return;
+    if (window.VyNative && VyNative.calls) VyNative.calls.state(C.conv, "ended");   // v7.42
     if (C.callId) { const id = C.callId; C.callId = ""; inv("CallHangup", id, reason || "desligou").catch(() => {}); }   // v7.39: o servidor avisa o outro lado
     else { try { signal("bye", {}); } catch (e) {} }
     clearTimeout(C.connTimer);
@@ -441,7 +443,7 @@
       const inc = C.incoming; const kind = b.dataset.ci;
       closeIncoming(kind !== "no");
       if (!inc) return;
-      if (kind === "no") { inv("CallDecline", inc.callId).catch(() => {}); return; }
+      if (kind === "no") { inv("CallDecline", inc.callId).catch(() => {}); if (window.VyNative && VyNative.calls) VyNative.calls.state(inc.conv, "rejected"); return; }
       await accept(inc.callId, kind === "video");
     });
   }
@@ -520,6 +522,7 @@
   }
   /** fecha a chamada só aqui (a central de chamadas já sabe) */
   function hangupLocal() {
+    if (window.VyNative && VyNative.calls) VyNative.calls.state(C.conv, "ended");   // v7.42 (o grupo registra de novo ao entrar)
     closePc();
     if (C.mic && C.vyMic && window.VyAudio) { VyAudio.release(C.mic); C.mic = null; }
     [C.mic, C.cam, C.screen, C.screenAudio].forEach(t => { try { t && t.stop(); } catch (e) {} });
@@ -559,7 +562,20 @@
   async function appAction(d) {
     const conv = +d.conversationId;
     const find = () => (d.callId && C.pending.get(d.callId)) || [...C.pending.values()].find(x => x.conversationId === conv);
-    if (d.action === "ended") { if (C.incoming && C.incoming.conv === conv) closeIncoming(); return; }
+    if (d.action === "ended") {
+      if (C.incoming && C.incoming.conv === conv) closeIncoming();
+      else if (active() && C.conv === conv && C.everConnected) hangup(false, "desligou pelo fone/sistema do Android");   // v7.42: Bluetooth, relógio, carro
+      return;
+    }
+    if (d.action === "hold") {   // v7.42: atendeu uma ligação do chip — o VYRON silencia o microfone
+      if (active() && C.conv === conv && !C.muted) { C.muted = true; applyMute(); sendState(); paint(); A().toast("🔇 Microfone silenciado: você atendeu outra ligação."); }
+      return;
+    }
+    if (typeof d.callId === "string" && d.callId.startsWith("test-")) {   // v7.42: "Testar chamada" nas configurações
+      if (window.VyNative && VyNative.isApp) { VyNative.lockScreen(false); if (VyNative.calls) VyNative.calls.state(conv, "ended"); VyNative.callDismiss(conv); }
+      A().toast(d.action === "decline" ? "✅ Teste ok: o celular tocou e o Recusar funcionou." : "✅ Teste ok: o celular tocou e abriu o VYRON.", true);
+      return;
+    }
     let inc = find();
     if (!inc) { await onConnected(); inc = find(); }
     if (d.action === "decline") { if (C.incoming && C.incoming.conv === conv) closeIncoming(); if (inc) inv("CallDecline", inc.callId).catch(() => {}); return; }

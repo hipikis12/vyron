@@ -147,13 +147,19 @@ internal sealed class MessageView : UserControl
             // v4.1: áudio da chamada P2P toca sem precisar de clique (a página é do próprio app)
             // v5.0.1: a sala de voz continua em tempo real mesmo escondida (você no chat de texto): sem "economia" do navegador
             // v6.9: e sem "janela coberta = escondida" (outro programa por cima do VYRON pausava a tela que você assistia)
-            var args = "--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --disable-features=CalculateNativeWinOcclusion";
+            var args = "--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows" +
+                // v7.42: Chromium enxuto — sem os serviços do Edge que o VYRON não usa (tradutor, sincronização, atualização de
+                // componentes, autopreenchimento, dicas de otimização, transmitir para TV, verificações em segundo plano):
+                // menos processos e memória. As páginas são todas do próprio app.
+                " --disable-features=CalculateNativeWinOcclusion,Translate,msEdgeTranslate,OptimizationHints,OptimizationGuideModelDownloading,MediaRouter,AutofillServerCommunication,msSmartScreenProtection,msEdgeShoppingAssistant,msEdgeCollections" +
+                " --disable-background-networking --disable-component-update --disable-sync --disable-default-apps --disable-extensions --no-pings --disable-domain-reliability --disable-client-side-phishing-detection";
             // v6.13: se o DNS do Windows não achar o servidor (ou o de voz), o navegador embutido usa o endereço que o DNS seguro achou
             await NetFix.WaitWarm(TimeSpan.FromSeconds(3), new Uri(ServerConfig.Primary).Host, new Uri(ServerConfig.Media).Host);
             var rules = string.Join(",", NetFix.DohOnlyHosts.Select(h => "MAP " + h.Host + " " + (h.Addr.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? "[" + h.Addr + "]" : h.Addr.ToString())));
             if (rules.Length > 0) args += " --host-resolver-rules=\"" + rules + "\"";
             var options = new CoreWebView2EnvironmentOptions(args);
-            options.Language = "pt-BR";   // v6.3: janelas do próprio navegador (escolher a tela a transmitir) em português
+            options.Language = "pt-BR";
+            options.EnableTrackingPrevention = false;   // v7.42: a lista de rastreadores (componente do Edge) não é carregada — as páginas são do app   // v6.3: janelas do próprio navegador (escolher a tela a transmitir) em português
             return await CoreWebView2Environment.CreateAsync(null, data, options);
         }
     }

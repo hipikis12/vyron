@@ -14,6 +14,9 @@
 //  • v6.94: tela nativa (liveScreen: o Android entra na sala como "….tela" com um passe só de tela e codifica no chip;
 //    as salas do Tencent continuam pelo caminho da v6.84) e saída do som (audio.routes/route: alto-falante, fone, Bluetooth).
 //  • v7.24: janelinha (pip.want/enter; html.vy-pip enquanto o vídeo está na janelinha).
+//  • v7.42: chamadas com o app fechado/tela bloqueada — calls.setup() diz o que falta (avisos, tela cheia no Android 14+,
+//    economia de bateria), calls.open("fullscreen"|"battery"|"autostart"|"channel"|"notifications") abre o ajuste certo e
+//    calls.state(conversa, "active"|"rejected"|"ended") mantém o sistema de chamadas do Android em dia (Bluetooth, espera).
 //  • v6.96: voz nativa (nativeVoice, teste): o app entra na sala com o seu nome (microfone, som, câmera) e a página
 //    assiste escondida ("….app"); liga em Configurações › Notificações e som.
 // Nenhuma chave nem segredo passa por aqui: o identificador do aparelho não é secreto; quem manda avisos é o servidor.
@@ -193,6 +196,13 @@
   function onCallAction(cb) { callCb = cb; for (const d of pendingCalls.splice(0)) cb(d); }
   function callDismiss(conversationId) { if (Native) Native.callDismiss({ conversationId: +conversationId || 0 }).catch(() => {}); }
   function lockScreen(on) { if (Native) Native.showOnLockScreen({ on: !!on }).catch(() => {}); }
+  // v7.42: chamadas com o app fechado (app antigo sem estes métodos: setup() devolve null e o resto não faz nada)
+  const calls = Object.freeze({
+    can: isApp && has("callSetup"),
+    async setup() { if (!isApp || !has("callSetup")) return null; try { return await Native.callSetup(); } catch (e) { return null; } },
+    async open(what) { if (!isApp || !has("openCallSettings")) return false; try { return !!(await Native.openCallSettings({ what })).opened; } catch (e) { return false; } },
+    state(conversationId, state) { if (isApp && has("callState")) Native.callState({ conversationId: +conversationId || 0, state }).catch(() => {}); }
+  });
 
   // ── v6.84: tela do celular ──
   const Screen = isApp && Native && typeof window.VyronScreen === "object" ? window.VyronScreen : null;
@@ -382,7 +392,7 @@
     haptic, hapticsOn, setHaptics,
     pushAvailable, pushRegister, pushUnregister, onPushAction, clearNotifications, screenStats, alert,
     get foreground() { return foreground; },
-    session, onSession, onCallAction, callDismiss, lockScreen,
+    session, onSession, onCallAction, callDismiss, lockScreen, calls,
     canLiveScreen, liveScreen, canAudioRoute, audio, canNativeVoice, nativeVoice, pip });
   if (isApp) document.documentElement.classList.add("vy-android");
 })();

@@ -308,6 +308,8 @@
     if (wantSteam) { openSettings(S.limits.steam ? "steam" : "account"); }   // v7.15: volta do "Entrar com a Steam"
     else maybeWelcome();   // v7.15: primeira vez na versão web → primeiros passos
     if (window.VyVoice && window.VyVoice.offerResume) window.VyVoice.offerResume();   // v6.14: estava numa sala → oferece voltar
+    const qc = /[?&]call=([a-f0-9]{8,32})(?:&conv=(\d+))?/.exec(location.search);   // v7.42: "Atender" no aviso do navegador com o VYRON fechado
+    if (qc && window.VyCall) { history.replaceState(null, "", location.pathname + location.hash); waitRealtime(10000).then(ok => { if (ok) VyCall.appAction({ action: "answer", callId: qc[1], conversationId: +(qc[2] || 0) }); }); }
     const qv = /[?&]voice=(\d+):(\d+)/.exec(location.search);   // v6.22: clicou num aviso de sala com o VYRON fechado
     if (qv) { history.replaceState(null, "", location.pathname + location.hash); joinFromAlert(+qv[1], +qv[2]); }
     if (pushOn()) pushEnable().catch(() => {});   // v6.22: renova a inscrição (o navegador pode trocar sem avisar)
@@ -319,7 +321,7 @@
         error: () => toast("O Android não deixou manter o som com a tela desligada. Deixe o VYRON aberto durante a sala.")
       });
       VyNative.onCallAction(d => { onAppCall(d).catch(e => toast(e.message)); });
-      if (appPushOn()) appPushEnable(false).catch(() => {});   // o identificador do aparelho pode mudar; sessão nova precisa dele
+      if (appPushOn()) { appPushEnable(false).catch(() => {}); setTimeout(() => checkCallReadiness().catch(() => {}), 6000); }   // o identificador do aparelho pode mudar; sessão nova precisa dele • v7.42: chamadas
       else setTimeout(() => offerAppPush().catch(() => {}), 4000);
     }
   }
@@ -739,6 +741,65 @@
     await VyCall.appAction(d);   // v7.39: a central de chamadas diz o que está tocando (e se já atenderam em outro aparelho)
   }
 
+  // ── v7.42: chamadas com o app fechado e a tela bloqueada (app Android) ──
+  const BRAND_HELP = {
+    xiaomi: "Xiaomi/Redmi/POCO: Segurança › Permissões › Início automático › VYRON ligado. Em Bateria do app, escolha \"Sem restrições\".",
+    samsung: "Samsung: Configurações › Bateria › Limites de uso em segundo plano › tire o VYRON de \"Apps em suspensão\" e \"Suspensão profunda\".",
+    motorola: "Motorola: Configurações › Apps › VYRON › Bateria › \"Sem restrições\".",
+    oppo: "OPPO/realme: Configurações › Bateria › VYRON › \"Permitir atividade em segundo plano\" e \"Início automático\".",
+    realme: "realme: Configurações › Bateria › VYRON › \"Permitir atividade em segundo plano\" e \"Início automático\".",
+    vivo: "vivo: i Manager › Gerenciador de apps › Início automático › VYRON ligado.",
+    huawei: "Huawei/Honor: Configurações › Bateria › Inicialização de apps › VYRON › Gerenciar manualmente (tudo ligado).",
+    honor: "Honor: Configurações › Bateria › Inicialização de apps › VYRON › Gerenciar manualmente (tudo ligado).",
+    asus: "ASUS: Gerenciador do celular › Gerenciador de inicialização › VYRON ligado."
+  };
+  const brandOf = m => Object.keys(BRAND_HELP).find(k => (m || "").includes(k)) || (/(redmi|poco)/.test(m || "") ? "xiaomi" : "");
+  function callIssues(st) {
+    if (!st) return [];
+    const L = [];
+    if (!st.notifications) L.push(["notifications", "Os avisos do VYRON estão desligados neste celular.", "Ligar avisos"]);
+    else if (!st.callChannel) L.push(["channel", "O aviso de \"Chamadas\" está sem som ou escondido.", "Ajustar toque"]);
+    if (!st.fullScreen) L.push(["fullscreen", "Falta permitir a chamada em tela cheia com a tela bloqueada (Android 14 ou mais novo).", "Permitir"]);
+    if (!st.battery) L.push(["battery", "A economia de bateria pode atrasar ou bloquear as chamadas. Em \"Otimização de bateria\", escolha VYRON › Não otimizar.", "Liberar"]);
+    return L;
+  }
+  /** Lista do que falta para as chamadas tocarem, com os botões que abrem o ajuste certo do Android e "Testar chamada". */
+  async function callReadyCard(card, rerender) {
+    if (!card) return;
+    const st = await VyNative.calls.setup();
+    if (!st) { card.remove(); return; }
+    const issues = callIssues(st), brand = brandOf(st.manufacturer);
+    card.innerHTML = '<p style="margin-top:0"><b>📞 Chamadas com o app fechado e a tela bloqueada</b></p>' +
+      (issues.length ? issues.map(i => '<div class="row" style="gap:10px;align-items:center;margin:0 0 8px"><span style="flex:1">⚠️ ' + esc(i[1]) + '</span><button class="btn sm primary" data-cfix="' + i[0] + '">' + esc(i[2]) + "</button></div>").join("")
+        : '<p style="color:var(--green);margin:0 0 8px">✔ Tudo certo para as chamadas tocarem neste celular.</p>') +
+      (brand ? '<p class="muted small" style="margin:4px 0 8px">' + esc(BRAND_HELP[brand]) + '</p><button class="btn sm" data-cfix="autostart">Abrir início automático</button> ' : "") +
+      '<button class="btn sm" id="callTest">Testar chamada</button>' +
+      '<p class="muted small" style="margin:10px 0 0">No teste, bloqueie a tela: em alguns segundos o celular toca como uma ligação. Se você "Forçar parada" do VYRON nas configurações do Android, nenhum aviso chega até abrir o app de novo.</p>';
+    card.querySelectorAll("[data-cfix]").forEach(b => b.onclick = async () => {
+      const ok = await VyNative.calls.open(b.dataset.cfix);
+      if (!ok) toast("Não consegui abrir esse ajuste neste celular. Abra Configurações › Apps › VYRON.");
+      const back = () => { if (document.visibilityState === "visible") { document.removeEventListener("visibilitychange", back); setTimeout(rerender, 400); } };
+      document.addEventListener("visibilitychange", back);
+    });
+    const t = $("#callTest", card);
+    if (t) t.onclick = async () => {
+      t.disabled = true;
+      try { const r = await Api.post("/api/calls/test?delay=8"); toast(r.sent ? "📞 Bloqueie a tela agora: o celular vai tocar em 8 segundos." : r.reason, !!r.sent); }
+      catch (e) { toast(e.message); }
+      setTimeout(() => { t.disabled = false; }, 30000);
+    };
+  }
+  /** Ao abrir o app: se algo impede as chamadas de tocarem, avisa (no máximo a cada 3 dias). */
+  async function checkCallReadiness() {
+    if (!window.VyNative || !VyNative.calls || !VyNative.calls.can || !appPushOn()) return;
+    try { if (Date.now() - +(localStorage.getItem("vyron.callcheck.at") || 0) < 3 * 86400000) return; } catch (e) { return; }
+    const issues = callIssues(await VyNative.calls.setup());
+    if (!issues.length) return;
+    try { localStorage.setItem("vyron.callcheck.at", String(Date.now())); } catch (e) {}
+    modal("📞 Chamadas não vão tocar direito neste celular", "<p>Com o app fechado ou a tela bloqueada, as ligações podem não tocar:</p><ul>" + issues.map(i => "<li>" + esc(i[1]) + "</li>").join("") + "</ul>",
+      [{ text: "Depois", cls: "link" }, { text: "Corrigir agora", cls: "primary", onClick: () => { openSettings("notify"); } }]);
+  }
+
   /** 1ª vez no app: pergunta uma vez se quer os avisos (o Android 13+ também pergunta) */
   async function offerAppPush() {
     if (!window.VyNative || !VyNative.isApp || appPushOn()) return;
@@ -751,7 +812,15 @@
   }
 
   // clicou no aviso push com o VYRON aberto → entra na sala
-  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => { const d = e.data || {}; if (d.type === "joinVoice" && Session.active()) joinFromAlert(+d.serverId, +d.channelId); });
+  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => {
+    const d = e.data || {};
+    if (d.type === "joinVoice" && Session.active()) joinFromAlert(+d.serverId, +d.channelId);
+    // v7.42: "Atender" no aviso de chamada do navegador
+    if (d.type === "callAnswer" && Session.active() && window.VyCall) {
+      if (d.live) waitRealtime(10000).then(ok => { if (ok) VyCall.appAction({ action: "answer", callId: d.callId, conversationId: +d.conversationId }); });
+      else { const dm = S.dms.find(x => x.id === +d.conversationId); if (dm) openDm(dm); }
+    }
+  });
 
   // ── v6.22: arquivo que some depois de baixado ──
   function fileDownloaded(ev) {
@@ -2655,7 +2724,8 @@
           // v6.96: voz nativa (teste) — só com o APK que tem
           const nvoice = !VyNative.canNativeVoice ? "" : '<div class="card"><label class="check"><input type="checkbox" id="nvOn"' + (VyNative.nativeVoice.enabled ? " checked" : "") + "> Voz nativa (teste) — o microfone e o som da sala pelo Android, não pelo navegador do app</label>" +
             '<p class="muted small">Menos bateria e som mais estável com a tela desligada e no Bluetooth. Vale a partir da próxima vez que entrar numa sala. Se algo der errado, desligue aqui.</p></div>';
-          box.innerHTML = '<h3>Notificações e som</h3><div class="card">' + skelBlock(2) + "</div>" + sounds + haptics + nvoice;
+          box.innerHTML = '<h3>Notificações e som</h3><div class="card">' + skelBlock(2) + "</div>" + (VyNative.calls && VyNative.calls.can ? '<div class="card" id="callReady">' + skelBlock(2) + "</div>" : "") + sounds + haptics + nvoice;
+          if (VyNative.calls && VyNative.calls.can) callReadyCard($("#callReady", box), () => show("notify"));   // v7.42
           const nv = $("#nvOn", back); if (nv) nv.onchange = () => { VyNative.nativeVoice.setEnabled(nv.checked); toast(nv.checked ? "Voz nativa ligada: vale ao entrar na próxima sala." : "Voz nativa desligada: vale ao entrar na próxima sala.", true); };
           const so = $("#sndOn", back); if (so) so.onchange = () => { if (window.VySound) { VySound.enabled = so.checked; if (so.checked) VySound.play("notify"); } };
           const hp = $("#hpOn", back); if (hp) hp.onchange = () => { VyNative.setHaptics(hp.checked); if (hp.checked) VyNative.haptic("confirm"); };

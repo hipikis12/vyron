@@ -211,6 +211,23 @@ e = a1.wait("CallEnded", lambda a: a[0]["callId"] == cid3)
 check(e is not None and e[0]["reason"] == "declined", f"quem liga recebe \"recusou\" ({e})")
 check(b_web.has("CallEnded", lambda a: a[0]["callId"] == cid3), "a web também para de tocar")
 
+# ── 8b) v7.42: app Android FECHADO — o aviso confirma "tocando no celular" e recusa direto pela API ──
+time.sleep(3.2)
+for x in (a1, b_web, b_cel2, b_old): x.clear()
+cid5 = a1.invoke("CallStart", conv, False, "web")["call"]["callId"]
+must("POST", f"/api/calls/{cid5}/ringing", {"device": "android"}, token=B["t"])
+check(a1.has("CallUpdate", lambda a: a[0]["callId"] == cid5 and any("android" in m.get("ringingOn", []) for m in a[0]["members"]), wait=4), "app fechado: quem liga vê \"tocando no celular\"")
+must("POST", f"/api/calls/{cid5}/decline", {"device": "android"}, token=B["t"])
+e = a1.wait("CallEnded", lambda a: a[0]["callId"] == cid5)
+check(e is not None and e[0]["reason"] == "declined", f"app fechado: Recusar no aviso vale na hora ({e})")
+check(b_web.has("CallEnded", lambda a: a[0]["callId"] == cid5), "app fechado: os outros aparelhos param de tocar")
+code, _ = call("POST", "/api/calls/zz/decline", {"device": "android"}, token=B["t"])
+check(code == 400, f"id de chamada inválido recusado ({code})")
+code, _ = call("POST", f"/api/calls/{cid5}/decline", {"device": "android"})
+check(code in (401, 403), f"sem login não mexe na chamada ({code})")
+r = must("POST", "/api/calls/test?delay=0", token=B["t"])
+check(r["sent"] is False and "avisos" in r["reason"], f"testar chamada sem os avisos do app ligados explica o que falta ({r})")
+
 # ── 9) app antigo ligando (RingDirect) entra na central ──
 time.sleep(3.2)
 for x in (a1, b_web, b_cel2, b_old): x.clear()

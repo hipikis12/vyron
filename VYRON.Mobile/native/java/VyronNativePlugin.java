@@ -163,6 +163,97 @@ public class VyronNativePlugin extends Plugin {
         call.resolve();
     }
 
+    // ── v7.42: chamadas com o app fechado e a tela bloqueada ──
+    /** O que falta para as chamadas tocarem: avisos, tela cheia (Android 14+), economia de bateria, marca do celular. */
+    @PluginMethod
+    public void callSetup(PluginCall call) {
+        android.content.Context ctx = getContext();
+        JSObject r = new JSObject();
+        boolean notif = androidx.core.app.NotificationManagerCompat.from(ctx).areNotificationsEnabled();
+        boolean channel = true;
+        if (Build.VERSION.SDK_INT >= 26) {
+            android.app.NotificationManager nm = ctx.getSystemService(android.app.NotificationManager.class);
+            android.app.NotificationChannel ch = nm == null ? null : nm.getNotificationChannel(CallNotifier.CHANNEL_CALLS);
+            channel = ch == null || ch.getImportance() >= android.app.NotificationManager.IMPORTANCE_HIGH;
+        }
+        boolean battery = true;
+        if (Build.VERSION.SDK_INT >= 23) {
+            android.os.PowerManager pm = (android.os.PowerManager) ctx.getSystemService(android.content.Context.POWER_SERVICE);
+            battery = pm == null || pm.isIgnoringBatteryOptimizations(ctx.getPackageName());
+        }
+        r.put("notifications", notif);
+        r.put("callChannel", channel);
+        r.put("fullScreen", CallNotifier.canFullScreen(ctx));
+        r.put("battery", battery);
+        r.put("telecom", VyronTelecom.supported());
+        r.put("manufacturer", Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT));
+        r.put("sdk", Build.VERSION.SDK_INT);
+        call.resolve(r);
+    }
+
+    /** Abre o ajuste certo do Android: tela cheia, bateria, início automático (por marca), avisos do app ou das chamadas. */
+    @PluginMethod
+    public void openCallSettings(PluginCall call) {
+        String what = call.getString("what", "");
+        android.content.Context ctx = getContext();
+        String pkg = ctx.getPackageName();
+        java.util.List<Intent> tries = new java.util.ArrayList<>();
+        switch (what == null ? "" : what) {
+            case "fullscreen":
+                if (Build.VERSION.SDK_INT >= 34) tries.add(new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + pkg)));
+                break;
+            case "battery":
+                // a lista "Otimização de bateria" (sem pedir a permissão especial — a Play só libera para poucos tipos de app)
+                if (Build.VERSION.SDK_INT >= 23) tries.add(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                break;
+            case "autostart": {
+                String m = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT);
+                String[][] known = {
+                    { "xiaomi", "com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity" },
+                    { "redmi", "com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity" },
+                    { "poco", "com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity" },
+                    { "oppo", "com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity" },
+                    { "realme", "com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity" },
+                    { "vivo", "com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity" },
+                    { "huawei", "com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity" },
+                    { "honor", "com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity" },
+                    { "samsung", "com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity" },
+                    { "asus", "com.asus.mobilemanager", "com.asus.mobilemanager.MainActivity" },
+                };
+                for (String[] k : known) if (m.contains(k[0])) tries.add(new Intent().setComponent(new android.content.ComponentName(k[1], k[2])));
+                break;
+            }
+            case "channel":
+                if (Build.VERSION.SDK_INT >= 26) tries.add(new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, pkg).putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, CallNotifier.CHANNEL_CALLS));
+                break;
+            default: break;
+        }
+        // por último: a tela do app nas configurações (avisos, bateria e permissões ficam lá)
+        if (Build.VERSION.SDK_INT >= 26 && "notifications".equals(what))
+            tries.add(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, pkg));
+        tries.add(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg)));
+        for (Intent i : tries) {
+            try { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); getActivity().startActivity(i); JSObject r = new JSObject(); r.put("opened", true); r.put("fallback", i == tries.get(tries.size() - 1) && tries.size() > 1); call.resolve(r); return; }
+            catch (Exception ignored) { }
+        }
+        JSObject r = new JSObject(); r.put("opened", false); call.resolve(r);
+    }
+
+    /** A página atendeu/desligou a chamada: o sistema de chamadas do Android acompanha (Bluetooth, espera, prioridade). */
+    @PluginMethod
+    public void callState(PluginCall call) {
+        Long conv = call.getLong("conversationId", 0L);
+        String st = call.getString("state", "");
+        long c = conv == null ? 0 : conv;
+        try {
+            if ("active".equals(st)) VyronTelecom.answered(c);
+            else if ("rejected".equals(st)) VyronTelecom.rejected(c);
+            else if ("ended".equals(st)) VyronTelecom.ended(c, false);
+        } catch (Throwable ignored) { }
+        call.resolve();
+    }
+
     /** v6.83: só durante a chamada o VYRON aparece por cima da tela bloqueada. */
     @PluginMethod
     public void showOnLockScreen(PluginCall call) {

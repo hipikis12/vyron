@@ -101,6 +101,18 @@ public sealed partial class ChatHomeForm
         TaskbarAttention.StopFlash(this);
     }
 
+    /// <summary>v7.42: abriu com o Windows — fica só na bandeja (as chamadas tocam e a janela abre por cima).</summary>
+    internal void HideToTrayAtStartup()
+    {
+        _restoreState = FormWindowState.Maximized;
+        Hide();
+        if (!AppSettings.Current.TrayStartHintShown)
+        {
+            _tray.ShowBalloonTip(6000, "O VYRON abriu com o Windows", "Ele fica aqui na bandeja para tocar nas chamadas e avisar de mensagens. Dá para desligar em Configurações › Notificações.", ToolTipIcon.Info);
+            var s = AppSettings.Current.Clone(); s.TrayStartHintShown = true; AppSettings.Save(s);
+        }
+    }
+
     void ExitApp()
     {
         ClearVoiceResume();   // v6.14: saiu do VYRON de propósito
@@ -203,7 +215,7 @@ public sealed partial class ChatHomeForm
         }
         if (result != DialogResult.OK && result != DialogResult.Retry) return;
         var oldTheme = ModernTheme.CurrentTheme;
-        if (result == DialogResult.OK) AppSettings.Save(chosen);   // a sala de voz (embutida ou em outra janela) reaplica pelo evento AppSettings.Changed
+        if (result == DialogResult.OK) { AppSettings.Save(chosen); AutoStart.Apply(); }   // v7.42: abrir junto com o Windows   // a sala de voz (embutida ou em outra janela) reaplica pelo evento AppSettings.Changed
         if (result == DialogResult.OK && chosen.HideIpAlways != PrivacyState.HideIp)   // v6.3: ocultar IP fica na conta (o servidor confere o plano)
             BeginInvoke(new Action(async () => { if (await PrivacyState.SetAsync(_api, chosen.HideIpAlways) is string err) ModernDialog.ShowError(this, "Ocultar meu IP", err); }));
         // v3.9: tema novo só vale depois de reiniciar (as cores são lidas quando as janelas são criadas)

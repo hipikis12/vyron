@@ -23,6 +23,9 @@ public class CallActionReceiver extends BroadcastReceiver {
         if (!CallNotifier.ACTION_DECLINE.equals(intent.getAction())) return;
         long conv = intent.getLongExtra("conversationId", 0);
         CallNotifier.cancel(ctx, conv);
+        // v7.42: a recusa vai direto para o servidor (com o app fechado ela se perdia) e sai do sistema de chamadas
+        CallServer.decline(ctx, intent.getStringExtra("callId"));
+        try { VyronTelecom.rejected(conv); } catch (Throwable ignored) { }
         JSObject d = new JSObject(); d.put("action", "decline"); d.put("conversationId", conv);
         VyronNativePlugin.emit("callAction", d, false);   // só se a página estiver viva (recusa antiga não vale depois)
     }

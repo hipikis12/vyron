@@ -41,7 +41,7 @@ internal sealed class SettingsDialog : ModernModal
     readonly ModernSlider _duckPct = new() { Minimum = 10, Maximum = 95, Step = 5 };
     bool _winDuckLoading;
     // notificações
-    readonly ToggleSwitch _desktop = new(), _sound = new(), _flash = new(), _tray = new();
+    readonly ToggleSwitch _desktop = new(), _sound = new(), _flash = new(), _tray = new(), _autoStart = new();   // v7.42
     // v3.9: aparência
     readonly List<ThemeCard> _themeCards = new();
     string _theme = "red";
@@ -391,6 +391,15 @@ internal sealed class SettingsDialog : ModernModal
         y = ToggleRow(p, _sound, "Som de notificação", "Toca um som curto para menções e mensagens diretas.", y, w);
         y = ToggleRow(p, _flash, "Piscar na barra de tarefas", "O botão do VYRON pisca e mostra o número de menções não lidas.", y, w);
         y = ToggleRow(p, _tray, "Fechar minimiza para a bandeja", "O X esconde a janela e o app continua recebendo mensagens e chamadas. Para sair, use o ícone da bandeja.", y, w);
+        if (!AppPaths.Packaged) y = ToggleRow(p, _autoStart, "Abrir junto com o Windows (na bandeja)", "O VYRON abre escondido quando você liga o computador, para tocar nas chamadas e avisar de mensagens.", y, w);   // v7.42
+        else
+        {
+            var st = new ModernButton("Abrir com o Windows…", ButtonKind.Secondary) { Location = new Point(28, y + 4), Height = 32, Width = 190 };
+            st.Click += (_, _) => AutoStart.OpenWindowsStartupSettings();
+            p.Controls.Add(st);
+            Note(p, "O VYRON da Microsoft Store abre com o Windows (na bandeja) — ligue/desligue em Configurações do Windows › Apps › Inicialização.", 228, y + 2, w - 200, 40);
+            y += 48;
+        }
         y = ToggleRow(p, _roomSounds, "Sons de entrada e saída nas salas", "Toca um som quando alguém entra ou sai da sua sala de voz, e quando você conecta ou desconecta.", y, w);   // v5.3
         y = ToggleRow(p, _game, "Mostrar o jogo que estou jogando", "Aparece o ícone e o nome do jogo ao lado do seu nome nas salas, na lista de membros e para os seus amigos.", y, w);   // v5.1
         var test = new ModernButton("Testar som", ButtonKind.Secondary) { Location = new Point(28, y + 4), Height = 32, Width = 120 };
@@ -516,7 +525,7 @@ internal sealed class SettingsDialog : ModernModal
         _gate.Checked = s.NoiseGate; _gateAuto.Checked = s.NoiseGateAuto; _gateDb.Value = s.NoiseGateDb + 100; _screenAudio.Checked = s.ShareScreenAudio; _nativeScreen.Checked = s.ScreenEngine != "browser"; _showCursor.Checked = s.ScreenShowCursor; _windowCrop.Checked = s.ScreenWindowCrop; _lightScreen.Checked = s.ScreenLight; _bgSaver.Checked = s.BackgroundSaver;
         UpdateGateUi();
         _reports.Checked = s.SendErrorReports;   // v5.6
-        _desktop.Checked = s.DesktopNotifications; _sound.Checked = s.NotificationSound; _flash.Checked = s.TaskbarFlash; _tray.Checked = s.CloseToTray; _game.Checked = s.ShowGameActivity; _roomSounds.Checked = s.VoiceRoomSounds;
+        _desktop.Checked = s.DesktopNotifications; _sound.Checked = s.NotificationSound; _flash.Checked = s.TaskbarFlash; _tray.Checked = s.CloseToTray; _autoStart.Checked = s.StartWithWindows; _game.Checked = s.ShowGameActivity; _roomSounds.Checked = s.VoiceRoomSounds;
         SelectTheme(ModernTheme.ThemeOf(s.Theme).Id);
         _expChannels.SelectedIndex = Math.Max(0, Array.FindIndex(Expiries, e => e.Minutes == s.ExpireChannelMinutes));
         _expDms.SelectedIndex = Math.Max(0, Array.FindIndex(Expiries, e => e.Minutes == s.ExpireDmMinutes));
@@ -532,7 +541,7 @@ internal sealed class SettingsDialog : ModernModal
         s.PcEchoCancel = _pcEcho.Checked; s.StrongNoiseSuppression = _strongNs.Checked; s.DuckOthers = _duckOthers.Checked; s.DuckOthersPct = _duckPct.Value; s.DuckingAsked = true;   // v7.37
         s.NoiseGate = _gate.Checked; s.NoiseGateAuto = _gateAuto.Checked; s.NoiseGateDb = _gateDb.Value - 100; s.ShareScreenAudio = _screenAudio.Checked; s.ScreenEngine = _nativeScreen.Checked ? "" : "browser"; s.ScreenShowCursor = _showCursor.Checked; s.ScreenWindowCrop = _windowCrop.Checked; s.ScreenLight = _lightScreen.Checked; s.BackgroundSaver = _bgSaver.Checked;
         s.ExpireChannelMinutes = Expiries[Math.Max(0, _expChannels.SelectedIndex)].Minutes; s.ExpireDmMinutes = Expiries[Math.Max(0, _expDms.SelectedIndex)].Minutes;   // v5.5
-        s.DesktopNotifications = _desktop.Checked; s.NotificationSound = _sound.Checked; s.TaskbarFlash = _flash.Checked; s.CloseToTray = _tray.Checked; s.ShowGameActivity = _game.Checked; s.VoiceRoomSounds = _roomSounds.Checked;
+        s.DesktopNotifications = _desktop.Checked; s.NotificationSound = _sound.Checked; s.TaskbarFlash = _flash.Checked; s.CloseToTray = _tray.Checked; s.StartWithWindows = _autoStart.Checked; s.ShowGameActivity = _game.Checked; s.VoiceRoomSounds = _roomSounds.Checked;
         s.Theme = _theme;
         s.SendErrorReports = _reports.Checked;   // v5.6
     }

@@ -28,6 +28,7 @@ public class VyronMessagingService extends FirebaseMessagingService {
         if ("call-end".equals(kind)) {
             long conv = CallNotifier.conv(d.get("conversationId"));
             CallNotifier.cancel(this, conv);
+            try { VyronTelecom.ended(conv, true); } catch (Throwable ignored) { }   // v7.42
             JSObject j = new JSObject(); j.put("action", "ended"); j.put("conversationId", conv);
             VyronNativePlugin.emit("callAction", j, false);
             return;

@@ -80,7 +80,8 @@ final class CallNotifier {
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra("conversationId", conv)
             .putExtra("fromUserId", clean(d.get("fromUserId"), 12))
-            .putExtra("fromName", clean(d.get("fromName"), 80));
+            .putExtra("fromName", clean(d.get("fromName"), 80))
+            .putExtra("callId", clean(d.get("callId"), 40));   // v7.42
     }
 
     /** Mostra a chamada recebida (vinda do FCM). */
@@ -95,7 +96,7 @@ final class CallNotifier {
         PendingIntent ring = PendingIntent.getActivity(ctx, rc + 1, activity(ctx, ACTION_RING, conv, d), fl);
         PendingIntent answer = PendingIntent.getActivity(ctx, rc + 2, activity(ctx, ACTION_ANSWER, conv, d), fl);
         PendingIntent decline = PendingIntent.getBroadcast(ctx, rc + 3,
-            new Intent(ctx, CallActionReceiver.class).setAction(ACTION_DECLINE).putExtra("conversationId", conv), fl);
+            new Intent(ctx, CallActionReceiver.class).setAction(ACTION_DECLINE).putExtra("conversationId", conv).putExtra("callId", clean(d.get("callId"), 40)), fl);
         Person caller = new Person.Builder().setName(name).setImportant(true).build();
         Notification n = new NotificationCompat.Builder(ctx, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_stat_vyron)
@@ -107,13 +108,34 @@ final class CallNotifier {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setAutoCancel(false)
-            .setTimeoutAfter(35_000)   // igual ao "não atendeu" de quem liga
+            .setTimeoutAfter(40_000)   // v7.42: igual ao tempo da central de chamadas do servidor (40 s)
             .setContentIntent(ring)
             .setFullScreenIntent(ring, true)
             .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, decline, answer))
             .build();
         n.flags |= Notification.FLAG_INSISTENT;   // toque repete até atender, recusar ou acabar
-        try { NotificationManagerCompat.from(ctx).notify("call-" + conv, NOTIF_ID, n); } catch (SecurityException ignored) { }
+        try { NotificationManagerCompat.from(ctx).notify("call-" + conv, NOTIF_ID, n); } catch (SecurityException ignored) { return; }
+        // v7.42: quem liga vê "tocando no celular" mesmo com o app fechado; e a chamada entra no sistema de chamadas do Android
+        String callId = clean(d.get("callId"), 40);
+        CallServer.ringing(ctx, callId);
+        try { VyronTelecom.incoming(ctx, conv, callId, name, "1".equals(d.get("video"))); } catch (Throwable ignored) { }
+    }
+
+    /** v7.42: atendeu pelo fone Bluetooth/relógio/carro (sistema de chamadas): abre o VYRON já atendendo. */
+    static void answerFromSystem(Context ctx, long conv) {
+        cancel(ctx, conv);
+        try {
+            ctx.startActivity(new Intent(ctx, MainActivity.class).setAction(ACTION_ANSWER)
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("conversationId", conv));
+        } catch (Exception ignored) { }
+    }
+
+    /** v7.42: o que falta para as chamadas tocarem com o app fechado/tela bloqueada. */
+    static boolean canFullScreen(Context ctx) {
+        if (Build.VERSION.SDK_INT < 34) return true;
+        NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+        try { return nm == null || nm.canUseFullScreenIntent(); } catch (Exception e) { return true; }
     }
 
     static void cancel(Context ctx, long conv) {

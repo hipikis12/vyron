@@ -36,6 +36,8 @@
     if (active()) await leave("trocou de chamada");
     if (window.VyVoice && window.VyVoice.channelId) { await window.VyVoice.leave(true); A().toast("Você saiu da sala de voz para a chamada."); }
     G.callId = d.callId; G.members = d.members || []; G.max = d.maxPeople || 4; G.leaving = false; G.mini = false;
+    G.conv = d.conversationId || 0;
+    if (window.VyNative && VyNative.calls && G.conv) VyNative.calls.state(G.conv, "active");   // v7.42
     G.muted = false; G.camOn = false; G.screenOn = false;
     buildUi(); status("Entrando na chamada em grupo...");
     M().keepAwake("groupcall", true, "📞 Chamada em grupo");
@@ -105,6 +107,7 @@
   async function leave(reason, ended) {
     if (!active()) return;
     const id = G.callId; G.leaving = true; G.callId = "";
+    if (window.VyNative && VyNative.calls && G.conv) VyNative.calls.state(G.conv, "ended");
     if (!ended) inv("CallHangup", id, reason || "desligou").catch(() => {});
     try { if (G.room) await G.room.disconnect(); } catch (e) {}
     G.room = null;

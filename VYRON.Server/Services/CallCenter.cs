@@ -35,6 +35,7 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
         public DateTime InvitedAt = DateTime.UtcNow; public DateTime? JoinedAt;
         public readonly HashSet<string> RingingOn = new();
         public DateTime? GoneSince;   // sem nenhuma conexão desde…
+        public bool Repushed;          // v7.42: o aviso do celular já foi mandado de novo (ninguém confirmou que tocou)
     }
 
     public sealed class Call
@@ -211,9 +212,21 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
             var old = all.Where(x => !V2.ContainsKey(x)).ToList();
             if (old.Count > 0) await hub.Clients.Clients(old).SendAsync("DirectRing", m.ConvId, c.CallerId, inviter?.Name ?? "", true);
         }
-        sp.GetRequiredService<PushSender>().SendApp([m.UserId], new AppPush("call", (inviter?.Name ?? "Alguém") + (c.Mode == "room" ? " te chamou para uma chamada em grupo" : " está te ligando"),
-            "Toque para abrir o VYRON e atender.", "chamadas", $"call-{m.ConvId}", RingSeconds,
-            new Dictionary<string, string> { ["conversationId"] = m.ConvId.ToString(), ["fromUserId"] = (inviter?.UserId ?? c.CallerId).ToString(), ["fromName"] = inviter?.Name ?? "", ["callId"] = c.Id }, DataOnly: true));
+        Push(c, m, sp, inviter);
+    }
+
+    /// <summary>Aviso do celular (Firebase, só dados → a tela de chamada do app) e do navegador (Web Push com Atender/Recusar).</summary>
+    void Push(Call c, Member m, IServiceProvider sp, Member? inviter)
+    {
+        var push = sp.GetRequiredService<PushSender>();
+        string from = inviter?.Name ?? "Alguém", title = from + (c.Mode == "room" ? " te chamou para uma chamada em grupo" : " está te ligando");
+        int left = Math.Max(5, RingSeconds - (int)(DateTime.UtcNow - m.InvitedAt).TotalSeconds);
+        push.SendApp([m.UserId], new AppPush("call", title, "Toque para abrir o VYRON e atender.", "chamadas", $"call-{m.ConvId}", left,
+            new Dictionary<string, string> { ["conversationId"] = m.ConvId.ToString(), ["fromUserId"] = (inviter?.UserId ?? c.CallerId).ToString(), ["fromName"] = from,
+                ["callId"] = c.Id, ["video"] = c.Video ? "1" : "0" }, DataOnly: true));
+        // v7.42: navegador com o VYRON fechado (só se a pessoa ligou os avisos do navegador)
+        push.SendWeb([m.UserId], new { kind = "call", title, body = c.Video ? "Chamada de vídeo pelo VYRON" : "Chamada pelo VYRON", callId = c.Id, conversationId = m.ConvId,
+            url = $"/app/?call={c.Id}", until = DateTimeOffset.UtcNow.AddSeconds(left).ToUnixTimeMilliseconds() }, $"call-{m.ConvId}", left);
     }
 
     /// <summary>O celular para de tocar (aviso só com dados).</summary>
@@ -225,10 +238,10 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
     }
 
     // ── aparelho tocando / atender / recusar ───────────────────
-    public async Task Ringing(int uid, string conn, string callId)
+    public async Task Ringing(int uid, string conn, string callId, string? device = null)
     {
         if (Get(callId) is not { } c) return;
-        string dev = DeviceOf(conn); bool changed;
+        string dev = device != null ? CleanDevice(device) : DeviceOf(conn); bool changed;
         lock (c) { if (!c.Members.TryGetValue(uid, out var m) || m.State != "ringing") return; changed = m.RingingOn.Add(dev); }
         if (!changed) return;
         c.Note($"tocando {DeviceLabel(dev)}");
@@ -261,13 +274,13 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
         return new(true, "", Dto(c, uid));
     }
 
-    public async Task Decline(int uid, string conn, string callId)
+    public async Task Decline(int uid, string conn, string callId, string? device = null)
     {
         if (Get(callId) is not { } c) return;
-        Member m;
+        Member m; string dev = device != null ? CleanDevice(device) : DeviceOf(conn);
         lock (c) { if (!c.Members.TryGetValue(uid, out m!) || m.State != "ringing") return; m.State = "declined"; }
-        c.Note($"{m.Name} recusou {DeviceLabel(DeviceOf(conn))}");
-        await StopRingingOf(c, m, "declined", DeviceOf(conn));
+        c.Note($"{m.Name} recusou {DeviceLabel(dev)}{(device != null ? " (pelo aviso, app fechado)" : "")}");
+        await StopRingingOf(c, m, "declined", dev);
         if (c.Mode == "p2p" || !c.Members.Values.Any(x => x.UserId != c.CallerId && x.State is "ringing" or "joined")) await End(c, "declined", uid);
         else await Update(c);
     }
@@ -535,6 +548,7 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
             if (notify <= 0) continue;
             var from = ms.FirstOrDefault(x => x.UserId == msg.SenderUserId)?.Name ?? "Alguém";
             await hub.Clients.Group($"user:{notify}").SendAsync("DirectNotification", new { ConversationId = msg.ConversationId, MessageId = msg.Id, SenderUserId = msg.SenderUserId, SenderName = from, Preview = msg.Content });
+            push.SendWeb([notify], new { kind = "missed", title = from, body = msg.Content, conversationId = msg.ConversationId, url = $"/app/#/dm/{msg.ConversationId}" }, $"call-{msg.ConversationId}", 86400);   // v7.42: troca o aviso "está te ligando" do navegador
             push.SendApp([notify], new AppPush("dm", from, msg.Content, "mensagens", $"dm-{msg.ConversationId}", 86400,
                 new Dictionary<string, string> { ["conversationId"] = msg.ConversationId.ToString(), ["messageId"] = msg.Id.ToString() }));
         }
@@ -580,6 +594,16 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
                     everyoneGone = c.State == "active" && c.Members.Values.Where(m => m.State == "joined").All(m => m.GoneSince is DateTime gs && (now - gs).TotalMinutes > 2);
                 }
                 if (callerGone) { c.Note("quem ligou ficou sem conexão"); await End(c, "offline", c.CallerId); continue; }
+                // v7.42: 10 s tocando e nenhum aparelho confirmou → manda o aviso do celular/navegador de novo (uma vez)
+                List<Member> again;
+                lock (c) again = c.Members.Values.Where(m => m.State == "ringing" && !m.Repushed && m.RingingOn.Count == 0 && (now - m.InvitedAt).TotalSeconds > 10 && (now - m.InvitedAt).TotalSeconds < RingSeconds - 5).ToList();
+                foreach (var m in again)
+                {
+                    lock (c) m.Repushed = true;
+                    c.Note($"ninguém confirmou o toque de {m.Name} em 10 s: aviso mandado de novo");
+                    using var scope = scopes.CreateScope();
+                    Push(c, m, scope.ServiceProvider, c.Members.GetValueOrDefault(m.InvitedBy > 0 ? m.InvitedBy : c.CallerId));
+                }
                 if (everyoneGone) { await End(c, "offline", 0); continue; }
                 if (c.State == "ringing" && expired.Count > 0 && c.Mode == "p2p") { await End(c, "timeout", 0); continue; }
                 foreach (var m in expired)
@@ -615,6 +639,18 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
         var from = c.Members.GetValueOrDefault(inviter)?.Name ?? "Alguém";
         await hub.Clients.Group($"user:{m.UserId}").SendAsync("DirectNotification", new { ConversationId = m.ConvId, MessageId = msg.Id, SenderUserId = inviter, SenderName = from, Preview = msg.Content });
         lock (c) m.ConvId = -m.ConvId;   // já gravou: o fim da chamada não grava de novo
+    }
+
+    /// <summary>v7.42: "Testar chamada" — o seu próprio celular toca como uma ligação de verdade (dá tempo de bloquear a tela).</summary>
+    public void TestCall(int uid, string name, int delaySeconds)
+    {
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(delaySeconds, 0, 30)));
+            using var scope = scopes.CreateScope();
+            scope.ServiceProvider.GetRequiredService<PushSender>().SendApp([uid], new AppPush("call", "Teste do VYRON está te ligando", "Toque para abrir o VYRON.", "chamadas", "call-0", 30,
+                new Dictionary<string, string> { ["conversationId"] = "999999999", ["fromUserId"] = "0", ["fromName"] = "Teste do VYRON", ["callId"] = "test-" + Guid.NewGuid().ToString("N")[..8], ["video"] = "0" }, DataOnly: true));
+        });
     }
 
     /// <summary>App antigo parou de chamar (RingDirect false): antes de atenderem = desistiu.</summary>

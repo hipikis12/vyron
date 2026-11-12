@@ -179,12 +179,13 @@ public class MainActivity extends BridgeActivity {
         if (!ring && !answer) return;
         long conv = i.getLongExtra("conversationId", 0);
         showOnLockScreen(true);
-        if (answer) CallNotifier.cancel(this, conv);   // no "ring" o toque continua até a página mostrar a chamada
+        if (answer) { CallNotifier.cancel(this, conv); try { VyronTelecom.answered(conv); } catch (Throwable ignored) { } }   // no "ring" o toque continua até a página mostrar a chamada
         JSObject d = new JSObject();
         d.put("action", answer ? "answer" : "ring");
         d.put("conversationId", conv);
         d.put("fromUserId", i.getStringExtra("fromUserId"));
         d.put("fromName", i.getStringExtra("fromName"));
+        if (i.getStringExtra("callId") != null) d.put("callId", i.getStringExtra("callId"));   // v7.42
         // guarda até a página terminar de abrir; v6.90: com o app bloqueado, só depois do desbloqueio (ninguém atende sem você)
         lock.runWhenUnlocked(() -> VyronNativePlugin.emit("callAction", d, true));
         setIntent(new Intent(this, MainActivity.class));   // girar a tela não repete a chamada
