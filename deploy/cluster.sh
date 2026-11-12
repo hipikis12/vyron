@@ -1182,7 +1182,8 @@ cmd_backup_test() {
   if [ -x /usr/local/bin/vyron-app-backup ]; then
     [ "$quiet" = 1 ] || say "Servidor: conferindo a última cópia das chaves"
     local t; t=$(ls -t /var/backups/vyron-app/vyron-app-*.tgz 2>/dev/null | head -1 || true)
-    if [ -n "$t" ] && tar -tzf "$t" | grep -q 'Data/'; then echo "    cópia local OK ($(basename "$t"))"; else warn "cópia local das chaves ausente ou estragada"; ok=0; fi
+    # v7.41: grep -c lê tudo (com "grep -q" + pipefail o tar levava SIGPIPE e a cópia boa parecia "estragada")
+    if [ -n "$t" ] && [ "$(tar -tzf "$t" 2>/dev/null | grep -c 'Data/' || true)" -gt 0 ] 2>/dev/null; then echo "    cópia local OK ($(basename "$t"))"; else warn "cópia local das chaves ausente ou estragada"; ok=0; fi
     if [ -n "$R" ]; then
       echo "    no R2: $("${RC[@]}" lsf --files-only "$R/app" 2>/dev/null | wc -l) cópias das chaves; anexos: $("${RC[@]}" size "$R/uploads" 2>/dev/null | tr '\n' ' ')"
     else echo "    sem cópia externa (sudo bash cluster.sh backup-r2)"; fi
@@ -1376,11 +1377,13 @@ cmd_db_role() {
   local uri; uri=$(cat /etc/vyron-db-external.uri 2>/dev/null) || true
   [ -n "$uri" ] || die "falta /etc/vyron-db-external.uri (o endereço de administrador da Supabase)."
   command -v psql >/dev/null || apt-get install -y -qq postgresql-client >/dev/null 2>&1 || true
+  # v7.41: lido "na mão" (a senha pode ter # ? / : que confundem a leitura padrão de endereços); a senha não é usada aqui
   local info; info=$(python3 - "$uri" <<'PY'
-import sys, urllib.parse as u
-p = u.urlsplit(sys.argv[1]); user = u.unquote(p.username or "")
-ref = user.split(".", 1)[1] if "." in user else ""
-print(p.hostname, p.port or 5432, (u.unquote(p.path.lstrip("/")) or "postgres"), ref, user.split(".", 1)[0])
+import re, sys, urllib.parse as u
+m = re.match(r"^postgres(?:ql)?://([^:@/]+)(?::.*)?@([^@/:?#]+)(?::(\d+))?(?:/([^?#]*))?", sys.argv[1], re.S)
+if not m: sys.exit(1)
+user = u.unquote(m.group(1)); ref = user.split(".", 1)[1] if "." in user else ""
+print(m.group(2), m.group(3) or 5432, u.unquote(m.group(4) or "") or "postgres", ref, user.split(".", 1)[0])
 PY
 ) || die "não entendi o endereço de administrador."
   local host port dbn ref adm; read -r host port dbn ref adm <<<"$info"
