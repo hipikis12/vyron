@@ -275,6 +275,7 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
     public Task CallNote(string callId,string what){calls.Note(Uid,callId,what);return Task.CompletedTask;}
     public Task<object> CallInvite(string callId,int[] userIds)=>calls.Invite(Uid,callId,userIds??Array.Empty<int>());
     public Task<object> CallRoom(string callId)=>calls.RoomPass(Uid,callId);
+    public Task<object> CallRoomNative(string callId)=>calls.RoomPass(Uid,callId,true);   // v7.44: voz nativa do app Android
 
     // ── v4.1: chamadas de DM em P2P (WebRTC) — o servidor só repassa os sinais entre os dois ──
     static readonly HashSet<string> SignalKinds = new() { "hello", "hello-ack", "offer", "answer", "ice", "state", "bye" };

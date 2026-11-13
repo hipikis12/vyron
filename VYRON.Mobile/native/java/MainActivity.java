@@ -88,7 +88,13 @@ public class MainActivity extends BridgeActivity {
         lock = new AppLock(this);
         lock.onCreate();
 
+        // v7.44: autorizações do Android (1ª abertura e depois de cada atualização, só se faltar algo) — não na hora de atender
+        Intent first = getIntent();
+        boolean callIntent = first != null && (CallNotifier.ACTION_ANSWER.equals(first.getAction()) || CallNotifier.ACTION_RING.equals(first.getAction()));
         handleCallIntent(getIntent());
+        if (!callIntent && savedInstanceState == null && PermissionsActivity.needed(this)) {
+            try { startActivity(new Intent(this, PermissionsActivity.class)); } catch (Exception ignored) { }
+        }
     }
 
     @Override

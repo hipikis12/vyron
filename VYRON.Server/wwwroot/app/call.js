@@ -22,10 +22,12 @@
     muted: false, peerState: { muted: false, deaf: false, cam: false, screen: false, screenAudio: false },
     remoteCam: null, remoteScreen: null, remoteAudio: null, remoteScreenAudio: null, screenMuted: true,
     ringing: false, ringTimer: 0, mini: false, fill: true, swap: false, idle: null, incoming: null, ringTone: null,
-    callId: "", pending: new Map(), connTimer: 0, video: false   // v7.39
+    callId: "", pending: new Map(), connTimer: 0, video: false,   // v7.39
+    answering: new Set(), opening: 0, expect: null   // v7.44: atendendo agora / abrindo a chamada / "Atender" do aviso do Android a caminho
   };
   /** v7.39: que aparelho é este (o servidor mostra "atendida no celular/PC/web") */
-  const device = () => (window.VyNative && VyNative.isApp) ? "android" : "web";
+  // v7.44: "+native" = o app fala pela voz nativa (a central manda a chamada para a sala na VPS de voz)
+  const device = () => (window.VyNative && VyNative.isApp) ? (VyNative.canNativeVoice ? "android+native" : "android") : "web";
   const where = d => d === "android" ? "no celular" : d === "pc" ? "no PC" : d === "web" ? "na web" : "em outro aparelho";
   const hubMsg = e => String((e && e.message) || e || "").replace(/^.*HubException:\s*/, "");
   function inv(name, ...args) { const rt = A().rt; return rt ? rt.invoke(name, ...args) : Promise.reject(new Error("Sem conexão com o servidor.")); }
@@ -50,6 +52,13 @@
   }
 
   async function open(conv, peer, video, ring, callId) {
+    // v7.44: a mesma chamada nunca abre duas vezes (antes: "Atender" do aviso + a reconexão com o servidor abriam juntas
+    // e a ligação era refeita por cima da outra — "conexão instável" sem parar até cair)
+    if ((active() && C.conv === conv) || C.opening === conv) { if (active()) expand(); return; }
+    C.opening = conv;
+    try { await openNow(conv, peer, video, ring, callId); } finally { if (C.opening === conv) C.opening = 0; }
+  }
+  async function openNow(conv, peer, video, ring, callId) {
     if (window.VyVoice && window.VyVoice.channelId) { await window.VyVoice.leave(true); A().toast("Você saiu da sala de voz para a chamada."); }
     const S = A().S;
     C.conv = conv; C.peer = peer; C.me = { id: S.me.id, name: S.me.displayName || S.me.username, avatar: S.me.avatarUrl };
@@ -92,6 +101,7 @@
           signal("hello", {}); status("Conectando com " + peer.name + "...");
         } else if (r && r.call) {
           C.callId = r.call.callId;
+          if (r.call.mode === "room") { await toGroup(r.call); return; }   // v7.44: ligou pelo app Android (voz nativa) → direto na sala
           if (!r.devices && !r.push) status(peer.name + " está offline. Fica chamando por 40 s; senão vira chamada perdida.");
           else if (!r.devices) status("Chamando " + peer.name + " (aviso enviado para o celular)...");
         }
@@ -417,7 +427,7 @@
   function onCallRing(d) {
     if (!d || !d.callId) return;
     C.pending.set(d.callId, d);
-    if (C.callId === d.callId || (window.VyGroupCall && VyGroupCall.callId === d.callId)) return;
+    if (C.callId === d.callId || C.answering.has(d.callId) || expected(d) || (window.VyGroupCall && VyGroupCall.callId === d.callId)) return;
     if (active() || (window.VyGroupCall && VyGroupCall.active)) { A().toast("📞 " + d.fromName + (d.group ? " te chamou para uma chamada em grupo" : " está te ligando") + " (você já está numa chamada)."); return; }
     if (C.incoming) { if (C.incoming.callId === d.callId) return; else return; }
     showIncoming(d);
@@ -450,6 +460,11 @@
 
   /** Atende neste aparelho. O servidor escolhe UM aparelho: se outro já atendeu, avisa onde. */
   async function accept(callId, video) {
+    if (C.answering.has(callId) || C.callId === callId) return;   // v7.44: já atendendo esta
+    C.answering.add(callId);
+    try { await acceptNow(callId, video); } finally { setTimeout(() => C.answering.delete(callId), 5000); C.expect = null; }
+  }
+  async function acceptNow(callId, video) {
     const d = C.pending.get(callId);
     let r;
     try { r = await inv("CallAnswer", callId, device()); } catch (e) { A().toast(hubMsg(e) || "Não foi possível atender."); if (window.VyNative && VyNative.isApp) VyNative.lockScreen(false); return; }
@@ -537,7 +552,13 @@
   }
 
   /** v7.39: conectou/reconectou ao servidor — o que está tocando agora e a chamada em que você estava. */
-  async function onConnected() {
+  // v7.44: uma pergunta ao servidor de cada vez (a reconexão e o "Atender" do aviso chamavam juntos)
+  let helloChain = Promise.resolve();
+  function onConnected() { helloChain = helloChain.then(() => onConnectedNow()).catch(() => {}); return helloChain; }
+  /** o "Atender" do aviso do Android está chegando (a página acabou de abrir): não toca de novo nem "volta" para a chamada */
+  function expectAnswer(d) { C.expect = { callId: d.callId || "", conv: +d.conversationId || 0, at: Date.now() }; }
+  const expected = d => !!C.expect && Date.now() - C.expect.at < 30000 && ((C.expect.callId && C.expect.callId === d.callId) || (C.expect.conv && C.expect.conv === d.conversationId));
+  async function onConnectedNow() {
     let h; try { h = await inv("CallsHello", device()); } catch (e) { return; }
     if (!h) return;
     for (const d of h.ringing || []) C.pending.set(d.callId, d);
@@ -545,7 +566,7 @@
     if (a) {
       if (active() && C.callId === a.callId) inv("CallResume", a.callId).catch(() => {});
       else if (window.VyGroupCall && VyGroupCall.callId === a.callId) { inv("CallResume", a.callId).catch(() => {}); VyGroupCall.onUpdate(a); }
-      else if (!active() && !(window.VyGroupCall && VyGroupCall.active)) {
+      else if (!active() && !(window.VyGroupCall && VyGroupCall.active) && !C.answering.has(a.callId) && !C.opening && !expected(a)) {
         // a página recarregou no meio da chamada: volta para ela
         await inv("CallResume", a.callId).catch(() => {});
         if (a.mode === "room") { if (window.VyGroupCall) await VyGroupCall.join(a, false); }
@@ -555,7 +576,9 @@
         }
       }
     }
-    if (!C.incoming && !active() && !(window.VyGroupCall && VyGroupCall.active)) { const first = (h.ringing || [])[0]; if (first) showIncoming(first); }
+    if (!C.incoming && !active() && !C.opening && !C.answering.size && !(window.VyGroupCall && VyGroupCall.active)) {
+      const first = (h.ringing || []).find(d => !expected(d)); if (first) showIncoming(first);
+    }
   }
 
   /** v6.83→v7.39: botões do aviso de chamada do Android (tocar no aviso, Atender, Recusar, acabou). */
@@ -567,6 +590,7 @@
       else if (active() && C.conv === conv && C.everConnected) hangup(false, "desligou pelo fone/sistema do Android");   // v7.42: Bluetooth, relógio, carro
       return;
     }
+    if (d.action === "hold" && window.VyGroupCall && VyGroupCall.active) { VyGroupCall.mute(); return; }   // v7.44
     if (d.action === "hold") {   // v7.42: atendeu uma ligação do chip — o VYRON silencia o microfone
       if (active() && C.conv === conv && !C.muted) { C.muted = true; applyMute(); sendState(); paint(); A().toast("🔇 Microfone silenciado: você atendeu outra ligação."); }
       return;
@@ -595,6 +619,6 @@
   /** v6.83: Recusar pelo aviso do Android com a página viva — avisa quem ligou. */
   function decline(conv) { appAction({ action: "decline", conversationId: conv }); }
 
-  window.VyCall = { start, hangup, onRing, onSignal, expand, answer, decline, onCallRing, onCallEnded, onCallUpdate, onConnected, appAction,
+  window.VyCall = { start, hangup, onRing, onSignal, expand, answer, decline, onCallRing, onCallEnded, onCallUpdate, onConnected, appAction, expectAnswer,
     get active() { return active(); }, get conv() { return C.conv; }, get callId() { return C.callId; } };
 })();

@@ -751,6 +751,7 @@
   async function onAppCall(d) {
     const conv = +d.conversationId; if (!conv || !window.VyCall || !S.me) return;
     if (d.action === "ended") { VyCall.appAction(d); return; }
+    if (d.action === "answer" && VyCall.expectAnswer) VyCall.expectAnswer(d);   // v7.44: antes de conectar (a página não toca de novo)
     if (!await waitRealtime(10000)) { toast("Sem conexão com o servidor para atender. Confira a internet."); VyNative.lockScreen(false); return; }
     await VyCall.appAction(d);   // v7.39: a central de chamadas diz o que está tocando (e se já atenderam em outro aparelho)
   }
@@ -774,6 +775,8 @@
     if (!st.notifications) L.push(["notifications", "Os avisos do VYRON estão desligados neste celular.", "Ligar avisos"]);
     else if (!st.callChannel) L.push(["channel", "O aviso de \"Chamadas\" está sem som ou escondido.", "Ajustar toque"]);
     if (!st.fullScreen) L.push(["fullscreen", "Falta permitir a chamada em tela cheia com a tela bloqueada (Android 14 ou mais novo).", "Permitir"]);
+    if (st.mic === false) L.push(["app", "O microfone não está liberado para o VYRON (as chamadas começariam sem a sua voz).", "Liberar"]);   // v7.44
+    if (st.bluetooth === false) L.push(["app", "O fone Bluetooth não está liberado para o VYRON.", "Liberar"]);
     if (!st.battery) L.push(["battery", "A economia de bateria pode atrasar ou bloquear as chamadas. Em \"Otimização de bateria\", escolha VYRON › Não otimizar.", "Liberar"]);
     return L;
   }

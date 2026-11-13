@@ -93,7 +93,9 @@ final class CallNotifier {
         ensureChannels(ctx);
         int rc = (int) (conv % 100000) * 10;
         int fl = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
-        PendingIntent ring = PendingIntent.getActivity(ctx, rc + 1, activity(ctx, ACTION_RING, conv, d), fl);
+        // v7.44: tocar no aviso / tela cheia → a tela de chamada NATIVA (abre na hora, sem carregar a página)
+        PendingIntent ring = PendingIntent.getActivity(ctx, rc + 1, IncomingCallActivity.intent(ctx, conv, clean(d.get("callId"), 40), name,
+            clean(d.get("fromUserId"), 12), clean(d.get("fromAvatar"), 300), "1".equals(d.get("video"))), fl);
         PendingIntent answer = PendingIntent.getActivity(ctx, rc + 2, activity(ctx, ACTION_ANSWER, conv, d), fl);
         PendingIntent decline = PendingIntent.getBroadcast(ctx, rc + 3,
             new Intent(ctx, CallActionReceiver.class).setAction(ACTION_DECLINE).putExtra("conversationId", conv).putExtra("callId", clean(d.get("callId"), 40)), fl);
@@ -139,6 +141,7 @@ final class CallNotifier {
     }
 
     static void cancel(Context ctx, long conv) {
+        IncomingCallActivity.close(conv);   // v7.44: a tela nativa de chamada fecha junto
         if (conv > 0) NotificationManagerCompat.from(ctx).cancel("call-" + conv, NOTIF_ID);
     }
 }

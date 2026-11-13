@@ -418,6 +418,17 @@ app.Use(async (c, next) =>
     }
     await next();
 });
+// v7.44: o app Android abre o endereço do site — logado ou não, vai direto para o VYRON (sem a página de apresentação)
+app.Use(async (c, next) =>
+{
+    if (c.Request.Path.Value is "/" or "/index.html" && HttpMethods.IsGet(c.Request.Method) && c.Request.Headers.UserAgent.ToString().Contains("VYRON-Android/", StringComparison.Ordinal))
+    {
+        c.Response.Headers.CacheControl = "no-store";
+        c.Response.Redirect("/app/" + c.Request.QueryString);
+        return;
+    }
+    await next();
+});
 app.UseDefaultFiles();
 app.UseStaticFiles(new StaticFileOptions
 {

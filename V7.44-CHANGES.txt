@@ -1,0 +1,37 @@
+VYRON 7.44 — chamadas no Android sem cair: atender certo, tela de chamada nativa, voz nativa e autorizações na abertura
+
+Por que caía / os erros sem parar
+• Ao atender pelo aviso do Android, o "Atender" e a reconexão com o servidor rodavam juntos e a mesma chamada abria
+  DUAS vezes: a ligação direta era refeita por cima da outra ("Voltando para a chamada…", "Conexão instável", "A conexão
+  caiu, tentando de novo" sem parar) até cair. Agora a chamada só abre uma vez, uma pergunta ao servidor de cada vez,
+  e a página não toca de novo nem "volta para a chamada" enquanto o atender do aviso está chegando.
+• Com o app fechado, a tela cheia abria o app inteiro só para mostrar a chamada (lento) — agora tem tela nativa.
+• O microfone era pedido no meio da chamada (com a tela bloqueada a pergunta nem aparecia → "você entra só ouvindo").
+
+App Android
+• Tela de chamada recebida nativa (IncomingCallActivity): abre na hora por cima da tela bloqueada, com foto e nome,
+  Atender (abre o VYRON já atendendo) e Recusar (direto no servidor, sem abrir o app); fecha sozinha quando a chamada acaba.
+• Autorizações nativas (PermissionsActivity) na 1ª abertura depois de instalar e depois de cada atualização, só com o que
+  falta: avisos, microfone, câmera, fone Bluetooth (BLUETOOTH_CONNECT, nova), chamada em tela cheia, sem limite de bateria
+  e início automático da marca. "Permitir tudo" pede as do Android de uma vez e segue para os ajustes especiais.
+  (Desde o Android 6 nenhum app consegue pedir na instalação — a 1ª abertura é o mais perto disso.)
+• Voz das chamadas pela voz NATIVA (o mesmo motor das salas): com o app Android a chamada vai para a sala privada na VPS
+  de voz (LiveKit) — o app publica o microfone/câmera e toca o som; a página só assiste escondida e desenha a tela.
+  Quem está do outro lado (web, Windows) entra na mesma sala sozinho. Se a voz nativa não conectar, usa o navegador interno.
+• Abre direto no VYRON (o servidor manda o app de "/" para "/app/"; vale também para o app já instalado).
+
+Servidor
+• Central de chamadas: "android+native" → a chamada a dois vai para a sala (a chamada continua "a dois": sem "chamada em
+  grupo", mesmas mensagens de chamada perdida/duração); CallRoomNative (passe do app + passe da página escondida).
+• "/" com o app Android → "/app/". Foto de quem liga no aviso do celular.
+
+Web: call.js (abrir uma vez, atender uma vez, ligação pelo app direto na sala), groupcall.js (voz nativa no Android,
+"chamando", título com o nome da pessoa), native.js (vários ouvintes da voz nativa).
+App do Windows: a chamada com o Android (na sala) aparece como "Chamada com Fulano".
+
+Versões: servidor e app do Windows 7.44.0; app Android 7.44.0 (código 74400); web ?v=7440.
+
+Publicar
+  .\deploy-server.ps1 -Server root@177.153.68.22
+  .\publish-release.ps1 -Version 7.44.0 -NoObfuscate -Msix
+  Google Play: o .aab do artefato vyron-android-release, com o texto de VYRON.Mobile/store/notas-7.44.txt.

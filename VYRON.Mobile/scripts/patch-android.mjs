@@ -147,6 +147,7 @@ const perms = [
   '<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />',   // v6.94: fone Bluetooth na sala (Android 11 ou mais antigo)
   '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />',
   '<uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />',   // v7.42: chamada no sistema de chamadas do Android (Core-Telecom)
+  '<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />',   // v7.44: fone Bluetooth nas chamadas (Android 12+; pedida na tela de autorizações)
   '<uses-feature android:name="android.hardware.microphone" android:required="false" />',
   '<uses-feature android:name="android.hardware.camera" android:required="false" />',
   '<uses-feature android:name="android.hardware.camera.front" android:required="false" />'
@@ -185,7 +186,11 @@ const comps = {
   ".VyronMessagingService": '<service android:name=".VyronMessagingService" android:exported="false">\n            <intent-filter>\n                <action android:name="com.google.firebase.MESSAGING_EVENT" />\n            </intent-filter>\n        </service>',
   "com.capacitorjs.plugins.pushnotifications.MessagingService": '<service android:name="com.capacitorjs.plugins.pushnotifications.MessagingService" tools:node="remove" />',
   ".CallActionReceiver": '<receiver android:name=".CallActionReceiver" android:exported="false" />',
-  ".ScreenCaptureService": '<service android:name=".ScreenCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection" />'
+  ".ScreenCaptureService": '<service android:name=".ScreenCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection" />',
+  // v7.44: tela de chamada recebida nativa (por cima da tela bloqueada) e as autorizações na 1ª abertura / depois de atualizar.
+  // Tema do próprio Android SEM barra de título (a v7.24–7.27 mostrou o que acontece com barra: a faixa "VYRON" em cima).
+  ".IncomingCallActivity": '<activity android:name=".IncomingCallActivity" android:exported="false" android:showWhenLocked="true" android:turnScreenOn="true" android:launchMode="singleTop" android:excludeFromRecents="true" android:taskAffinity="br.com.vyronbr.app.chamada" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />',
+  ".PermissionsActivity": '<activity android:name=".PermissionsActivity" android:exported="false" android:launchMode="singleTop" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />'
 };
 for (const [name, xml] of Object.entries(comps)) {
   if (man.includes('android:name="' + name + '"')) continue;

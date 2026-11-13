@@ -1,6 +1,9 @@
 // VYRON web v7.39 — chamada em grupo (web e app Android).
 // Uma chamada a dois vira em grupo quando alguém aperta ➕ e chama mais pessoas: a central de chamadas do servidor
 // passa a chamada para uma sala privada numa VPS de voz (LiveKit) e quem atende entra direto nela.
+// v7.44: no app Android a voz e a câmera vão pela voz NATIVA (o mesmo motor das salas: som estável com a tela desligada,
+// fone Bluetooth, sem o navegador interno); a página só assiste escondida (vídeo) e desenha a tela. A chamada a dois com o
+// app Android também passa por aqui (a central de chamadas manda para a sala quando o app atende/liga com voz nativa).
 // Só entra quem foi chamado e atendeu (o servidor só dá o passe da sala para essas pessoas); a sala some quando a chamada acaba.
 "use strict";
 (function () {
@@ -11,8 +14,10 @@
 
   const G = {
     callId: "", room: null, members: [], max: 4, leaving: false, mini: false, retries: 0,
-    audios: new Map(), cams: new Map(), screens: new Map(), speaking: new Set(), muted: false, camOn: false, screenOn: false, ent: null
+    audios: new Map(), cams: new Map(), screens: new Map(), speaking: new Set(), muted: false, camOn: false, screenOn: false, ent: null,
+    nv: null, facing: "user", ringOut: false   // v7.44: voz nativa do app Android ({ identity }) • câmera da frente/traseira • "chamando"
   };
+  const canNative = () => !!(window.VyNative && VyNative.isApp && VyNative.canNativeVoice);
   const active = () => !!G.callId;
   const hubMsg = e => String((e && e.message) || e || "").replace(/^.*HubException:\s*/, "");
   function inv(name, ...args) { const rt = A().rt; return rt ? rt.invoke(name, ...args) : Promise.reject(new Error("Sem conexão com o servidor.")); }
@@ -46,10 +51,25 @@
   }
 
   async function connect(video) {
-    const pass = await inv("CallRoom", G.callId);
+    let pass = await inv(canNative() ? "CallRoomNative" : "CallRoom", G.callId);
     G.ent = pass.ent || { camera: true, screen: true };
     const LK = await loadLib();
     if (!active()) return;
+    // v7.44: app Android — voz e câmera pelo app; se a voz nativa não conectar, segue pelo navegador interno (como antes)
+    G.nv = null;
+    if (pass.viewer && pass.viewer.token) {
+      let ice = []; try { ice = (await Api.get("/api/rtc/ice")).iceServers || []; } catch (e) {}
+      try {
+        await VyNative.nativeVoice.start({ url: pass.url, token: pass.token, ice, mic: !G.muted });
+        G.nv = { identity: pass.identity };
+        if (video && G.ent.camera) { try { await VyNative.nativeVoice.camera(true, G.facing); G.camOn = true; } catch (e) {} }
+        note("voz nativa do Android");
+      } catch (e) {
+        VyNative.nativeVoice.stop();
+        note("voz nativa não conectou: " + ((e && e.message) || "erro") + " — usando o navegador interno");
+        pass = await inv("CallRoom", G.callId);
+      }
+    }
     const room = G.room = new LK.Room({ adaptiveStream: false, dynacast: true, disconnectOnPageLeave: true,
       audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       publishDefaults: { dtx: true, red: true, audioPreset: { maxBitrate: 40000 } } });
@@ -59,7 +79,9 @@
         const el = G.audios.get(p.identity); if (el) { el.remove(); G.audios.delete(p.identity); }
         G.cams.delete(p.identity); G.screens.delete(p.identity); render();
       })
+      .on(E.TrackPublished, pub => { if (G.nv) { try { pub.setSubscribed(pub.kind === "video"); } catch (e) {} } })   // v7.44: a voz toca no app
       .on(E.TrackSubscribed, (track, pub, p) => {
+        if (G.nv && track.kind === "audio") { try { pub.setSubscribed(false); } catch (e) {} return; }
         if (track.kind === "video") { (pub.source === S.ScreenShare ? G.screens : G.cams).set(p.identity, track); render(); return; }
         if (track.kind !== "audio") return;
         const el = track.attach(); el.autoplay = true; el.dataset.gc = p.identity + ":" + pub.source;
@@ -79,12 +101,15 @@
       .on(E.Reconnecting, () => { status("Conexão instável, reconectando..."); note("sala: reconectando"); })
       .on(E.Reconnected, () => { status(""); note("sala: reconectou"); render(); })
       .on(E.Disconnected, () => { if (!G.leaving && active()) dropped(); });
-    await room.connect(pass.url, pass.token);
+    await room.connect(pass.url, G.nv ? pass.viewer.token : pass.token, G.nv ? { autoSubscribe: false } : undefined);
+    if (G.nv) for (const p of room.remoteParticipants.values()) for (const pub of p.trackPublications.values()) { try { pub.setSubscribed(pub.kind === "video"); } catch (e) {} }
     G.retries = 0;
-    note("entrou na sala da chamada em grupo");
-    try { await room.localParticipant.setMicrophoneEnabled(true); }
-    catch (e) { G.muted = true; A().toast("Sem acesso ao microfone: você entra só ouvindo."); }
-    if (video && G.ent.camera) await setCam(true);
+    note("entrou na sala da chamada");
+    if (!G.nv) {
+      try { await room.localParticipant.setMicrophoneEnabled(!G.muted); }
+      catch (e) { G.muted = true; A().toast("Sem acesso ao microfone: você entra só ouvindo."); }
+      if (video && G.ent.camera) await setCam(true);
+    }
     status(""); render();
     if (window.VyNative) VyNative.haptic("confirm");
   }
@@ -96,6 +121,8 @@
     G.retries++;
     status("A chamada caiu, voltando...");
     G.audios.forEach(el => el.remove()); G.audios.clear(); G.cams.clear(); G.screens.clear();
+    if (G.nv) { VyNative.nativeVoice.stop(); G.nv = null; }
+    try { if (G.room) await G.room.disconnect(); } catch (e) {}
     G.room = null;
     await new Promise(r => setTimeout(r, 2000 * G.retries));
     if (!active()) return;
@@ -111,6 +138,8 @@
     if (!ended) inv("CallHangup", id, reason || "desligou").catch(() => {});
     try { if (G.room) await G.room.disconnect(); } catch (e) {}
     G.room = null;
+    if (G.nv) { VyNative.nativeVoice.stop(); G.nv = null; }   // v7.44
+    ringOut(false);
     G.audios.forEach(el => el.remove()); G.audios.clear(); G.cams.clear(); G.screens.clear(); G.speaking.clear();
     M().keepAwake("groupcall", false);
     if (window.VyNative && VyNative.isApp) VyNative.lockScreen(false);
@@ -120,18 +149,21 @@
 
   // ── mídia local ─────────────────────────────────────────────
   async function setMic(on) {
+    if (G.nv) { try { await VyNative.nativeVoice.mic(on); G.muted = !on; } catch (e) { A().toast("Sem acesso ao microfone."); } render(); return; }   // v7.44
     if (!G.room) return;
     try { await G.room.localParticipant.setMicrophoneEnabled(on); G.muted = !on; } catch (e) { A().toast("Sem acesso ao microfone."); }
     render();
   }
   async function setCam(on) {
-    if (!G.room) return;
     if (on && G.ent && !G.ent.camera) { A().toast("Câmera não liberada no seu plano."); return; }
+    if (G.nv) { try { await VyNative.nativeVoice.camera(on, G.facing); G.camOn = on; } catch (e) { A().toast((e && e.message) || "A câmera não abriu."); G.camOn = false; } render(); return; }   // v7.44
+    if (!G.room) return;
     try { await G.room.localParticipant.setCameraEnabled(on, { facingMode: "user", resolution: { width: 640, height: 480 } }); G.camOn = on; }
     catch (e) { A().toast(e.name === "NotAllowedError" ? "Sem permissão para usar a câmera." : (e.message || "A câmera não abriu.")); G.camOn = false; }
     render();
   }
   async function flipCam() {
+    if (G.nv) { G.facing = G.facing === "environment" ? "user" : "environment"; VyNative.nativeVoice.switchCamera(G.facing); return; }   // v7.44
     const pub = G.room && [...G.room.localParticipant.videoTrackPublications.values()].find(p => p.source === "camera");
     const t = pub && pub.track; if (!t || !t.restartTrack) return;
     const cur = (t.mediaStreamTrack.getSettings && t.mediaStreamTrack.getSettings().facingMode) || "user";
@@ -155,7 +187,7 @@
     v.id = "gcView"; v.className = "call-view gc-view";
     const touch = M().touch();
     v.innerHTML =
-      '<div class="c-top"><button class="c-ib" id="gcMin" title="Minimizar (continua na chamada)">⌄</button><div class="c-who"><b>📞 Chamada em grupo</b><span id="gcStatus"></span></div><span class="gc-count" id="gcCount"></span></div>' +
+      '<div class="c-top"><button class="c-ib" id="gcMin" title="Minimizar (continua na chamada)">⌄</button><div class="c-who"><b id="gcTitle">📞 Chamada</b><span id="gcStatus"></span></div><span class="gc-count" id="gcCount"></span></div>' +
       '<div class="gc-grid" id="gcGrid"></div>' +
       '<div class="c-bar">' +
       '<button class="vbtn" id="gcMic" title="Silenciar">🎙️</button>' +
@@ -179,8 +211,16 @@
 
   function trackOf(map, identity) { return map.get(identity) || null; }
 
+  function ringOut(on) {
+    if (on === G.ringOut || !window.VySound) return;
+    G.ringOut = on;
+    if (on) VySound.play("ringOut", { loop: true, force: true }); else VySound.stop("ringOut");
+  }
+
   function render() {
     const v = $("#gcView"); if (!v) return;
+    const others = G.members.filter(m => m.userId !== me().id && (m.state === "joined" || m.state === "ringing"));
+    const t = $("#gcTitle"); if (t) t.textContent = G.members.length > 2 ? "📞 Chamada em grupo" : "📞 " + (others[0] ? others[0].name : "Chamada");
     v.classList.toggle("mini", G.mini);
     const grid = $("#gcGrid");
     const room = G.room;
@@ -193,7 +233,10 @@
       }
       const lp = room.localParticipant;
       const mine = people.get(me().id) || { name: me().displayName || me().username, avatar: me().avatarUrl, state: "joined" };
-      mine.identity = lp.identity; mine.self = true; mine.live = true; mine.micOff = G.muted; people.set(me().id, mine);
+      if (!G.nv) mine.identity = lp.identity;   // v7.44: com a voz nativa, "você" é o participante do app (a página só assiste)
+      mine.self = true; mine.live = true; mine.micOff = G.muted; people.set(me().id, mine);
+      // ninguém além de você na sala e alguém sendo chamado: toca "chamando"
+      ringOut(room.remoteParticipants.size - (G.nv ? 1 : 0) <= 0 && G.members.some(m => m.state === "ringing"));
     }
     const list = [...people.entries()].filter(([, x]) => x.state === "joined" || x.state === "ringing");
     $("#gcCount").textContent = list.filter(([, x]) => x.state === "joined").length + " / " + G.max;
@@ -205,7 +248,7 @@
       if (!tile) { tile = document.createElement("div"); tile.className = "gc-tile"; tile.dataset.k = key; tile.innerHTML = '<video autoplay playsinline muted></video><div class="gc-av"></div><div class="gc-name"></div>'; grid.appendChild(tile); }
       tile.dataset.identity = x.identity || "";
       let vt = null;
-      if (x.self && room) {
+      if (x.self && room && !G.nv) {
         const pubs = [...room.localParticipant.videoTrackPublications.values()];
         const sp = pubs.find(p => p.source === "screen_share" && p.track), cp = pubs.find(p => p.source === "camera" && p.track && !p.isMuted);
         vt = (sp || cp) ? (sp || cp).track : null;
@@ -269,5 +312,15 @@
     back.style.zIndex = "120";
   }
 
-  window.VyGroupCall = { join, leave, onUpdate, onEnded, pickPeople, get active() { return active(); }, get callId() { return G.callId; } };
+  // v7.44: a voz nativa caiu (internet, Android fechou a sala) → volta sozinha como a sala do navegador
+  if (canNative() && VyNative.nativeVoice.on) VyNative.nativeVoice.on(d => {
+    if (!G.nv || !active() || G.leaving) return;
+    if (d.state === "reconnecting") { status("Conexão instável, reconectando..."); return; }
+    if (d.state === "connected") { status(""); return; }
+    if (d.state === "disconnected") dropped();
+  });
+  /** v7.44: atendeu uma ligação do chip — silencia o microfone */
+  function mute() { if (active() && !G.muted) { setMic(false); A().toast("🔇 Microfone silenciado: você atendeu outra ligação."); } }
+
+  window.VyGroupCall = { join, leave, onUpdate, onEnded, pickPeople, mute, get active() { return active(); }, get callId() { return G.callId; } };
 })();

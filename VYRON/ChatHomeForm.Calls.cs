@@ -85,7 +85,7 @@ public sealed partial class ChatHomeForm
         var call = r.TryGetProperty("call", out var c) && c.ValueKind == JsonValueKind.Object ? c.Clone() : _pendingCalls.GetValueOrDefault(id);
         _pendingCalls.Remove(id);
         if (call.ValueKind != JsonValueKind.Object) return;
-        if (JS(call, "mode") == "room") { await JoinGroupCall(id); return; }
+        if (JS(call, "mode") == "room") { await JoinGroupCall(id, call); return; }
         long conv = JL(call, "conversationId");
         await LoadDms();
         var from = JS(call, "fromName");
@@ -125,7 +125,7 @@ public sealed partial class ChatHomeForm
         var id = JS(d, "callId");
         if (_pendingCalls.ContainsKey(id)) _pendingCalls[id] = d;
         if (id.Length == 0 || id != _callId) return;
-        if (JS(d, "mode") == "room" && !_groupCall) { await JoinGroupCall(id); return; }   // alguém chamou mais gente
+        if (JS(d, "mode") == "room" && !_groupCall) { await JoinGroupCall(id, d); return; }   // alguém chamou mais gente
         if (JS(d, "state") == "ringing" && d.TryGetProperty("members", out var ms) && ms.ValueKind == JsonValueKind.Array)
             foreach (var m in ms.EnumerateArray())
             {
@@ -135,7 +135,7 @@ public sealed partial class ChatHomeForm
     }
 
     /// <summary>Entra na sala da chamada em grupo (mesma tela das salas de voz do servidor próprio).</summary>
-    async Task JoinGroupCall(string id)
+    async Task JoinGroupCall(string id, JsonElement? about = null)
     {
         if (!HubOn) return;
         JsonElement p;
@@ -145,8 +145,13 @@ public sealed partial class ChatHomeForm
         try { CloseVoice(); } finally { _upgrading = false; }
         PlanInfo? ent = null;
         try { if (p.TryGetProperty("ent", out var en) && en.ValueKind == JsonValueKind.Object) ent = en.Deserialize<PlanInfo>(CallJson); } catch { }
-        var info = new VoiceConnectInfo("livekit", -1, "Chamada em grupo", JS(p, "identity"), JS(p, "url"), JS(p, "token"), null, null, true, ent);
-        var pseudo = new ChannelItem(-1, 0, "Chamada em grupo", "Voice");
+        // v7.44: chamada a dois com o app Android (voz nativa) também vem pela sala — o título é o nome da pessoa
+        var title = "Chamada em grupo";
+        var src = about ?? _pendingCalls.GetValueOrDefault(id);
+        if (src is { ValueKind: JsonValueKind.Object } pc && pc.TryGetProperty("members", out var ms) && ms.ValueKind == JsonValueKind.Array && ms.GetArrayLength() <= 2)
+            title = "Chamada com " + string.Join("", ms.EnumerateArray().Where(m => JL(m, "userId") != ClientSession.UserId).Select(m => JS(m, "name")).Take(1));
+        var info = new VoiceConnectInfo("livekit", -1, title, JS(p, "identity"), JS(p, "url"), JS(p, "token"), null, null, true, ent);
+        var pseudo = new ChannelItem(-1, 0, title, "Voice");
         var v = new LiveRoomForm(info, _myName, _myAvatar)
         {
             TopLevel = false, FormBorderStyle = FormBorderStyle.None, Dock = DockStyle.Fill,
@@ -155,7 +160,7 @@ public sealed partial class ChatHomeForm
         v.IceProvider = () => _api.IceServers();
         v.Dropped += _ => BeginInvoke(new Action(() => { if (ReferenceEquals(_voice, v)) { Toast("📞 A chamada em grupo caiu."); LeaveVoice(); } }));
         v.ConnectFailed += msg => BeginInvoke(new Action(() => { if (ReferenceEquals(_voice, v)) { Toast("📞 Não conectou na chamada em grupo: " + msg); LeaveVoice(); } }));
-        AttachCall(v, pseudo, "Chamada em grupo", null, true);
+        AttachCall(v, pseudo, title, null, true);
         _callId = id; _groupCall = true;
         _sidebar.Voice.SetAddPerson(true);
     }

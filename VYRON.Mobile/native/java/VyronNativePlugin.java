@@ -111,7 +111,7 @@ public class VyronNativePlugin extends Plugin {
         instance = this;
         // v6.84: canal dos quadros da tela do celular — só para as páginas do servidor do VYRON. Aqui (e não no
         // MainActivity) porque o Capacitor carrega os plugins antes de abrir a página: o objeto já existe no 1º carregamento.
-        try { FrameBridge.attach(getBridge().getWebView(), getBridge().getConfig().getServerUrl()); } catch (Exception ignored) { }
+        try { FrameBridge.attach(getBridge().getWebView(), CallServer.origin(getBridge().getConfig().getServerUrl()));   // v7.44: só a origem (o app abre no /app/) } catch (Exception ignored) { }
         AudioRoute.watch(getContext());   // v6.94: fone/Bluetooth entrou ou saiu → evento "audioRoutes"
         synchronized (waiting) {
             for (Object[] w : waiting) notifyListeners((String) w[0], (JSObject) w[1], true);
@@ -166,78 +166,12 @@ public class VyronNativePlugin extends Plugin {
     // ── v7.42: chamadas com o app fechado e a tela bloqueada ──
     /** O que falta para as chamadas tocarem: avisos, tela cheia (Android 14+), economia de bateria, marca do celular. */
     @PluginMethod
-    public void callSetup(PluginCall call) {
-        android.content.Context ctx = getContext();
-        JSObject r = new JSObject();
-        boolean notif = androidx.core.app.NotificationManagerCompat.from(ctx).areNotificationsEnabled();
-        boolean channel = true;
-        if (Build.VERSION.SDK_INT >= 26) {
-            android.app.NotificationManager nm = ctx.getSystemService(android.app.NotificationManager.class);
-            android.app.NotificationChannel ch = nm == null ? null : nm.getNotificationChannel(CallNotifier.CHANNEL_CALLS);
-            channel = ch == null || ch.getImportance() >= android.app.NotificationManager.IMPORTANCE_HIGH;
-        }
-        boolean battery = true;
-        if (Build.VERSION.SDK_INT >= 23) {
-            android.os.PowerManager pm = (android.os.PowerManager) ctx.getSystemService(android.content.Context.POWER_SERVICE);
-            battery = pm == null || pm.isIgnoringBatteryOptimizations(ctx.getPackageName());
-        }
-        r.put("notifications", notif);
-        r.put("callChannel", channel);
-        r.put("fullScreen", CallNotifier.canFullScreen(ctx));
-        r.put("battery", battery);
-        r.put("telecom", VyronTelecom.supported());
-        r.put("manufacturer", Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT));
-        r.put("sdk", Build.VERSION.SDK_INT);
-        call.resolve(r);
-    }
+    public void callSetup(PluginCall call) { call.resolve(CallSettings.status(getContext())); }
 
     /** Abre o ajuste certo do Android: tela cheia, bateria, início automático (por marca), avisos do app ou das chamadas. */
     @PluginMethod
     public void openCallSettings(PluginCall call) {
-        String what = call.getString("what", "");
-        android.content.Context ctx = getContext();
-        String pkg = ctx.getPackageName();
-        java.util.List<Intent> tries = new java.util.ArrayList<>();
-        switch (what == null ? "" : what) {
-            case "fullscreen":
-                if (Build.VERSION.SDK_INT >= 34) tries.add(new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + pkg)));
-                break;
-            case "battery":
-                // a lista "Otimização de bateria" (sem pedir a permissão especial — a Play só libera para poucos tipos de app)
-                if (Build.VERSION.SDK_INT >= 23) tries.add(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
-                break;
-            case "autostart": {
-                String m = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT);
-                String[][] known = {
-                    { "xiaomi", "com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity" },
-                    { "redmi", "com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity" },
-                    { "poco", "com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity" },
-                    { "oppo", "com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity" },
-                    { "realme", "com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity" },
-                    { "vivo", "com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity" },
-                    { "huawei", "com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity" },
-                    { "honor", "com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity" },
-                    { "samsung", "com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity" },
-                    { "asus", "com.asus.mobilemanager", "com.asus.mobilemanager.MainActivity" },
-                };
-                for (String[] k : known) if (m.contains(k[0])) tries.add(new Intent().setComponent(new android.content.ComponentName(k[1], k[2])));
-                break;
-            }
-            case "channel":
-                if (Build.VERSION.SDK_INT >= 26) tries.add(new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, pkg).putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, CallNotifier.CHANNEL_CALLS));
-                break;
-            default: break;
-        }
-        // por último: a tela do app nas configurações (avisos, bateria e permissões ficam lá)
-        if (Build.VERSION.SDK_INT >= 26 && "notifications".equals(what))
-            tries.add(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, pkg));
-        tries.add(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg)));
-        for (Intent i : tries) {
-            try { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); getActivity().startActivity(i); JSObject r = new JSObject(); r.put("opened", true); r.put("fallback", i == tries.get(tries.size() - 1) && tries.size() > 1); call.resolve(r); return; }
-            catch (Exception ignored) { }
-        }
-        JSObject r = new JSObject(); r.put("opened", false); call.resolve(r);
+        JSObject r = new JSObject(); r.put("opened", CallSettings.open(getActivity(), call.getString("what", ""))); call.resolve(r);
     }
 
     /** A página atendeu/desligou a chamada: o sistema de chamadas do Android acompanha (Bluetooth, espera, prioridade). */

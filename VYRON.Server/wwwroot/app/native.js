@@ -344,8 +344,8 @@
   // ── v6.96: voz nativa (teste) — o app entra na sala com o seu nome; a página assiste escondida ──
   const canNativeVoice = isApp && has("nativeVoiceStart");
   const NV_KEY = "vyron.nativeVoice";
-  let nvCb = null;
-  if (canNativeVoice && Native.addListener) { try { Native.addListener("nativeVoice", d => { if (nvCb) nvCb(d || {}); }); } catch (e) {} }
+  const nvCbs = [];   // v7.44: a sala e a chamada escutam (antes só um)
+  if (canNativeVoice && Native.addListener) { try { Native.addListener("nativeVoice", d => { for (const f of nvCbs) { try { f(d || {}); } catch (e) {} } }); } catch (e) {} }
   // a página recarregou com a voz nativa ligada (sobrou do carregamento anterior): solta — a sala oferece voltar
   if (canNativeVoice) { Native.nativeVoiceStop().catch(() => {}); }
   if (isApp && has("liveScreenStop")) Native.liveScreenStop().catch(() => {});
@@ -359,7 +359,7 @@
     volume: (identity, volume) => Native.nativeVoiceVolume({ identity: String(identity), volume: Math.round(volume) }).catch(() => {}),
     camera: (on, facing) => Native.nativeVoiceCamera({ on: !!on, facing: facing || "user" }),
     switchCamera: facing => Native.nativeVoiceSwitchCamera({ facing: facing || "user" }).catch(() => {}),
-    on: cb => { nvCb = cb; }   // { state: connected | reconnecting | disconnected, reason }
+    on: cb => { if (typeof cb === "function") nvCbs.push(cb); }   // { state: connected | reconnecting | disconnected, reason }
   });
 
   // ── v7.24: janelinha (picture-in-picture) — a sala e a chamada dizem quando há vídeo para assistir ──

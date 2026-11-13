@@ -22,15 +22,23 @@ final class CallServer {
     static void ringing(Context ctx, String callId) { post(ctx, callId, "ringing"); }
     static void decline(Context ctx, String callId) { post(ctx, callId, "decline"); }
 
+    /** v7.44: "https://vyronbr.com.br/app/" → "https://vyronbr.com.br" (o app abre direto no /app/; a API e os cookies são do site). */
+    static String origin(String url) {
+        try {
+            if (url == null || !url.startsWith("https://")) return null;
+            java.net.URI u = java.net.URI.create(url);
+            return u.getRawAuthority() == null ? null : "https://" + u.getRawAuthority();
+        } catch (Exception e) { return null; }
+    }
+
     private static void post(Context ctx, String callId, String action) {
         if (callId == null || !callId.matches("[a-f0-9]{8,32}")) return;   // chamada de teste ("test-…") ou vazia
         final Context app = ctx.getApplicationContext();
         new Thread(() -> {
             HttpURLConnection c = null;
             try {
-                String base = CapConfig.loadDefault(app).getServerUrl();
-                if (base == null || !base.startsWith("https://")) return;
-                while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+                String base = origin(CapConfig.loadDefault(app).getServerUrl());
+                if (base == null) return;
                 String cookie = CookieManager.getInstance().getCookie(base);
                 if (cookie == null || cookie.isEmpty()) return;   // nunca entrou neste aparelho
                 c = (HttpURLConnection) new URL(base + "/api/calls/" + callId + "/" + action).openConnection();

@@ -861,6 +861,11 @@ jobs:
             sleep 40
             adb shell pidof br.com.vyronbr.app || { adb logcat -d | grep -E "FATAL|AndroidRuntime|br.com.vyronbr" | tail -60; echo "::error::o app fechou no Android ${{ matrix.api }}"; exit 1; }
             ! adb logcat -d --pid=$(adb shell pidof br.com.vyronbr.app | tr -d '\r') | grep -E "FATAL EXCEPTION|ClassNotFoundException|NoSuchMethodException|NoSuchFieldException" | head -20 | grep . || { echo "::error::erro do R8/app no logcat do VYRON (Android ${{ matrix.api }})"; exit 1; }
+            adb shell dumpsys activity activities | grep -q "PermissionsActivity" && echo "::notice::Android ${{ matrix.api }}: tela de autorizações apareceu na 1ª abertura" || { echo "::error::Android ${{ matrix.api }}: a tela de autorizações não apareceu na 1ª abertura"; exit 1; }
+            adb exec-out screencap -p > autorizacoes-${{ matrix.api }}.png
+            adb shell input keyevent KEYCODE_BACK
+            sleep 4
+            adb shell pidof br.com.vyronbr.app || { echo "::error::o app fechou ao sair da tela de autorizações (Android ${{ matrix.api }})"; exit 1; }
             adb exec-out screencap -p > tela-${{ matrix.api }}.png
             adb shell dumpsys activity top > top-${{ matrix.api }}.txt; python3 tools/androidcheck/barra_topo.py top-${{ matrix.api }}.txt ${{ matrix.api }}
             echo "::notice::Android ${{ matrix.api }}: app de lançamento (R8) abriu e ficou rodando"
@@ -868,7 +873,9 @@ jobs:
         if: always()
         with:
           name: vyron-android-print-${{ matrix.api }}
-          path: tela-${{ matrix.api }}.png
+          path: |
+            tela-${{ matrix.api }}.png
+            autorizacoes-${{ matrix.api }}.png
           retention-days: 7
 
   # v7.37: compila a IA forte (DeepFilterNet 3 → WebAssembly) como o tools/deepfilternet/build.sh faz na VPS e guarda os arquivos

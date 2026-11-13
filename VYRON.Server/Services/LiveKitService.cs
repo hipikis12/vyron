@@ -304,6 +304,23 @@ public sealed class LiveKitService
         return Sign(node, identity, name, grant, TimeSpan.FromHours(1), JsonSerializer.Serialize(new { avatarUrl }));
     }
 
+    /// <summary>v7.44: a página que assiste escondida a chamada (voz nativa do Android): recebe vídeo, não publica, invisível.</summary>
+    public string CallViewerToken(MediaNode node, string callId, string identity, string name)
+    {
+        var grant = new Dictionary<string, object>
+        {
+            ["room"] = CallRoomName(callId),
+            ["roomJoin"] = true,
+            ["canPublish"] = false,
+            ["canSubscribe"] = true,
+            ["canPublishData"] = false,
+            ["canPublishSources"] = Array.Empty<string>(),
+            ["canUpdateOwnMetadata"] = false,
+            ["hidden"] = true,
+        };
+        return Sign(node, identity + NativeViewerSuffix, name, grant, TimeSpan.FromHours(1));
+    }
+
     // ── passes de entrada ──────────────────────────────────────
     /// <summary>Passe para entrar na sala (1 h para entrar; conectado, o LiveKit renova): "silenciado/ensurdecido no servidor" já entra sem permissão.</summary>
     public string JoinToken(MediaNode node, int channelId, string identity, string name, string avatarUrl, bool serverMuted, bool serverDeafened, bool allowCamera = false, bool allowScreen = false, object? deco = null)

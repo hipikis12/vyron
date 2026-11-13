@@ -61,7 +61,9 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
 
     public static void Forget(string conn) => V2.TryRemove(conn, out _);
     public static string DeviceOf(string conn) => V2.TryGetValue(conn, out var d) ? d : "pc";
-    static string CleanDevice(string? d) => d is "android" or "web" or "pc" ? d : "web";
+    static string CleanDevice(string? d) { d = d?.Split('+')[0]; return d is "android" or "web" or "pc" ? d : "web"; }
+    /// <summary>v7.44: "android+native" — o app Android fala pela voz nativa: a chamada vai para a sala na VPS de voz.</summary>
+    static bool NativeOf(string? d) => d != null && d.EndsWith("+native", StringComparison.Ordinal);
     public static string DeviceLabel(string d) => d switch { "android" => "no celular", "pc" => "no PC", _ => "na web" };
 
     static bool IsLive(int uid, string? conn) => conn != null && ChatHub.ConnectionIds(uid).Contains(conn);
@@ -70,7 +72,7 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
     // ── consultas ──────────────────────────────────────────────
     public Call? Get(string? id) => id != null && _calls.TryGetValue(id, out var c) && c.State != "ended" ? c : null;
     /// <summary>Chamada a dois desta conversa (tocando ou em andamento).</summary>
-    public Call? ByConv(long conv) => _calls.Values.FirstOrDefault(c => c.State != "ended" && c.ConvId == conv && c.Mode == "p2p");
+    public Call? ByConv(long conv) => _calls.Values.FirstOrDefault(c => c.State != "ended" && c.ConvId == conv && c.Members.Count <= 2);   // v7.44: a dois (direta ou na sala)
     public IEnumerable<Call> Of(int uid) => _calls.Values.Where(c => c.State != "ended" && c.Members.ContainsKey(uid));
 
     public object Dto(Call c, int forUser)
@@ -87,7 +89,7 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
                 fromUserId = fromId,
                 fromName = f?.Name ?? "",
                 fromAvatar = f?.Avatar ?? "",
-                group = c.Mode == "room" || c.Members.Count > 2,
+                group = c.Members.Count > 2,   // v7.44: a dois na sala (voz nativa do Android) não é "grupo"
                 maxPeople = c.MaxPeople,
                 members = c.Members.Values.Select(x => new { userId = x.UserId, name = x.Name, avatar = x.Avatar, state = x.State, device = x.Device, ringingOn = x.RingingOn.ToList() }).ToList(),
                 expiresIn = c.State == "ringing" || (m?.State == "ringing") ? Math.Max(1, RingSeconds - (int)(DateTime.UtcNow - (m?.InvitedAt ?? c.CreatedAt)).TotalSeconds) : 0
@@ -162,6 +164,7 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
         var call = NewCall(uid, conn, conv, video, legacy, device);
         await FillCaller(db, call, uid);
         var callee = await AddMember(db, call, other, uid, conv);
+        if (!legacy && NativeOf(device) && livekit.Enabled) { call.Mode = "room"; call.Note("voz nativa do Android: a chamada vai pela sala na VPS de voz"); }   // v7.44
         call.MaxPeople = (await scope.ServiceProvider.GetRequiredService<Entitlements>().For(uid)).Premium ? PremiumMax : FreeMax;
         _calls[call.Id] = call;
         call.Note($"ligou {DeviceLabel(call.Caller.Device)}{(legacy ? " (app antigo)" : "")}{(video ? " com vídeo" : "")}");
@@ -222,7 +225,7 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
         string from = inviter?.Name ?? "Alguém", title = from + (c.Mode == "room" ? " te chamou para uma chamada em grupo" : " está te ligando");
         int left = Math.Max(5, RingSeconds - (int)(DateTime.UtcNow - m.InvitedAt).TotalSeconds);
         push.SendApp([m.UserId], new AppPush("call", title, "Toque para abrir o VYRON e atender.", "chamadas", $"call-{m.ConvId}", left,
-            new Dictionary<string, string> { ["conversationId"] = m.ConvId.ToString(), ["fromUserId"] = (inviter?.UserId ?? c.CallerId).ToString(), ["fromName"] = from,
+            new Dictionary<string, string> { ["conversationId"] = m.ConvId.ToString(), ["fromUserId"] = (inviter?.UserId ?? c.CallerId).ToString(), ["fromName"] = from, ["fromAvatar"] = inviter?.Avatar is { Length: > 0 and < 300 } av && av.StartsWith('/') ? av : "",
                 ["callId"] = c.Id, ["video"] = c.Video ? "1" : "0" }, DataOnly: true));
         // v7.42: navegador com o VYRON fechado (só se a pessoa ligou os avisos do navegador)
         push.SendWeb([m.UserId], new { kind = "call", title, body = c.Video ? "Chamada de vídeo pelo VYRON" : "Chamada pelo VYRON", callId = c.Id, conversationId = m.ConvId,
@@ -261,6 +264,8 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
             if (m.State != "ringing") return new(false, "ended", null);
             m.State = "joined"; m.Conn = conn; m.Device = dev; m.JoinedAt = DateTime.UtcNow; m.GoneSince = null;
             if (c.State == "ringing") { c.State = "active"; c.AnsweredAt = DateTime.UtcNow; }
+            // v7.44: atendeu pelo app Android com voz nativa → a chamada a dois vai para a sala (quem ligou entra nela sozinho)
+            if (c.Mode == "p2p" && !c.Legacy && NativeOf(device) && livekit.Enabled) { c.Mode = "room"; c.Note("voz nativa do Android: a chamada passou para a sala na VPS de voz"); }
             others = ChatHub.ConnectionIds(uid).Where(x => x != conn).ToList();
         }
         c.Note($"{m.Name} atendeu {DeviceLabel(dev)}");
@@ -281,7 +286,7 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
         lock (c) { if (!c.Members.TryGetValue(uid, out m!) || m.State != "ringing") return; m.State = "declined"; }
         c.Note($"{m.Name} recusou {DeviceLabel(dev)}{(device != null ? " (pelo aviso, app fechado)" : "")}");
         await StopRingingOf(c, m, "declined", dev);
-        if (c.Mode == "p2p" || !c.Members.Values.Any(x => x.UserId != c.CallerId && x.State is "ringing" or "joined")) await End(c, "declined", uid);
+        if (c.Members.Count <= 2 || !c.Members.Values.Any(x => x.UserId != c.CallerId && x.State is "ringing" or "joined")) await End(c, "declined", uid);
         else await Update(c);
     }
 
@@ -386,7 +391,7 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
     }
 
     /// <summary>Passe da sala da chamada em grupo (só quem atendeu).</summary>
-    public async Task<object> RoomPass(int uid, string callId)
+    public async Task<object> RoomPass(int uid, string callId, bool native = false)
     {
         if (Get(callId) is not { } c) throw new HubException("A chamada já acabou.");
         lock (c) { if (!c.Members.TryGetValue(uid, out var m) || m.State != "joined") throw new HubException("Atenda a chamada para entrar."); if (c.Mode != "room") throw new HubException("Esta chamada é a dois (direta)."); }
@@ -398,7 +403,9 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
         var (name, avatar) = await NameOf(db, uid);
         var mine = await scope.ServiceProvider.GetRequiredService<Entitlements>().For(uid);
         var identity = TrtcController.TrtcId(user.Id, user.Username);
-        return new { url = node.PublicUrl, token = livekit.CallToken(node, c.Id, identity, name, avatar, mine.Camera, mine.Screen), identity, callId = c.Id, ent = mine.ToClient() };
+        // v7.44: app Android com voz nativa — o app entra com este passe (microfone, câmera) e a página assiste escondida ("….app")
+        var viewer = native ? new { identity = identity + LiveKitService.NativeViewerSuffix, token = livekit.CallViewerToken(node, c.Id, identity, name) } : null;
+        return new { url = node.PublicUrl, token = livekit.CallToken(node, c.Id, identity, name, avatar, mine.Camera, mine.Screen), identity, callId = c.Id, ent = mine.ToClient(), viewer };
     }
 
     // ── sinais P2P (oferta, resposta, ICE…) ────────────────────
@@ -410,7 +417,7 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
     /// </summary>
     public async Task<(bool Drop, List<string>? To)> Route(int uid, string conn, long conv, int other, string kind)
     {
-        if (ByConv(conv) is not { } c) return (false, null);
+        if (ByConv(conv) is not { } c || c.Mode == "room") return (false, null);   // v7.44: na sala não tem sinais diretos
         Member? me, peer;
         lock (c) { me = c.Members.GetValueOrDefault(uid); peer = c.Members.GetValueOrDefault(other); }
         if (me == null || peer == null) return (false, null);
@@ -514,7 +521,7 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
         var push = sp.GetRequiredService<PushSender>();
         string kind = c.Video ? "Chamada de vídeo" : "Chamada";
         var rows = new List<(DirectMessage Msg, int NotifyUser)>();
-        if (c.Mode == "p2p")
+        if (c.Members.Count <= 2)   // v7.44: a dois (direta ou na sala)
         {
             var callee = ms.FirstOrDefault(x => x.UserId != c.CallerId);
             if (callee == null || c.ConvId <= 0) return;
@@ -605,7 +612,7 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
                     Push(c, m, scope.ServiceProvider, c.Members.GetValueOrDefault(m.InvitedBy > 0 ? m.InvitedBy : c.CallerId));
                 }
                 if (everyoneGone) { await End(c, "offline", 0); continue; }
-                if (c.State == "ringing" && expired.Count > 0 && c.Mode == "p2p") { await End(c, "timeout", 0); continue; }
+                if (c.State == "ringing" && expired.Count > 0 && c.Members.Count <= 2) { await End(c, "timeout", 0); continue; }
                 foreach (var m in expired)
                 {
                     lock (c) m.State = "missed";

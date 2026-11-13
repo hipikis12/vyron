@@ -252,6 +252,20 @@ check(any("atendeu no celular" in " ".join(c["log"]) for c in d["recent"]), "pai
 code, _ = call("GET", "/api/admin/calls", token=A["t"])
 check(code in (401, 403), f"só a equipe vê as chamadas ({code})")
 
+# ── 11) v7.44: o app Android abre direto no VYRON (sem a página de apresentação do site) ──
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k): return None
+op = urllib.request.build_opener(NoRedirect)
+def head_of(ua):
+    req = urllib.request.Request(BASE + "/"); req.add_header("User-Agent", ua)
+    try:
+        with op.open(req, timeout=10) as r: return r.status, r.headers.get("Location")
+    except urllib.error.HTTPError as e: return e.code, e.headers.get("Location")
+code, loc = head_of("Mozilla/5.0 (Linux; Android 14; wv) Chrome/131 VYRON-Android/7.44")
+check(code in (301, 302) and loc and loc.endswith("/app/"), f"app Android: / vai direto para /app/ ({code} {loc})")
+code, loc = head_of("Mozilla/5.0 (Windows NT 10.0) Chrome/131")
+check(code == 200, f"navegador comum continua vendo a página do site ({code})")
+
 for x in (a1, b_web, b_cel2, b_old, c1): x.close()
 if fails: raise SystemExit(f"::error::{len(fails)} falha(s) nas chamadas")
 print("chamadas ok")
