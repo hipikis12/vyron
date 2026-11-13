@@ -13,7 +13,9 @@ namespace Vyron;
 /// </summary>
 internal sealed class ArsenalForm : Form
 {
-    static ArsenalForm? _open, _steamOpen, _gamesOpen, _buyOpen, _shopOpen;
+    static ArsenalForm? _open, _steamOpen, _gamesOpen, _buyOpen, _shopOpen, _playOpen;
+    /// <summary>v7.43: a janela dos 🕹️ Jogos está aberta (as cobranças de pérolas do jogo não viram aviso a cada uma).</summary>
+    public static bool Playing => _playOpen is { IsDisposed: false, Visible: true };
     string? _embedPath;   // v7.31: Minhas compras (?embed=compras) e a loja do servidor (?embed=loja&s=N)
     readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = ModernTheme.Bg };
     readonly string _tab;
@@ -47,6 +49,18 @@ internal sealed class ArsenalForm : Form
         _gamesOpen = new ArsenalForm("", true, serverId) { Text = "🎮 Jogos — " + serverName + " — VYRON" };
         Center(_gamesOpen, owner);
         _gamesOpen.Show();
+    }
+
+    /// <summary>v7.43: 🕹️ Jogos (a mesma tela da web: catálogo e o jogo numa janela isolada). channelId = jogar com a sala de voz.
+    /// Fechar a janela fecha o jogo de verdade (a memória volta para o PC).</summary>
+    public static void OpenPlay(IWin32Window? owner, int? channelId = null, string? slug = null)
+    {
+        try { _playOpen?.Close(); } catch { }
+        var path = "app/?embed=jogar" + (slug != null ? "&g=" + Uri.EscapeDataString(slug) : "") + (channelId is int c && c > 0 ? "&c=" + c : "");
+        _playOpen = new ArsenalForm("", true) { Text = "🕹️ Jogos — VYRON", _embedPath = path };
+        Center(_playOpen, owner);
+        _playOpen.WindowState = FormWindowState.Maximized;
+        _playOpen.Show();
     }
 
     /// <summary>v7.31: 🛍️ Minhas compras (pedidos nas lojas, conversa do ticket, avaliar).</summary>

@@ -193,7 +193,8 @@ b.Services.AddRateLimiter(o =>
     };
     // geral: 600 requisições por minuto por usuário (ou IP)
     o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(c =>
-        RateLimitPartition.GetFixedWindowLimiter(UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
+        c.Request.Path.StartsWithSegments("/api/game-server") ? RateLimitPartition.GetNoLimiter("gamesrv")   // v7.43: o servidor do jogo tem limite próprio por jogo ("gamesrv")
+        : RateLimitPartition.GetFixedWindowLimiter(UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
     // login/cadastro: 10 por minuto por IP
     o.AddPolicy("auth", c => RateLimitPartition.GetFixedWindowLimiter(ClientIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
     // v6.98: desafio anti-robô do cadastro: 30 por minuto por IP (pegar um desafio não cria nada)
@@ -230,6 +231,8 @@ b.Services.AddRateLimiter(o =>
     o.AddPolicy("cam", c => RateLimitPartition.GetFixedWindowLimiter("cam:" + ClientIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 180, Window = TimeSpan.FromMinutes(1) }));   // v6.30: celular pareado
     o.AddPolicy("usersearch", c => RateLimitPartition.GetFixedWindowLimiter("us:" + UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 90, Window = TimeSpan.FromMinutes(1) }));   // v6.78: busca de pessoas enquanto digita
     o.AddPolicy("steam", c => RateLimitPartition.GetFixedWindowLimiter("stm:" + UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(10) }));   // v7.15: entrar pela Steam / atualizar
+    // v7.43: servidor do jogo (chave do jogo): 600 por minuto por jogo — o jogo cobra/dá pérolas o tempo todo
+    o.AddPolicy("gamesrv", c => RateLimitPartition.GetFixedWindowLimiter("gs:" + (c.Request.Headers.Authorization.ToString() is { Length: > 12 } k ? k[..Math.Min(k.Length, 48)] : ClientIp(c)), _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
     o.AddPolicy("invite", c => RateLimitPartition.GetFixedWindowLimiter(UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
 });
 
@@ -317,7 +320,9 @@ app.Use(async (c, next) =>
     h["Cross-Origin-Resource-Policy"] = "same-site";
     // v6.2: mais cabeçalhos — janela isolada de outros sites, recursos do navegador só os que usamos, Flash/PDF antigos sem acesso
     h["Cross-Origin-Opener-Policy"] = "same-origin";
-    h["Permissions-Policy"] = "camera=(self), microphone=(self), display-capture=(self), fullscreen=(self), autoplay=(self), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), magnetometer=(), gyroscope=(), accelerometer=()";
+    // v7.43: os jogos ligados no painel podem usar tela cheia, som automático e controle (só eles, só dentro do app)
+    var gameOrigins = string.Concat(GameRegistry.FrameOrigins.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(o => " \"" + o + "\""));
+    h["Permissions-Policy"] = "camera=(self), microphone=(self), display-capture=(self), fullscreen=(self" + gameOrigins + "), autoplay=(self" + gameOrigins + "), gamepad=(self" + gameOrigins + "), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), magnetometer=(), gyroscope=(), accelerometer=()";
     h["X-Permitted-Cross-Domain-Policies"] = "none";
     if (c.Request.IsHttps) h.StrictTransportSecurity = "max-age=31536000; includeSubDomains";   // atrás do Caddy: vale pelo X-Forwarded-Proto
     var path = c.Request.Path;
@@ -364,6 +369,14 @@ app.MapGet("/api/health", async (HttpContext c, AppDbContext db, LiveKitService 
     c.Response.Headers.CacheControl = "no-store";
     return Results.Json(healthCache.Body, statusCode: healthCache.Ok ? 200 : 503);
 }).AllowAnonymous();
+
+// v7.43: chave pública dos passes dos jogos (o servidor do jogo confere a assinatura do passe com ela)
+app.MapGet("/.well-known/vyron-games-jwks.json", (HttpContext c) =>
+{
+    c.Response.Headers.CacheControl = "public, max-age=3600";
+    c.Response.Headers["Access-Control-Allow-Origin"] = "*";   // só a chave PÚBLICA
+    return Results.Json(GameRegistry.Jwks());
+}).AllowAnonymous().RequireRateLimiting("embed");
 
 // v6.2: como avisar sobre falhas de segurança (padrão RFC 9116)
 app.MapGet("/.well-known/security.txt", (HttpContext c) =>
@@ -460,6 +473,7 @@ using (var s = app.Services.CreateScope())
     var db = s.ServiceProvider.GetRequiredService<AppDbContext>();
     await DbSetup.InitAsync(db, app.Logger);   // v6.4: SQLite ou PostgreSQL (cria o que falta, nunca apaga)
     await TencentServers.Refresh(db, app.Services.GetRequiredService<PlanConfig>().Current.ServerTencentEnabled);   // v6.0
+    try { await GameRegistry.Refresh(db); } catch (Exception e) { app.Logger.LogWarning("Jogos: {Erro}", e.Message); }   // v7.43
     try { await HotCache.WarmAsync(db); } catch (Exception e) { app.Logger.LogWarning("Memória inicial dos canais: {Erro}", e.Message); }   // v7.40
     // v6.3: lista global inicial do filtro (só na primeira vez; depois o admin cuida pelo painel)
     var seeded = Path.Combine("Data", "filter.seeded");
@@ -527,7 +541,7 @@ static string PageCsp(CspKind kind, bool https, string mediaOrigins)
     bool tencent = TencentPossible();
     return "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'" + (tencent ? " blob:" : "") + "; " + (tencent ? "style-src 'self' 'unsafe-inline'" : StrictStyles()) + "; img-src 'self' data: blob: https://*.steamstatic.com; media-src 'self' blob:; " +
         "connect-src 'self'" + mediaOrigins + (tencent ? TencentOrigins() : "") + "; " + tail + "; worker-src 'self'" + (tencent ? " blob:" : "") +
-        "; frame-src 'self' https://www.youtube-nocookie.com" + end;
+        "; frame-src 'self' https://www.youtube-nocookie.com" + GameRegistry.FrameOrigins + end;   // v7.43: jogos ligados no painel
 }
 // v7.40: o Tencent pode entrar em alguma sala? (reserva ligada no painel, modo "só Tencent" ou servidor com Tencent próprio)
 static bool TencentPossible() => Features.TencentFallbackOn || VoiceModes.Policy == SiteConfig.VoiceTencent || TencentServers.Any;

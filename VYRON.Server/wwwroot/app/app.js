@@ -277,6 +277,15 @@
       try { S.channels = await Api.get("/api/servers/" + el[1] + "/channels"); } catch (e) { S.channels = []; }
       if (window.VyShop) VyShop.manage($("#setSec"), +el[1]); return;
     }
+    const eg = /[?&]embed=jogar\b/.test(location.search);
+    if (eg) {   // v7.43: 🕹️ Jogos dentro do app para Windows (a mesma tela; a janela do app abre só isto)
+      document.body.classList.add("embed");
+      root.innerHTML = '<div id="app" class="embed-games"><main class="main" id="main"></main></div>';
+      const qs = new URLSearchParams(location.search), gs = qs.get("g"), gc = +(qs.get("c") || 0) || null;
+      if (!window.VyGames) { $("#main").innerHTML = '<div class="empty">Não carregou. Feche e abra de novo.</div>'; return; }
+      if (gs) VyGames.open($("#main"), gs, gc, { channelId: gc }); else VyGames.catalog($("#main"), { channelId: gc });
+      return;
+    }
     if (/[?&]embed=steam\b/.test(location.search)) {   // v7.15: Steam dentro do app para Windows (conectar e escolher o que aparece)
       document.body.classList.add("embed");
       root.innerHTML = '<div id="app" class="embed-steam"><main class="main" id="main"><div class="settings"><section id="setSec"></section></div></main></div>';
@@ -302,6 +311,7 @@
     else if (location.hash === "#/vyron") openInbox();   // v6.3
     else if (location.hash === "#/atividade") openActivity();   // v6.89
     else if (/^#\/?arsenal/.test(location.hash)) openArsenal();   // v7.04 (também a volta do Mercado Pago: #arsenal-ok)
+    else if (location.hash === "#/jogos") openGames();   // v7.43
     else if (location.hash === "#/friends") openFriends();   // v6.97: Amigos tem endereço próprio
     else if (location.hash === "#/inicio" || !S.servers.length) openHome();   // v7.26: o Início só quando pedido (ou sem servidor)
     else await openLastServer();   // v7.26: logado → direto para os servidores (o último que você abriu)
@@ -502,7 +512,11 @@
     on("PremiumChanged", e => { loadBilling(); loadTheme(); if (window.VyVoice && window.VyVoice.planChanged) window.VyVoice.planChanged(); if (e && e.premium) toast("💎 Premium ativo" + (e.premiumUntil ? " até " + fmtDate(e.premiumUntil, false) : "") + ". Obrigado!", true); });
     on("DecoChanged", (uid, d) => decoChanged(uid, d));
     on("ActivityChanged", (uid, name, icon) => { setActivity(uid, name, icon); if (S.serverId > 0) { renderSidebar(); renderMembers(); } });   // v7.38   // v7.04: alguém trocou de moldura/nome/selo
-    on("PearlsChanged", n => { if (window.VyArsenal) VyArsenal.pearlsChanged(n); toast("🫧 Suas pérolas: " + (+n).toLocaleString("pt-BR"), true); });
+    on("PearlsChanged", n => {
+      if (window.VyArsenal) VyArsenal.pearlsChanged(n);
+      if (window.VyGames && VyGames.active) { VyGames.pearlsChanged(n); return; }   // v7.43: jogando, o saldo aparece no topo do jogo (sem aviso a cada cobrança)
+      toast("🫧 Suas pérolas: " + (+n).toLocaleString("pt-BR"), true);
+    });
     on("ItemReceived", x => { if (window.VyArsenal) VyArsenal.itemReceived(x); });
     on("VoiceMediaDenied", (cid, why) => toast(why || "Câmera/tela não liberadas no seu plano."));
     // v6.3: moderação — nova denúncia na fila (para quem modera), resposta a quem denunciou e aviso da moderação
@@ -910,6 +924,7 @@
     // v6.0: planos (Premium)
     if (S.billing && S.billing.plansOn) h += '<div class="rail-slot"><button class="rail-item premium' + (S.billing.me && S.billing.me.premium ? " on" : "") + '" data-act="premium" title="' + (S.billing.me && S.billing.me.premium ? "Seu Premium" : "Planos — Premium") + '">💎</button></div>';
     h += '<div class="rail-slot' + (S.view === "arsenal" ? " active" : "") + '"><i class="rail-pill"></i><button class="rail-item arsenal' + (S.view === "arsenal" ? " active" : "") + '" data-act="arsenal" title="Arsenal Abissal — itens e pérolas">🔱</button></div>';   // v7.04
+    h += '<div class="rail-slot' + (S.view === "games" ? " active" : "") + '"><i class="rail-pill"></i><button class="rail-item games' + (S.view === "games" ? " active" : "") + '" data-act="games" title="Jogos">🕹️</button></div>';   // v7.43
     // v6.3.1: novidades e promoções do VYRON no fim da barra
     h += '<div class="rail-slot rail-bottom' + (S.serverId === INBOX ? " active" : "") + (S.inbox.unread ? " unread" : "") + '"><i class="rail-pill"></i><button class="rail-item vyron' + (S.serverId === INBOX ? " active" : "") + '" data-act="inbox" title="VYRON — novidades e promoções">📣</button>' +
       (S.inbox.unread ? '<span class="rail-badge">' + Math.min(S.inbox.unread, 99) + "</span>" : "") + "</div>";
@@ -1398,6 +1413,18 @@
     if (back) setTimeout(() => toast("Pagamento recebido! As pérolas entram assim que o Mercado Pago aprovar.", true), 800);
     if (window.VyArsenal) VyArsenal.open($("#main"), tab); else $("#main").innerHTML = '<div class="empty">Carregando…</div>';
   }
+  /** v7.43: 🕹️ Jogos no meio do app (catálogo e o jogo aberto). channelId = jogar com a sala de voz em que você está. */
+  function openGames(slug, channelId) {
+    leaveCurrent();
+    S.serverId = null; S.view = "games"; S.dmId = null; S.dm = null; S.thread = null; S.members = []; S.emojis = new Map();
+    $("#sideHead").innerHTML = "<span>Mensagens diretas</span>";
+    renderRail(); renderDmList();
+    location.hash = "#/jogos";
+    const room = channelId || (window.VyVoice && window.VyVoice.channelId) || null;
+    if (!window.VyGames) { $("#main").innerHTML = '<div class="empty">Carregando…</div>'; return; }
+    if (slug) VyGames.open($("#main"), slug, channelId || null, { channelId: room });
+    else VyGames.catalog($("#main"), { channelId: room });
+  }
   function openActivity() {
     leaveCurrent();
     S.serverId = null; S.view = "activity"; S.dmId = null; S.dm = null; S.thread = null; S.members = []; S.emojis = new Map();
@@ -1466,6 +1493,7 @@
 
   // ── abrir canal / DM ───────────────────────────────────────
   function leaveCurrent() {
+    if (window.VyGames) VyGames.unmount();   // v7.43: saiu do jogo → fecha de verdade (memória volta)
     if (rt && S.channelId) rt.invoke("LeaveChannel", S.channelId).catch(() => {});
     if (rt && S.dmId) rt.invoke("LeaveDirect", S.dmId).catch(() => {});
     S.channelId = null; S.typers.clear(); S.replyTo = null; S.editing = null; closePicker();
@@ -2894,6 +2922,7 @@
       case "addServer": addServer(); break;
       case "premium": openPremium(); break;   // v6.0
       case "arsenal": openArsenal(); break;   // v7.04
+      case "games": openGames(null, a.dataset.room ? +a.dataset.room : null); break;   // v7.43
       case "serverMenu": serverMenu(a); break;
       case "channel": openChannel(+a.dataset.id); break;
       case "feedback": openFeedback(); break;   // v6.18
@@ -3112,7 +3141,7 @@
     storeApp,   // v7.22
     S, openPremium, loadBilling, PERM, can, toast, modal, confirmBox, avatar, color, openCtx, closeCtx, userMenu, initials, skel, skelBlock, sectionNav,
     get rt() { return rt; },
-    decoChanged, decoOf, openArsenal, openSettings,   // v7.16: openSettings (Steam)
+    decoChanged, decoOf, openArsenal, openSettings, openGames,   // v7.16: openSettings (Steam) • v7.43: openGames
     loadChannels, loadMembers, loadServers, loadEmojis, loadVoice, openServer, openChannel, openHome, showProfile, dmWith, renderSidebar, renderMembers
   };
   boot();

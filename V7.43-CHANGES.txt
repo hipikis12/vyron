@@ -1,0 +1,35 @@
+VYRON 7.43 — 🕹️ Jogos dentro do VYRON (com pérolas e a sala de voz)
+
+O que é
+• Jogos de navegador hospedados em OUTRA VPS (com banco próprio) abrem no meio do app — web, Android e Windows —
+  numa janela isolada (iframe com sandbox: sem pop-up, sem mudar a página do VYRON, sem ler nada dela).
+• O jogo nunca recebe a sessão, o e-mail nem o id real da conta. Ao abrir, recebe um PASSE assinado (JWT ES256, 5 min,
+  renovado a cada 4 min) com o id da pessoa SÓ para aquele jogo, nome, foto e a partida. O servidor do jogo confere com a
+  chave pública em /.well-known/vyron-games-jwks.json (a chave privada fica só em Data/games-signing.key).
+• Jogar com a sala: 🕹️ na barra da sala de voz (web) ou no menu do perfil (Windows) → todos daquela sala caem na
+  MESMA partida, e o jogo recebe quem está na sala (nome e foto) e quem entra/sai. A voz continua no VYRON.
+
+Pérolas (uso constante)
+• Só de servidor para servidor, com a chave do jogo (no VYRON fica só o hash): cobrar (/api/game-server/spend), dar
+  (/api/game-server/earn), ver saldo e limites. O mesmo "ref" nunca cobra/paga duas vezes (pode repetir com segurança).
+• Autorização diária: na primeira vez o VYRON pergunta "até quanto este jogo pode gastar por dia sem perguntar"
+  (sugestão do painel; muda quando quiser em ⚙ no topo do jogo ou no catálogo). Dentro dela, a cobrança passa na hora —
+  sem janela a cada compra. Acima dela, o VYRON mostra "Usar N pérolas?" NA TELA DELE (o jogo não alcança) e o servidor
+  do jogo confere a aprovação antes de entregar.
+• Limites do painel por jogo: quanto pode dar por pessoa por dia, maior cobrança de uma vez. Cobrança + extrato gravados
+  juntos (tudo ou nada); duas cobranças ao mesmo tempo não passam do limite do dia.
+• Jogando, o saldo aparece no topo do jogo e as mudanças de pérolas não viram aviso a cada cobrança (web e Windows).
+• Regra mantida: nada de caixa-surpresa paga — o que se compra com pérolas tem resultado fixo; sorteio só no que é grátis.
+
+Painel /admin › 🕹️ Jogos (Suporte técnico)
+• Cadastrar/editar: endereço curto, nome, endereço https do jogo, ícone, ligado, o que pode usar (sala, dar, cobrar),
+  limites e ordem. A chave do servidor do jogo aparece uma vez; "Chave nova" troca na hora. Números dos últimos 30 dias.
+• Só os jogos ligados entram na regra de segurança da página (frame-src) e podem usar tela cheia/som/controle.
+
+Para quem faz o jogo
+• tools/games-sdk/: vyron-games.js (SDK da página), README.md (passo a passo e a API) e exemplo/ (página + servidor
+  Node 20 sem dependências: confere o passe, rodada grátis com prêmio e uma compra de preço fixo com a confirmação).
+
+Para publicar
+• Servidor e web: deploy-server.ps1 (cria as tabelas sozinho). App do Windows (menu "🕹️ Jogos"): publish-release.ps1
+  -Version 7.43.0 e deploy-server.ps1 -WithReleases.

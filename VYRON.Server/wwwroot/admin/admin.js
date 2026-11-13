@@ -12,7 +12,7 @@
   const ROLE_LABEL = { owner: "Dono", mod: "Moderação de conteúdo", sales: "Planos e promoções", tech: "Suporte técnico" };
   const can = (...a) => roles.has("owner") || a.some(x => roles.has(x));
   const PAGES = [["overview", "📊 Visão geral", []], ["users", "👤 Usuários", []], ["servers", "🗂️ Servidores", []], ["moderation", "🛡️ Moderação", ["mod"]], ["feedback", "💬 Opiniões", []],
-    ["plans", "💎 Planos", ["sales"]], ["pearls", "🔱 Pérolas e itens", ["sales"]], ["steam", "🎮 Steam", ["tech"]], ["emails", "📧 E-mails", ["mod", "tech"]], ["messages", "📣 Mensagens e avisos", ["sales", "tech"]], ["errors", "⚠️ Erros", ["tech"]], ["usage", "📈 Uso das VPS", ["tech"]], ["calls", "📞 Chamadas", ["tech"]], ["perf", "⏱️ Desempenho", ["tech"]],
+    ["plans", "💎 Planos", ["sales"]], ["pearls", "🔱 Pérolas e itens", ["sales"]], ["steam", "🎮 Steam", ["tech"]], ["emails", "📧 E-mails", ["mod", "tech"]], ["messages", "📣 Mensagens e avisos", ["sales", "tech"]], ["errors", "⚠️ Erros", ["tech"]], ["usage", "📈 Uso das VPS", ["tech"]], ["calls", "📞 Chamadas", ["tech"]], ["perf", "⏱️ Desempenho", ["tech"]], ["games", "🕹️ Jogos", ["tech"]],
     ["settings", "⚙️ Configurações", ["tech"]], ["sounds", "🔔 Sons", ["tech"]], ["maintenance", "🛠️ Manutenção", ["tech"]], ["security", "🔐 Segurança", []], ["audit", "📜 Registro", ["owner"]]];
   const st = { users: { q: "", filter: "", skip: 0 }, servers: { q: "", skip: 0 }, errors: { days: 7, source: "", q: "" } };
 
@@ -423,7 +423,7 @@
     $$("[data-page]").forEach(b => b.classList.toggle("active", b.dataset.page === p));
     clearTimeout(usageTimer);
     clearTimeout(fbTimer);
-    ({ overview, users, servers, errors, plans, pearls, steam, emails, usage, calls, perf, settings, moderation, security, audit, messages, maintenance, feedback, sounds })[p]();
+    ({ overview, users, servers, errors, plans, pearls, steam, emails, usage, calls, perf, games, settings, moderation, security, audit, messages, maintenance, feedback, sounds })[p]();
   }
 
   // ── v6.22: sons do VYRON (app e web) ─────────────────────
@@ -801,6 +801,57 @@
       const c = d.recent[+b.dataset.log];
       modal("Chamada " + c.id, "<pre style='white-space:pre-wrap;font-size:12px;line-height:1.6'>" + esc((c.log || []).join("\n")) + "</pre>");
     });
+  }
+
+  // ── v7.43: 🕹️ Jogos — jogos de navegador de outra VPS, abertos dentro do app numa janela isolada ──
+  async function games() {
+    const pg = $("#pg");
+    const head = "<h1>Jogos</h1><p class='lead'>Jogos de navegador hospedados em outra VPS. Abrem no meio do app (web, Android e Windows) numa janela isolada: o jogo recebe um passe assinado com o id da pessoa só para ele, nome e foto — nunca a sessão nem o e-mail. Pérolas só de servidor para servidor, com a chave do jogo e os limites daqui.</p>";
+    pg.innerHTML = head + "<p class='muted'>Carregando...</p>";
+    let list;
+    try { list = await Api.get("/api/admin/games"); } catch (e) { pg.innerHTML = head + '<p class="error-text">' + esc(e.message) + "</p>"; return; }
+    if (page !== "games") return;
+    const yes = v => v ? '<span class="tag on">sim</span>' : '<span class="tag off">não</span>';
+    pg.innerHTML = head + '<div class="toolbar"><button class="btn primary" id="gmNew">+ Novo jogo</button> <a class="btn link" href="/.well-known/vyron-games-jwks.json" target="_blank" rel="noopener">Chave pública dos passes</a></div>' +
+      '<div class="panel">' + (list.length ? '<table class="grid"><thead><tr><th>Jogo</th><th>Endereço</th><th>Ligado</th><th>Sala</th><th>Dá</th><th>Cobra</th><th>Limites</th><th>30 dias</th><th></th></tr></thead><tbody>' +
+        list.map((g, i) => "<tr><td><b>" + esc(g.name) + "</b><br><span class='muted small'>" + esc(g.slug) + "</span></td><td class='small'>" + esc(g.url) + "</td><td>" + yes(g.enabled) + "</td><td>" + yes(g.canRoom) + "</td><td>" + yes(g.canEarn) + "</td><td>" + yes(g.canSpend) +
+          "</td><td class='small'>dá até " + num(g.earnPerUserDay) + "/dia por pessoa<br>cobra até " + num(g.spendMaxPerTx) + " por vez<br>sugestão " + num(g.defaultAllowance) + "/dia</td><td class='small'>" + num(g.players30) + " jogadores<br>gastaram " + num(g.spent30) + " • ganharam " + num(g.earned30) +
+          '</td><td><button class="btn sm" data-ed="' + i + '">Editar</button> <button class="btn sm" data-key="' + i + '">Chave nova</button><br><span class="muted small">' + (g.hasKey ? "chave " + esc(g.keyHint) + "…" : "sem chave") + "</span></td></tr>").join("") + "</tbody></table>"
+        : "<p class='muted'>Nenhum jogo cadastrado.</p>") + "</div>" +
+      '<div class="panel"><h2>Como o jogo usa o VYRON</h2><ol class="small"><li>A página do jogo inclui o <code>vyron-games.js</code> (SDK, em tools/games-sdk do projeto) e chama <code>VyronGames.connect()</code>: recebe o passe, quem joga e (na sala) quem está na sala.</li>' +
+      "<li>O servidor do jogo confere o passe (ES256, iss <code>vyron</code>, aud = endereço curto do jogo) com a chave pública e cria a sessão dele.</li>" +
+      "<li>Pérolas: o servidor do jogo chama <code>POST /api/game-server/spend</code> ou <code>/earn</code> com <code>Authorization: Bearer &lt;chave&gt;</code>, o <code>pid</code>, a quantidade e um <code>ref</code> único (repetir o mesmo ref não cobra duas vezes).</li>" +
+      "<li>Dentro do limite que a pessoa autorizou (por dia), a cobrança passa na hora. Acima, a resposta é <code>needs_approval</code> + código: o jogo chama <code>VyronGames.confirmSpend(código)</code> e o VYRON pergunta na tela dele.</li></ol></div>";
+    $("#gmNew").onclick = () => edit(null);
+    $$("[data-ed]").forEach(b => b.onclick = () => edit(list[+b.dataset.ed]));
+    $$("[data-key]").forEach(b => b.onclick = async () => {
+      const g = list[+b.dataset.key];
+      if (!(await confirmBox("Chave nova para " + g.name + "?", "A chave atual para de funcionar na hora — troque no servidor do jogo logo em seguida.", "Gerar chave nova", true))) return;
+      try { const r = await Api.post("/api/admin/games/" + g.id + "/key"); showKey(g.name, r.key); } catch (e) { toast(e.message); }
+    });
+    function showKey(name, key) {
+      const back = modal("Chave do servidor de " + name, "<p>Copie agora e guarde só no servidor do jogo (variável de ambiente, nunca na página do jogo). <b>Ela não aparece de novo</b> — o VYRON guarda só o resumo (hash).</p>" +
+        '<input class="input gm-key" readonly value="' + esc(key) + '" style="width:100%;font-family:monospace">', [{ text: "Copiei", cls: "primary" }]);
+      const inp = back && back.querySelector(".gm-key"); if (inp) { inp.onclick = () => inp.select(); setTimeout(() => inp.select(), 50); }
+    }
+    function edit(g) {
+      const v = g || { slug: "", name: "", description: "", iconUrl: "", url: "https://", enabled: false, canRoom: true, canEarn: false, canSpend: false, earnPerUserDay: 50, spendMaxPerTx: 100, defaultAllowance: 200, position: 0 };
+      const f = (k, label, type, extra) => '<div class="field"><label>' + label + '</label><input class="input" name="' + k + '" type="' + (type || "text") + '" value="' + esc(String(v[k] ?? "")) + '"' + (extra || "") + "></div>";
+      const c = (k, label) => '<label class="check"><input type="checkbox" name="' + k + '"' + (v[k] ? " checked" : "") + "> " + label + "</label>";
+      modal(g ? "Editar " + g.name : "Novo jogo",
+        f("slug", "Endereço curto (a-z, 0-9, -)", "text", g ? " disabled" : "") + f("name", "Nome") + f("description", "Descrição curta") + f("url", "Endereço do jogo (https://…)") + f("iconUrl", "Ícone (https://… ou /media/…)") +
+        c("enabled", "Ligado (aparece para todo mundo)") + c("canRoom", "Joga junto com a sala de voz (vê nome e foto de quem está nela)") + c("canEarn", "Pode DAR pérolas") + c("canSpend", "Pode COBRAR pérolas") +
+        f("earnPerUserDay", "Máximo que pode dar por pessoa por dia", "number", ' min="0"') + f("spendMaxPerTx", "Maior cobrança de uma vez", "number", ' min="1"') +
+        f("defaultAllowance", "Sugestão de \"pode gastar sem perguntar\" (por dia)", "number", ' min="0"') + f("position", "Ordem no catálogo", "number", ' min="0"') + '<div class="error-text"></div>',
+        [{ text: "Cancelar", cls: "link" }, { text: g ? "Salvar" : "Criar", cls: "primary", onClick: async back => {
+          const val = n => back.querySelector('[name="' + n + '"]');
+          const body = { slug: g ? g.slug : val("slug").value.trim(), name: val("name").value.trim(), description: val("description").value.trim(), url: val("url").value.trim(), iconUrl: val("iconUrl").value.trim(),
+            enabled: val("enabled").checked, canRoom: val("canRoom").checked, canEarn: val("canEarn").checked, canSpend: val("canSpend").checked,
+            earnPerUserDay: +val("earnPerUserDay").value || 0, spendMaxPerTx: +val("spendMaxPerTx").value || 1, defaultAllowance: +val("defaultAllowance").value || 0, position: +val("position").value || 0 };
+          if (g) { await Api.put("/api/admin/games/" + g.id, body); toast("Jogo salvo.", true); games(); }
+          else { const r = await Api.post("/api/admin/games", body); games(); showKey(body.name, r.key); }
+        } }]);
+    }
   }
 
   // ── v7.40: desempenho — rotas mais pesadas, conexões do banco, tempo real e caches (memória do servidor; zera ao reiniciar) ──

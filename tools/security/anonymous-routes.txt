@@ -49,3 +49,11 @@ anon GET /api/public/shops/{serverId:int}
 # v7.35: volta do "Conectar com Mercado Pago" (vale o state cifrado) e o aviso assinado do sistema da própria loja
 anon GET /api/shop/mp/callback
 anon POST /api/shop/ext/{serverId:int}/paid
+# v7.43: jogos — chave PÚBLICA dos passes (sem nada pessoal; limite "embed") e a API do servidor do jogo
+# (sem login de pessoa: vale a chave do jogo "Bearer vyg_...", conferida pelo hash; limite "gamesrv")
+anon GET /.well-known/vyron-games-jwks.json
+anon GET /api/game-server/me
+anon GET /api/game-server/players/{pid}
+anon POST /api/game-server/spend
+anon POST /api/game-server/earn
+anon GET /api/game-server/requests/{code}

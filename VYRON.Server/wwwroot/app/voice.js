@@ -1168,6 +1168,7 @@
       (window.VyNative && VyNative.canAudioRoute ? '<button class="vbtn" id="vOut" title="Saída do som (alto-falante, fone, Bluetooth)">🔈</button>' : "") +   // v6.94
       '<button class="vbtn" id="vFlip" title="Trocar câmera (frente/traseira)" hidden>🔄</button>' +
       '<button class="vbtn" id="vGridBtn" title="Ver todos (grade)" hidden>⊞</button>' +
+      (window.VyGames ? '<button class="vbtn" id="vGames" title="Jogar com a sala">🕹️</button>' : "") +   // v7.43
       (VyMedia.canFullscreen() ? '<button class="vbtn" id="vFull" title="Tela cheia">⛶</button>' : "") +
       '<button class="vbtn hang" id="vLeave" title="Sair da sala">📞</button></div></div>';
     $("#vMic").onclick = toggleMute; $("#vDeaf").onclick = toggleDeaf; $("#vLeave").onclick = () => leave(false);
@@ -1176,6 +1177,7 @@
       const up = () => VyAudio.ptt(false);
       b.onpointerdown = down; b.onpointerup = up; b.onpointercancel = up; b.onlostpointercapture = up; b.oncontextmenu = e => e.preventDefault();
     } }
+    if ($("#vGames")) $("#vGames").onclick = () => { const app = A(); if (app && app.openGames && V.channel) app.openGames(null, V.channel.id); };   // v7.43: a voz continua; o jogo abre no meio
     if ($("#vCam")) $("#vCam").onclick = toggleCamera;
     if ($("#vScr")) $("#vScr").onclick = toggleScreen;
     if ($("#vOut")) $("#vOut").onclick = () => VyMedia.audioOutDialog();

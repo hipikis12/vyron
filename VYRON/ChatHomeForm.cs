@@ -953,6 +953,8 @@ public sealed partial class ChatHomeForm : Form
         ModernTheme.Item(m, "🎒 Meus itens (equipar)", (_, __) => OpenArsenal("inventario"));
         if (ServerLimits.SteamEnabled) ModernTheme.Item(m, "🎮 Steam (jogos no meu perfil)", (_, __) => OpenSteam());   // v7.15
         ModernTheme.Item(m, "🛍️ Minhas compras", (_, __) => ArsenalForm.OpenPurchases(this));   // v7.31
+        ModernTheme.Item(m, "🕹️ Jogos", (_, __) => ArsenalForm.OpenPlay(this));   // v7.43
+        if (_voice != null && _voiceChannel is { Id: > 0 } vc) ModernTheme.Item(m, "🕹️ Jogar com a sala (" + vc.Name + ")", (_, __) => ArsenalForm.OpenPlay(this, vc.Id));   // v7.43
         ModernTheme.Item(m, "Estúdio (gravar tela e câmera)", (_, __) => OpenStudio());   // v6.26
         if (_voice is IPhoneCamTarget) ModernTheme.Item(m, "Usar o celular como câmera na chamada", (_, __) => OpenPhoneCam());   // v6.31
         if (_reliefLevel > 0 && _voice is IVoiceRelief rv) ModernTheme.Item(m, "Voltar à qualidade anterior da transmissão", (_, __) => rv.RestoreQuality());   // v6.39

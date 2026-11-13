@@ -27,7 +27,10 @@ public sealed partial class ChatHomeForm
             Notice("🎁 Você recebeu um presente!", text, () => { if (!premium) OpenArsenal("inventario"); return Task.CompletedTask; }, "notify");
         }));
         hub.On<int>("PearlsChanged", balance => BeginInvoke(() =>
-            Notice("🫧 Pérolas", $"Seu saldo agora: {balance:N0} pérolas.", () => { OpenArsenal(); return Task.CompletedTask; }, "notify")));
+        {
+            if (ArsenalForm.Playing) return;   // v7.43: jogando, o jogo cobra/dá pérolas o tempo todo — o saldo aparece no topo do jogo
+            Notice("🫧 Pérolas", $"Seu saldo agora: {balance:N0} pérolas.", () => { OpenArsenal(); return Task.CompletedTask; }, "notify");
+        }));
     }
 
     /// <summary>Pedido de amizade chegou (o registro do evento fica em ChatHomeForm.Home, junto com a lista de amigos).</summary>
