@@ -263,8 +263,7 @@ def head_of(ua):
     except urllib.error.HTTPError as e: return e.code, e.headers.get("Location")
 code, loc = head_of("Mozilla/5.0 (Linux; Android 14; wv) Chrome/131 VYRON-Android/7.44")
 check(code in (301, 302) and loc and loc.endswith("/app/"), f"app Android: / vai direto para /app/ ({code} {loc})")
-code, loc = head_of("Mozilla/5.0 (Windows NT 10.0) Chrome/131")
-check(code == 200, f"navegador comum continua vendo a página do site ({code})")
+# (navegador comum: no teste não há a página do site no wwwroot, então "/" já manda para /app/ de qualquer jeito)
 
 for x in (a1, b_web, b_cel2, b_old, c1): x.close()
 if fails: raise SystemExit(f"::error::{len(fails)} falha(s) nas chamadas")

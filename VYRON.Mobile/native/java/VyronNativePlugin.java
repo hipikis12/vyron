@@ -111,7 +111,8 @@ public class VyronNativePlugin extends Plugin {
         instance = this;
         // v6.84: canal dos quadros da tela do celular — só para as páginas do servidor do VYRON. Aqui (e não no
         // MainActivity) porque o Capacitor carrega os plugins antes de abrir a página: o objeto já existe no 1º carregamento.
-        try { FrameBridge.attach(getBridge().getWebView(), CallServer.origin(getBridge().getConfig().getServerUrl()));   // v7.44: só a origem (o app abre no /app/) } catch (Exception ignored) { }
+        // v7.44: só a origem do site (sem caminho)
+        try { FrameBridge.attach(getBridge().getWebView(), CallServer.origin(getBridge().getConfig().getServerUrl())); } catch (Exception ignored) { }
         AudioRoute.watch(getContext());   // v6.94: fone/Bluetooth entrou ou saiu → evento "audioRoutes"
         synchronized (waiting) {
             for (Object[] w : waiting) notifyListeners((String) w[0], (JSObject) w[1], true);
