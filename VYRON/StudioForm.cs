@@ -283,7 +283,14 @@ internal sealed class StudioForm : Form
                 case "ask":
                     {
                         int id = (int?)d!["id"] ?? 0;
-                        var (text, error, mood) = await StudioAI.Ask((string?)d["model"] ?? "", (string?)d["persona"] ?? "", (string?)d["name"] ?? "", (string?)d["q"] ?? "", (int?)d["daily"] ?? 300);
+                        StudioAI.Host? host = null;
+                        if (d["host"] is JsonObject h)
+                        {
+                            static string[] Arr(JsonNode? n) => n is JsonArray a ? a.Select(x => (string?)x ?? "").Take(6).ToArray() : Array.Empty<string>();
+                            host = new StudioAI.Host((string?)h["kind"] ?? "q", Arr(h["names"]), (string?)h["style"] ?? "normal", (string?)h["channel"] ?? "", (string?)h["extra"] ?? "",
+                                (string?)h["topic"] ?? "", Arr(h["recent"]), (string?)h["what"] ?? "");
+                        }
+                        var (text, error, mood) = await StudioAI.Ask((string?)d["model"] ?? "", (string?)d["persona"] ?? "", (string?)d["name"] ?? "", (string?)d["q"] ?? "", (int?)d["daily"] ?? 300, host);
                         Post(new { type = "aiAnswer", id, text = text ?? "", error = error ?? "", emotion = mood, today = StudioAI.Today() });
                         break;
                     }

@@ -249,6 +249,18 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <label class="l">Quem é o personagem (instrução para a IA)</label>
     <textarea id="aiPersona" rows="5" maxlength="1500" style="width:100%;background:var(--rail);color:var(--text);border:1px solid transparent;border-radius:6px;padding:7px 9px;font:inherit;resize:vertical"></textarea>
     <button class="btn sm" id="aiPersonaReset">Voltar ao texto padrão</button>
+    <label class="l">Jeito da apresentadora</label>
+    <select id="aiStyle"><option value="calm">Calma e simpática</option><option value="normal">Animada</option><option value="party">Festiva (muita energia)</option></select>
+    <label class="chk"><input type="checkbox" id="aiHello"> Dar boas-vindas a quem chega (e agradecer quem seguir ou mandar presente)</label>
+    <label class="chk"><input type="checkbox" id="aiJokes"> Contar piadas curtas quando o chat estiver quieto</label>
+    <label class="l">Piada a cada (no mínimo)</label>
+    <select id="aiJokeMin"><option value="3">3 minutos</option><option value="5">5 minutos</option><option value="10">10 minutos</option></select>
+    <label class="l">Nome do canal (a IA usa nas falas)</label>
+    <input type="text" id="aiChannel" maxlength="60" spellcheck="false" placeholder="Ex.: Cidade do Charles">
+    <label class="l">Jeito extra (opcional)</label>
+    <input type="text" id="aiExtra" maxlength="200" placeholder="Ex.: fale como narrador de futebol" style="width:100%">
+    <div class="src wrap">Boas-vindas, agradecimentos e piadas só funcionam com a IA ligada e o chat da live conectado. A boas-vindas vale no primeiro comentário de cada pessoa; quem chega junto é saudado numa frase só. Contam nas "Respostas por dia".</div>
+    <div class="row"><button class="btn sm" id="aiTestHello">👋 Testar boas-vindas</button><button class="btn sm" id="aiTestJoke">😄 Testar piada</button></div>
     <label class="l">Responder</label>
     <select id="aiMode"><option value="q">Comentários com "?" e quem escrever !pergunta</option><option value="cmd">Só quem escrever !pergunta</option></select>
     <label class="l">Respostas por minuto, no máximo</label>
@@ -2605,6 +2617,7 @@ function onTT(ev) {
     const text = String(ev.text || "").slice(0, 300);
     if (!text) return;
     tt.n.chat++;
+    hostChat(name);   // v7.50: primeira vez que a pessoa comenta → boas-vindas
     if (boomEvent(ev)) { ttUi(); return; }   // v7.46: "jogar", "b", "cima"… são do jogo do chat (a voz não lê)
     if (jgChat(name, text)) { ttUi(); return; }   // v7.45: voto, resposta certa da pergunta ou ordem do prefeito
     if (chCommand(text)) { jgCommand(name, text); ttUi(); return; }   // v6.62: "!pula", "!dança"… o personagem faz (e a voz não lê)
@@ -2626,7 +2639,7 @@ function onTT(ev) {
       if (cfg.char.gifts) chAct(big ? "dance" : "celebrate", true);   // v6.62
       if (cfg.char.gifts && cfg.scene === "city") cityParty(big);   // v6.64: fogos (e a rua toda pula, se for grande)
     }
-    if (cfg.voice.on && cfg.voice.gifts) say(name + " mandou " + gift + (n > 1 ? ", " + n + " vezes" : "") + ". Valeu!", true);
+    if (hostTake(name, "gift", gift)) { /* v7.50: a apresentadora agradece */ } else if (cfg.voice.on && cfg.voice.gifts) say(name + " mandou " + gift + (n > 1 ? ", " + n + " vezes" : "") + ". Valeu!", true);
   } else if (ev.kind === "follow") {
     tt.n.follow++;
     jgFollow(name);   // v7.45: vira morador da cidade
@@ -2634,7 +2647,8 @@ function onTT(ev) {
     if (cfg.tt.showGifts) { if (ov.gifts.length >= 12) ov.gifts.shift(); ov.gifts.push({ kind: "follow", name: tagName }); }
     if (cfg.char.gifts) chAct("wave", true);   // v6.62
     if (cfg.char.gifts && cfg.scene === "city") cityCmd("acena");
-    if (cfg.voice.on && cfg.voice.follows) say("Valeu por seguir, " + name + "!", true);
+    if (hostTake(name, "follow")) { /* v7.50: a apresentadora agradece */ }
+    else if (cfg.voice.on && cfg.voice.follows) say("Valeu por seguir, " + name + "!", true);
   }
   ttUi();
 }
@@ -3756,19 +3770,30 @@ async function on62(m, e) {
 }
 
 // ── v6.63: IA que responde perguntas do chat (OpenRouter, pelo app; a chave nunca vem para a página) ──
-const AI_PERSONA = "Você é o NPC da cidade: um personagem simpático e brincalhão que passeia por Ariquemes, Rondônia, numa live do TikTok. Converse com quem pergunta como um amigo, com humor leve e respostas rápidas.";
+const AI_PERSONA_OLD = "Você é o NPC da cidade: um personagem simpático e brincalhão que passeia por Ariquemes, Rondônia, numa live do TikTok. Converse com quem pergunta como um amigo, com humor leve e respostas rápidas.";
+const AI_PERSONA = "Você é a apresentadora animada da cidade: uma personagem simpática e brincalhona que passeia por Ariquemes, Rondônia, numa live. Dê boas-vindas calorosas a quem chega, converse com o chat como uma amiga, com humor leve, e fale sempre em frases curtas (a sua voz é lida em voz alta).";
 const ai = { q: [], busy: false, seq: 0, wait: null, times: [], users: {}, hasKey: false, today: 0, qa: null };
+/** v7.50: jeito da apresentadora (boas-vindas, agradecimento, piadas) */
+function fixHost(h) {
+  h = h && typeof h === "object" ? h : {};
+  return { style: ["calm", "normal", "party"].includes(h.style) ? h.style : "normal", hello: h.hello !== false, jokes: h.jokes !== false,
+    jokeMin: [3, 5, 10].includes(+h.jokeMin) ? +h.jokeMin : 5, channel: String(h.channel || "").slice(0, 60), extra: String(h.extra || "").slice(0, 200) };
+}
 function fix63() {
   const a = cfg.ai && typeof cfg.ai === "object" ? cfg.ai : {};
-  cfg.ai = { on: !!a.on, model: String(a.model || "google/gemini-2.5-flash-lite").slice(0, 100), persona: String(a.persona == null ? AI_PERSONA : a.persona).slice(0, 1500),
+  cfg.ai = { on: !!a.on, model: String(a.model || "google/gemini-2.5-flash-lite").slice(0, 100), persona: String(a.persona == null || a.persona === AI_PERSONA_OLD ? AI_PERSONA : a.persona).slice(0, 1500),
     mode: a.mode === "cmd" ? "cmd" : "q", perMin: [1, 2, 3, 5].includes(+a.perMin) ? +a.perMin : 3, daily: [100, 300, 1000, 3000].includes(+a.daily) ? +a.daily : 300, show: a.show !== false,
-    face: a.face !== false };   // v6.70: o rosto acompanha a emoção da resposta
+    face: a.face !== false,   // v6.70: o rosto acompanha a emoção da resposta
+    host: fixHost(a.host) };
   cfg.char.cam = ["full", "face", "auto", "autoBody", "front"].includes(cfg.char.cam) ? cfg.char.cam : "auto";
 }
 fix63();
 function ui63() {
   $("aiOn").checked = cfg.ai.on; if (document.activeElement !== $("aiModel")) $("aiModel").value = cfg.ai.model;
   if (document.activeElement !== $("aiPersona")) $("aiPersona").value = cfg.ai.persona;
+  $("aiStyle").value = cfg.ai.host.style; $("aiHello").checked = cfg.ai.host.hello; $("aiJokes").checked = cfg.ai.host.jokes; $("aiJokeMin").value = String(cfg.ai.host.jokeMin);
+  if (document.activeElement !== $("aiChannel")) $("aiChannel").value = cfg.ai.host.channel;
+  if (document.activeElement !== $("aiExtra")) $("aiExtra").value = cfg.ai.host.extra;
   $("aiMode").value = cfg.ai.mode; $("aiPerMin").value = String(cfg.ai.perMin); $("aiDaily").value = String(cfg.ai.daily); $("aiShow").checked = cfg.ai.show; $("aiFace").checked = cfg.ai.face;
   $("chCam").value = cfg.char.cam;
   aiKeyUi();
@@ -3806,7 +3831,7 @@ function aiNext() {
   if (ai.busy || !ai.q.length) return;
   const it = ai.q.shift(), id = ++ai.seq;
   ai.busy = true; ai.wait = { id, it, t: setTimeout(() => aiDone(id), 25000) };
-  post({ type: "ask", id, model: cfg.ai.model, persona: cfg.ai.persona, name: it.name, q: it.q, daily: cfg.ai.daily });
+  post({ type: "ask", id, model: cfg.ai.model, persona: cfg.ai.persona, name: it.name, q: it.q, daily: cfg.ai.daily, host: it.host ? Object.assign({ style: cfg.ai.host.style, channel: cfg.ai.host.channel, extra: cfg.ai.host.extra }, it.host) : undefined });
 }
 function aiDone(id) { if (ai.wait && ai.wait.id === id) { clearTimeout(ai.wait.t); ai.wait = null; ai.busy = false; aiNext(); } }
 function onAiAnswer(m) {
@@ -3815,6 +3840,7 @@ function onAiAnswer(m) {
   aiDone(m.id);
   if (typeof m.today === "number") ai.today = m.today;
   aiKeyUi();
+  if (it.host) { onHostAnswer(it, m); return; }
   if (m.error) { $("aiMsg").textContent = m.error; toast(m.error, 7000); return; }
   $("aiMsg").textContent = "";
   let a = String(m.text || "").trim();
@@ -3827,6 +3853,90 @@ function onAiAnswer(m) {
     end: () => { qa.end = performance.now() + 3000; CH.talk = false; CH.talkEnd = performance.now() + 1500; },
   });
 }
+// ── v7.50: a apresentadora recebe quem chega, agradece quem segue ou manda presente e conta piadas quando o chat está quieto ──
+// Só texto curto vai para a IA (nomes limpos no app). Tudo passa pela mesma fila e pelo mesmo limite diário das perguntas.
+const hostS = { seen: new Set(), pend: [], first: 0, spoke: -1e9, lastJoke: performance.now(), lastChat: 0, jokes: [], topic: "", wasLive: false, liveAt: 0 };
+const HOST_TOPICS = ["bichos", "comida", "jogos", "tecnologia", "escola", "futebol", "viagem", "música", "café", "animais de estimação", "trabalho", "o tempo", "cinema", "sono"];
+function hostReady() { return !!(cfg.ai.on && ai.hasKey && chatLive()); }
+/** Primeira vez que a pessoa comenta: entra na fila de boas-vindas (nos primeiros 8 s da live só anota, para não saudar quem já estava). */
+function hostChat(name) {
+  hostS.lastChat = performance.now();
+  const k = name.toLowerCase();
+  if (hostS.seen.has(k)) return;
+  if (hostS.seen.size > 5000) hostS.seen.clear();
+  hostS.seen.add(k);
+  if (!cfg.ai.host.hello || !hostReady() || performance.now() - hostS.liveAt < 8000 || isBlocked(name)) return;
+  hostPush({ name, type: "join" });
+}
+/** Seguidor ou presente: true quando a IA vai agradecer (a fala fixa não é dita). */
+function hostTake(name, type, gift) {
+  hostS.seen.add(name.toLowerCase());
+  if (!cfg.ai.host.hello || !hostReady() || isBlocked(name)) return false;
+  hostPush({ name, type, gift: gift || "" });
+  return true;
+}
+function hostPush(e) {
+  hostS.pend = hostS.pend.filter(x => !(x.name === e.name && (x.type === e.type || x.type === "join")));
+  if (!hostS.pend.length) hostS.first = performance.now();
+  hostS.pend.push(e); if (hostS.pend.length > 15) hostS.pend.shift();
+}
+/** Manda para a IA (false = não coube agora). */
+function hostSend(kind, names, what, test, gift) {
+  if (!ai.hasKey || ai.busy || ai.q.length > 2) return false;
+  const h = { kind, names: names.slice(0, 5), what: what || "", topic: gift || "", recent: hostS.jokes.slice(-6), test: !!test };
+  if (kind === "joke") {
+    const pool = HOST_TOPICS.filter(t => t !== hostS.topic); hostS.topic = pool[Math.floor(Math.random() * pool.length)]; h.topic = hostS.topic;
+  }
+  ai.q.push({ name: "", q: "", host: h });
+  aiNext();
+  return true;
+}
+function hostTick() {
+  const now = performance.now(), live = hostReady();
+  if (live && !hostS.wasLive) { hostS.liveAt = now; hostS.lastJoke = now; }
+  hostS.wasLive = live;
+  if (!live) { hostS.pend.length = 0; return; }
+  if (ai.busy || ai.q.length || voice.q.filter(x => x.prio).length > 1 || now - hostS.spoke < 20000) return;   // a fala da apresentadora passa na frente da leitura do chat
+  if (hostS.pend.length && (now - hostS.first >= 6000 || hostS.pend.length >= 3)) {   // espera um pouco para saudar quem chega junto numa frase só
+    const pick = type => hostS.pend.filter(x => x.type === type).slice(0, 5);
+    let g = pick("gift"), what = "gift", type = "gift";
+    if (!g.length) { g = pick("follow"); what = "follow"; type = "follow"; }
+    if (g.length) {
+      const gifts = [...new Set(g.map(x => x.gift))];
+      hostS.pend = hostS.pend.filter(x => !g.includes(x));
+      hostSend("thanks", g.map(x => x.name), what, false, what === "gift" && gifts.length === 1 ? gifts[0] : "");
+      return;
+    }
+    const j = pick("join");
+    if (j.length) { hostS.pend = hostS.pend.filter(x => !j.includes(x)); hostSend("hello", j.map(x => x.name)); return; }
+  }
+  if (cfg.ai.host.jokes && !hostS.pend.length && now - hostS.lastJoke >= cfg.ai.host.jokeMin * 60000 && now - hostS.lastChat >= 45000) {
+    hostS.lastJoke = now; hostSend("joke", []);
+  }
+}
+setInterval(hostTick, 1500);
+function onHostAnswer(it, m) {
+  const kind = it.host.kind, names = it.host.names || [];
+  hostS.spoke = performance.now();
+  let a = String(m.text || "").trim();
+  if (m.error || !a) {
+    $("aiMsg").textContent = m.error || "";
+    // sem IA agora: uma fala fixa, para ninguém ficar sem resposta
+    if (kind === "hello" && names.length) say("Bem-vindo, " + names.slice(0, 3).join(", ") + "!", true);
+    else if (kind === "thanks" && names.length) say(it.host.what === "gift" ? names.join(", ") + " mandou " + (it.host.topic || "um presente") + ". Valeu!" : "Valeu por seguir, " + names.join(", ") + "!", true);
+    if (m.error && it.host.test) toast(m.error, 7000);
+    return;
+  }
+  $("aiMsg").textContent = "";
+  if (isBlocked(a) || LINK_RE.test(a)) { if (kind === "joke") return; a = kind === "hello" ? "Sejam bem-vindos!" : "Valeu demais!"; }
+  if (kind === "joke") { hostS.jokes.push(speechText(a, 110)); if (hostS.jokes.length > 10) hostS.jokes.shift(); }
+  const head = kind === "hello" ? "👋 Boas-vindas!" : kind === "thanks" ? "🎉 Valeu!" : "😄 Hora da piada";
+  const qa = { name: "", q: "", head, a: a.slice(0, 300), on: false, end: 0 };
+  say(speechText(a, 260) || a.slice(0, 200), true, {
+    start: () => { qa.on = true; ai.qa = qa; CH.talk = true; CH.talkEnd = 0; chSetMood(m.emotion); },
+    end: () => { qa.end = performance.now() + 3000; CH.talk = false; CH.talkEnd = performance.now() + 1500; hostS.spoke = performance.now(); },
+  });
+}
 // cartão "pergunta e resposta" no vídeo enquanto a voz fala (e 3 s depois)
 function drawQA(W, H) {
   const qa = ai.qa;
@@ -3835,7 +3945,7 @@ function drawQA(W, H) {
   const base = Math.min(W, H), f = Math.round(base * 0.034), pad = f * 0.7, maxW = W * (cfg.vertical ? 0.84 : 0.5), x = (W - maxW) / 2;
   ctx.save();
   ctx.font = `600 ${Math.round(f * 0.85)}px "Segoe UI", sans-serif`;
-  const ql = wrapN(ctx, qa.name + " perguntou: " + qa.q, maxW - pad * 2, 2);
+  const ql = wrapN(ctx, qa.head || (qa.name + " perguntou: " + qa.q), maxW - pad * 2, 2);
   ctx.font = `700 ${f}px "Segoe UI", sans-serif`;
   const al = wrapN(ctx, qa.a, maxW - pad * 2, 4);
   const lh = f * 1.28, h = pad * 2 + ql.length * lh * 0.9 + f * 0.4 + al.length * lh;
@@ -3869,6 +3979,14 @@ $("aiOn").onchange = e => { cfg.ai.on = e.target.checked; save(); if (cfg.ai.on)
 $("aiModel").onchange = e => { cfg.ai.model = e.target.value.trim().slice(0, 100) || "google/gemini-2.5-flash-lite"; save(); applyCfgUi(); };
 $("aiPersona").oninput = e => { cfg.ai.persona = e.target.value.slice(0, 1500); save(); };
 $("aiPersonaReset").onclick = () => { cfg.ai.persona = AI_PERSONA; $("aiPersona").value = AI_PERSONA; save(); };
+$("aiStyle").onchange = e => { cfg.ai.host = fixHost(Object.assign({}, cfg.ai.host, { style: e.target.value })); save(); };
+$("aiHello").onchange = e => { cfg.ai.host.hello = e.target.checked; save(); };
+$("aiJokes").onchange = e => { cfg.ai.host.jokes = e.target.checked; save(); };
+$("aiJokeMin").onchange = e => { cfg.ai.host = fixHost(Object.assign({}, cfg.ai.host, { jokeMin: +e.target.value })); save(); };
+$("aiChannel").oninput = e => { cfg.ai.host.channel = e.target.value.slice(0, 60); save(); };
+$("aiExtra").oninput = e => { cfg.ai.host.extra = e.target.value.slice(0, 200); save(); };
+$("aiTestHello").onclick = () => { if (!hostSend("hello", ["Ana", "Beto", "Duda"], "", true)) toast(ai.hasKey ? "Espere a resposta anterior." : "Coloque a chave do OpenRouter primeiro."); };
+$("aiTestJoke").onclick = () => { if (!hostSend("joke", [], "", true)) toast(ai.hasKey ? "Espere a resposta anterior." : "Coloque a chave do OpenRouter primeiro."); };
 $("aiMode").onchange = e => { cfg.ai.mode = e.target.value === "cmd" ? "cmd" : "q"; save(); };
 $("aiPerMin").onchange = e => { cfg.ai.perMin = +e.target.value; save(); };
 $("aiDaily").onchange = e => { cfg.ai.daily = +e.target.value; save(); aiKeyUi(); };
