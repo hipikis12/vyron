@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1727">
+  <meta name="description" content="VYRON Boom Arena: sobreviva às arenas com animaizinhos, bombas e bônus. Modo solo e partidas multiplayer online para navegador e celular.">
+    <link rel="icon" type="image/png" href="assets/icon-192.png">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
+  <link rel="stylesheet" href="styles.css?v=5500">
+  <link rel="stylesheet" href="stream-style.css?v=180">
+  <link rel="stylesheet" href="tiktok-style.css?v=1">
+  <title>VYRON BOOM — Arena do Chat (TikTok)</title>
+</head>
+<body class="stream-edition tiktok-edition">
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <div class="app">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="VYRON Boom Arena - Início">
+        <span class="brand-icon" aria-hidden="true">✹</span>
+        <span class="brand-text"><span class="brand-eyebrow">VYRON ARCADE</span><strong>BOOM <i>ARENA</i></strong></span>
+      </a>
+      <div class="header-right"><button type="button" id="headerShopBtn" class="coin-pill" title="Abrir loja de skins"><span>🪙</span><strong id="coinCount">0</strong><span class="coin-label"> MOEDAS</span></button>
+        <span class="edition"><span class="live-dot"></span> EDIÇÃO STREAM · VERSÃO 1.10.0</span>
+        <button type="button" class="icon-btn" id="soundBtn" title="Ativar ou desativar áudio" aria-label="Ativar áudio">♪</button>
+        <details class="audio-settings" id="audioSettings"><summary title="Configurar volume da música e dos efeitos">♫ Volume</summary><div class="audio-settings-panel">
+          <label for="musicVolume">🎵 Música <output id="musicVolumeLabel">35%</output></label><input id="musicVolume" type="range" min="0" max="100" value="35" step="5" aria-label="Volume da música">
+          <label for="sfxVolume">💣 Efeitos <output id="sfxVolumeLabel">80%</output></label><input id="sfxVolume" type="range" min="0" max="100" value="80" step="5" aria-label="Volume dos efeitos sonoros">
+          <small>🎶 Tocando: <strong id="musicNowPlaying">VYRON Adventure · Menu</strong>. Inicia após um clique ou toque.</small>
+        </div></details>
+        <button type="button" class="icon-btn" id="fullscreenBtn" title="Tela cheia" aria-label="Tela cheia">⛶</button>
+      </div>
+    </header>
+
+    <main class="page-content">
+      <section class="stream-banner" aria-label="Painel de transmissão">
+        <div class="stream-brand"><span class="stream-live">● MODO ESPECTADOR</span><h1>VYRON <em>BOOM STREAM</em></h1><p>6 BOTS · TODAS AS ARENAS · HISTÓRIA COMPLETA · CICLO INFINITO</p></div>
+        <div class="stream-head-stats"><span id="streamCycle">CICLO 01</span><strong id="streamStage">PREPARANDO ARENAS...</strong><span id="streamClock">00:00</span></div>
+        <section class="stream-mixer" aria-label="Mixador de áudio da transmissão">
+          <div class="stream-mixer-heading"><strong>🎚 ÁUDIO DA LIVE</strong><button type="button" id="streamMusicMute" aria-pressed="false" title="Silenciar somente a música">🔇 SÓ EFEITOS</button></div>
+          <label for="streamMusicVolume">🎵 Música <output id="streamMusicLevel" for="streamMusicVolume">18%</output></label>
+          <input type="range" id="streamMusicVolume" min="0" max="100" value="18" step="1" aria-label="Volume da música na transmissão">
+          <label for="streamSfxVolume">💣 Bombas e efeitos <output id="streamSfxLevel" for="streamSfxVolume">95%</output></label>
+          <input type="range" id="streamSfxVolume" min="0" max="100" value="95" step="1" aria-label="Volume das explosões e efeitos na transmissão">
+          <button type="button" id="streamTestExplosion" title="Reproduzir uma explosão de teste">💥 TESTAR EXPLOSÃO</button>
+        </section>
+        <div class="stream-commands"><button type="button" id="streamBossGalleryOpen" aria-controls="streamBossGallery" aria-expanded="false">👑 CHEFÕES</button><button type="button" id="streamTogglePause">Ⅱ PAUSAR</button><button type="button" id="streamToggleCamera">🎥 CÂMERA</button><button type="button" id="streamEnableSound">♫ ATIVAR ÁUDIO</button><button type="button" id="streamFullscreen">⛶ TELA CHEIA</button></div>
+      </section>
+      <section id="streamBossGallery" class="stream-boss-gallery" role="dialog" aria-modal="true" aria-labelledby="streamBossGalleryTitle" hidden>
+        <div class="stream-boss-gallery-inner">
+          <header class="stream-boss-gallery-head"><div><small>👑 COLEÇÃO DO MODO HISTÓRIA</small><h2 id="streamBossGalleryTitle">OS SEIS CHEFÕES DO VYRON</h2><p>Arte procedural, luz dinâmica e animações reais do jogo · 24 fases</p></div><button type="button" id="streamBossGalleryClose" aria-label="Fechar galeria de chefões">✕ FECHAR</button></header>
+          <div class="stream-boss-gallery-grid" id="streamBossGalleryGrid"></div>
+          <footer>Os chefões desta galeria aparecem automaticamente nas fases 4, 8, 12, 16, 20 e 24. A partida continua ao fundo.</footer>
+        </div>
+      </section>
+      <div class="page-heading">
+        <div><p class="eyebrow">ARENA DE SOBREVIVÊNCIA <span class="tiny-star">✦</span> JOGUE GRATUITAMENTE</p>
+        <h1>Pequenos heróis. <em>Grandes explosões.</em></h1>
+        <p class="intro">Duele com bots que flanqueiam, planejam armadilhas e fogem de explosões com tempo calculado! <strong>💣 Padrão: 3 segundos · Mau Contato: 0,65 a 5 segundos · Gelo: pausa o pavio.</strong><br><small>🛡 Uma bomba elimina personagens comuns sem escudo. Escudos são obtidos somente coletando o item no mapa. Os chefões mantêm sua resistência.</small></p></div>
+        <div class="tag">⚡ JOGÁVEL NO CELULAR</div>
+      </div>
+
+      <nav class="mode-tabs" aria-label="Modo de jogo">
+        <button class="mode-tab active" type="button" id="modeSoloBtn" aria-pressed="true">🎮 Jogar sozinho</button>
+        <button class="mode-tab" type="button" id="modeOnlineBtn" aria-pressed="false">🌐 Multiplayer online </button>
+        <button class="mode-tab" type="button" id="modeStoryBtn" aria-pressed="false">🗺️ Modo história · 24 fases</button>
+      </nav>
+
+      <section class="online-panel" id="onlinePanel" hidden aria-label="Salas multiplayer online">
+        <div class="online-toolbar">
+          <div class="online-intro"><strong>🌐 JOGUE COM SEUS AMIGOS</strong><small>Contas opcionais · salas públicas · busca rápida · 2 a 12 jogadores no Caos Extremo</small></div>
+          <div class="online-connection" id="onlineStatus" aria-live="polite">Conecte-se para jogar com amigos.</div>
+          <button class="online-small-btn online-reconnect" id="retryConnectionBtn" type="button" hidden>↻ RECONECTAR</button>
+        </div>
+        <div class="alpha22-board" aria-label="Conta e competição">
+          <div class="alpha22-account">
+            <div class="alpha22-heading"><span>👤 CONTA DO JOGADOR</span><small>Sincronize skins e progresso online</small></div>
+            <div id="accountGuest" class="alpha22-account-form">
+              <input id="authUsername" type="text" maxlength="16" placeholder="Nome da conta" autocomplete="username" aria-label="Nome da conta">
+              <input id="authPassword" type="password" maxlength="128" placeholder="Senha (mín. 8 caracteres)" autocomplete="current-password" aria-label="Senha">
+              <button id="loginBtn" type="button" class="online-primary">ENTRAR</button>
+              <button id="registerBtn" type="button" class="online-small-btn">CRIAR CONTA</button>
+            </div>
+            <div id="accountSigned" class="alpha22-signed" hidden><span>✓ Conectado como <strong id="accountUsername"></strong></span><button type="button" id="logoutBtn" class="online-small-btn">SAIR DA CONTA</button></div>
+            <p class="alpha22-caption" id="accountMessage">Conta opcional. Senhas só são enviadas por HTTPS ou localhost. Sem e-mail ou telefone.</p>
+            <div class="alpha228-social" id="alpha228Friends" hidden>
+              <strong>🤝 AMIGOS</strong><div class="alpha228-inline"><input id="friendName" type="text" maxlength="16" placeholder="Nome do jogador" aria-label="Nome do amigo"><button id="friendRequestBtn" type="button" class="online-small-btn">ADICIONAR</button><button id="friendRefreshBtn" type="button" class="online-small-btn">↻</button></div>
+              <div id="friendsList" class="alpha228-friends"></div><div id="friendRequests" class="alpha228-friends"></div><div id="friendInvites" class="alpha228-friends" aria-live="polite"></div>
+              <strong>📈 ÚLTIMAS PARTIDAS</strong><div id="recentMatches" class="alpha228-recent"></div>
+            </div>
+            <div id="achievementPanel" class="alpha22-achievements" hidden aria-live="polite"></div>
+          </div>
+          <div class="alpha22-competition">
+            <div class="alpha22-heading"><span>⚔ COMPETIÇÃO ONLINE</span><small id="seasonLabel">Temporada atual</small></div>
+            <div class="alpha22-queue-actions">
+              <button id="queueBtn" type="button" class="online-primary">⚡ BUSCAR PARTIDA</button>
+              <button id="queueCancelBtn" type="button" class="online-small-btn" hidden>CANCELAR BUSCA</button>
+              <button id="createPublicBtn" type="button" class="online-small-btn">+ SALA PÚBLICA</button>
+              <button id="randomRoomBtn" type="button" class="online-primary random-room-btn" hidden>🎲 SALA ALEATÓRIA</button>
+            </div>
+            <p class="alpha22-caption" id="queueStatus">Partidas competitivas exigem conta. Salas privadas continuam disponíveis para visitantes.</p>
+            <section id="randomRoomWait" class="random-room-wait" hidden aria-live="polite" aria-label="Aguardando jogadores na sala aleatória">
+              <strong><span id="randomRoomType">🎲 SALA ALEATÓRIA</span> · <span id="randomRoomCode">------</span></strong>
+              <p id="randomRoomMessage">Conectando à sala...</p>
+              <div class="random-room-progress" role="progressbar" aria-label="Jogadores na sala" aria-valuemin="0" aria-valuemax="12" aria-valuenow="0" id="randomRoomProgress"><span id="randomRoomProgressFill"></span></div>
+              <small id="randomRoomCount">0 / 8 jogadores</small>
+              <div class="room-quick-status"><span id="readyRoomCount" aria-live="off">0 jogadores prontos</span><strong id="roomAutoCountdown" hidden aria-live="off"></strong></div>
+              <div class="room-wait-actions"><button id="roomReadyBtn" type="button" class="online-small-btn ready-room-btn" hidden>✓ ESTOU PRONTO</button><button id="randomRoomLeaveBtn" type="button" class="online-small-btn">SAIR DA SALA</button></div>
+            </section>
+            <div class="alpha22-lobby-title"><strong>🌍 SALAS ABERTAS</strong><button id="refreshLobbiesBtn" type="button" class="online-small-btn" aria-label="Atualizar salas públicas">↻</button></div>
+            <div id="publicLobbies" class="alpha22-lobby-list" aria-live="polite">Nenhuma sala pública disponível.</div>
+          </div>
+        </div>
+        <div class="online-columns">
+          <div class="online-block">
+            <label class="online-label" for="onlineName">SEU APELIDO</label>
+            <input id="onlineName" type="text" maxlength="16" placeholder="Escolha seu apelido" autocomplete="nickname">
+            <div class="online-join-row">
+              <button id="createRoomBtn" type="button" class="online-primary">✚ CRIAR SALA</button>
+              <span class="online-or">OU</span>
+              <input id="roomCodeInput" type="text" maxlength="6" placeholder="CÓDIGO" aria-label="Código da sala" spellcheck="false" autocomplete="off">
+              <button id="joinRoomBtn" type="button" class="online-small-btn">ENTRAR</button>
+            </div>
+            <details class="pregame-details online-extra-options"><summary>⚙ Modo, arena e bots <span>Personalizar sala</span></summary><div class="pregame-details-inner">            <label class="online-label" for="onlineGameMode">TIPO DE PARTIDA</label>
+            <select id="onlineGameMode" aria-label="Modo multiplayer"><option value="ffa">🏆 Cada um por si (2–12 no Caos Extremo)</option><option value="team2">☀️ 2 × 2 — 4 jogadores</option><option value="team4">🌙 4 × 4 — 8 jogadores</option></select>
+            <label class="online-label" for="onlineMap">CENÁRIO DA SALA</label>
+            <select id="onlineMap" aria-label="Mapa multiplayer"><option value="forest">🌿 Floresta</option><option value="desert">☀ Deserto</option><option value="frost">❄ Gelo</option><option value="volcano">🌋 Vulcão</option><option value="ruins">🏛 Ruínas</option><option value="neon">🌌 Neon</option><option value="chaos">☢️ Caos Total</option>
+              <optgroup label="🇧🇷 Regiões brasileiras">
+                <option value="amazonia">🌳 Amazônia · Norte</option>
+                <option value="caatinga">🌵 Caatinga · Nordeste</option>
+                <option value="cerrado">🌾 Cerrado · Centro-Oeste</option>
+                <option value="pantanal">🪷 Pantanal · Centro-Oeste</option>
+                <option value="mataatlantica">🌺 Mata Atlântica · Sudeste</option>
+                <option value="pampas">🌱 Pampas · Sul</option>
+              </optgroup></select>
+            <label class="online-label" for="onlineSize">TAMANHO DA SALA</label>
+            <select id="onlineSize" aria-label="Tamanho da arena online"><option value="small">19 × 13 · Compacta</option><option value="medium" selected>25 × 17 · Clássica</option><option value="large">35 × 25 · Gigante</option><option value="chaos">45 × 31 · Caos total</option></select>
+            <label class="online-label" for="onlineLayout">CORREDORES DA SALA</label>
+            <select id="onlineLayout" aria-label="Formato dos corredores da arena online"><option value="classic">Equilibrado tático</option><option value="lanes">Rotas de flanqueamento</option><option value="maze">Labirinto de combate</option><option value="cross">Encruzilhadas</option><option value="chaos">Caos total</option></select>
+            <label class="chaos-option online-chaos-option" for="onlineExtreme"><input type="checkbox" id="onlineExtreme"><span>☢️ <b>CAOS EXTREMO ONLINE</b><small>Apenas Caos Total 45 × 31, todos contra todos. Até 12 jogadores/bots com eventos especiais.</small></span></label>
+            <div class="cpu-settings">
+              <strong>🤖 BOTS NA SALA MULTIPLAYER</strong>
+              <p>O anfitrião pode completar as vagas com IA estratégica. Jogadores reais sempre ocupam vagas primeiro.</p>
+              <div class="cpu-settings-controls">
+                <label for="onlineBotCount">Quantidade<select id="onlineBotCount" aria-label="Quantidade de bots online"><option value="0">Sem bots</option><option value="1">1 bot</option><option value="2">2 bots</option><option value="3">3 bots</option><option value="4">4 bots</option><option value="5">5 bots</option><option value="6">6 bots</option><option value="7">7 bots</option><option value="8">8 bots</option><option value="9">9 bots</option><option value="10">10 bots</option><option value="11">11 bots</option></select></label>
+                <label for="onlineBotDifficulty">Dificuldade<select id="onlineBotDifficulty" aria-label="Dificuldade da IA online"><option value="easy">🟢 Iniciante</option><option value="normal" selected>🟡 Normal</option><option value="hard">🟠 Desafio</option></select></label>
+              </div>
+              <small id="onlineBotHint">Os bots são controlados pelo servidor e não contam no ranking.</small>
+            </div>
+</div></details>
+            <div class="room-info" id="roomInfo" hidden>
+              <div class="room-meta"><span>CÓDIGO: <strong id="roomCode">------</strong></span><span>STATUS: <b id="roomPhase">Aguardando</b></span><span>JOGADORES: <b id="roomPlayersCount">0/8</b></span></div>
+              <button id="copyCodeBtn" type="button" class="online-small-btn">🔗 COPIAR CONVITE</button>
+              <div class="team-selection" id="teamSelection" hidden>
+                <span>ESCOLHA SUA EQUIPE</span>
+                <div><button id="teamSolBtn" type="button" class="team-choice sun">☀ TIME SOL <small id="teamSolCount">0/2</small></button>
+                <button id="teamLuaBtn" type="button" class="team-choice moon">☾ TIME LUA <small id="teamLuaCount">0/2</small></button></div>
+              </div>
+              <ul class="room-roster" id="roomRoster" aria-label="Jogadores da sala"></ul>
+              <div class="alpha228-chat" id="quickChatPanel"><strong>💬 MENSAGENS RÁPIDAS</strong><div class="alpha228-inline"><select id="quickChatSelect" aria-label="Mensagem rápida"><option value="0">Olá!</option><option value="1">Boa sorte!</option><option value="2">Vamos juntos!</option><option value="3">Preciso de ajuda!</option><option value="4">Cuidado com a bomba!</option><option value="5">Boa jogada!</option><option value="6">Obrigado!</option><option value="7">Revanche?</option></select><button type="button" id="quickChatSend" class="online-small-btn">ENVIAR</button></div><div id="quickChatLog" class="alpha228-log" role="log" aria-live="polite"></div></div>
+            </div>
+            <div class="room-actions" id="onlineRoomActions" hidden>
+              <button id="startRoomBtn" type="button" class="online-primary" disabled>▶ INICIAR</button>
+              <button id="leaveRoomBtn" type="button" class="online-small-btn">SAIR DA SALA</button>
+            </div>
+          </div>
+          <div class="online-block rank-block">
+            <div class="rank-heading"><strong>🏆 RANKING DA TEMPORADA</strong><button id="refreshRankingBtn" type="button" class="online-small-btn" aria-label="Atualizar ranking">↻</button></div>
+            <ol class="online-ranking" id="onlineRanking"><li>Conecte o servidor para ver o ranking.</li></ol>
+            <p class="rank-note">Ranking mensal por conta; somente partidas online autenticadas contam. Reinicia a cada mês UTC.</p>
+          </div>
+        </div>
+      </section>
+      <details class="news-details"><summary>✨ Ver recursos e novidades do jogo</summary><p class="large-map-info">✨ <strong>PORTAIS MÁGICOS</strong> · ✨ <strong>IMPULSO E DETONADOR</strong> · 🌿 <strong>MAPAS ANIMADOS</strong> · 🔥 <strong>CHAMAS CONTÍNUAS</strong> · 🔊 <strong>EFEITOS SONOROS</strong> · 💬 <strong>CHAT RÁPIDO</strong> · 🤝 <strong>AMIGOS</strong> · 📈 <strong>HISTÓRICO</strong> · 🤝 <strong>EQUIPES MANUAIS</strong> · 👁 <strong>ESPECTADORES</strong> · 🏆 <strong>PLACAR AO VIVO</strong> · 📶 <strong>RECONEXÃO AUTOMÁTICA</strong> · ⚔️ <strong>MODOS DE EQUIPES:</strong> 2×2 e 4×4 · 🧰 <strong>CAIXAS BLINDADAS:</strong> dois impactos · 💎 cristais indestrutíveis · 📦 ☄️ 🌋 fechamento aleatório com aviso e som · 🇧🇷 6 biomas brasileiros · 📦 <strong>CAIXAS SURPRESA:</strong> arenas mais fechadas · 🔥 fogo +2 · ⚡ velocidade · 🛼 bombas deslizantes · 🐢 início mais lento</p></details>
+      <div class="game-layout">
+        <section class="play-column" aria-label="Área de jogo">
+          <div class="hud">
+            <div class="hud-item"><span class="hud-ico time">◷</span><div><small>TEMPO</small><strong id="timerValue">03:00</strong></div></div>
+            <div class="hud-separator"></div>
+            <div class="hud-item"><span class="hud-ico alive">♥</span><div><small>SOBREVIVENTES</small><strong id="aliveValue">5 / 5</strong></div></div>
+            <div class="hud-separator"></div>
+            <div class="hud-item"><span class="hud-ico score">✦</span><div><small>PONTOS</small><strong id="scoreValue">0</strong></div></div>
+            <div class="hud-item ping-meter" id="pingMeter" hidden><span class="hud-ico">📶</span><div><small>CONEXÃO</small><strong id="pingValue" aria-live="off">— ms</strong><small id="pingJitter">Aguardando</small></div></div>
+            <div class="hud-round">RODADA <b id="roundValue">1/3</b></div>
+            <span id="fpsMeter" class="fps-meter" title="Taxa de renderização (FPS)" aria-live="off">60 FPS</span>
+          </div>
+
+          <div class="game-frame" id="gameFrame">
+            <div id="stormNotice" class="storm-notice" hidden aria-live="off">⚠ Zona fechando</div>
+            <div class="stream-boss-spotlight" id="streamBossSpotlight" hidden aria-live="off"><canvas id="streamBossSpotCanvas" width="110" height="98" aria-hidden="true"></canvas><div><small>👑 DESAFIO DO CHEFÃO</small><strong id="streamBossSpotName">Chefão</strong><span id="streamBossSpotSub"></span></div></div>
+            <div id="bossHud" class="story-boss-hud" hidden aria-live="polite"><span id="bossHudName">👑 CHEFÃO</span><span class="story-health-track"><span id="bossHudFill"></span></span><strong id="bossHudLife">3/3</strong></div>
+            <div id="teamScoreboard" class="team-scoreboard" hidden aria-live="off">
+              <span class="team-score sun">☀ SOL <strong id="scoreSol">0/2</strong> <small id="pointsSol">0 pts</small></span>
+              <span class="team-score moon">☾ LUA <strong id="scoreLua">0/2</strong> <small id="pointsLua">0 pts</small></span>
+            </div>
+            <div id="spectatorBar" class="spectator-bar" hidden aria-live="polite">
+              <b>👁 ESPECTADOR</b><button type="button" id="spectatorPrev" aria-label="Assistir ao jogador anterior">◀</button>
+              <span id="spectatorName">Acompanhando partida</span><button type="button" id="spectatorNext" aria-label="Assistir ao próximo jogador">▶</button><button type="button" id="spectatorExit" aria-label="Sair da partida e parar de assistir">SAIR</button>
+            </div>
+            <canvas id="gameCanvas" width="1200" height="816" aria-label="Arena dos bots jogando automaticamente"></canvas>
+            <div id="streamWinner" class="stream-winner" hidden aria-live="polite"><div class="stream-trophy">🏆</div><p id="streamWinnerCategory">RESULTADO DA PARTIDA</p><h2 id="streamWinnerName">VENCEDOR</h2><div id="streamWinnerMap">Arena</div><p id="streamWinnerNext">Próxima partida em 7 segundos</p></div>
+            <div id="deathSnapshot" class="death-snapshot" hidden aria-live="polite" aria-label="Último instante antes da eliminação">
+              <div class="death-snapshot-card"><strong>📸 SEU ÚLTIMO INSTANTE</strong><img id="deathSnapshotImage" alt="Imagem da sua última posição na arena"><span id="deathSnapshotReason" class="death-snapshot-reason">Você foi eliminado</span><span id="deathSnapshotDetail">Acompanhe a partida</span></div>
+            </div>
+            <div id="dangerPill" class="danger-pill" role="status" aria-live="polite" hidden></div>
+            <div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="overlayTitle">
+              <div class="overlay-card" id="overlayCard">
+                <div class="overlay-emblem" aria-hidden="true"><span id="outcomeSymbol">✹</span><canvas id="victoryCharacterCanvas" width="150" height="150" hidden></canvas></div>
+                <p class="overlay-kicker" id="overlayKicker">SUA PRÓXIMA AVENTURA COMEÇA AQUI</p>
+                <h2 id="overlayTitle">Pronto para <span>explodir?</span></h2>
+                <p class="overlay-desc" id="overlayDesc">Escolha a arena, ajuste o desafio e conquiste a vitória.</p>
+                <div id="defeatRecap" class="defeat-recap" hidden aria-live="polite"><img id="defeatRecapImage" alt="Último instante antes da eliminação"><div><strong id="defeatRecapTitle">Como fui eliminado?</strong><p id="defeatRecapDetail"></p></div></div>
+                <div class="configuration" id="configuration">
+                  <span class="selector-label">DIFICULDADE</span>
+                  <div class="choice-grid" id="difficultyChoices" role="group" aria-label="Dificuldade">
+                    <button data-difficulty="easy" type="button" class="choice">🌱 <b>Iniciante</b><small>2 rivais</small></button>
+                    <button data-difficulty="normal" type="button" class="choice selected">⚡ <b>Normal</b><small>4 rivais</small></button>
+                    <button data-difficulty="hard" type="button" class="choice">🔥 <b>Desafio</b><small>6 rivais</small></button>
+                  </div>
+                  <details class="pregame-details solo-options"><summary>⚙ Personalizar arena, modo e tamanho <span>Opcional</span></summary>
+                    <div class="pregame-details-inner">
+                  <span class="selector-label">MODO DE JOGO</span>
+                  <div class="choice-grid mode-choice-grid" id="soloGameModes" role="group" aria-label="Escolher modo de jogo solo"><button data-mode="ffa" type="button" class="choice selected">🏆 <b>Todos contra todos</b><small>Clássico</small></button><button data-mode="team2" type="button" class="choice">☀️ <b>Equipes 2×2</b><small>Com aliados IA</small></button><button data-mode="team4" type="button" class="choice">🌙 <b>Equipes 4×4</b><small>Com aliados IA</small></button></div>
+                  <span class="selector-label">CENÁRIO · 13 ARENAS (6 REGIONAIS 🇧🇷 + CAOS TOTAL)</span>
+                  <div class="map-choices" id="mapChoices" role="group" aria-label="Escolher cenário">
+                    <button data-map="forest" type="button" class="map-choice selected"><span class="map-preview forest">🌿</span><span>Floresta</span></button>
+                    <button data-map="desert" type="button" class="map-choice"><span class="map-preview desert">☀</span><span>Deserto</span></button>
+                    <button data-map="frost" type="button" class="map-choice"><span class="map-preview frost">❄</span><span>Gelo</span></button>
+                    <button data-map="volcano" type="button" class="map-choice"><span class="map-preview volcano">🌋</span><span>Vulcão</span></button>
+                    <button data-map="ruins" type="button" class="map-choice"><span class="map-preview ruins">🏛</span><span>Ruínas</span></button>
+                    <button data-map="neon" type="button" class="map-choice"><span class="map-preview neon">🌌</span><span>Neon</span></button>
+                    <button data-map="amazonia" type="button" class="map-choice"><span class="map-preview amazonia">🌳</span><span>Amazônia · Norte</span></button>
+                    <button data-map="caatinga" type="button" class="map-choice"><span class="map-preview caatinga">🌵</span><span>Caatinga · Nordeste</span></button>
+                    <button data-map="cerrado" type="button" class="map-choice"><span class="map-preview cerrado">🌾</span><span>Cerrado · Centro-Oeste</span></button>
+                    <button data-map="pantanal" type="button" class="map-choice"><span class="map-preview pantanal">🪷</span><span>Pantanal · Centro-Oeste</span></button>
+                    <button data-map="mataatlantica" type="button" class="map-choice"><span class="map-preview mataatlantica">🌺</span><span>Mata Atlântica · Sudeste</span></button>
+                    <button data-map="pampas" type="button" class="map-choice"><span class="map-preview pampas">🌱</span><span>Pampas · Sul</span></button>
+                    <button data-map="chaos" type="button" class="map-choice"><span class="map-preview chaos">☢️</span><span>Caos Total</span></button>
+                  </div>
+                  <label class="chaos-option" for="soloExtreme"><input type="checkbox" id="soloExtreme"><span>☢️ <b>CAOS EXTREMO</b><small>No mapa Caos Total: até 12 competidores, mais bombas e eventos de lava, meteoros e energia.</small></span></label>
+                  <label class="remix-option" for="soloRemix"><input type="checkbox" id="soloRemix"><span>🎲 <b>ARENA SURPRESA</b><small>Trocar de mapa a cada rodada · apenas modo solo</small></span></label>
+                  <span class="selector-label">TAMANHO DA ARENA</span>
+                  <select id="soloSize" class="arena-picker" aria-label="Tamanho da arena solo"><option value="small">Compacta · 19 × 13</option><option value="medium" selected>Clássica · 25 × 17</option><option value="large">Gigante · 35 × 25</option><option value="chaos">Colossal · 45 × 31 · Caos total</option></select>
+                  <span class="selector-label">DESENHO DOS CORREDORES</span>
+                  <select id="soloLayout" class="arena-picker" aria-label="Formato dos corredores"><option value="classic">Equilibrado</option><option value="lanes">Corredores longos</option><option value="maze">Labirinto</option><option value="cross">Encruzilhadas</option><option value="chaos">Caos total</option></select>
+                  <button type="button" id="openMapEditor" class="editor-open-btn">🛠 CRIAR / EDITAR MEU MAPA</button>
+                    </div></details>
+                </div>
+                <div class="story-launch-panel" id="storyLaunchPanel">
+                  <div class="story-label"><strong>🗺️ MODO HISTÓRIA · 24 FASES · 6 CHEFÕES</strong><small>Da praia às montanhas e ao vulcão. Cada região tem 4 fases.</small></div>
+                  <details class="pregame-details story-map-details"><summary>🗺️ Ver mapa da jornada <span>6 regiões</span></summary><div id="storyJourney" class="story-journey" aria-label="Caminho da aventura"></div></details>
+                  <label for="storyChapter">FASE DA JORNADA</label><select id="storyChapter" aria-label="Escolher capítulo do modo história"></select>
+                  <p id="storyChapterInfo">Vença o chefão para avançar.</p>
+                  <label for="storyPlayers">JOGADORES NA HISTÓRIA</label>
+                  <select id="storyPlayers" aria-label="Quantidade de jogadores locais da campanha"><option value="1">1 jogador · modo clássico</option><option value="2">2 jogadores · cooperativo local</option></select>
+                  <p class="story-coop-help" id="storyCoopHelp">Cooperativo no mesmo dispositivo: Jogador 1 usa WASD + Espaço; Jogador 2 usa setas + Enter. Os dois são aliados e os bots podem lutar entre si.</p>
+                  <button type="button" id="startStoryBtn" class="story-primary">▶ JOGAR ESTA FASE</button>
+                  <details class="story-online-portal" aria-label="Campanha cooperativa online"><summary>🌐 Jogar online com amigo <span>2 celulares</span></summary>
+                    <small>Crie uma sala privada, compartilhe o código de seis caracteres e inicie a campanha com seu parceiro. Os dois veem a mesma partida e desbloqueiam a fase seguinte ao vencer.</small>
+                    <button type="button" id="createOnlineStoryBtn" class="story-primary">🌐 CRIAR CAMPANHA ONLINE</button>
+                    <div class="story-online-join"><input id="storyOnlineCode" maxlength="6" autocomplete="off" placeholder="CÓDIGO DA SALA" aria-label="Código da campanha online"/><button id="joinOnlineStoryBtn" type="button">ENTRAR NA CAMPANHA</button></div>
+                    <small>Requer o servidor Node.js. O anfitrião inicia a fase quando os dois estiverem na sala.</small>
+                  </details>
+                </div>
+                <button id="mainAction" type="button" class="primary-btn"><span>▶</span> COMEÇAR A JOGAR</button>
+                <button type="button" id="storyContinueBtn" class="story-continue-btn" hidden>🪙 CONTINUAR COM MOEDAS</button>
+                <p class="overlay-foot" id="overlayFoot">Sem instalação. Diversão instantânea.</p>
+              </div>
+            </div>
+          </div>
+          <div class="stream-roster" id="streamRoster" aria-label="Competidores da partida"></div>
+          <div class="stream-footerline"><strong id="streamTimeline">📍 ARENA 1/13</strong><span id="streamFooterText">Quando todos os mapas terminarem, começa a História · 24 fases</span></div>
+          <div class="battle-feed" id="battleFeed" aria-live="polite"><div class="toast" id="toast" aria-live="polite"></div><div id="chaosRadar" class="chaos-radar" hidden aria-live="off">☢️ Caos Extremo</div><div id="objectiveRadar" class="objective-radar" hidden aria-live="off">🔷 Domínio de núcleos</div></div>
+
+          <div class="touch-panel" id="touchPanel" aria-label="Controles por toque">
+            <div class="dpad" aria-label="Direções">
+              <button type="button" data-dir="up" class="dpad-btn up" aria-label="Mover para cima">▲</button>
+              <button type="button" data-dir="left" class="dpad-btn left" aria-label="Mover para esquerda">◀</button>
+              <span class="dpad-center" aria-hidden="true">✦</span>
+              <button type="button" data-dir="right" class="dpad-btn right" aria-label="Mover para direita">▶</button>
+              <button type="button" data-dir="down" class="dpad-btn down" aria-label="Mover para baixo">▼</button>
+            </div>
+            <div class="ability-control-stack" aria-label="Ações especiais">
+              <button type="button" class="ability-btn dash" id="touchDash" aria-label="Usar Impulso"><span>💨</span><b>IMPULSO</b></button>
+              <button type="button" class="ability-btn style" id="touchBombStyle" aria-label="Trocar modelo de bomba"><span>🎨</span><b id="bombStyleShort">TIPO</b></button>
+              <button type="button" class="ability-btn remote" id="touchRemote" aria-label="Detonar bomba à distância"><span>⚡</span><b>DETONAR</b></button>
+            </div>
+            <button type="button" class="bomb-btn" id="touchBomb" aria-label="Colocar bomba"><span>💣</span><b>BOMBA</b></button>
+          </div>
+          <div id="storyCoopTouch" class="story-coop-touch" hidden aria-label="Controles do segundo jogador">
+            <strong>🎮 JOGADOR 2 · CONTROLES</strong>
+            <div class="story-coop-touch-buttons">
+              <div class="dpad" aria-label="Direções do jogador 2">
+                <button type="button" data-coop-dir="up" class="dpad-btn up" aria-label="Jogador 2 para cima">▲</button>
+                <button type="button" data-coop-dir="left" class="dpad-btn left" aria-label="Jogador 2 para esquerda">◀</button>
+                <span class="dpad-center" aria-hidden="true">✦</span>
+                <button type="button" data-coop-dir="right" class="dpad-btn right" aria-label="Jogador 2 para direita">▶</button>
+                <button type="button" data-coop-dir="down" class="dpad-btn down" aria-label="Jogador 2 para baixo">▼</button>
+              </div>
+              <button type="button" id="storyCoopBomb" class="bomb-btn" aria-label="Jogador 2 colocar bomba"><span>💣</span><b>BOMBA P2</b></button>
+            </div>
+            <div class="story-coop-abilities" aria-label="Poderes do jogador 2">
+              <button type="button" id="storyCoopDash">💨 Impulso P2</button>
+              <button type="button" id="storyCoopRemote">⚡ Detonar P2</button>
+              <button type="button" id="storyCoopStyle">🎨 Tipo P2</button>
+            </div>
+          </div>
+          <div class="play-actions">
+            <label class="assist-control" for="turnAssist"><input id="turnAssist" type="checkbox" checked><span>🎯 Curvas facilitadas</span></label>
+            <div class="keyboard-hint"><span>⌨</span> <b>W A S D</b> ou <b>SETAS</b> para mover <span class="middle-dot">·</span> <b>ESPAÇO</b> bomba · <b>B</b> tipo de bomba · <b>SHIFT</b> impulso · <b>R</b> detonar</div>
+            <div class="action-buttons"><button type="button" id="storyExitBtn" class="secondary-btn" hidden>↩ Sair da história</button><label class="graphics-control" for="graphicsQuality"><span>🎨 Gráficos</span><select id="graphicsQuality" aria-label="Qualidade gráfica"><option value="auto">Auto</option><option value="high">Alta</option><option value="low">Econômica</option></select></label><button type="button" id="focusModeBtn" class="secondary-btn" aria-pressed="false" title="Ocultar menus e ampliar a arena">⛶ <span>Modo arena</span></button><button type="button" id="viewModeBtn" class="secondary-btn" title="Alternar entre acompanhar e visualizar toda a arena">🎯 Seguir jogador</button><button type="button" id="pauseBtn" class="secondary-btn">Ⅱ <span>Pausar</span></button><button type="button" id="restartBtn" class="secondary-btn">↻ <span>Reiniciar</span></button></div>
+          </div>
+        </section>
+
+        <aside class="info-column">
+          <section class="side-card player-card">
+            <div class="side-heading"><span>SEU PERSONAGEM</span><span class="player-dot" id="playerDot">● SOLO + ONLINE</span></div>
+            <div class="player-profile"><div class="avatar-art" id="avatarArt" aria-hidden="true"><span id="heroEmoji">🐹</span></div><div><strong id="heroName">Hamster Hero</strong><small id="heroRole">Clássico · Nível 1</small><span class="hero-status" id="heroStatus">★ PRONTO PARA JOGAR</span><span class="hero-status" id="shieldHelpStatus" title="Escudos são obtidos coletando itens no mapa">🛡 COLETE ESCUDO NO MAPA</span></div></div><div class="profile-nick">👤 <strong id="profileNickname">Visitante</strong> <small>· LV <span id="profileLevel">1</span></small></div><button class="wardrobe-btn" id="openShopBtn" type="button">✦ PERSONALIZAR PERSONAGEM <span>→</span></button>
+            <div class="player-live-stats" id="playerLiveStats" aria-live="off">🔥 2 casas · 💣 1 · ⚡ Normal · 🛡 0</div><div class="player-stats"><div><small>VITÓRIAS SOLO</small><strong id="winsValue">0</strong></div><div><small>RECORDE</small><strong id="recordValue">0</strong></div><div><small>PARTIDAS</small><strong id="profileGames">0</strong></div><div><small>VITÓRIAS TOTAIS</small><strong id="profileWins">0</strong></div></div>
+          </section>
+
+          <section class="side-card power-card" id="powerGuide"><div class="side-heading"><span>🎁 ITENS QUE VOCÊ ENCONTRA</span><span class="heading-symbol">✦</span></div>
+            <p class="pickup-guide-tip">Cada esfera mostra o que ela faz. Toque ou passe o cursor para descobrir.</p><div class="pickup-guide-grid" aria-label="Símbolos dos poderes coletáveis">
+              <div class="pickup-guide-item" title="Tênis laranja — Corre mais rápido"><canvas width="48" height="48" data-pickup-preview="speed" role="img" aria-label="Tênis laranja: Corre mais rápido"></canvas><span>Tênis laranja</span></div>
+              <div class="pickup-guide-item" title="Chama — Maior alcance"><canvas width="48" height="48" data-pickup-preview="fire" role="img" aria-label="Chama: Maior alcance"></canvas><span>Chama</span></div>
+              <div class="pickup-guide-item" title="Mais bombas — Coloque mais bombas"><canvas width="48" height="48" data-pickup-preview="bomb" role="img" aria-label="Mais bombas: Coloque mais bombas"></canvas><span>Mais bombas</span></div>
+              <div class="pickup-guide-item" title="Chute — Empurre bombas"><canvas width="48" height="48" data-pickup-preview="slide" role="img" aria-label="Chute: Empurre bombas"></canvas><span>Chute</span></div>
+              <div class="pickup-guide-item" title="Escudo — Protege do fogo"><canvas width="48" height="48" data-pickup-preview="shield" role="img" aria-label="Escudo: Protege do fogo"></canvas><span>Escudo</span></div>
+              <div class="pickup-guide-item" title="Impulso — Avance 2 casas"><canvas width="48" height="48" data-pickup-preview="dash" role="img" aria-label="Impulso: Avance 2 casas"></canvas><span>Impulso</span></div>
+              <div class="pickup-guide-item" title="Controle — Detone à distância"><canvas width="48" height="48" data-pickup-preview="remote" role="img" aria-label="Controle: Detone à distância"></canvas><span>Controle</span></div>
+              <div class="pickup-guide-item" title="Caveira roxa — anda mais devagar por 7 s"><canvas width="48" height="48" data-pickup-preview="skull" role="img" aria-label="Caveira roxa: Lentidão"></canvas><span>Roxa: lentidão</span></div>
+              <div class="pickup-guide-item" title="Caveira verde — só uma bomba por 8 s"><canvas width="48" height="48" data-pickup-preview="skullgreen" role="img" aria-label="Caveira verde: 1 bomba"></canvas><span>Verde: 1 bomba</span></div>
+              <div class="pickup-guide-item" title="Caveira vermelha — inverte o movimento por 6,5 s"><canvas width="48" height="48" data-pickup-preview="skullred" role="img" aria-label="Caveira vermelha: movimento invertido"></canvas><span>Vermelha: confusão</span></div>
+              <div class="pickup-guide-item" title="Caveira laranja — menos 2 casas de alcance por 7 s"><canvas width="48" height="48" data-pickup-preview="skullorange" role="img" aria-label="Caveira laranja: alcance menor"></canvas><span>Laranja: alcance</span></div>
+              <div class="pickup-guide-item" title="Caveira azul — recarga entre bombas por 8 s"><canvas width="48" height="48" data-pickup-preview="skullblue" role="img" aria-label="Caveira azul: recarga entre bombas"></canvas><span>Azul: recarga</span></div>
+              <div class="pickup-guide-item" title="Mau Contato — pavio aleatório de 0,65 a 5 segundos"><canvas width="48" height="48" data-pickup-preview="spark" role="img" aria-label="Mau Contato: pavio imprevisível"></canvas><span>Mau Contato</span></div>
+              <div class="pickup-guide-item" title="Gelo — paralisa por 2 segundos o pavio das bombas a até 3 casas"><canvas width="48" height="48" data-pickup-preview="freeze" role="img" aria-label="Gelo: congela bombas próximas temporariamente"></canvas><span>Gelo</span></div>
+              <div class="pickup-guide-item" title="Solar — +2 casas de alcance, explosão em 3 segundos"><canvas width="48" height="48" data-pickup-preview="flare" role="img" aria-label="Solar: duas casas a mais de alcance"></canvas><span>Solar</span></div>
+              <div class="pickup-guide-item" title="Titã — +3 casas de alcance, explosão em 3 segundos"><canvas width="48" height="48" data-pickup-preview="titan" role="img" aria-label="Titã: três casas a mais de alcance"></canvas><span>Titã</span></div>
+            </div><div class="ability-readout" id="abilityReadout" aria-live="off">💣 Bombas padrão: 3s · Mau Contato: 0,65–5s · Gelo: +2s de pausa · 💨 Impulso: bloqueado · ⚡ Detonador: bloqueado</div></section>
+          <section class="side-card mission-card" id="missionCard" aria-label="Conquistas do jogador">
+          <div class="side-heading"><span>🏅 CONQUISTAS</span><span id="missionCount" class="mission-count">0/5</span></div>
+          <div id="missionList" class="mission-list" aria-live="polite"></div>
+          <small id="missionNote">Progresso local; sem moedas extras por conquistas.</small>
+        </section>
+        <details class="side-card guide-card"><summary>💡 Como vencer <span>3 dicas</span></summary>
+            <div class="tip"><span class="tip-index">01</span><p>Abra caminhos nas <b>caixas de madeira</b>; as blindadas exigem duas explosões.</p></div>
+            <div class="tip"><span class="tip-index">02</span><p>Fuja antes que a bomba dispare. A explosão segue uma <b>cruz.</b></p></div>
+            <div class="tip"><span class="tip-index">03</span><p>A arena normal fecha com o tempo. <b>Na história o mapa não fecha.</b></p></div>
+          </details>
+        </aside>
+      </div>
+      <div id="shopModal" class="cosmetic-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="shopTitle" hidden>
+        <button type="button" class="shop-backdrop" id="shopBackdrop" aria-label="Fechar loja"></button>
+        <section class="shop-window">
+          <div class="shop-top"><div><p class="eyebrow">VYRON · PERSONALIZAÇÃO</p><h2 id="shopTitle">Loja de <em>personagens e montarias</em></h2></div><button type="button" class="shop-close" id="shopClose" aria-label="Fechar">✕</button></div>
+          <div class="shop-summary"><div class="shop-portrait">
+            <canvas id="shopAnimatedCanvas" width="190" height="155" aria-label="Prévia animada do animal com sua skin e acessório" role="img"></canvas>
+            <span id="shopPreview" class="shop-preview-emoji shop-static-fallback">🐹</span>
+            <strong id="shopPreviewName">Hamster · Clássica</strong>
+           </div><div class="shop-summary-right"><div class="shop-counters"><span>🪙 <strong id="shopCoins">0</strong> moedas</span><span>✦ <strong id="shopLevel">NÍVEL 1</strong></span></div><label for="shopNickname">APELIDO DO JOGADOR</label><div class="shop-name-row"><input id="shopNickname" type="text" maxlength="16" placeholder="Seu apelido" autocomplete="nickname"><button id="shopSaveName" type="button">SALVAR</button></div><p class="shop-note" id="shopNoteCloud">Conta online: moedas e equipamentos sincronizados no servidor. As conquistas solo são locais.</p></div></div>
+          <div class="character-demo-controls" role="group" aria-label="Animação da prévia">
+           <span class="character-demo-label">▶ PRÉVIA ANIMADA</span>
+           <button type="button" data-preview-mode="idle" aria-pressed="false">Parado</button>
+           <button type="button" data-preview-mode="walk" class="selected" aria-pressed="true">Andando</button>
+           <button type="button" data-preview-mode="wave" aria-pressed="false">Poder</button>
+           <button type="button" data-preview-mode="victory" aria-pressed="false">Vitória</button>
+           <span class="character-demo-label">Direção</span>
+           <button type="button" data-preview-direction="left" aria-pressed="false" aria-label="Olhar para esquerda">◀</button>
+           <button type="button" data-preview-direction="down" class="selected" aria-pressed="true" aria-label="Olhar para frente">▼</button>
+           <button type="button" data-preview-direction="right" aria-pressed="false" aria-label="Olhar para direita">▶</button>
+           <button type="button" data-preview-direction="up" aria-pressed="false" aria-label="Olhar de costas">▲</button>
+          </div>
+          <button type="button" id="heroV3StyleToggle" class="hero-v3-switch" aria-pressed="true">🎨 Visual 4.0 · Alternar para clássico</button>
+          <div class="shop-tabs" role="group" aria-label="Itens da personalização"><button type="button" data-shop-tab="animals" aria-pressed="true" class="selected">🐾 ANIMAIS GRÁTIS</button><button type="button" data-shop-tab="skins" aria-pressed="false">✨ SKINS E CORES</button><button type="button" data-shop-tab="accessories" aria-pressed="false">🎀 ACESSÓRIOS</button><button type="button" data-shop-tab="trails" aria-pressed="false">🐾 PEGADAS</button><button type="button" data-shop-tab="mounts" aria-pressed="false">🐉 MONTARIAS RARAS</button><button type="button" data-shop-tab="builder" aria-pressed="false">🛠 MONTAR MASCOTE</button><button type="button" data-shop-tab="chaos" aria-pressed="false">☢ PACOTES CAOS</button></div>
+          <section id="shopTryOn" class="shop-try-on" aria-live="polite" hidden>
+            <div class="shop-try-copy"><span class="eyebrow">PROVADOR · SEM COMPRAR</span><strong id="shopTryName">Item</strong><span id="shopTryInfo">Veja no personagem antes de equipar.</span></div>
+            <button id="shopTryCancel" type="button" class="shop-try-cancel">Cancelar prévia</button>
+            <button id="shopTryConfirm" type="button" class="shop-try-confirm">Equipar</button>
+          </section>
+          <div id="shopChoices" class="shop-choices"></div>
+          <div id="mascotBuilder" class="mascot-builder" hidden></div>
+          <p class="shop-trail-summary" id="trailSummary" aria-live="polite">🐾 Pegadas suaves</p><p id="shopMessage" class="shop-message" aria-live="polite"></p>
+          <div class="shop-bottom"><span>🎮 Jogue partidas para ganhar moedas</span><button type="button" class="shop-secondary-close" id="shopBottomClose">VOLTAR AO JOGO</button></div>
+        </section>
+      </div>
+
+      <div class="map-editor-modal" id="mapEditorModal" role="dialog" aria-modal="true" aria-labelledby="mapEditorTitle" aria-hidden="true" hidden>
+        <div class="map-editor-panel">
+          <div class="map-editor-header"><div><p class="eyebrow">VYRON · ALPHA 2.3.6</p><h2 id="mapEditorTitle">🛠 Editor de mapas</h2><p>Crie seus próprios cenários para jogar no modo solo. Pinte com mouse ou toque.</p></div><button type="button" id="closeMapEditor" class="map-editor-close" aria-label="Fechar editor">✕</button></div>
+          <div class="map-editor-toolbar">
+            <label>Nome do mapa <input id="customMapName" type="text" maxlength="32" value="Minha Arena" placeholder="Nome da sua arena"></label>
+            <label>Tamanho <select id="editorSize"><option value="small">Compacta · 19×13</option><option value="medium" selected>Clássica · 25×17</option><option value="large">Gigante · 35×25</option></select></label>
+            <button type="button" id="editorRandom" class="online-small-btn">↻ Gerar base</button>
+            <button type="button" id="editorClear" class="online-small-btn">▢ Limpar interior</button>
+            <button type="button" id="editorUndo" class="online-small-btn">↶ Desfazer</button>
+          </div>
+          <div class="map-editor-tools" id="editorBrushes" role="group" aria-label="Escolher pincel">
+            <button type="button" class="editor-brush selected" data-brush="0">🟩 Caminho</button>
+            <button type="button" class="editor-brush" data-brush="2">📦 Caixa</button>
+            <button type="button" class="editor-brush" data-brush="3">🧰 Blindada</button>
+            <button type="button" class="editor-brush" data-brush="4">💎 Cristal</button>
+            <button type="button" class="editor-brush" data-brush="1">🧱 Parede</button>
+          </div>
+          <p class="editor-help">Os pontos de início marcados com ★ e duas saídas próximas são protegidos. Deslize horizontalmente na área de edição em telas pequenas.</p>
+          <div class="map-editor-scroller" id="mapEditorScroller"><canvas id="mapEditorCanvas" width="600" height="408" aria-label="Mapa editável em quadrados, mova o dedo para pintar"></canvas></div>
+          <p id="mapEditorStatus" class="map-editor-status" role="status" aria-live="polite">Escolha um pincel e edite o mapa.</p>
+          <div class="map-editor-footer"><button type="button" id="editorSave" class="online-primary">💾 Salvar no navegador</button><button type="button" id="editorUse" class="online-primary">▶ USAR NO MODO SOLO</button><button type="button" id="editorExport" class="online-small-btn">⬇ Exportar JSON</button><button type="button" id="editorImport" class="online-small-btn">⬆ Importar JSON</button></div>
+          <textarea id="editorJson" class="editor-json" rows="3" spellcheck="false" placeholder="Cole aqui o JSON de um mapa para importar; ou use Exportar para gerar o arquivo."></textarea>
+        </div>
+      </div>
+      <footer class="footer"><span>© VYRON ARCADE · PERSONAGENS E ARTE ORIGINAIS</span><span>HTML5 + CANVAS · COMPUTADOR & CELULAR</span></footer>
+    </main>
+  </div>
+  <script src="tiktok-boot.js?v=1"></script>
+  <script src="stream-director.js?v=120" defer></script>
+  <script src="tiktok-mode.js?v=1" defer></script>
+  <script src="app.bundle.js?v=11001" defer></script>
+</body>
+</html>

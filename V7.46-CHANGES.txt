@@ -1,0 +1,31 @@
+VYRON 7.46 — Estúdio: "Jogo do chat" (VYRON BOOM, edição TikTok) — o chat escreve jogar e entra no mapa gigante
+
+Estúdio › nova cena "Jogo do chat" (atalho 7) + aba TikTok › "Jogo do chat (VYRON BOOM)"
+• Quem escreve "jogar" no chat da live (também play, entrar, bora — dá para trocar) vira um personagem com o próprio
+  nome e joga sozinho, com a inteligência dos bots, num mapa gigante que segue o formato do vídeo:
+  em pé 35 × 63 (Mega 45 × 81) ou deitado 63 × 35 (Mega 81 × 45).
+• Pessoa nova entrou → a câmera dá zoom onde ela nasceu, mostra o nome grande ("🎮 ENTROU NA ARENA") e volta para o
+  mapa inteiro com todo mundo. Muita gente entrando de uma vez → zoom mais rápido, em fila.
+• Bots completam a arena no começo e vão saindo conforme o chat entra (2 do chat = 1 bot a menos).
+• Nome de todo mundo em cima do personagem (👑 líder, 🛡 escudo; bots em cinza), tempo da rodada, quantos jogam,
+  top 5 de eliminações e feed "💥 Fulano eliminou Ciclano".
+• Comandos do chat para o próprio personagem: b/bomba, cima/baixo/esquerda/direita, caçar (ou caçar @nome),
+  vingança (persegue quem eliminou você), cadê eu (a câmera mostra você).
+• Caiu? Escreve jogar de novo e volta (na hora, depois de 4 s ou 10 s — ou "volta sozinho").
+• Ideias a mais: primeiro eliminado, sequência de 3/5/7 seguidas (a câmera vai até a pessoa), vingança automática ao
+  voltar, caçada automática (no mapa gigante ninguém fica sozinho), câmera que visita quem joga bem, marcos de
+  5/10/20/30/50/75 jogadores, fim de rodada com campeão + top 5 + ranking do dia (fica no PC), quem jogou volta
+  sozinho na rodada seguinte (outro mapa), quem pede durante o placar entra na próxima.
+• Presente: o personagem de quem mandou ganha escudo + fogo + bomba extra (e entra, se não estava). Seguir: escudo e
+  volta sozinho até o fim da rodada. Nada na tela pede presente.
+• Nome com palavrão não vira personagem. "jogar" e os comandos não são lidos pela voz nem vão para a lista de
+  comentários do vídeo.
+• O som das explosões (e a música, se ligada) vai para a mistura da live, com volume próprio; fora da cena, sai.
+• O jogo roda num quadro escondido da própria página do Estúdio (1 pixel, só endereços do Estúdio) e é desenhado no
+  vídeo a 30 quadros; fora da cena por 3 minutos, fecha sozinho.
+• Botões para testar sem live: Simular 5 entradas, Simular presente, Encerrar a rodada agora, Zerar ranking do dia.
+
+Complemento do Estúdio: pasta nova boom/ (≈ 7 MB: jogo, sprites e duas músicas).
+Jogo (VYRON BOOM STREAM 1.10.0 → edição TikTok 1.0.0): tiktok.html/tiktok-mode.js novos; game.js com as regras do modo
+TikTok; arena-rules.js com os tamanhos gigantes; 336 testes do jogo passando (2 novos).
+Correção: digitar "7" (ou 1–6) numa caixa de texto grande do Estúdio não troca mais de cena.

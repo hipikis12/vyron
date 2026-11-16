@@ -366,6 +366,31 @@ with sync_playwright() as p:
         check(bool(sv) and "Nova Moradora" in json.dumps(sv[-1], ensure_ascii=False), "jogos do chat: os moradores ficam salvos para a próxima live")
         pg.evaluate("cfg.live.quizMine = ''; cfg.live.people = []; jgReset(); 0"); pg.uncheck("#jgOn")
         pg.evaluate("voice.q = []; voice.busy = false; voice.wait = null; voice.times = []; ov.chat = []; ov.gifts = []; ov.cur = null; 0")
+        # v7.46: jogo do chat (VYRON BOOM, edição TikTok) — "jogar" no chat vira personagem no mapa gigante
+        if os.path.exists(os.path.join(ROOT, "boom", "tiktok.html")):
+            scene0 = pg.evaluate("cfg.scene")
+            pg.click("#scenes button[data-scene=boom]")
+            check(until(pg, "!!boomGame()", 150000), "jogo do chat: abre dentro do Estúdio (quadro escondido)")
+            st = pg.evaluate("boomGame().status()")
+            check(st["rows"] > st["cols"] if pg.evaluate("cfg.vertical") else st["cols"] > st["rows"], f"jogo do chat: mapa gigante no formato do vídeo ({st['cols']}x{st['rows']})")
+            n0 = len(tts())
+            for n, t in [("Ana Clara", "jogar"), ("leo", "JOGAR!"), ("leo", "b"), ("bia", "que jogo legal")]:
+                pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "chat", "name": n, "text": t}})
+            pg.wait_for_timeout(400)
+            names = [c["name"] for c in pg.evaluate("boomGame().status().characters") if c["key"]]
+            check(names == ["Ana Clara", "leo"], "jogo do chat: quem escreve jogar vira personagem com o nome: " + ",".join(names))
+            spoken = [x["text"] for x in tts()[n0:]]
+            check(not any("jogar" in s.lower() or s.endswith(" b") for s in spoken), "jogo do chat: a voz não lê jogar nem os comandos: " + "; ".join(spoken))
+            pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "gift", "name": "Caio", "gift": "Rosa", "count": 1, "diamonds": 1}}); pg.wait_for_timeout(200)
+            caio = [c for c in pg.evaluate("boomGame().status().characters") if c["name"] == "Caio"]
+            check(bool(caio) and caio[0]["shield"] >= 1, "jogo do chat: presente → quem mandou entra com escudo")
+            check(pg.evaluate("!!window.__vyBoomAudio && BOOM.gain && BOOM.gain.gain.value > 0"), "jogo do chat: o som vai para a mistura da live")
+            pg.evaluate("draw()")
+            colors = pg.evaluate("(()=>{const d=ctx.getImageData(0,0,out.width,out.height).data;const s=new Set();for(let i=0;i<d.length;i+=4*997)s.add(d[i]>>4<<8|d[i+1]>>4<<4|d[i+2]>>4);return s.size})()")
+            check(colors > 15, f"jogo do chat: o jogo aparece no vídeo ({colors} cores)")
+            pg.evaluate("s => setScene(s)", scene0); pg.wait_for_timeout(200)
+            check(pg.evaluate("BOOM.gain.gain.value") == 0, "jogo do chat: fora da cena o som do jogo sai da mistura")
+            pg.evaluate("boomClose(); voice.q = []; voice.busy = false; voice.wait = null; voice.times = []; ov.chat = []; ov.gifts = []; ov.cur = null; 0")
         # v6.66: motor da voz, tom e efeitos
         pg.evaluate("d => window.__send(d)", {"type": "ttsInfo", "piper": {"installed": False, "voice": ""}, "azure": {"hasKey": False, "region": ""}})
         pg.select_option("#vEngine", "piper"); pg.wait_for_timeout(50)

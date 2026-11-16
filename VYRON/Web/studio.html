@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob: 'self'; media-src blob: mediastream:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src 'self' blob: data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob: 'self'; media-src blob: mediastream:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src blob:; frame-src 'self'; connect-src 'self' blob: data:">
 <title>VYRON - Estúdio</title>
 <!--
   v6.26 — Estúdio do VYRON: tela (ou janela) ao fundo + câmera numa telinha que dá para arrastar e redimensionar,
@@ -130,6 +130,7 @@ body.present #viewWrap:hover #exitPresent{display:block}
         <button data-scene="parts" title="Atalho: 4 — junte pedaços de telas e janelas">Pedaços</button>
         <button data-scene="video" title="Atalho: 5 — um vídeo do PC repetindo (ex.: caminhada pela cidade)">Vídeo de fundo</button>
         <button data-scene="city" title="Atalho: 6 — cidade 3D com o seu personagem andando">Cidade 3D</button>
+        <button data-scene="boom" title="Atalho: 7 — jogo do chat: quem escreve jogar no chat da live entra no mapa">Jogo do chat</button>
       </div>
       <div class="seg" id="corners" title="Canto da câmera">
         <button data-corner="tl">↖</button><button data-corner="tr">↗</button><button data-corner="bl">↙</button><button data-corner="br">↘</button>
@@ -303,6 +304,30 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <div class="row" style="margin-top:8px"><button class="btn sm" id="jgSimVote">Simular votação</button><button class="btn sm" id="jgSimQuiz">Simular pergunta</button><button class="btn sm" id="jgSimGoal">Encher a meta</button></div>
     <div class="row" style="margin-top:6px"><button class="btn sm" id="jgZero">Zerar placar e meta</button><button class="btn sm" id="jgPeopleClear">Apagar moradores</button></div>
     <div class="src wrap">Regras do TikTok: os jogos não pedem presente nem sorteiam nada pago — presente só soma na meta, como comentar e seguir.</div>
+
+    <h3>Jogo do chat (VYRON BOOM)</h3>
+    <div class="src wrap">Quem escreve <b>jogar</b> no chat vira um personagem com o próprio nome num mapa gigante e joga sozinho (com a inteligência dos bots). Quando alguém novo entra, a câmera dá zoom onde a pessoa nasceu, mostra o nome e volta para o mapa com todo mundo. Os bots completam a arena e vão saindo conforme o chat entra. Precisa do "Ler o chat da live" ligado.</div>
+    <div class="row"><button class="btn pri" id="bmOpen">🎮 Abrir o jogo do chat</button></div>
+    <div class="src wrap" id="bmSt"></div>
+    <div class="row"><label class="l" style="flex:1">Tempo da rodada</label><select id="bmRound" style="width:auto"><option value="180">3 min</option><option value="300">5 min</option><option value="420">7 min</option><option value="600">10 min</option></select></div>
+    <div class="row"><label class="l" style="flex:1">Mapa</label><select id="bmSize" style="width:auto"><option value="giant">Gigante</option><option value="mega">Mega (PC forte)</option></select></div>
+    <div class="row"><label class="l" style="flex:1">Bots no começo</label><select id="bmBots" style="width:auto"><option value="0">Nenhum</option><option value="3">3</option><option value="6">6</option><option value="9">9</option><option value="12">12</option></select></div>
+    <div class="row"><label class="l" style="flex:1">Jogadores do chat ao mesmo tempo</label><select id="bmMax" style="width:auto"><option value="20">20</option><option value="40">40</option><option value="60">60</option><option value="80">80 (PC forte)</option></select></div>
+    <div class="row"><label class="l" style="flex:1">Quem cai volta</label><select id="bmRespawn" style="width:auto"><option value="0">escrevendo jogar (na hora)</option><option value="4">escrevendo jogar (depois de 4 s)</option><option value="10">escrevendo jogar (depois de 10 s)</option><option value="auto">sozinho</option></select></div>
+    <label class="l">Palavras para entrar (separadas por vírgula)</label>
+    <input type="text" id="bmWords" maxlength="200" spellcheck="false">
+    <label class="chk"><input type="checkbox" id="bmCommands"> Comandos no chat: <b>b</b> (bomba), <b>cima/baixo/esquerda/direita</b>, <b>caçar @nome</b>, <b>vingança</b>, <b>cadê eu</b></label>
+    <label class="chk"><input type="checkbox" id="bmIntro"> Zoom em quem entra (com o nome grande)</label>
+    <label class="chk"><input type="checkbox" id="bmSpot"> A câmera visita quem está jogando bem de tempos em tempos</label>
+    <label class="chk"><input type="checkbox" id="bmGifts"> Presente: o personagem de quem mandou ganha escudo + fogo + bomba</label>
+    <label class="chk"><input type="checkbox" id="bmFollows"> Seguir: escudo e volta sozinho até o fim da rodada</label>
+    <label class="chk"><input type="checkbox" id="bmSeason"> Ranking do dia no fim de cada rodada (fica neste PC)</label>
+    <label class="chk"><input type="checkbox" id="bmSound"> Som das explosões na live</label>
+    <label class="chk"><input type="checkbox" id="bmMusic"> Música do jogo</label>
+    <div class="row"><label class="l" style="flex:1">Volume do jogo</label><input type="range" id="bmGain" min="0" max="200" step="5" style="flex:2"><span id="bmGainV" class="src"></span></div>
+    <div class="row" style="margin-top:8px"><button class="btn sm" id="bmSimJoin">Simular 5 entradas</button><button class="btn sm" id="bmSimGift">Simular presente</button></div>
+    <div class="row" style="margin-top:6px"><button class="btn sm" id="bmNext">Encerrar a rodada agora</button><button class="btn sm" id="bmSeasonClear">Zerar ranking do dia</button></div>
+    <div class="src wrap">Dica: deixe o formato em pé (TikTok). O mapa gigante segue o formato do vídeo. Nada pede presente — presente e seguir só dão um bônus a quem mandou.</div>
 
     <h3>Voz que lê o chat</h3>
     <label class="chk"><input type="checkbox" id="vOn"> Ler em voz alta (entra na gravação e no ao vivo)</label>
@@ -554,7 +579,7 @@ function applyCfgUi() {
   $("phoneQ").value = cfg.phoneQ === "1080" ? "1080" : "720";
   $("camBg").value = cfg.camBg || "none"; $("logoSize").value = cfg.logoSize; $("logoAlpha").value = cfg.logoAlpha; $("splitAudio").checked = !!cfg.splitAudio;
   document.querySelectorAll("#logoCorner button").forEach(b => b.classList.toggle("on", b.dataset.c === cfg.logoCorner));
-  ui61(); ui62(); ui63(); ui64(); gfUi(); if (typeof ui745 === "function") ui745(); if (typeof ui74 === "function" && $("liveRes")) ui74(); if (typeof ui75 === "function" && $("muVol")) ui75();
+  ui61(); ui62(); ui63(); ui64(); gfUi(); if (typeof ui745 === "function") ui745(); if (window.__boomReady) { boomUi(); boomPush(); } if (typeof ui74 === "function" && $("liveRes")) ui74(); if (typeof ui75 === "function" && $("muVol")) ui75();
 }
 
 // ── quadros: tela e câmera ─────────────────────────────────
@@ -676,6 +701,7 @@ function draw() {
   if (cfg.scene === "parts") drawParts(W, H);
   else if (cfg.scene === "video") drawBg(W, H);   // v6.61
   else if (cfg.scene === "city") drawCity(W, H);   // v6.64
+  else if (cfg.scene === "boom") drawBoom(W, H);   // v7.46: jogo do chat
   else if (cfg.scene !== "cam") {
     if (scr) drawScreen(scr, W, H);
     else { ctx.fillStyle = "#16171b"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#6d6f78"; ctx.font = `600 ${H * 0.035}px Segoe UI`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("Escolha uma tela ou janela", W / 2, H / 2); }
@@ -804,7 +830,7 @@ window.addEventListener("mouseup", () => { if (st.drag) { st.drag = null; save()
 ui.addEventListener("mouseleave", () => { if (!st.drag) st.hoverIt = null; });
 
 document.querySelectorAll("#scenes button").forEach(b => b.onclick = () => setScene(b.dataset.scene));
-function setScene(s) { cfg.scene = s; applyCfgUi(); save(); }
+function setScene(s) { cfg.scene = s; applyCfgUi(); save(); if (window.__boomReady) { boomGains(); boomUi(true); } }
 document.querySelectorAll("#corners button").forEach(b => b.onclick = () => {
   const r = camRect(out.width, out.height), m = 0.03, W = out.width, H = out.height;
   const c = b.dataset.corner;
@@ -1049,9 +1075,9 @@ $("presentBtn").onclick = () => present(true);
 $("exitPresent").onclick = () => present(false);
 
 window.addEventListener("keydown", e => {
-  if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
+  if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA")) return;
   if (e.key === "Escape") present(false);
-  else if (e.key === "1") setScene("both"); else if (e.key === "2") setScene("screen"); else if (e.key === "3") setScene("cam"); else if (e.key === "4") setScene("parts"); else if (e.key === "5") setScene("video"); else if (e.key === "6") setScene("city");
+  else if (e.key === "1") setScene("both"); else if (e.key === "2") setScene("screen"); else if (e.key === "3") setScene("cam"); else if (e.key === "4") setScene("parts"); else if (e.key === "5") setScene("video"); else if (e.key === "6") setScene("city"); else if (e.key === "7") setScene("boom");
 });
 
 
@@ -1939,7 +1965,7 @@ function drawTtGuides(W, H) {
 // Abas do painel: cada função no seu lugar (e uma busca que acha qualquer ajuste)
 const TABS = [["cena", "🎬 Cena"], ["tiktok", "📱 TikTok"], ["pers", "🧍 Personagem"], ["som", "🎵 Som"], ["saida", "🔴 Gravar e ao vivo"]];
 const TAB_OF = [[/^(Imagem|Formato|Vídeo de fundo|Cidade 3D|Pedaços da tela|Câmera|Logo|Texto na tela|Caneta na tela|Cronômetro na tela)/, "cena"],
-  [/^(Modo TikTok|Chat do TikTok|Jogos do chat|Voz que lê o chat)/, "tiktok"], [/^(Personagem 3D|IA que responde)/, "pers"], [/^(Áudio|Música)/, "som"],
+  [/^(Modo TikTok|Chat do TikTok|Jogos do chat|Jogo do chat|Voz que lê o chat)/, "tiktok"], [/^(Personagem 3D|IA que responde)/, "pers"], [/^(Áudio|Música)/, "som"],
   [/^(Contagem e marcadores|Gravação|Transmitir na sala|Ao vivo)/, "saida"]];
 let curTab = "cena";
 (function buildTabs() {
@@ -2033,7 +2059,7 @@ function fix61() {
 fix61();
 function canvasSize() { const q = Q[cfg.quality] || Q["1080p30"]; return cfg.vertical ? { w: q.h, h: q.w } : { w: q.w, h: q.h }; }
 function camPip() { return cfg.scene === "both" || cfg.scene === "parts" || cfg.scene === "video"; }
-function hasSource() { return !!(img("screen") || img("cam") || (cfg.scene === "video" && bgReady()) || cfg.scene === "city"); }
+function hasSource() { return !!(img("screen") || img("cam") || (cfg.scene === "video" && bgReady()) || cfg.scene === "city" || cfg.scene === "boom"); }
 function busy61() { return !!(st.rec || live || liveWantStart); }
 function ui61() {
   document.querySelectorAll("#formatSeg button").forEach(b => b.classList.toggle("on", (b.dataset.f === "v") === !!cfg.vertical));
@@ -2511,6 +2537,7 @@ function onTT(ev) {
     const text = String(ev.text || "").slice(0, 300);
     if (!text) return;
     tt.n.chat++;
+    if (boomEvent(ev)) { ttUi(); return; }   // v7.46: "jogar", "b", "cima"… são do jogo do chat (a voz não lê)
     if (jgChat(name, text)) { ttUi(); return; }   // v7.45: voto, resposta certa da pergunta ou ordem do prefeito
     if (chCommand(text)) { jgCommand(name, text); ttUi(); return; }   // v6.62: "!pula", "!dança"… o personagem faz (e a voz não lê)
     const blocked = isBlocked(text);
@@ -2526,6 +2553,7 @@ function onTT(ev) {
     if (cfg.tt.showGifts) { if (ov.gifts.length >= 12) ov.gifts.shift(); ov.gifts.push({ kind: "gift", name, gift, n }); }
     const big = (Math.max(0, ev.diamonds | 0) || 1) * n >= cfg.char.big;
     jgGift(name, (Math.max(0, ev.diamonds | 0) || 1) * n);   // v7.45: soma na meta e no ranking como qualquer participação
+    boomEvent(ev);   // v7.46: no jogo do chat, o personagem de quem mandou ganha escudo + fogo + bomba
     if (!gfOnGift(ev, name, gift, n, big)) {   // v6.71: presente com ação escolhida faz a ação dele
       if (cfg.char.gifts) chAct(big ? "dance" : "celebrate", true);   // v6.62
       if (cfg.char.gifts && cfg.scene === "city") cityParty(big);   // v6.64: fogos (e a rua toda pula, se for grande)
@@ -2534,6 +2562,7 @@ function onTT(ev) {
   } else if (ev.kind === "follow") {
     tt.n.follow++;
     jgFollow(name);   // v7.45: vira morador da cidade
+    boomEvent(ev);   // v7.46: no jogo do chat: escudo e volta sozinho nesta rodada
     if (cfg.tt.showGifts) { if (ov.gifts.length >= 12) ov.gifts.shift(); ov.gifts.push({ kind: "follow", name }); }
     if (cfg.char.gifts) chAct("wave", true);   // v6.62
     if (cfg.char.gifts && cfg.scene === "city") cityCmd("acena");
@@ -2866,6 +2895,151 @@ if ($("jgOn")) {
   $("jgZero").onclick = () => { jgReset(); toast("Placar, meta e missão zerados."); };
   ui745();
 }
+
+// ── v7.46: jogo do chat (VYRON BOOM, edição TikTok) ──
+// Quem escreve "jogar" no chat vira um personagem com o próprio nome e joga sozinho num mapa gigante; quando alguém
+// novo entra, a câmera dá zoom onde a pessoa nasceu (com o nome) e depois volta para o mapa com todo mundo.
+// O jogo roda num quadro escondido desta página (boom/tiktok.html, mesmo endereço) e o quadro dele é desenhado no vídeo.
+// O som do jogo vai para a mistura da live (não direto para os alto-falantes).
+const BOOM = { frame: null, ready: false, err: "", openedAt: 0, leftAt: 0, gain: null, sentCfg: "", w: 0, h: 0, lastSt: null, stAt: 0 };
+function fix746() {
+  const b = cfg.boom && typeof cfg.boom === "object" ? cfg.boom : {};
+  const pick = (v, list, d) => list.includes(+v) ? +v : d;
+  cfg.boom = { round: pick(b.round, [180, 300, 420, 600], 300), bots: pick(b.bots, [0, 3, 6, 9, 12], 6), max: pick(b.max, [20, 40, 60, 80], 40),
+    respawn: pick(b.respawn, [0, 4, 10], 4), size: b.size === "mega" ? "mega" : "giant", auto: !!b.auto, commands: b.commands !== false, gifts: b.gifts !== false,
+    follows: b.follows !== false, intro: b.intro !== false, spotlight: b.spotlight !== false, season: b.season !== false, sound: b.sound !== false, music: !!b.music,
+    gain: Math.round(clampN(b.gain, 0, 200, 80)), words: String(b.words || "jogar, play, entrar, bora").slice(0, 200) };
+}
+fix746();
+function boomCfg() {
+  const b = cfg.boom;
+  return { vertical: !!cfg.vertical, size: b.size, roundSeconds: b.round, bots: b.bots, maxPlayers: b.max, respawnSeconds: b.respawn, autoRespawn: b.auto,
+    commands: b.commands, gifts: b.gifts, follows: b.follows, intro: b.intro, spotlight: b.spotlight, season: b.season, sound: b.sound, music: b.music, words: b.words, keepPlayers: true, hud: true };
+}
+function boomWin() { try { return BOOM.frame && BOOM.frame.contentWindow && BOOM.frame.contentWindow.BoomTikTok ? BOOM.frame.contentWindow : null; } catch (e) { return null; } }
+function boomGame() { const w = boomWin(); try { return w && w.BoomArenaGame && w.BoomArenaGame.tiktok || null; } catch (e) { return null; } }
+async function boomAudio() {
+  try {
+    await nodes61();
+    if (!BOOM.gain) {
+      BOOM.gain = ac.createGain(); BOOM.gain.connect(dest); BOOM.gain.connect(pcDest); BOOM.gain.connect(monGainN);
+      // a página do jogo usa este AudioContext e liga tudo aqui (efeitos e música)
+      window.__vyBoomAudio = { ctx: ac, input: BOOM.gain, media(el) { try { ac.createMediaElementSource(el).connect(BOOM.gain); } catch (e) {} } };
+    }
+    boomGains();
+  } catch (e) {}
+}
+function boomGains() { if (BOOM.gain) BOOM.gain.gain.value = cfg.scene === "boom" && cfg.boom.sound ? cfg.boom.gain / 100 : 0; }
+/** o quadro do jogo fica com 1 pixel (não é pintado na tela); a largura do desenho do jogo segue a do vídeo */
+function boomSize() {
+  if (!BOOM.frame) return;
+  const w = Math.round(out.width), h = Math.round(out.height);
+  if (BOOM.w === w && BOOM.h === h) return;
+  try { const fw = BOOM.frame.contentWindow; if (!(fw && fw.__vySetWidth && fw.__vySetWidth(w))) return; } catch (e) { return; }
+  BOOM.w = w; BOOM.h = h;
+}
+async function boomOpen() {
+  if (BOOM.frame) return;
+  // a configuração vai antes de abrir (o jogo lê ao começar; mesma origem = mesmo armazenamento)
+  try { localStorage.setItem("vyron-boom-tiktok-cfg", JSON.stringify(boomCfg())); } catch (e) {}
+  BOOM.sentCfg = JSON.stringify(boomCfg());
+  if (BOOM.opening) return;
+  BOOM.opening = true;
+  // o som do jogo entra na mistura; sem esperar para sempre (o jogo abre de qualquer jeito)
+  try { await Promise.race([boomAudio(), new Promise(r => setTimeout(r, 1500))]); } finally { BOOM.opening = false; }
+  if (BOOM.frame) return;
+  const f = document.createElement("iframe");
+  f.title = "Jogo do chat"; f.tabIndex = -1; f.setAttribute("aria-hidden", "true");
+  f.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;border:0;opacity:0.01;pointer-events:none;z-index:-5";
+  BOOM.frame = f; BOOM.ready = false; BOOM.err = ""; BOOM.openedAt = performance.now(); BOOM.w = Math.round(out.width); BOOM.h = Math.round(out.height);
+  f.onload = () => { BOOM.ready = true; boomPush(true); };
+  f.onerror = () => { BOOM.err = "O jogo não abriu."; };
+  f.src = "boom/tiktok.html?v=7460&w=" + BOOM.w;
+  document.body.appendChild(f);
+}
+function boomClose() {
+  if (!BOOM.frame) return;
+  try { BOOM.frame.remove(); } catch (e) {}
+  BOOM.frame = null; BOOM.ready = false; BOOM.lastSt = null;
+}
+/** manda a configuração nova para o jogo; formato (deitado/em pé) ou tamanho do mapa diferente → começa outra rodada */
+function boomPush(force) {
+  const w = boomWin(); if (!w) return;
+  const json = JSON.stringify(boomCfg());
+  if (!force && json === BOOM.sentCfg) return;
+  BOOM.sentCfg = json;
+  try { const r = w.BoomTikTok.setConfig(JSON.parse(json)); if (r && r.needsNewRound) boomGame() && boomGame().nextRound(); } catch (e) {}
+}
+function boomStatus() {
+  const now = performance.now();
+  if (now - BOOM.stAt < 400) return BOOM.lastSt;
+  BOOM.stAt = now;
+  const g = boomGame(); try { BOOM.lastSt = g ? g.status() : null; } catch (e) { BOOM.lastSt = null; }
+  return BOOM.lastSt;
+}
+/** desenha o jogo no vídeo (preenche, cortando o mínimo) */
+function drawBoom(W, H) {
+  if (!BOOM.frame) boomOpen();
+  boomSize();
+  ctx.fillStyle = "#050a12"; ctx.fillRect(0, 0, W, H);
+  let cv = null; try { cv = BOOM.ready && BOOM.frame.contentDocument ? BOOM.frame.contentDocument.getElementById("gameCanvas") : null; } catch (e) { cv = null; }
+  if (!cv || !cv.width || !boomGame()) {
+    ctx.fillStyle = "#6d6f78"; ctx.font = `600 ${Math.min(W, H) * 0.045}px Segoe UI`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(BOOM.err || "Abrindo o jogo do chat…", W / 2, H / 2);
+    return;
+  }
+  const s = Math.max(W / cv.width, H / cv.height), dw = cv.width * s, dh = cv.height * s;
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(cv, (W - dw) / 2, (H - dh) / 2, dw, dh);
+}
+/** o que vem do chat do TikTok: true = o jogo usou (a voz e a lista de comentários pulam) */
+function boomEvent(ev) {
+  if (cfg.scene !== "boom") return false;
+  const w = boomWin(); if (!w) return false;
+  if (isBlocked(String(ev.name || ""))) return false;   // nome com palavrão não vira personagem (aparece no vídeo)
+  try { return !!w.BoomTikTok.event({ kind: ev.kind, name: ev.name, text: ev.text, gift: ev.gift, count: ev.count, diamonds: ev.diamonds }); } catch (e) { return false; }
+}
+function boomTick() {
+  // fora da cena por 3 minutos: fecha o jogo (não gasta o PC à toa); voltar abre uma rodada nova
+  if (cfg.scene === "boom") { BOOM.leftAt = 0; return; }
+  if (!BOOM.frame) return;
+  if (!BOOM.leftAt) BOOM.leftAt = performance.now();
+  else if (performance.now() - BOOM.leftAt > 180000) boomClose();
+}
+setInterval(() => { boomTick(); boomGains(); if ($("bmSt") && cfg.scene === "boom") boomUi(true); }, 1000);
+function boomUi(onlyStatus) {
+  if (!$("bmRound")) return;
+  const b = cfg.boom;
+  if (!onlyStatus) {
+    $("bmRound").value = String(b.round); $("bmBots").value = String(b.bots); $("bmMax").value = String(b.max); $("bmRespawn").value = b.auto ? "auto" : String(b.respawn);
+    $("bmSize").value = b.size; $("bmWords").value = b.words; $("bmGain").value = String(b.gain); $("bmGainV").textContent = b.gain + "%";
+    for (const [id, k] of [["bmCommands", "commands"], ["bmGifts", "gifts"], ["bmFollows", "follows"], ["bmIntro", "intro"], ["bmSpot", "spotlight"], ["bmSeason", "season"], ["bmSound", "sound"], ["bmMusic", "music"]]) $(id).checked = !!b[k];
+  }
+  const s = cfg.scene === "boom" ? boomStatus() : null;
+  $("bmSt").textContent = cfg.scene !== "boom" ? "Desligado. Toque em \"Abrir o jogo do chat\" (ou na cena \"Jogo do chat\")."
+    : !s ? "Abrindo o jogo…" : s.phase === "stream-result" ? `Fim da rodada ${s.round} — a próxima começa em ${s.secondsToNext}s.`
+    : `Rodada ${s.round} · ${s.mapLabel} · ${s.characters.filter(c => c.key && c.alive).length} do chat jogando · ${Math.floor(s.remaining / 60)}:${String(s.remaining % 60).padStart(2, "0")} restantes`;
+}
+if ($("bmRound")) {
+  const set = (k, v) => { cfg.boom[k] = v; fix746(); save(); boomPush(); };
+  $("bmOpen").onclick = () => { setScene("boom"); boomOpen(); };
+  $("bmRound").onchange = e => set("round", +e.target.value);
+  $("bmBots").onchange = e => set("bots", +e.target.value);
+  $("bmMax").onchange = e => set("max", +e.target.value);
+  $("bmRespawn").onchange = e => { cfg.boom.auto = e.target.value === "auto"; if (!cfg.boom.auto) cfg.boom.respawn = +e.target.value; fix746(); save(); boomPush(); };
+  $("bmSize").onchange = e => set("size", e.target.value);
+  $("bmWords").onchange = e => { set("words", e.target.value); e.target.value = cfg.boom.words; };
+  $("bmGain").oninput = e => { cfg.boom.gain = +e.target.value; $("bmGainV").textContent = cfg.boom.gain + "%"; boomGains(); save(); };
+  for (const [id, k] of [["bmCommands", "commands"], ["bmGifts", "gifts"], ["bmFollows", "follows"], ["bmIntro", "intro"], ["bmSpot", "spotlight"], ["bmSeason", "season"], ["bmSound", "sound"], ["bmMusic", "music"]])
+    $(id).onchange = e => set(k, e.target.checked);
+  const need = () => { if (cfg.scene !== "boom" || !boomWin()) { toast("Abra o jogo do chat primeiro."); return null; } return boomWin(); };
+  $("bmSimJoin").onclick = () => { const w = need(); if (w) { w.BoomTikTok.demo(5); toast("5 pessoas de teste vão entrar."); } };
+  $("bmSimGift").onclick = () => { if (need()) boomEvent({ kind: "gift", name: "Fã de Teste", gift: "Rosa", count: 1 }); };
+  $("bmNext").onclick = () => { const g = need() && boomGame(); if (g) g.nextRound(); };
+  $("bmSeasonClear").onclick = () => { const w = need(); if (w) { w.BoomTikTok.resetSeason(); toast("Ranking do dia zerado."); } };
+  boomUi();
+}
+window.__boomReady = true;
 
 // ── desenhado no vídeo: aviso (um de cada vez) e os últimos comentários ──
 function fitText(c, t, maxW) {
@@ -4440,8 +4614,8 @@ chrome.webview.addEventListener("message", async e => {
       cfg.layers = cfg.layers.filter(L => L && L.crop && L.rect && ["screen", "cap1", "cap2"].includes(L.src)).slice(0, 6);
       if (!cfg.clock || typeof cfg.clock !== "object") cfg.clock = { mode: "off", min: 5, label: "Começa em", corner: "tr" };
       if (cfg.shareMode !== "window") cfg.shareMode = "video";
-      if (!["both", "screen", "cam", "parts", "video", "city"].includes(cfg.scene)) cfg.scene = "both";
-      fix61(); fix62(); fix63(); fix64(); fix71(); fix74(); fix75(); fix745();
+      if (!["both", "screen", "cam", "parts", "video", "city", "boom"].includes(cfg.scene)) cfg.scene = "both";
+      fix61(); fix62(); fix63(); fix64(); fix71(); fix74(); fix75(); fix745(); fix746();
       ai.hasKey = !!m.aiKey; ai.today = +m.aiToday || 0;
       applyCfgUi(); setupOutput(); renderParts(); renderCaps(); inkCfg();
       try { const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); s.getTracks().forEach(t => t.stop()); } catch (err) {}
@@ -4468,7 +4642,7 @@ chrome.webview.addEventListener("message", async e => {
       else if (m.k === "pause") togglePause();
       else if (m.k === "live") st.cd && st.cd.kind === "live" ? cancelCountdown() : (live || liveWantStart) ? stopLive() : startLive();
       else if (m.k === "zoom") setZoom(cfg.zoom > 1 ? 0 : (cfg.zoomLast || 2));
-      else if (m.k === "s4") setScene("parts"); else if (m.k === "s5") setScene("video"); else if (m.k === "s6") setScene("city");
+      else if (m.k === "s4") setScene("parts"); else if (m.k === "s5") setScene("video"); else if (m.k === "s6") setScene("city"); else if (m.k === "s7") setScene("boom");
       else if (m.k === "s1") setScene("both"); else if (m.k === "s2") setScene("screen"); else if (m.k === "s3") setScene("cam");
       break;
     case "quick": quickShow(true); break;

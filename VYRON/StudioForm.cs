@@ -103,23 +103,25 @@ internal sealed class StudioForm : Form
         catch (IOException) { }
         // o pacote 3D (three.js + three-vrm) e as peças da cidade 3D (Kenney, CC0), ao lado da página
         try { var v = StudioPack.FilePath("vendor3d.js"); if (v != null) SyncFile(v, Path.Combine(dir, "vendor3d.js")); } catch (IOException) { }
-        try
+        // v7.46: e o jogo do chat (boom/: VYRON BOOM, edição TikTok)
+        foreach (var folder in new[] { "city", "boom" })
         {
-            var src = Path.Combine(StudioPack.Dir, "city");
-            if (Directory.Exists(src))
+            try
             {
-                var cityDir = Path.GetFullPath(Path.Combine(dir, "city")) + Path.DirectorySeparatorChar;
+                var src = Path.Combine(StudioPack.Dir, folder);
+                if (!Directory.Exists(src)) continue;
+                var subDir = Path.GetFullPath(Path.Combine(dir, folder)) + Path.DirectorySeparatorChar;
                 foreach (var f in Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories))
                 {
                     var rel = Path.GetRelativePath(src, f);
                     if (rel.Contains("..") || rel.Length > 200) continue;
-                    var target = Path.GetFullPath(Path.Combine(cityDir, rel));
-                    if (!target.StartsWith(cityDir, StringComparison.OrdinalIgnoreCase)) continue;
+                    var target = Path.GetFullPath(Path.Combine(subDir, rel));
+                    if (!target.StartsWith(subDir, StringComparison.OrdinalIgnoreCase)) continue;
                     SyncFile(f, target);
                 }
             }
+            catch (IOException) { }
         }
-        catch (IOException) { }
         return dir;
     }
 
@@ -158,6 +160,12 @@ internal sealed class StudioForm : Form
             core.NavigationStarting += (_, e) =>
             {
                 if (e.Uri.StartsWith($"https://{PageHost}/", StringComparison.OrdinalIgnoreCase) || (_closing && e.Uri == "about:blank")) return;
+                e.Cancel = true;
+            };
+            // v7.46: o jogo do chat abre num quadro (iframe) da própria página — só endereços do Estúdio
+            core.FrameNavigationStarting += (_, e) =>
+            {
+                if (e.Uri.StartsWith($"https://{PageHost}/", StringComparison.OrdinalIgnoreCase) || e.Uri == "about:blank") return;
                 e.Cancel = true;
             };
             core.WebMessageReceived += OnWebMessage;

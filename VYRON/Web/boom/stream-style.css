@@ -1,0 +1,114 @@
+/* VYRON BOOM STREAM 1.3.0 — layout 16:9 para OBS/Kick, mixagem visível. */
+.stream-edition{background:#070e18;color:#eff6ff;overflow-x:hidden}
+.stream-edition .ambient{opacity:.08}
+.stream-edition .app{max-width:1920px;padding:0 clamp(8px,1.6vw,28px)}
+.stream-edition .page-content{padding:12px 0 16px}
+.stream-edition .topbar,.stream-edition .page-heading,.stream-edition .mode-tabs,.stream-edition .online-panel,
+.stream-edition .news-details,.stream-edition .info-column,.stream-edition .touch-panel,.stream-edition .play-actions,
+.stream-edition .story-coop-touch,.stream-edition .guide-card,.stream-edition .footer,
+.stream-edition #overlay,.stream-edition #deathSnapshot,.stream-edition .spectator-bar,
+.stream-edition .story-exit-btn,.stream-edition .shield-status{display:none!important}
+.stream-edition .game-layout{display:block;margin:0}
+.stream-edition .play-column{width:100%;max-width:none}
+.stream-edition .hud{min-height:48px;padding:6px 15px;border-radius:12px 12px 0 0;gap:22px;background:#14253c}
+.stream-edition .hud-item{min-width:90px;gap:6px}
+.stream-edition .hud-item strong{font-size:17px}
+.stream-edition .hud-round{font-size:10px}
+.stream-edition .hud-ico{height:29px;width:29px;font-size:18px}
+.stream-edition .hud .hud-item:nth-of-type(5){display:none}
+.stream-edition .game-frame{border:3px solid #416a79;border-radius:0 0 14px 14px;overflow:hidden;box-shadow:0 0 65px #32b6cd26;background:#192c3c}
+.stream-edition #gameCanvas{width:100%;height:auto;display:block;aspect-ratio:25/17}
+.stream-banner{display:grid;grid-template-columns:minmax(250px,1fr) auto minmax(190px,225px) auto;gap:14px;align-items:center;padding:12px 18px 13px;margin-bottom:11px;border:1px solid #2c6277;border-radius:16px;background:linear-gradient(112deg,#0d2a3f,#182c43 55%,#242447);box-shadow:0 8px 34px #00121f91}
+.stream-brand h1{font-size:clamp(23px,2.9vw,37px);line-height:1.05;margin:3px 0 0;letter-spacing:-.8px}
+.stream-brand h1 em{color:#f3b866;font-style:normal}
+.stream-brand p{margin:6px 0 0;font-size:10px;letter-spacing:1.1px;color:#9ed5da;font-weight:850}
+.stream-live{font-size:10px;letter-spacing:2px;color:#69f5b4;font-weight:950}
+.stream-head-stats{min-width:180px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10px;color:#91b7ca;text-align:center;letter-spacing:.5px}
+.stream-head-stats strong{font-size:13px;color:#ffe1a1;max-width:350px}
+.stream-head-stats #streamClock{font-family:ui-monospace,monospace;font-size:15px;color:#9bf3d7}
+.stream-commands{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-width:290px}
+.stream-commands button{background:#1b3b52;border:1px solid #4a8795;color:#effffb;font-weight:850;font-size:10px;padding:10px 12px;border-radius:9px;white-space:nowrap}
+.stream-commands button:hover,.stream-commands button:focus-visible{background:#286078}
+.stream-roster{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:10px;min-height:76px}
+.stream-bot{background:#14283b;border:1px solid #36576b;border-radius:12px;display:flex;align-items:center;padding:8px;gap:8px;min-width:0}
+.stream-bot.dead{opacity:.48;filter:grayscale(.65)}
+.stream-bot.leader{border-color:#dcb370;background:linear-gradient(130deg,#3a3a39,#1a3444)}
+.stream-bot .stream-avatar{display:grid;place-items:center;width:37px;height:38px;border-radius:10px;background:#213d4d;flex:none;font-size:26px}
+.stream-bot strong{font-size:clamp(10px,.9vw,13px);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stream-bot small{font-size:10px;color:#a2c1ce;display:block}
+.stream-bot .stream-gear{color:#e8b97d}
+.stream-bot .stream-skill{color:#9de6d3;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stream-footerline{display:flex;justify-content:space-between;gap:12px;align-items:center;color:#abccd4;font-size:11px;margin:8px 3px}
+.stream-footerline strong{color:#f7c67f;font-size:12px}
+.stream-edition .battle-feed{min-height:26px;max-height:40px;overflow:hidden}
+.stream-edition .battle-feed .toast{padding:5px 10px;font-size:10px}
+.stream-winner[hidden]{display:none!important}
+.stream-winner{position:absolute;inset:0;z-index:30;background:radial-gradient(circle at 50% 50%,#193950f5 0,#111e34f4 66%,#090e1cf7 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:22px;gap:10px;animation:stream-win-in .35s ease-out}
+.stream-winner .stream-trophy{font-size:clamp(48px,7vw,96px);filter:drop-shadow(0 6px 14px #f0a83788)}
+.stream-winner h2{font-size:clamp(26px,5.7vw,72px);line-height:1.1;margin:0;color:#ffdf92;text-shadow:0 7px 30px #0008;max-width:90%}
+.stream-winner p{font-size:clamp(12px,1.8vw,22px);margin:0;font-weight:850;color:#c2f3eb}
+.stream-winner #streamWinnerMap{color:#eff8ff;font-size:clamp(14px,2.1vw,24px);font-weight:750}
+.stream-winner #streamWinnerNext{font-size:clamp(11px,1.3vw,17px);color:#c7b1f8}
+@keyframes stream-win-in{from{opacity:.3;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
+/* A trilha e os efeitos usam canais independentes; estes controles ficam fora da arena. */
+.stream-mixer{border:1px solid #416f7d;background:#0e2236e6;border-radius:11px;padding:9px 12px;display:grid;grid-template-columns:1fr;gap:3px;min-width:0}
+.stream-mixer-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px}
+.stream-mixer-heading strong{font-size:10px;letter-spacing:.9px;color:#fbd8a1}
+.stream-mixer label{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:750;color:#ddf2f5}
+.stream-mixer output{font-variant-numeric:tabular-nums;color:#8ce7cd}
+.stream-mixer input[type=range]{width:100%;height:14px;cursor:pointer;accent-color:#56ddb5}
+.stream-mixer button{background:#173c50;color:#d0f7ef;border:1px solid #347489;border-radius:7px;font-size:9px;font-weight:850;padding:4px 6px;cursor:pointer}
+.stream-mixer button:hover,.stream-mixer button:focus-visible{background:#28657c;outline-offset:2px}
+.stream-mixer button[aria-pressed=true]{background:#593a48;border-color:#e5a2a7;color:#fff}
+@media(max-width:1100px){.stream-banner{grid-template-columns:minmax(240px,1fr) auto minmax(170px,210px)}.stream-commands{grid-column:1/-1;display:flex;justify-content:center;max-width:none}}
+@media(max-width:1000px){.stream-banner{grid-template-columns:1fr 1fr;gap:10px}.stream-mixer{grid-column:1/-1;grid-row:2;grid-template-columns:minmax(0,1fr)}.stream-commands{grid-column:1/-1;max-width:none;display:flex;flex-wrap:wrap}.stream-roster{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:550px){.stream-brand h1{font-size:20px}.stream-banner{padding:10px;grid-template-columns:1fr}.stream-head-stats{align-items:flex-start;text-align:left}.stream-commands{gap:4px}.stream-commands button{padding:7px;font-size:9px}.stream-edition .hud{gap:6px;flex-wrap:wrap;padding:6px}.stream-edition .hud-item{min-width:60px}.stream-edition .hud-separator{display:none}.stream-edition .hud-ico{display:none}.stream-roster{gap:4px}.stream-bot{padding:6px;gap:5px}.stream-bot .stream-avatar{width:27px;height:27px;font-size:18px}.stream-bot strong{font-size:10px}.stream-bot small{font-size:8px}.stream-footerline{font-size:9px}.stream-winner{gap:6px}}
+@media(prefers-reduced-motion:reduce){.stream-winner{animation:none}}
+
+/* Ajuste de enquadramento para fontes 16:9 do OBS: todos os elementos no quadro. */
+@media(min-width:1001px){
+ .stream-edition .play-column{display:grid;grid-template-columns:minmax(0,1fr) 275px;column-gap:12px;align-items:start;grid-template-areas:"hud hud" "arena roster" "footer footer" "feed feed"}
+ .stream-edition .hud{grid-area:hud}
+ .stream-edition .game-frame{grid-area:arena;height:clamp(410px,calc(100dvh - 236px),850px);display:flex;align-items:center;justify-content:center;border-radius:0 0 13px 13px;background:radial-gradient(ellipse,#204459,#0b1b2b 80%)}
+ .stream-edition .game-frame #gameCanvas{width:auto!important;height:100%!important;max-width:100%;object-fit:contain;margin:auto;flex:0 1 auto}
+ .stream-edition .stream-roster{grid-area:roster;display:grid;grid-template-columns:1fr;gap:8px;margin-top:0;align-content:start}
+ .stream-edition .stream-bot{min-height:69px}
+ .stream-edition .stream-footerline{grid-area:footer}
+ .stream-edition .battle-feed{grid-area:feed}
+ .stream-edition .game-frame #streamWinner{inset:0}
+}
+@media(max-width:1000px){.stream-edition .stream-roster{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* 1.7.0: coleção premium animada com o MESMO renderer Canvas dos chefões.
+   O painel é opcional, não pausa o diretor do stream nem afeta hitboxes. */
+.stream-boss-gallery[hidden],.stream-boss-spotlight[hidden]{display:none!important}
+.stream-boss-gallery{position:fixed;inset:0;z-index:220;overflow-y:auto;padding:clamp(12px,2vw,36px);background:rgba(2,7,18,.94);backdrop-filter:blur(8px);display:flex;align-items:flex-start;justify-content:center}
+.stream-boss-gallery-inner{width:min(1450px,100%);margin:auto;border:1px solid #2a6d89;border-radius:22px;background:linear-gradient(125deg,#092338,#0d1630 72%,#181633);box-shadow:0 22px 70px #01060b;overflow:hidden;padding:clamp(13px,2vw,26px)}
+.stream-boss-gallery-head{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:17px}
+.stream-boss-gallery-head small{font-size:11px;color:#86eddc;letter-spacing:1.6px;font-weight:950}
+.stream-boss-gallery-head h2{font-size:clamp(18px,2.3vw,32px);color:#f4f9fe;margin:5px 0}
+.stream-boss-gallery-head p,.stream-boss-gallery-inner footer{font-size:12px;color:#a6cfdb;margin:0}
+.stream-boss-gallery-head button{border:1px solid #54a9ad;background:#17384b;color:#ddfff4;border-radius:11px;padding:10px 15px;font-weight:900;cursor:pointer;flex:none}
+.stream-boss-gallery-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.stream-boss-card{min-width:0;border-radius:18px;overflow:hidden;border:1px solid var(--edge,#55a9b4);background:#081628;box-shadow:0 7px 25px #0007}
+.stream-boss-card[data-boss=crab]{--edge:#67e6ea}.stream-boss-card[data-boss=thorn]{--edge:#75e58d}.stream-boss-card[data-boss=scorpion]{--edge:#df83f7}
+.stream-boss-card[data-boss=serpent]{--edge:#e1bf79}.stream-boss-card[data-boss=yeti]{--edge:#80cffe}.stream-boss-card[data-boss=magma]{--edge:#ff9761}
+.stream-boss-portrait{display:block;width:100%;height:auto;aspect-ratio:360/230;background:#081322}
+.stream-boss-details{border-top:1px solid var(--edge);padding:10px 12px 14px;background:linear-gradient(90deg,#12273e,#0c1829)}
+.stream-boss-details strong{display:block;color:#fff;font-size:clamp(12px,1.3vw,18px);white-space:normal;line-height:1.2}
+.stream-boss-details small{display:block;color:var(--edge);font-size:10px;font-weight:900;margin-top:5px}
+.stream-boss-details span{display:block;color:#bbcad5;margin-top:4px;font-size:11px}
+.stream-boss-gallery-inner footer{padding:15px 3px 0;text-align:center}
+.stream-boss-spotlight{position:absolute;z-index:10;bottom:15px;left:15px;width:min(410px,calc(100% - 30px));display:flex;align-items:center;gap:6px;padding:6px 16px 6px 3px;border:1px solid #d7a35d;background:linear-gradient(96deg,#121f31f0,#331c2ff2);box-shadow:0 6px 18px #060918c9;border-radius:16px;pointer-events:none;animation:boss-intro-enter .5s ease-out}
+.stream-boss-spotlight canvas{width:100px;height:92px;object-fit:contain;flex:none}
+.stream-boss-spotlight div{display:flex;flex-direction:column;gap:4px}
+.stream-boss-spotlight small{color:#f7be69;letter-spacing:1px;font-size:10px;font-weight:950}
+.stream-boss-spotlight strong{color:#fff;font-weight:950;font-size:clamp(13px,1.25vw,19px)}
+.stream-boss-spotlight span{font-size:11px;color:#c6e9ee}
+@keyframes boss-intro-enter{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:900px){.stream-boss-gallery-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:550px){.stream-boss-gallery-grid{grid-template-columns:1fr}.stream-boss-gallery-head{align-items:flex-start}.stream-boss-gallery-head button{font-size:11px;padding:8px}.stream-boss-spotlight{transform:scale(.85);transform-origin:bottom left}}
+@media(prefers-reduced-motion:reduce){.stream-boss-spotlight{animation:none}}
+
+.stream-boss-threat{height:6px;max-width:180px;border:1px solid #ffffff33;border-radius:10px;background:#08131f;margin-top:9px;overflow:hidden}
+.stream-boss-threat span{height:100%;display:block;background:linear-gradient(90deg,var(--edge),#e9f8fc);border-radius:inherit;box-shadow:0 0 9px var(--edge)}

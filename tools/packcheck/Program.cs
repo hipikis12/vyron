@@ -92,7 +92,8 @@ if (args.Length >= 3)
     err = StudioPackCore.InstallFromZip(real, hash, r2);
     var d = Path.Combine(r2, StudioPackCore.Id(hash));
     Check(err == null, "instala o complemento de verdade (" + (err ?? "ok") + ")");
-    foreach (var f in new[] { "studio.html", "tiktokchat.js", "vendor3d.js", Path.Combine("city", "cars", "vehicle-motorcycle.glb"), Path.Combine("city", "Textures", "colormap.png") })
+    foreach (var f in new[] { "studio.html", "tiktokchat.js", "vendor3d.js", Path.Combine("city", "cars", "vehicle-motorcycle.glb"), Path.Combine("city", "Textures", "colormap.png"),
+                              Path.Combine("boom", "tiktok.html"), Path.Combine("boom", "app.bundle.js"), Path.Combine("boom", "tiktok-mode.js"), Path.Combine("boom", "assets", "sprites-hd", "fox-mint.png") })
         Check(File.Exists(Path.Combine(d, f)), "complemento tem " + f.Replace('\\', '/'));
     var n = Directory.Exists(Path.Combine(d, "city")) ? Directory.GetFiles(Path.Combine(d, "city"), "*", SearchOption.AllDirectories).Length : 0;
     Check(n >= 15, $"complemento tem as peças da cidade ({n})");
