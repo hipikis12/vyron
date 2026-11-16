@@ -305,25 +305,31 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <div class="row" style="margin-top:6px"><button class="btn sm" id="jgZero">Zerar placar e meta</button><button class="btn sm" id="jgPeopleClear">Apagar moradores</button></div>
     <div class="src wrap">Regras do TikTok: os jogos não pedem presente nem sorteiam nada pago — presente só soma na meta, como comentar e seguir.</div>
 
-    <h3>Jogo do chat (VYRON BOOM)</h3>
+    <h3>Jogo do chat (VYRON BOOM, Sumô de Slimes, Futebol 3D)</h3>
     <div class="src wrap">Quem escreve <b>jogar</b> no chat vira um personagem com o próprio nome num mapa gigante e joga sozinho (com a inteligência dos bots). Quando alguém novo entra, a câmera dá zoom onde a pessoa nasceu, mostra o nome e volta para o mapa com todo mundo. Os bots completam a arena e vão saindo conforme o chat entra. Precisa do "Ler o chat da live" ligado.</div>
+    <div class="row"><label class="l" style="flex:1">Jogo</label><select id="bmGame" style="width:auto"><option value="boom">💣 VYRON BOOM (mapa gigante)</option><option value="sumo">🟣 Sumô de Slimes (1 ou 2)</option><option value="futebol">⚽ Futebol 3D (11 x 11)</option></select></div>
+    <div class="src wrap" data-bm="sumo">Sumô de Slimes: o chat comenta <b>1</b> ou <b>2</b> para empurrar o time; comentários seguidos viram TAP TAP (empurrão mais forte). Presentes dão poderes (escudo, gelo, foguete, gigante, raio). Quem cair na lava perde a rodada.</div>
+    <div class="src wrap" data-bm="futebol">Futebol 3D: <b>jogar</b> (ou <b>jogar fla</b> / <b>jogar pal</b>) vira jogador oficial; quem só comenta entra em campo no lugar de um bot, com o comentário num balão. Presente: o jogador ganha a bola e chuta forte. Em pé a câmera fica atrás do gol.</div>
     <div class="row"><button class="btn pri" id="bmOpen">🎮 Abrir o jogo do chat</button></div>
     <div class="src wrap" id="bmSt"></div>
-    <div class="row"><label class="l" style="flex:1">Tempo da rodada</label><select id="bmRound" style="width:auto"><option value="180">3 min</option><option value="300">5 min</option><option value="420">7 min</option><option value="600">10 min</option></select></div>
-    <div class="row"><label class="l" style="flex:1">Mapa</label><select id="bmSize" style="width:auto"><option value="giant">Gigante</option><option value="mega">Mega (PC forte)</option></select></div>
-    <div class="row"><label class="l" style="flex:1">Bots no começo</label><select id="bmBots" style="width:auto"><option value="0">Nenhum</option><option value="3">3</option><option value="6">6</option><option value="9">9</option><option value="12">12</option></select></div>
-    <div class="row"><label class="l" style="flex:1">Jogadores do chat ao mesmo tempo</label><select id="bmMax" style="width:auto"><option value="20">20</option><option value="40">40</option><option value="60">60</option><option value="80">80 (PC forte)</option></select></div>
-    <div class="row"><label class="l" style="flex:1">Quem cai volta</label><select id="bmRespawn" style="width:auto"><option value="0">escrevendo jogar (na hora)</option><option value="4">escrevendo jogar (depois de 4 s)</option><option value="10">escrevendo jogar (depois de 10 s)</option><option value="auto">sozinho</option></select></div>
-    <label class="l">Palavras para entrar (separadas por vírgula)</label>
-    <input type="text" id="bmWords" maxlength="200" spellcheck="false">
-    <label class="chk"><input type="checkbox" id="bmCommands"> Comandos no chat: <b>b</b> (bomba), <b>cima/baixo/esquerda/direita</b>, <b>caçar @nome</b>, <b>vingança</b>, <b>cadê eu</b></label>
-    <label class="chk"><input type="checkbox" id="bmIntro"> Zoom em quem entra (com o nome grande)</label>
-    <label class="chk"><input type="checkbox" id="bmSpot"> A câmera visita quem está jogando bem de tempos em tempos</label>
-    <label class="chk"><input type="checkbox" id="bmGifts"> Presente: o personagem de quem mandou ganha escudo + fogo + bomba</label>
-    <label class="chk"><input type="checkbox" id="bmFollows"> Seguir: escudo e volta sozinho até o fim da rodada</label>
-    <label class="chk"><input type="checkbox" id="bmSeason"> Ranking do dia no fim de cada rodada (fica neste PC)</label>
+    <div class="row" data-bm="boom futebol"><label class="l" style="flex:1">Tempo da rodada (no futebol: a partida)</label><select id="bmRound" style="width:auto"><option value="180">3 min</option><option value="300">5 min</option><option value="420">7 min</option><option value="600">10 min</option></select></div>
+    <div class="row" data-bm="boom"><label class="l" style="flex:1">Mapa</label><select id="bmSize" style="width:auto"><option value="giant">Gigante</option><option value="mega">Mega (PC forte)</option></select></div>
+    <div class="row" data-bm="boom"><label class="l" style="flex:1">Bots no começo</label><select id="bmBots" style="width:auto"><option value="0">Nenhum</option><option value="3">3</option><option value="6">6</option><option value="9">9</option><option value="12">12</option></select></div>
+    <div class="row" data-bm="boom"><label class="l" style="flex:1">Jogadores do chat ao mesmo tempo</label><select id="bmMax" style="width:auto"><option value="20">20</option><option value="40">40</option><option value="60">60</option><option value="80">80 (PC forte)</option></select></div>
+    <div class="row" data-bm="boom"><label class="l" style="flex:1">Quem cai volta</label><select id="bmRespawn" style="width:auto"><option value="0">escrevendo jogar (na hora)</option><option value="4">escrevendo jogar (depois de 4 s)</option><option value="10">escrevendo jogar (depois de 10 s)</option><option value="auto">sozinho</option></select></div>
+    <label class="l" data-bm="boom">Palavras para entrar (separadas por vírgula)</label>
+    <input type="text" data-bm="boom" id="bmWords" maxlength="200" spellcheck="false">
+    <label class="chk" data-bm="boom"><input type="checkbox" id="bmCommands"> Comandos no chat: <b>b</b> (bomba), <b>cima/baixo/esquerda/direita</b>, <b>caçar @nome</b>, <b>vingança</b>, <b>cadê eu</b></label>
+    <label class="chk" data-bm="boom"><input type="checkbox" id="bmIntro"> Zoom em quem entra (com o nome grande)</label>
+    <label class="chk" data-bm="boom"><input type="checkbox" id="bmSpot"> A câmera visita quem está jogando bem de tempos em tempos</label>
+    <label class="chk" data-bm="boom"><input type="checkbox" id="bmGifts"> Presente: o personagem de quem mandou ganha escudo + fogo + bomba</label>
+    <label class="chk" data-bm="boom"><input type="checkbox" id="bmFollows"> Seguir: escudo e volta sozinho até o fim da rodada</label>
+    <label class="chk" data-bm="boom"><input type="checkbox" id="bmSeason"> Ranking do dia no fim de cada rodada (fica neste PC)</label>
     <label class="chk"><input type="checkbox" id="bmSound"> Som das explosões na live</label>
     <label class="chk"><input type="checkbox" id="bmMusic"> Música do jogo</label>
+    <label class="chk" data-bm="sumo"><input type="checkbox" id="bmGiftTable"> Mostrar a lista "presentes dão poderes" no vídeo</label>
+    <label class="chk" data-bm="futebol"><input type="checkbox" id="bmBotStart"> Se ninguém escrever jogar em 15 s, a partida começa com os bots</label>
+    <label class="chk" data-bm="sumo futebol"><input type="checkbox" id="bmGifts2"> Presentes valem no jogo</label>
     <div class="row"><label class="l" style="flex:1">Volume do jogo</label><input type="range" id="bmGain" min="0" max="200" step="5" style="flex:2"><span id="bmGainV" class="src"></span></div>
     <div class="row" style="margin-top:8px"><button class="btn sm" id="bmSimJoin">Simular 5 entradas</button><button class="btn sm" id="bmSimGift">Simular presente</button></div>
     <div class="row" style="margin-top:6px"><button class="btn sm" id="bmNext">Encerrar a rodada agora</button><button class="btn sm" id="bmSeasonClear">Zerar ranking do dia</button></div>
@@ -2908,13 +2914,16 @@ function fix746() {
   cfg.boom = { round: pick(b.round, [180, 300, 420, 600], 300), bots: pick(b.bots, [0, 3, 6, 9, 12], 6), max: pick(b.max, [20, 40, 60, 80], 40),
     respawn: pick(b.respawn, [0, 4, 10], 4), size: b.size === "mega" ? "mega" : "giant", auto: !!b.auto, commands: b.commands !== false, gifts: b.gifts !== false,
     follows: b.follows !== false, intro: b.intro !== false, spotlight: b.spotlight !== false, season: b.season !== false, sound: b.sound !== false, music: !!b.music,
-    gain: Math.round(clampN(b.gain, 0, 200, 80)), words: String(b.words || "jogar, play, entrar, bora").slice(0, 200) };
+    gain: Math.round(clampN(b.gain, 0, 200, 80)), words: String(b.words || "jogar, play, entrar, bora").slice(0, 200),
+    game: ["boom", "sumo", "futebol"].includes(b.game) ? b.game : "boom", giftTable: b.giftTable !== false, botStart: b.botStart !== false };   // v7.47: qual jogo
 }
+const BOOM_PAGES = { boom: "boom/tiktok.html", sumo: "boom/sumo.html", futebol: "boom/futebol.html" };
 fix746();
 function boomCfg() {
   const b = cfg.boom;
   return { vertical: !!cfg.vertical, size: b.size, roundSeconds: b.round, bots: b.bots, maxPlayers: b.max, respawnSeconds: b.respawn, autoRespawn: b.auto,
-    commands: b.commands, gifts: b.gifts, follows: b.follows, intro: b.intro, spotlight: b.spotlight, season: b.season, sound: b.sound, music: b.music, words: b.words, keepPlayers: true, hud: true };
+    commands: b.commands, gifts: b.gifts, follows: b.follows, intro: b.intro, spotlight: b.spotlight, season: b.season, sound: b.sound, music: b.music, words: b.words, keepPlayers: true, hud: true,
+    giftTable: b.giftTable, botStart: b.botStart ? 15 : false };
 }
 function boomWin() { try { return BOOM.frame && BOOM.frame.contentWindow && BOOM.frame.contentWindow.BoomTikTok ? BOOM.frame.contentWindow : null; } catch (e) { return null; } }
 function boomGame() { const w = boomWin(); try { return w && w.BoomArenaGame && w.BoomArenaGame.tiktok || null; } catch (e) { return null; } }
@@ -2954,7 +2963,8 @@ async function boomOpen() {
   BOOM.frame = f; BOOM.ready = false; BOOM.err = ""; BOOM.openedAt = performance.now(); BOOM.w = Math.round(out.width); BOOM.h = Math.round(out.height);
   f.onload = () => { BOOM.ready = true; boomPush(true); };
   f.onerror = () => { BOOM.err = "O jogo não abriu."; };
-  f.src = "boom/tiktok.html?v=7460&w=" + BOOM.w;
+  BOOM.game = cfg.boom.game;
+  f.src = BOOM_PAGES[BOOM.game] + "?v=7470&w=" + BOOM.w;
   document.body.appendChild(f);
 }
 function boomClose() {
@@ -2990,7 +3000,9 @@ function drawBoom(W, H) {
   }
   // o quadro escondido não anda sozinho: cada quadro do vídeo dá um passo no jogo (que já desenha nele)
   try { const fw = BOOM.frame.contentWindow; if (fw.__vyFrame) fw.__vyFrame(); } catch (e) {}
-  const s = Math.max(W / cv.width, H / cv.height), dw = cv.width * s, dh = cv.height * s;
+  // mesmo formato: preenche cortando o mínimo; formato diferente (ex.: Sumô em pé num vídeo deitado): mostra inteiro
+  const same = Math.abs((cv.width / cv.height) / (W / H) - 1) < 0.12;
+  const s = same ? Math.max(W / cv.width, H / cv.height) : Math.min(W / cv.width, H / cv.height), dw = cv.width * s, dh = cv.height * s;
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
   ctx.drawImage(cv, (W - dw) / 2, (H - dh) / 2, dw, dh);
 }
@@ -2999,7 +3011,7 @@ function boomEvent(ev) {
   if (cfg.scene !== "boom") return false;
   const w = boomWin(); if (!w) return false;
   if (isBlocked(String(ev.name || ""))) return false;   // nome com palavrão não vira personagem (aparece no vídeo)
-  try { return !!w.BoomTikTok.event({ kind: ev.kind, name: ev.name, text: ev.text, gift: ev.gift, count: ev.count, diamonds: ev.diamonds }); } catch (e) { return false; }
+  try { return !!w.BoomTikTok.event({ kind: ev.kind, name: ev.name, text: ev.text, gift: ev.gift, count: ev.count, diamonds: ev.diamonds, safe: !isBlocked(String(ev.text || "")) }); } catch (e) { return false; }
 }
 function boomTick() {
   // fora da cena por 3 minutos: fecha o jogo (não gasta o PC à toa); voltar abre uma rodada nova
@@ -3014,17 +3026,20 @@ function boomUi(onlyStatus) {
   const b = cfg.boom;
   if (!onlyStatus) {
     $("bmRound").value = String(b.round); $("bmBots").value = String(b.bots); $("bmMax").value = String(b.max); $("bmRespawn").value = b.auto ? "auto" : String(b.respawn);
-    $("bmSize").value = b.size; $("bmWords").value = b.words; $("bmGain").value = String(b.gain); $("bmGainV").textContent = b.gain + "%";
-    for (const [id, k] of [["bmCommands", "commands"], ["bmGifts", "gifts"], ["bmFollows", "follows"], ["bmIntro", "intro"], ["bmSpot", "spotlight"], ["bmSeason", "season"], ["bmSound", "sound"], ["bmMusic", "music"]]) $(id).checked = !!b[k];
+    $("bmSize").value = b.size; $("bmWords").value = b.words; $("bmGame").value = b.game;
+    for (const el of document.querySelectorAll("[data-bm]")) el.style.display = el.dataset.bm.split(" ").includes(b.game) ? "" : "none"; $("bmGain").value = String(b.gain); $("bmGainV").textContent = b.gain + "%";
+    for (const [id, k] of [["bmCommands", "commands"], ["bmGifts", "gifts"], ["bmFollows", "follows"], ["bmIntro", "intro"], ["bmSpot", "spotlight"], ["bmSeason", "season"], ["bmSound", "sound"], ["bmMusic", "music"], ["bmGiftTable", "giftTable"], ["bmBotStart", "botStart"], ["bmGifts2", "gifts"]]) $(id).checked = !!b[k];
   }
   const s = cfg.scene === "boom" ? boomStatus() : null;
+  let txt = ""; try { const w = boomWin(); txt = w && w.BoomTikTok.statusText ? w.BoomTikTok.statusText() : ""; } catch (e) {}
   $("bmSt").textContent = cfg.scene !== "boom" ? "Desligado. Toque em \"Abrir o jogo do chat\" (ou na cena \"Jogo do chat\")."
-    : !s ? "Abrindo o jogo…" : s.phase === "stream-result" ? `Fim da rodada ${s.round} — a próxima começa em ${s.secondsToNext}s.`
+    : !s ? "Abrindo o jogo…" : txt ? txt : s.phase === "stream-result" ? `Fim da rodada ${s.round} — a próxima começa em ${s.secondsToNext}s.`
     : `Rodada ${s.round} · ${s.mapLabel} · ${s.characters.filter(c => c.key && c.alive).length} do chat jogando · ${Math.floor(s.remaining / 60)}:${String(s.remaining % 60).padStart(2, "0")} restantes`;
 }
 if ($("bmRound")) {
-  const set = (k, v) => { cfg.boom[k] = v; fix746(); save(); boomPush(); };
-  $("bmOpen").onclick = () => { setScene("boom"); boomOpen(); };
+  const set = (k, v) => { cfg.boom[k] = v; fix746(); save(); boomPush(); boomUi(); };
+  $("bmOpen").onclick = () => { if (BOOM.frame && BOOM.game !== cfg.boom.game) boomClose(); setScene("boom"); boomOpen(); };
+  $("bmGame").onchange = e => { cfg.boom.game = e.target.value; fix746(); save(); boomUi(); if (BOOM.frame && BOOM.game !== cfg.boom.game) { boomClose(); if (cfg.scene === "boom") boomOpen(); } };
   $("bmRound").onchange = e => set("round", +e.target.value);
   $("bmBots").onchange = e => set("bots", +e.target.value);
   $("bmMax").onchange = e => set("max", +e.target.value);
@@ -3032,7 +3047,7 @@ if ($("bmRound")) {
   $("bmSize").onchange = e => set("size", e.target.value);
   $("bmWords").onchange = e => { set("words", e.target.value); e.target.value = cfg.boom.words; };
   $("bmGain").oninput = e => { cfg.boom.gain = +e.target.value; $("bmGainV").textContent = cfg.boom.gain + "%"; boomGains(); save(); };
-  for (const [id, k] of [["bmCommands", "commands"], ["bmGifts", "gifts"], ["bmFollows", "follows"], ["bmIntro", "intro"], ["bmSpot", "spotlight"], ["bmSeason", "season"], ["bmSound", "sound"], ["bmMusic", "music"]])
+  for (const [id, k] of [["bmCommands", "commands"], ["bmGifts", "gifts"], ["bmFollows", "follows"], ["bmIntro", "intro"], ["bmSpot", "spotlight"], ["bmSeason", "season"], ["bmSound", "sound"], ["bmMusic", "music"], ["bmGiftTable", "giftTable"], ["bmBotStart", "botStart"], ["bmGifts2", "gifts"]])
     $(id).onchange = e => set(k, e.target.checked);
   const need = () => { if (cfg.scene !== "boom" || !boomWin()) { toast("Abra o jogo do chat primeiro."); return null; } return boomWin(); };
   $("bmSimJoin").onclick = () => { const w = need(); if (w) { w.BoomTikTok.demo(5); toast("5 pessoas de teste vão entrar."); } };

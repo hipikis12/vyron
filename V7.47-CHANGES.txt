@@ -1,0 +1,25 @@
+VYRON 7.47 — Estúdio: mais dois jogos do chat — Sumô de Slimes e Futebol 3D (feitos a partir dos seus .py)
+
+Estúdio › aba TikTok › "Jogo do chat" › Jogo: 💣 VYRON BOOM · 🟣 Sumô de Slimes · ⚽ Futebol 3D (cena "Jogo do chat", atalho 7)
+Os dois foram refeitos em HTML5 (mesma arte, regras e números do Python) e usam o chat que o Estúdio já lê — sem
+TikTokLive, sem Python, sem janela separada. O som vai para a mistura da live.
+
+🟣 Sumô de Slimes (em pé, 540 × 960 desenhado em 1080 × 1920)
+• O chat comenta 1 ou 2 para empurrar o time; comentários seguidos viram TAP TAP (combo, empurra mais forte).
+• Presentes dão poderes, igual ao .py: Rosa/TikTok/GG = escudo, Dedo coração/Perfume = gelo, Rosquinha = foguete,
+  Corgi/Mão = gigante, Galáxia/Leão/Universo… = raio (os outros pelo valor). Seguir = empurrão extra.
+• Força x2 a cada 35 s, combo, top apoiadores, plataforma que inclina, quem perde voa para a lava.
+• Opção: mostrar ou esconder a lista "presentes dão poderes"; música chiptune (opcional).
+• Num vídeo deitado aparece inteiro no meio (sem cortar).
+
+⚽ Futebol 3D (deitado 16:9 ou em pé 9:16)
+• Câmera de TV em perspectiva, jogadores 3D, bola com altura (chapéu, chute por cima), estádio com torcida e refletores.
+• Em pé a câmera fica atrás do gol (o campo vai de baixo para cima) — feito para o TikTok.
+• 11 × 11 sempre: "jogar" vira jogador oficial; "jogar fla"/"jogar pal" escolhe o time; quem só comenta entra em campo
+  no lugar de um bot (espectador) e o comentário aparece num balão (palavrão não aparece).
+• Laterais, escanteios, tiro de meta, desarmes, goleiro, artilheiros, intervalo com substituições da reserva,
+  fim de jogo com artilheiro. Presente: o jogador ganha a bola e chuta forte. Seguir: entra em campo.
+• "Tempo da rodada" = duração da partida (dois tempos). Se ninguém escrever jogar em 15 s, começa com os bots (opção).
+
+Testes de página: Sumô (1/2 empurram, a voz lê só o resto, Rosa = escudo) e Futebol (jogar fla/pal, espectador, partida
+começa) dentro do Estúdio.

@@ -391,6 +391,27 @@ with sync_playwright() as p:
             pg.evaluate("s => setScene(s)", scene0); pg.wait_for_timeout(200)
             check(pg.evaluate("BOOM.gain.gain.value") == 0, "jogo do chat: fora da cena o som do jogo sai da mistura")
             pg.evaluate("boomClose(); voice.q = []; voice.busy = false; voice.wait = null; voice.times = []; ov.chat = []; ov.gifts = []; ov.cur = null; 0")
+            # v7.47: Sumô de Slimes e Futebol 3D na mesma cena
+            pg.select_option("#bmGame", "sumo"); pg.evaluate("setScene('boom')")
+            check(until(pg, "!!boomGame() && boomGame().status().game === 'sumo'", 90000), "jogo do chat: o Sumô de Slimes abre")
+            n0 = len(tts())
+            for n, t in [("ana", "1"), ("leo", "2"), ("bia", "1 vai rosa"), ("caio", "oi gente")]:
+                pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "chat", "name": n, "text": t}})
+            pg.wait_for_timeout(400)
+            check(pg.evaluate("boomGame().status().teams") == {"ana": 0, "leo": 1, "bia": 0}, "sumô: comentar 1 ou 2 empurra o time")
+            check(len(tts()) == n0 + 1, "sumô: a voz lê só o comentário que não é do jogo")
+            pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "gift", "name": "ana", "gift": "Rosa", "count": 1, "diamonds": 1}}); pg.wait_for_timeout(300)
+            check("Escudo" in pg.evaluate("BOOM.frame.contentWindow.BoomTikTok.state().banner"), "sumô: presente vira poder (Rosa = escudo)")
+            pg.select_option("#bmGame", "futebol")
+            check(until(pg, "!!boomGame() && boomGame().status().game === 'futebol'", 90000), "jogo do chat: trocar abre o Futebol 3D")
+            for n, t in [("ana", "jogar fla"), ("leo", "jogar pal"), ("bia", "oi gente")]:
+                pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "chat", "name": n, "text": t}})
+            pg.wait_for_timeout(400)
+            ch = {c["name"]: c for c in pg.evaluate("boomGame().status().characters") if c["viewer"] or c["auto"]}
+            check(ch.get("ana", {}).get("team") == 0 and ch.get("leo", {}).get("team") == 1 and ch.get("bia", {}).get("auto") is True, "futebol: jogar fla/pal entra no time; quem comenta vira espectador em campo")
+            check(until(pg, "boomGame().status().state === 'play'", 20000), "futebol: a partida começa")
+            check(not errs, "jogos do chat: sem erro de JavaScript: " + "; ".join(errs[:3]))
+            pg.select_option("#bmGame", "boom"); pg.evaluate("s => setScene(s)", scene0); pg.evaluate("boomClose(); 0")
         # v6.66: motor da voz, tom e efeitos
         pg.evaluate("d => window.__send(d)", {"type": "ttsInfo", "piper": {"installed": False, "voice": ""}, "azure": {"hasKey": False, "region": ""}})
         pg.select_option("#vEngine", "piper"); pg.wait_for_timeout(50)
