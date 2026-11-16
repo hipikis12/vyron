@@ -1,0 +1,13 @@
+VYRON 7.49 — Estúdio: chat da Kick (junto com TikTok, Twitch e YouTube)
+
+Estúdio › aba TikTok › "Chat da Twitch, do YouTube e da Kick" › 🟢 Canal da Kick
+• Escreva o canal (ou cole kick.com/canal) e toque em "Ler". Sem login e sem chave.
+• Os comentários entram junto com os das outras plataformas: voz, jogos do chat, Jogo do chat (BOOM, Sumô, Futebol),
+  IA e lista no vídeo (com 🟢 antes do nome, se a opção estiver ligada). Emotes viram o nome do emote.
+• Inscrições, inscrições de presente e Kicks contam como presente.
+• Como lê: pelo mesmo canal em tempo real que o site da Kick usa (Pusher). O número da sala do chat vem de
+  kick.com/api/v2/channels/{canal}; se a Kick barrar o pedido direto, o Estúdio abre essa página num navegador
+  escondido (perfil próprio, só kick.com, sem permissões nem downloads) e lê o número de lá.
+• Reconecta sozinho se cair; avisa se o canal não existe. Registro em chat-plataformas.log.
+• Não é o caminho oficial da Kick (o oficial exige app de desenvolvedor + servidor público para receber os avisos):
+  se a Kick mudar, a leitura pode parar — a live continua normal.

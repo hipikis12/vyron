@@ -32,7 +32,7 @@ internal sealed class StudioForm : Form
     CountdownOverlay? _countdown;    // v6.32: contagem antes de gravar
     string? _pendingMarks;           // v6.32: capítulos da gravação (gravados ao fechar o arquivo)
     TikTokChatWindow? _tt;           // v6.61: chat da live do TikTok
-    StudioChatSource? _twitch, _youtube;   // v7.48: chat da Twitch e do YouTube
+    StudioChatSource? _twitch, _youtube, _kick;   // v7.48: chat da Twitch e do YouTube; v7.49: Kick
     StudioVoice? _voice;             // v6.61: voz que lê o chat
 
     /// <summary>Transmitir uma janela na sala de voz (janela, só o vídeo?). Devolve o aviso (null = começou).</summary>
@@ -645,19 +645,70 @@ internal sealed class StudioForm : Form
             if (video == null && handle == null) { Post(new { type = "srcStatus", src, on = false, mode = "erro", text = "Cole o link da sua live do YouTube (ou o @ do canal)." }); return; }
             s = new YouTubeChatSource((input ?? "").Trim());
         }
+        else if (src == "kick")
+        {
+            var ch = KickChatSource.CleanChannel(input);
+            if (ch == null) { Post(new { type = "srcStatus", src, on = false, mode = "erro", text = "Escreva o nome do canal da Kick (ou o link kick.com/...)." }); return; }
+            s = new KickChatSource(ch, url => (Task<string?>)Invoke(new Func<Task<string?>>(() => KickBrowserFetch(url))));
+        }
         else return;
         SourceStop(src);
-        if (src == "twitch") _twitch = s; else _youtube = s;
-        s.ChatEvent += ev => { if (ReferenceEquals(src == "twitch" ? _twitch : _youtube, s)) PostAny(new { type = "tt", ev }); };
-        s.StatusChanged += (mode, text) => { if (ReferenceEquals(src == "twitch" ? _twitch : _youtube, s)) PostAny(new { type = "srcStatus", src, on = mode != "fechado" && mode != "erro", mode, text }); };
+        SetSource(src, s);
+        s.ChatEvent += ev => { if (ReferenceEquals(GetSource(src), s)) PostAny(new { type = "tt", ev }); };
+        s.StatusChanged += (mode, text) => { if (ReferenceEquals(GetSource(src), s)) PostAny(new { type = "srcStatus", src, on = mode != "fechado" && mode != "erro", mode, text }); };
         s.Start();
+    }
+
+    StudioChatSource? GetSource(string src) => src switch { "twitch" => _twitch, "youtube" => _youtube, "kick" => _kick, _ => null };
+    void SetSource(string src, StudioChatSource? s) { if (src == "twitch") _twitch = s; else if (src == "youtube") _youtube = s; else if (src == "kick") _kick = s; }
+
+    /// <summary>
+    /// v7.49 — a Kick às vezes barra pedidos que não vêm de um navegador: abre a página pedida (só kick.com) num navegador
+    /// escondido com perfil próprio, lê o texto (o JSON do canal) e fecha. No máximo 20 s.
+    /// </summary>
+    async Task<string?> KickBrowserFetch(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != "https" || !u.Host.Equals("kick.com", StringComparison.OrdinalIgnoreCase)) return null;
+        using var f = new Form { ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, Location = new Point(-4000, -4000), Size = new Size(400, 300), Opacity = 0 };
+        using var web = new WebView2 { Dock = DockStyle.Fill };
+        f.Controls.Add(web);
+        f.Show();
+        try
+        {
+            var dir = Path.Combine(AppPaths.LocalAppData, "VYRON", "WebView2-kick");
+            Directory.CreateDirectory(dir);
+            var env = await CoreWebView2Environment.CreateAsync(null, dir);
+            await web.EnsureCoreWebView2Async(env);
+            var core = web.CoreWebView2;
+            core.Settings.AreDevToolsEnabled = false; core.Settings.AreHostObjectsAllowed = false; core.IsMuted = true;
+            core.PermissionRequested += (_, e) => { e.State = CoreWebView2PermissionState.Deny; e.Handled = true; };
+            core.NewWindowRequested += (_, e) => e.Handled = true;
+            core.DownloadStarting += (_, e) => { e.Cancel = true; e.Handled = true; };
+            core.NavigationStarting += (_, e) => { if (!(Uri.TryCreate(e.Uri, UriKind.Absolute, out var n) && n.Scheme == "https" && (n.Host == "kick.com" || n.Host.EndsWith(".kick.com", StringComparison.OrdinalIgnoreCase)))) e.Cancel = true; };
+            var done = new TaskCompletionSource<bool>();
+            core.NavigationCompleted += (_, e) => done.TrySetResult(e.IsSuccess);
+            core.Navigate(url);
+            var deadline = DateTime.UtcNow.AddSeconds(20);
+            if (await Task.WhenAny(done.Task, Task.Delay(20000)) != done.Task) return null;
+            // a página de proteção da Cloudflare pode passar sozinha em alguns segundos: tenta ler até achar o JSON
+            while (DateTime.UtcNow < deadline)
+            {
+                var raw = await core.ExecuteScriptAsync("document.body ? document.body.innerText : ''");
+                var text = JsonSerializer.Deserialize<string>(raw) ?? "";
+                if (text.Contains("\"chatroom\"", StringComparison.Ordinal)) return text.Length > 2_000_000 ? null : text;
+                await Task.Delay(1500);
+            }
+            return null;
+        }
+        catch { return null; }
+        finally { try { f.Close(); } catch { } }
     }
 
     void SourceStop(string src)
     {
-        var s = src == "twitch" ? _twitch : src == "youtube" ? _youtube : null;
+        var s = GetSource(src);
         if (s == null) return;
-        if (src == "twitch") _twitch = null; else _youtube = null;
+        SetSource(src, null);
         s.Dispose();
         Post(new { type = "srcStatus", src, on = false, mode = "fechado", text = "Desligado." });
     }
@@ -946,7 +997,7 @@ internal sealed class StudioForm : Form
     {
         try { _out?.Close(); } catch { }
         try { _tt?.Close(); } catch { }
-        try { _twitch?.Dispose(); _youtube?.Dispose(); } catch { }
+        try { _twitch?.Dispose(); _youtube?.Dispose(); _kick?.Dispose(); } catch { }
         try { _voice?.Dispose(); } catch { }
         if (_hotkeys) foreach (var k in HotKeys) try { UnregisterHotKey(Handle, k.Id); } catch { }
         StopPcAudio();

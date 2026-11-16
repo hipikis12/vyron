@@ -281,19 +281,22 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <div class="row" style="margin-top:8px"><button class="btn sm" id="ttSimChat">Simular comentário</button><button class="btn sm" id="ttSimGift">Simular presente</button><button class="btn sm" id="ttLog">Registro</button></div>
     <div class="src wrap">O TikTok não tem um jeito oficial de ler o chat: o VYRON abre a página da sua live numa janela própria e lê de lá. Se o TikTok mudar a página, a leitura pode parar — a live continua normal.</div>
 
-    <h3>Chat da Twitch e do YouTube</h3>
-    <div class="src wrap">Os comentários (e bits, inscrições, Super Chats e membros) entram junto com os do TikTok: valem para a voz, os jogos do chat e a lista no vídeo.</div>
+    <h3>Chat da Twitch, do YouTube e da Kick</h3>
+    <div class="src wrap">Os comentários (e bits, inscrições, Super Chats, membros e Kicks) entram junto com os do TikTok: valem para a voz, os jogos do chat e a lista no vídeo.</div>
     <label class="l">🟣 Canal da Twitch</label>
     <div class="row"><input type="text" id="srcTw" maxlength="80" placeholder="seucanal (ou twitch.tv/seucanal)" autocomplete="off" spellcheck="false" style="flex:1;width:auto"><button class="btn pri" id="srcTwGo">Ler</button></div>
     <div class="src wrap" id="srcTwSt">Desligado.</div>
+    <label class="l">🟢 Canal da Kick</label>
+    <div class="row"><input type="text" id="srcKk" maxlength="80" placeholder="seucanal (ou kick.com/seucanal)" autocomplete="off" spellcheck="false" style="flex:1;width:auto"><button class="btn pri" id="srcKkGo">Ler</button></div>
+    <div class="src wrap" id="srcKkSt">Desligado.</div>
     <label class="l">🔴 Live do YouTube</label>
     <div class="row"><input type="text" id="srcYt" maxlength="200" placeholder="link da live (youtube.com/live/…) ou @seucanal" autocomplete="off" spellcheck="false" style="flex:1;width:auto"><button class="btn pri" id="srcYtGo">Ler</button></div>
     <div class="src wrap" id="srcYtSt">Desligado.</div>
     <div class="row"><input type="password" id="ytKey" placeholder="Chave da API do YouTube (AIza…)" autocomplete="off" style="flex:1;width:auto"><button class="btn sm" id="ytKeySave">Salvar chave</button><button class="btn sm" id="ytKeyDel">Apagar</button></div>
     <div class="src wrap" id="ytKeySt"></div>
-    <label class="chk"><input type="checkbox" id="srcIcons"> Mostrar 🟣/🔴 antes do nome (de qual plataforma é o comentário)</label>
-    <div class="row" style="margin-top:6px"><button class="btn sm" id="srcSimTw">Simular Twitch</button><button class="btn sm" id="srcSimYt">Simular YouTube</button><button class="btn sm" id="srcLog">Registro</button></div>
-    <div class="src wrap">Twitch: chat oficial e aberto, sem login. YouTube: API oficial com a <b>sua</b> chave grátis (Google Cloud › APIs › "YouTube Data API v3" › Credenciais › Chave de API); a chave fica criptografada neste PC. A cota grátis dá para cerca de 4 horas de live por dia; colar o <b>link da live</b> gasta menos do que o @ do canal.</div>
+    <label class="chk"><input type="checkbox" id="srcIcons"> Mostrar 🟣/🟢/🔴 antes do nome (de qual plataforma é o comentário)</label>
+    <div class="row" style="margin-top:6px"><button class="btn sm" id="srcSimTw">Simular Twitch</button><button class="btn sm" id="srcSimKk">Simular Kick</button><button class="btn sm" id="srcSimYt">Simular YouTube</button><button class="btn sm" id="srcLog">Registro</button></div>
+    <div class="src wrap">Kick: lê o chat público pelo mesmo caminho do site da Kick, sem login (não é o caminho oficial: se a Kick mudar, a leitura pode parar — a live continua normal). Twitch: chat oficial e aberto, sem login. YouTube: API oficial com a <b>sua</b> chave grátis (Google Cloud › APIs › "YouTube Data API v3" › Credenciais › Chave de API); a chave fica criptografada neste PC. A cota grátis dá para cerca de 4 horas de live por dia; colar o <b>link da live</b> gasta menos do que o @ do canal.</div>
 
     <h3>Jogos do chat (live interativa)</h3>
     <div class="src wrap">O chat joga junto e ganha motivo para ficar: meta que todo mundo enche, votação, pergunta relâmpago, evento com hora marcada, ranking com prefeito, missão do dia e seguidor que vira morador da cidade. Tudo aparece no vídeo. Precisa do "Ler o chat da live" ligado.</div>
@@ -1985,7 +1988,7 @@ function drawTtGuides(W, H) {
 // Abas do painel: cada função no seu lugar (e uma busca que acha qualquer ajuste)
 const TABS = [["cena", "🎬 Cena"], ["tiktok", "📱 TikTok"], ["pers", "🧍 Personagem"], ["som", "🎵 Som"], ["saida", "🔴 Gravar e ao vivo"]];
 const TAB_OF = [[/^(Imagem|Formato|Vídeo de fundo|Cidade 3D|Pedaços da tela|Câmera|Logo|Texto na tela|Caneta na tela|Cronômetro na tela)/, "cena"],
-  [/^(Modo TikTok|Chat do TikTok|Chat da Twitch|Jogos do chat|Jogo do chat|Voz que lê o chat)/, "tiktok"], [/^(Personagem 3D|IA que responde)/, "pers"], [/^(Áudio|Música)/, "som"],
+  [/^(Modo TikTok|Chat do TikTok|Chat da Twitch|Chat da Kick|Jogos do chat|Jogo do chat|Voz que lê o chat)/, "tiktok"], [/^(Personagem 3D|IA que responde)/, "pers"], [/^(Áudio|Música)/, "som"],
   [/^(Contagem e marcadores|Gravação|Transmitir na sala|Ao vivo)/, "saida"]];
 let curTab = "cena";
 (function buildTabs() {
@@ -2551,18 +2554,20 @@ $("gfSide").onchange = e => { cfg.gifts.side = e.target.value === "left" ? "left
 $("studioRemove").onclick = () => post({ type: "studioRemove" });   // v6.72: o app pergunta antes
 $("gfShow").onclick = () => { if (!cfg.gifts.rules.some(r => r.g)) { toast("Adicione um presente primeiro."); return; } gfShow(); };
 // ── v7.48: chat da Twitch e do YouTube (o app lê; aqui só liga, desliga e mostra a situação) ──
-const SRC_ICON = { twitch: "🟣", youtube: "🔴" };
-const SRC = { tw: { on: false, mode: "", text: "Desligado." }, yt: { on: false, mode: "", text: "Desligado." }, ytKey: false };
-function fix748() { const s = cfg.src && typeof cfg.src === "object" ? cfg.src : {}; cfg.src = { tw: String(s.tw || "").slice(0, 80), yt: String(s.yt || "").slice(0, 200), icons: s.icons !== false }; }
+const SRC_ICON = { twitch: "🟣", youtube: "🔴", kick: "🟢" };
+const SRC = { tw: { on: false, mode: "", text: "Desligado." }, yt: { on: false, mode: "", text: "Desligado." }, kk: { on: false, mode: "", text: "Desligado." }, ytKey: false };
+const SRC_KEY = { tw: ["twitch", "srcTw"], yt: ["youtube", "srcYt"], kk: ["kick", "srcKk"] };
+function fix748() { const s = cfg.src && typeof cfg.src === "object" ? cfg.src : {}; cfg.src = { tw: String(s.tw || "").slice(0, 80), yt: String(s.yt || "").slice(0, 200), kk: String(s.kk || "").slice(0, 80), icons: s.icons !== false }; }
 fix748();
 /** algum chat ligado (TikTok, Twitch ou YouTube) */
-function chatLive() { return !!(tt.on || SRC.tw.on || SRC.yt.on); }
+function chatLive() { return !!(tt.on || SRC.tw.on || SRC.yt.on || SRC.kk.on); }
 function srcUi() {
   if (!$("srcTw")) return;
   if (document.activeElement !== $("srcTw")) $("srcTw").value = cfg.src.tw;
   if (document.activeElement !== $("srcYt")) $("srcYt").value = cfg.src.yt;
+  if (document.activeElement !== $("srcKk")) $("srcKk").value = cfg.src.kk;
   $("srcIcons").checked = cfg.src.icons;
-  for (const [k, id] of [["tw", "srcTw"], ["yt", "srcYt"]]) {
+  for (const [k, id] of [["tw", "srcTw"], ["yt", "srcYt"], ["kk", "srcKk"]]) {
     $(id + "Go").textContent = SRC[k].on ? "Parar" : "Ler"; $(id + "Go").className = "btn " + (SRC[k].on ? "" : "pri");
     $(id + "St").textContent = SRC[k].text || (SRC[k].on ? "Ligado." : "Desligado.");
   }
@@ -2570,9 +2575,9 @@ function srcUi() {
   $("ytKeyDel").style.display = SRC.ytKey ? "" : "none";
 }
 function srcToggle(k) {
-  const src = k === "tw" ? "twitch" : "youtube", input = $(k === "tw" ? "srcTw" : "srcYt").value.trim();
+  const [src, id] = SRC_KEY[k], input = $(id).value.trim();
   if (SRC[k].on) { post({ type: "srcDisconnect", src }); return; }
-  if (!input) { toast(k === "tw" ? "Escreva o nome do seu canal da Twitch." : "Cole o link da sua live do YouTube (ou o @ do canal)."); return; }
+  if (!input) { toast(k === "tw" ? "Escreva o nome do seu canal da Twitch." : k === "kk" ? "Escreva o nome do seu canal da Kick." : "Cole o link da sua live do YouTube (ou o @ do canal)."); return; }
   if (k === "yt" && !SRC.ytKey) { toast("Salve primeiro a sua chave da API do YouTube (abaixo)."); return; }
   cfg.src[k] = input; save();
   SRC[k].on = true; SRC[k].text = "Conectando…"; srcUi();
@@ -2581,6 +2586,8 @@ function srcToggle(k) {
 if ($("srcTw")) {
   $("srcTwGo").onclick = () => srcToggle("tw");
   $("srcYtGo").onclick = () => srcToggle("yt");
+  $("srcKkGo").onclick = () => srcToggle("kk");
+  $("srcSimKk").onclick = () => { onTT({ kind: "chat", name: "fã_da_kick", text: "salve da Kick!", src: "kick" }); onTT({ kind: "gift", name: "fã_da_kick", gift: "Kicks", count: 1, diamonds: 50, src: "kick" }); };
   $("srcIcons").onchange = e => { cfg.src.icons = e.target.checked; save(); };
   $("ytKeySave").onclick = () => { const k = $("ytKey").value.trim(); if (!k) { toast("Cole a chave da API do YouTube."); return; } post({ type: "ytKey", key: k }); $("ytKey").value = ""; };
   $("ytKeyDel").onclick = () => post({ type: "ytKey", key: "" });
@@ -3213,7 +3220,7 @@ async function on61(m, e) {
       $("ttStatus").textContent = String(m.text || "");
       ttUi(); return true;
     case "srcStatus": {   // v7.48
-      const k = m.src === "twitch" ? "tw" : m.src === "youtube" ? "yt" : ""; if (!k) return true;
+      const k = m.src === "twitch" ? "tw" : m.src === "youtube" ? "yt" : m.src === "kick" ? "kk" : ""; if (!k) return true;
       SRC[k].on = !!m.on; SRC[k].mode = String(m.mode || ""); SRC[k].text = String(m.text || "").slice(0, 300); srcUi(); return true;
     }
     case "ytKey":

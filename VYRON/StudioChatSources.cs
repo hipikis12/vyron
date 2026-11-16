@@ -392,3 +392,174 @@ internal sealed class YouTubeChatSource : StudioChatSource
         }
     }
 }
+
+/// <summary>
+/// v7.49 — Kick: lê o chat público do canal pelo mesmo canal em tempo real que o site da Kick usa (Pusher), só leitura,
+/// sem login e sem chave. O número da sala do chat vem de kick.com/api/v2/channels/{canal}; se o site barrar o pedido
+/// direto, o Estúdio abre essa mesma página num navegador escondido (perfil próprio, só kick.com) e lê o número de lá.
+/// Não é o caminho oficial (o oficial exige app de desenvolvedor + servidor público): se a Kick mudar, a leitura pode parar.
+/// </summary>
+internal sealed class KickChatSource : StudioChatSource
+{
+    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    const string PusherUrl = "wss://ws-us2.pusher.com/app/32cbd69e4b950bf97679?protocol=7&client=js&version=8.4.0&flash=false";
+    readonly string _slug;
+    readonly Func<string, Task<string?>>? _browserFetch;
+    public KickChatSource(string slug, Func<string, Task<string?>>? browserFetch) { _slug = slug; _browserFetch = browserFetch; }
+    public override string Src => "kick";
+
+    /// <summary>Nome do canal (aceita kick.com/canal ou @canal), ou null.</summary>
+    public static string? CleanChannel(string? s)
+    {
+        s = (s ?? "").Trim();
+        var m = Regex.Match(s, @"kick\.com/([A-Za-z0-9_-]{2,25})", RegexOptions.IgnoreCase);
+        if (m.Success) s = m.Groups[1].Value;
+        s = s.TrimStart('@');
+        return Regex.IsMatch(s, "^[A-Za-z0-9_-]{2,25}$") ? s.ToLowerInvariant() : null;
+    }
+
+    public override void Start() => _ = Task.Run(Run);
+
+    static long? ChatroomId(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            var n = JsonNode.Parse(json)?["chatroom"]?["id"];
+            if (n is JsonValue v && (v.TryGetValue<long>(out var id) || long.TryParse(v.ToString(), out id)) && id > 0) return id;
+        }
+        catch { }
+        var m = Regex.Match(json, "\"chatroom\"\\s*:\\s*\\{[^{}]*?\"id\"\\s*:\\s*(\\d{1,15})");
+        return m.Success && long.TryParse(m.Groups[1].Value, out var x) ? x : null;
+    }
+
+    async Task<long?> FindRoom(CancellationToken ct)
+    {
+        var url = $"https://kick.com/api/v2/channels/{_slug}";
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.TryAddWithoutValidation("User-Agent", "Chatterino7");
+            req.Headers.TryAddWithoutValidation("Accept", "application/json");
+            using var res = await Http.SendAsync(req, ct);
+            if (res.StatusCode == System.Net.HttpStatusCode.NotFound) return -1;
+            if (res.IsSuccessStatusCode) { var id = ChatroomId(await res.Content.ReadAsStringAsync(ct)); if (id != null) return id; }
+            Log($"kick: pedido direto recusado ({(int)res.StatusCode}); tentando pelo navegador escondido");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) { Log("kick: pedido direto falhou: " + ex.Message); }
+        if (_browserFetch == null) return null;
+        try { return ChatroomId(await _browserFetch(url)); } catch (Exception ex) { Log("kick: navegador escondido falhou: " + ex.Message); return null; }
+    }
+
+    async Task Run()
+    {
+        var ct = Cts.Token;
+        Status("abrindo", $"Procurando o chat de kick.com/{_slug}…");
+        long? room = null;
+        for (int tries = 0; room == null && tries < 3 && !ct.IsCancellationRequested; tries++)
+        {
+            room = await FindRoom(ct);
+            if (room == null) { try { await Task.Delay(TimeSpan.FromSeconds(5), ct); } catch { break; } }
+        }
+        if (ct.IsCancellationRequested) { Status("fechado", "Desligado."); return; }
+        if (room == -1) { Status("erro", $"A Kick não achou o canal kick.com/{_slug}."); return; }
+        if (room == null) { Status("erro", "A Kick não deixou ler o número da sala do chat agora. Tente de novo em alguns minutos (veja o Registro)."); return; }
+        Log($"kick: sala {room} de {_slug}");
+        int wait = 2;
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                using var ws = new ClientWebSocket();
+                ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(30);
+                using (var to = CancellationTokenSource.CreateLinkedTokenSource(ct)) { to.CancelAfter(15000); await ws.ConnectAsync(new Uri(PusherUrl), to.Token); }
+                var buf = new byte[32768];
+                using var ms = new MemoryStream();
+                long lastPing = Environment.TickCount64;
+                while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
+                {
+                    if (Environment.TickCount64 - lastPing > 90000) { lastPing = Environment.TickCount64; await Send(ws, "{\"event\":\"pusher:ping\",\"data\":{}}", ct); }
+                    using var rcv = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    rcv.CancelAfter(100000);
+                    var r = await ws.ReceiveAsync(buf, rcv.Token);
+                    if (r.MessageType == WebSocketMessageType.Close) break;
+                    ms.Write(buf, 0, r.Count);
+                    if (ms.Length > 512 * 1024) { ms.SetLength(0); continue; }
+                    if (!r.EndOfMessage) continue;
+                    var text = Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+                    ms.SetLength(0);
+                    if (await Handle(ws, text, room.Value, ct)) wait = 2;
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
+            catch (Exception ex) { Log("kick: caiu: " + ex.Message); }
+            if (ct.IsCancellationRequested) break;
+            Status("procurando", "A conexão com a Kick caiu. Tentando de novo…");
+            try { await Task.Delay(TimeSpan.FromSeconds(wait), ct); } catch { break; }
+            wait = Math.Min(30, wait * 2);
+        }
+        Status("fechado", "Desligado.");
+    }
+
+    static Task Send(ClientWebSocket ws, string json, CancellationToken ct) =>
+        ws.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, true, ct);
+
+    static string? S(JsonNode? n) => n is JsonValue v ? (v.TryGetValue<string>(out var s) ? s : v.ToString()) : null;
+
+    async Task<bool> Handle(ClientWebSocket ws, string text, long room, CancellationToken ct)
+    {
+        JsonObject? m;
+        try { m = JsonNode.Parse(text) as JsonObject; } catch { return false; }
+        if (m == null) return false;
+        var ev = S(m["event"]) ?? "";
+        switch (ev)
+        {
+            case "pusher:connection_established":
+                await Send(ws, new JsonObject { ["event"] = "pusher:subscribe", ["data"] = new JsonObject { ["auth"] = "", ["channel"] = $"chatrooms.{room}.v2" } }.ToJsonString(), ct);
+                return true;
+            case "pusher:ping":
+                await Send(ws, "{\"event\":\"pusher:pong\",\"data\":{}}", ct);
+                return false;
+            case "pusher_internal:subscription_succeeded":
+                Status("eventos", $"Lendo o chat da Kick (kick.com/{_slug}).");
+                return true;
+            case "pusher:error":
+                Log("kick: erro do Pusher: " + Clean(text, 200));
+                return false;
+        }
+        // os dados vêm como texto JSON dentro do JSON
+        JsonObject? d = null;
+        try { d = m["data"] is JsonValue dv && dv.TryGetValue<string>(out var ds) ? JsonNode.Parse(ds) as JsonObject : m["data"] as JsonObject; } catch { }
+        if (d == null) return false;
+        if (ev.EndsWith("ChatMessageEvent", StringComparison.Ordinal))
+        {
+            var name = Clean(S(d["sender"]?["username"]), 40);
+            var content = Regex.Replace(S(d["content"]) ?? "", @"\[emote:\d+:([^\]]{1,40})\]", "$1");
+            content = Clean(content, 300);
+            if (name.Length > 0 && content.Length > 0) Emit(new JsonObject { ["kind"] = "chat", ["name"] = name, ["text"] = content });
+            return true;
+        }
+        if (ev.EndsWith("GiftedSubscriptionsEvent", StringComparison.Ordinal))
+        {
+            var name = Clean(S(d["gifter_username"]) ?? S(d["gifted_by"]), 40);
+            int n = d["gifted_usernames"] is JsonArray a ? a.Count : d["recipients"] is JsonArray b2 ? b2.Count : 1;
+            if (name.Length > 0) Emit(new JsonObject { ["kind"] = "gift", ["name"] = name, ["gift"] = "Inscrições de presente", ["count"] = Math.Clamp(n, 1, 1000), ["diamonds"] = 500 });
+            return true;
+        }
+        if (ev.EndsWith("SubscriptionEvent", StringComparison.Ordinal))
+        {
+            var name = Clean(S(d["username"]), 40);
+            if (name.Length > 0) Emit(new JsonObject { ["kind"] = "gift", ["name"] = name, ["gift"] = "Inscrição", ["count"] = 1, ["diamonds"] = 500 });
+            return true;
+        }
+        if (ev.Contains("KicksGifted", StringComparison.Ordinal))
+        {
+            var name = Clean(S(d["sender"]?["username"]) ?? S(d["username"]), 40);
+            int amount = int.TryParse(S(d["gift"]?["amount"]) ?? S(d["amount"]), out var am) ? am : 1;
+            var gname = Clean(S(d["gift"]?["name"]) ?? "Kicks", 40);
+            if (name.Length > 0) Emit(new JsonObject { ["kind"] = "gift", ["name"] = name, ["gift"] = gname, ["count"] = 1, ["diamonds"] = Math.Clamp(amount, 1, 1000000) });
+            return true;
+        }
+        return false;
+    }
+}

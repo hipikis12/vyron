@@ -430,6 +430,15 @@ with sync_playwright() as p:
         pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "chat", "name": "fa_da_twitch", "text": "salve da twitch", "src": "twitch"}}); pg.wait_for_timeout(100)
         check(pg.evaluate("ov.chat.length && ov.chat[ov.chat.length - 1].name.startsWith('🟣')"), "twitch: comentário aparece no vídeo com o 🟣")
         pg.evaluate("d => window.__send(d)", {"type": "srcStatus", "src": "twitch", "on": False, "mode": "fechado", "text": "Desligado."})
+        # v7.49: Kick
+        pg.fill("#srcKk", "kick.com/CanalDaKick"); pg.click("#srcKkGo"); pg.wait_for_timeout(100)
+        kc = [p for p in posts(pg, "srcConnect") if p.get("src") == "kick"]
+        check(bool(kc) and "CanalDaKick" in kc[-1].get("input", ""), "kick: 'Ler' pede ao app para conectar no canal")
+        pg.evaluate("d => window.__send(d)", {"type": "srcStatus", "src": "kick", "on": True, "mode": "eventos", "text": "Lendo o chat da Kick (kick.com/canaldakick)."}); pg.wait_for_timeout(50)
+        check("Lendo o chat da Kick" in pg.inner_text("#srcKkSt") and pg.evaluate("chatLive()") is True, "kick: mostra a situação e conta como chat ligado")
+        pg.evaluate("d => window.__send(d)", {"type": "tt", "ev": {"kind": "chat", "name": "fa_da_kick", "text": "salve da kick", "src": "kick"}}); pg.wait_for_timeout(100)
+        check(pg.evaluate("ov.chat.length && ov.chat[ov.chat.length - 1].name.startsWith('🟢')"), "kick: comentário aparece no vídeo com o 🟢")
+        pg.evaluate("d => window.__send(d)", {"type": "srcStatus", "src": "kick", "on": False, "mode": "fechado", "text": "Desligado."})
         pg.evaluate("voice.q = []; voice.busy = false; voice.wait = null; voice.times = []; ov.chat = []; ov.gifts = []; ov.cur = null; 0")
         # v6.66: motor da voz, tom e efeitos
         pg.evaluate("d => window.__send(d)", {"type": "ttsInfo", "piper": {"installed": False, "voice": ""}, "azure": {"hasKey": False, "region": ""}})
