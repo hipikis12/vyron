@@ -280,6 +280,30 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <div class="row" style="margin-top:8px"><button class="btn sm" id="ttSimChat">Simular comentário</button><button class="btn sm" id="ttSimGift">Simular presente</button><button class="btn sm" id="ttLog">Registro</button></div>
     <div class="src wrap">O TikTok não tem um jeito oficial de ler o chat: o VYRON abre a página da sua live numa janela própria e lê de lá. Se o TikTok mudar a página, a leitura pode parar — a live continua normal.</div>
 
+    <h3>Jogos do chat (live interativa)</h3>
+    <div class="src wrap">O chat joga junto e ganha motivo para ficar: meta que todo mundo enche, votação, pergunta relâmpago, evento com hora marcada, ranking com prefeito, missão do dia e seguidor que vira morador da cidade. Tudo aparece no vídeo. Precisa do "Ler o chat da live" ligado.</div>
+    <label class="chk"><input type="checkbox" id="jgOn"> <b>Ligar os jogos do chat</b></label>
+    <label class="chk"><input type="checkbox" id="jgGoal"> Meta da live (comentário +1, seguidor +5; ao encher, festa e a meta cresce)</label>
+    <div class="row"><label class="l" style="flex:1">Primeira meta</label><input type="number" id="jgGoalN" min="20" max="100000" step="10" style="width:100px"></div>
+    <label class="chk"><input type="checkbox" id="jgVote"> Votação: o chat comenta 1, 2 ou 3 e o personagem faz o que ganhar</label>
+    <select id="jgVoteEvery"><option value="2">Votação a cada 2 min</option><option value="3">Votação a cada 3 min</option><option value="5">Votação a cada 5 min</option><option value="10">Votação a cada 10 min</option></select>
+    <label class="chk"><input type="checkbox" id="jgQuiz"> Pergunta relâmpago: o primeiro que acertar aparece no vídeo</label>
+    <select id="jgQuizEvery"><option value="3">Pergunta a cada 3 min</option><option value="5">Pergunta a cada 5 min</option><option value="10">Pergunta a cada 10 min</option><option value="15">Pergunta a cada 15 min</option></select>
+    <label class="l">Suas perguntas (uma por linha: <b>pergunta = resposta</b>; com 3 ou mais, só as suas são usadas)</label>
+    <textarea id="jgQuizMine" rows="3" maxlength="4000" placeholder="Qual é o nome do meu cachorro? = thor" spellcheck="false"></textarea>
+    <label class="chk"><input type="checkbox" id="jgTimer"> Evento com hora marcada (relógio no vídeo: "fique até lá")</label>
+    <select id="jgTimerEvery"><option value="5">Evento a cada 5 min</option><option value="10">Evento a cada 10 min</option><option value="15">Evento a cada 15 min</option><option value="30">Evento a cada 30 min</option></select>
+    <label class="chk"><input type="checkbox" id="jgRank"> Ranking dos mais ativos + prefeito(a) por 10 min (manda !festa, !fogos e !chuva)</label>
+    <label class="chk"><input type="checkbox" id="jgMission"> Missão do dia (todo mundo junto)</label>
+    <label class="chk"><input type="checkbox" id="jgRes"> Quem segue vira morador: o nome aparece nos pedestres da Cidade 3D e fica guardado</label>
+    <div class="src wrap" id="jgPeople"></div>
+    <label class="chk"><input type="checkbox" id="jgTag"> Mostrar em cima do personagem quem mandou o comando</label>
+    <label class="chk"><input type="checkbox" id="jgNotice"> Aviso no vídeo: "Personagem controlado pelo chat"</label>
+    <label class="chk"><input type="checkbox" id="jgVoice"> A voz anuncia a votação, a pergunta e quem ganhou</label>
+    <div class="row" style="margin-top:8px"><button class="btn sm" id="jgSimVote">Simular votação</button><button class="btn sm" id="jgSimQuiz">Simular pergunta</button><button class="btn sm" id="jgSimGoal">Encher a meta</button></div>
+    <div class="row" style="margin-top:6px"><button class="btn sm" id="jgZero">Zerar placar e meta</button><button class="btn sm" id="jgPeopleClear">Apagar moradores</button></div>
+    <div class="src wrap">Regras do TikTok: os jogos não pedem presente nem sorteiam nada pago — presente só soma na meta, como comentar e seguir.</div>
+
     <h3>Voz que lê o chat</h3>
     <label class="chk"><input type="checkbox" id="vOn"> Ler em voz alta (entra na gravação e no ao vivo)</label>
     <label class="l">Motor da voz</label>
@@ -530,7 +554,7 @@ function applyCfgUi() {
   $("phoneQ").value = cfg.phoneQ === "1080" ? "1080" : "720";
   $("camBg").value = cfg.camBg || "none"; $("logoSize").value = cfg.logoSize; $("logoAlpha").value = cfg.logoAlpha; $("splitAudio").checked = !!cfg.splitAudio;
   document.querySelectorAll("#logoCorner button").forEach(b => b.classList.toggle("on", b.dataset.c === cfg.logoCorner));
-  ui61(); ui62(); ui63(); ui64(); gfUi(); if (typeof ui74 === "function" && $("liveRes")) ui74(); if (typeof ui75 === "function" && $("muVol")) ui75();
+  ui61(); ui62(); ui63(); ui64(); gfUi(); if (typeof ui745 === "function") ui745(); if (typeof ui74 === "function" && $("liveRes")) ui74(); if (typeof ui75 === "function" && $("muVol")) ui75();
 }
 
 // ── quadros: tela e câmera ─────────────────────────────────
@@ -679,6 +703,7 @@ function draw() {
   drawClock(W, H);   // v6.32
   drawOverlays61(W, H);   // v6.61: aviso de presente e comentários
   drawGiftPanel(W, H);    // v6.71: tabela "presente = ação"
+  drawLive(W, H);         // v7.45: jogos do chat (meta, votação, pergunta, ranking, moradores)
   drawQA(W, H);           // v6.63: pergunta e resposta da IA
   // saída para a gravação
   if (genWriter && genWriter.desiredSize > 0) {
@@ -1914,7 +1939,7 @@ function drawTtGuides(W, H) {
 // Abas do painel: cada função no seu lugar (e uma busca que acha qualquer ajuste)
 const TABS = [["cena", "🎬 Cena"], ["tiktok", "📱 TikTok"], ["pers", "🧍 Personagem"], ["som", "🎵 Som"], ["saida", "🔴 Gravar e ao vivo"]];
 const TAB_OF = [[/^(Imagem|Formato|Vídeo de fundo|Cidade 3D|Pedaços da tela|Câmera|Logo|Texto na tela|Caneta na tela|Cronômetro na tela)/, "cena"],
-  [/^(Modo TikTok|Chat do TikTok|Voz que lê o chat)/, "tiktok"], [/^(Personagem 3D|IA que responde)/, "pers"], [/^(Áudio|Música)/, "som"],
+  [/^(Modo TikTok|Chat do TikTok|Jogos do chat|Voz que lê o chat)/, "tiktok"], [/^(Personagem 3D|IA que responde)/, "pers"], [/^(Áudio|Música)/, "som"],
   [/^(Contagem e marcadores|Gravação|Transmitir na sala|Ao vivo)/, "saida"]];
 let curTab = "cena";
 (function buildTabs() {
@@ -2486,7 +2511,8 @@ function onTT(ev) {
     const text = String(ev.text || "").slice(0, 300);
     if (!text) return;
     tt.n.chat++;
-    if (chCommand(text)) { ttUi(); return; }   // v6.62: "!pula", "!dança"… o personagem faz (e a voz não lê)
+    if (jgChat(name, text)) { ttUi(); return; }   // v7.45: voto, resposta certa da pergunta ou ordem do prefeito
+    if (chCommand(text)) { jgCommand(name, text); ttUi(); return; }   // v6.62: "!pula", "!dança"… o personagem faz (e a voz não lê)
     const blocked = isBlocked(text);
     // v6.63: pergunta para a IA (a resposta já fala a pergunta; se não couber agora, segue como comentário normal)
     const aq = cfg.ai.on && ai.hasKey && !blocked ? aiQuestion(text) : null;
@@ -2499,6 +2525,7 @@ function onTT(ev) {
     const n = Math.max(1, Math.min(100000, ev.count | 0));
     if (cfg.tt.showGifts) { if (ov.gifts.length >= 12) ov.gifts.shift(); ov.gifts.push({ kind: "gift", name, gift, n }); }
     const big = (Math.max(0, ev.diamonds | 0) || 1) * n >= cfg.char.big;
+    jgGift(name, (Math.max(0, ev.diamonds | 0) || 1) * n);   // v7.45: soma na meta e no ranking como qualquer participação
     if (!gfOnGift(ev, name, gift, n, big)) {   // v6.71: presente com ação escolhida faz a ação dele
       if (cfg.char.gifts) chAct(big ? "dance" : "celebrate", true);   // v6.62
       if (cfg.char.gifts && cfg.scene === "city") cityParty(big);   // v6.64: fogos (e a rua toda pula, se for grande)
@@ -2506,12 +2533,338 @@ function onTT(ev) {
     if (cfg.voice.on && cfg.voice.gifts) say(name + " mandou " + gift + (n > 1 ? ", " + n + " vezes" : "") + ". Valeu!", true);
   } else if (ev.kind === "follow") {
     tt.n.follow++;
+    jgFollow(name);   // v7.45: vira morador da cidade
     if (cfg.tt.showGifts) { if (ov.gifts.length >= 12) ov.gifts.shift(); ov.gifts.push({ kind: "follow", name }); }
     if (cfg.char.gifts) chAct("wave", true);   // v6.62
     if (cfg.char.gifts && cfg.scene === "city") cityCmd("acena");
     if (cfg.voice.on && cfg.voice.follows) say("Valeu por seguir, " + name + "!", true);
   }
   ttUi();
+}
+
+// ── v7.45: jogos do chat (live interativa) — o chat joga junto e tem motivo para ficar ──
+// Meta da live (todo mundo enche junta), votação ("comente 1, 2 ou 3"), pergunta relâmpago, evento com hora marcada,
+// ranking + prefeito, missão do dia, seguidor vira morador (nome na Cidade 3D, guardado para as próximas lives) e o nome
+// de quem mandou o comando em cima do personagem. Tudo desenhado no vídeo, aqui no Estúdio — nada vai para fora.
+// Regras do TikTok: nada aqui pede presente nem sorteia coisa paga; presente só soma na meta como qualquer participação.
+const JG = { pts: new Map(), poll: null, nextPoll: 0, quiz: null, nextQuiz: 0, timer: null, goal: { n: 0, target: 0, level: 0, flash: -1e9 }, mayor: null, mayorCmd: 0,
+  tag: null, conf: [], mission: null, back: new Set(), backAt: 0, chatters: new Set(), cmds: 0, votes: 0, checkAt: -1e9, usedQ: [], started: false };
+const JG_QUIZ = [["Qual é a capital do Brasil?", "brasilia"], ["Quantos estados tem o Brasil?", "26"], ["Qual é o maior planeta do sistema solar?", "jupiter"], ["Quanto é 7 vezes 8?", "56"],
+  ["Qual é o maior país do mundo?", "russia"], ["Em que continente fica o Egito?", "africa"], ["Qual é o animal mais rápido em terra?", "guepardo|chita"], ["Quantos dias tem um ano bissexto?", "366"],
+  ["Qual é o maior oceano do mundo?", "pacifico"], ["Qual é a capital da Argentina?", "buenos aires"], ["Quantos jogadores um time de futebol tem em campo?", "11|onze"], ["Qual planeta é chamado de planeta vermelho?", "marte"],
+  ["Quanto é 12 vezes 12?", "144"], ["Qual é o maior rio do Brasil?", "amazonas"], ["Quantas cores tem o arco-íris?", "7|sete"], ["Qual é a capital de Portugal?", "lisboa"],
+  ["Qual é o metal mais usado em fios elétricos?", "cobre"], ["Quantos lados tem um hexágono?", "6|seis"], ["Em que país fica a Torre Eiffel?", "franca"], ["Qual é o maior mamífero do mundo?", "baleia azul|baleia"],
+  ["Quanto é 100 dividido por 4?", "25"], ["Qual é a capital do Japão?", "toquio"], ["Quantos minutos tem uma hora e meia?", "90"], ["Qual é o estado brasileiro com mais habitantes?", "sao paulo"],
+  ["Qual é o satélite natural da Terra?", "lua"], ["Quantas Copas do Mundo o Brasil ganhou?", "5|cinco"], ["Qual é a capital de Rondônia?", "porto velho"], ["Quanto é 9 vezes 9?", "81"],
+  ["Qual é o gás que a gente respira para viver?", "oxigenio"], ["Qual é a moeda do Brasil?", "real"]];
+function fix745() {
+  const l = cfg.live && typeof cfg.live === "object" ? cfg.live : {};
+  const pick = (v, list, d) => list.includes(+v) ? +v : d;
+  cfg.live = { on: !!l.on, goal: l.goal !== false, goalN: Math.round(clampN(l.goalN, 20, 100000, 100)), vote: l.vote !== false, voteEvery: pick(l.voteEvery, [2, 3, 5, 10], 3),
+    quiz: l.quiz !== false, quizEvery: pick(l.quizEvery, [3, 5, 10, 15], 5), quizMine: String(l.quizMine || "").slice(0, 4000), timer: l.timer !== false, timerEvery: pick(l.timerEvery, [5, 10, 15, 30], 10),
+    rank: l.rank !== false, mission: l.mission !== false, res: l.res !== false, tag: l.tag !== false, notice: l.notice !== false, voice: l.voice !== false,
+    people: (Array.isArray(l.people) ? l.people : []).filter(x => typeof x === "string").map(x => x.slice(0, 24)).slice(0, 60) };
+}
+fix745();
+function ui745() {
+  const l = cfg.live;
+  for (const [id, k] of [["jgOn", "on"], ["jgGoal", "goal"], ["jgVote", "vote"], ["jgQuiz", "quiz"], ["jgTimer", "timer"], ["jgRank", "rank"], ["jgMission", "mission"], ["jgRes", "res"], ["jgTag", "tag"], ["jgNotice", "notice"], ["jgVoice", "voice"]]) if ($(id)) $(id).checked = !!l[k];
+  if (!$("jgOn")) return;
+  $("jgGoalN").value = String(l.goalN); $("jgVoteEvery").value = String(l.voteEvery); $("jgQuizEvery").value = String(l.quizEvery); $("jgTimerEvery").value = String(l.timerEvery);
+  $("jgQuizMine").value = l.quizMine; $("jgPeople").textContent = l.people.length ? l.people.length + " morador(es) guardado(s): " + l.people.slice(0, 8).join(", ") + (l.people.length > 8 ? "…" : "") : "Nenhum morador ainda.";
+}
+const jgKey = n => fold(n).trim() || "alguem";
+function jgMsg(text) { if (ov.gifts.length >= 12) ov.gifts.shift(); ov.gifts.push({ kind: "msg", text: String(text).slice(0, 90) }); }
+function jgVoice(text) { if (cfg.live.voice && cfg.voice.on) say(text, false); }
+function jgPts(name, n) {
+  if (name === "alguém") return;
+  const k = jgKey(name), p = JG.pts.get(k) || { name, n: 0 };
+  p.n += n; p.name = name; JG.pts.set(k, p);
+  if (JG.pts.size > 3000) { const low = [...JG.pts.entries()].sort((a, b) => a[1].n - b[1].n).slice(0, 1000); for (const [kk] of low) JG.pts.delete(kk); }
+}
+function jgTop(n) { return [...JG.pts.values()].sort((a, b) => b.n - a.n).slice(0, n); }
+/** o que dá para fazer agora (cidade aberta, personagem na tela) */
+function jgActs() {
+  const L = [];
+  if (cfg.scene === "city" && CITY.ready) for (const k of ["city:corre", "city:atravessa", "city:fogos", "city:chuva", "city:festa"]) L.push([k, GF_CITY[k].replace(/ \(.*/, "")]);
+  if (charShown()) for (const a of ["dance", "jump", "wave", "spin", "celebrate"]) L.push([a, CH_NAMES[a]]);
+  return L;
+}
+function jgConfetti(n) {
+  const cols = ["#ff5252", "#ffd740", "#69f0ae", "#40c4ff", "#e040fb", "#ffffff"];
+  for (let i = 0; i < n && JG.conf.length < 260; i++) JG.conf.push({ x: Math.random(), y: -Math.random() * 0.3, vx: (Math.random() - 0.5) * 0.25, vy: 0.25 + Math.random() * 0.35, r: Math.random() * 6, c: cols[i % cols.length], t: performance.now() });
+}
+/** acontecimento grande (meta batida, missão cumprida): festa na cidade ou dança + confete no vídeo */
+function jgBig() {
+  jgConfetti(160);
+  if (cfg.scene === "city" && CITY.ready) cityParty(true);
+  else if (charShown()) chAct("dance", true);
+}
+function jgGoalAdd(n) {
+  if (!cfg.live.goal) return;
+  const g = JG.goal; if (!g.target) g.target = cfg.live.goalN;
+  g.n += n;
+  if (g.n >= g.target) {
+    g.level++; g.n = 0; g.target = Math.min(1000000, Math.round(g.target * 1.5 / 10) * 10); g.flash = performance.now();
+    jgMsg("🎉 Meta " + g.level + " batida! Próxima: " + g.target); jgVoice("Meta batida! Valeu, pessoal!"); jgBig();
+  }
+}
+// ── votação ──
+function jgPollStart(test) {
+  if (JG.poll || JG.quiz) return false;
+  const pool = jgActs();
+  if (pool.length < 2) { if (test) toast("A votação precisa de um personagem na tela ou da cena \"Cidade 3D\"."); return false; }
+  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  const now = performance.now();
+  JG.poll = { opts: pool.slice(0, 3).map(x => ({ a: x[0], label: x[1], n: 0 })), votes: new Map(), t0: now, until: now + 40000, done: null };
+  jgVoice("Votação! Comentem " + JG.poll.opts.map((o, i) => (i + 1) + " para " + o.label).join(", ") + ".");
+  return true;
+}
+function jgPollEnd() {
+  const p = JG.poll; if (!p || p.done) return;
+  let best = -1; for (let i = 0; i < p.opts.length; i++) if (p.opts[i].n > 0 && (best < 0 || p.opts[i].n > p.opts[best].n)) best = i;
+  p.done = { idx: best, until: performance.now() + 5000 };
+  if (best >= 0) { gfRun(p.opts[best].a); jgVoice("Ganhou: " + p.opts[best].label + "!"); }
+}
+// ── pergunta relâmpago ──
+function jgQuizPool() {
+  const mine = cfg.live.quizMine.split("\n").map(l => l.split("=")).filter(p => p.length === 2 && p[0].trim().length > 3 && fold(p[1]).trim().length > 0)
+    .map(p => [p[0].trim().slice(0, 110), fold(p[1]).trim().slice(0, 60)]).filter(p => !isBlocked(p[0]));
+  return mine.length >= 3 ? mine : mine.concat(JG_QUIZ);
+}
+function jgQuizStart(test) {
+  if (JG.poll || JG.quiz) return false;
+  const pool = jgQuizPool(); let i = 0, tries = 0;
+  do { i = Math.floor(Math.random() * pool.length); } while (JG.usedQ.includes(pool[i][0]) && ++tries < 30);
+  JG.usedQ.push(pool[i][0]); if (JG.usedQ.length > Math.min(20, pool.length - 1)) JG.usedQ.shift();
+  const now = performance.now();
+  JG.quiz = { q: pool[i][0], answers: pool[i][1].split("|").map(a => a.trim()).filter(Boolean), t0: now, until: now + 45000, winner: null, done: 0 };
+  jgVoice("Pergunta relâmpago! " + pool[i][0]);
+  return true;
+}
+function jgQuizTry(name, text) {
+  const q = JG.quiz; if (!q || q.winner || q.done) return false;
+  const t = " " + fold(text).replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim() + " ";
+  if (!q.answers.some(a => t.includes(" " + a + " "))) return false;
+  q.winner = name; q.done = performance.now() + 6000;
+  jgPts(name, 10); jgGoalAdd(3); jgConfetti(50);
+  jgVoice(name + " acertou! A resposta era " + q.answers[0] + ".");
+  return true;
+}
+// ── evento com hora marcada ──
+function jgTimerPlan() {
+  const pool = jgActs().filter(x => x[0] !== "city:atravessa" && x[0] !== "wave");
+  JG.timer = pool.length ? Object.assign({ at: performance.now() + cfg.live.timerEvery * 60000 }, (([a, label]) => ({ a, label }))(pool[Math.floor(Math.random() * pool.length)])) : null;
+}
+// ── missão do dia ──
+function jgMissionOf() {
+  const kinds = [{ k: "cmds", n: 25, t: "25 comandos no chat (!pula, !dança…)" }, { k: "chatters", n: 15, t: "15 pessoas diferentes comentando" }, { k: "votes", n: 20, t: "20 votos nas votações" }];
+  return Object.assign({ done: false }, kinds[Math.floor(Date.now() / 86400000) % kinds.length]);
+}
+function jgMissionCheck() {
+  const m = JG.mission; if (!m || m.done || !cfg.live.mission) return;
+  const have = m.k === "cmds" ? JG.cmds : m.k === "chatters" ? JG.chatters.size : JG.votes;
+  if (have >= m.n) { m.done = true; jgMsg("🏆 Missão do dia cumprida!"); jgVoice("Missão do dia cumprida! Vocês são demais!"); jgBig(); }
+}
+// ── o que chega do chat ──
+/** comentário: true = já tratado aqui (voto ou resposta certa — a voz não lê de novo) */
+function jgChat(name, text) {
+  if (!cfg.live.on) return false;
+  const now = performance.now(), k = jgKey(name);
+  if (!JG.mission) JG.mission = jgMissionOf();
+  JG.chatters.add(k); jgPts(name, 1); jgGoalAdd(1);
+  // morador que voltou (seguiu numa live anterior)
+  if (cfg.live.res && name !== "alguém" && !JG.back.has(k) && cfg.live.people.some(p => jgKey(p) === k)) { JG.back.add(k); if (now - JG.backAt > 20000) { JG.backAt = now; jgMsg("🏠 " + name + " voltou para a cidade!"); } }
+  let used = false;
+  const p = JG.poll, v = fold(text).trim().match(/^([123])\b/);
+  if (p && !p.done && v && +v[1] <= p.opts.length) {
+    const i = +v[1] - 1, old = p.votes.get(k);
+    if (old !== i) { if (old != null) p.opts[old].n--; else JG.votes++; p.votes.set(k, i); p.opts[i].n++; }
+    used = true;
+  } else if (jgQuizTry(name, text)) used = true;
+  // prefeito: !festa, !fogos e !chuva sem esperar a vez
+  const mc = JG.mayor && JG.mayor.key === k && now < JG.mayor.until ? fold(text).trim().match(/^[!/]\s*(festa|fogos|chuva)\b/) : null;
+  if (mc && now - JG.mayorCmd > 20000) {
+    JG.mayorCmd = now;
+    if (!gfRun("city:" + mc[1]) && charShown()) chAct(mc[1] === "festa" ? "dance" : "celebrate", true);
+    jgCommand(name, "!" + mc[1]); used = true;
+  }
+  jgMissionCheck();
+  return used;
+}
+function jgCommand(name, text) {
+  if (!cfg.live.on) return;
+  JG.cmds++; jgPts(name, 1);
+  if (cfg.live.tag && name !== "alguém") JG.tag = { name, cmd: (String(text).trim().match(/^[!/]\s*[^\s]{1,14}/) || [""])[0].replace(/\s+/g, ""), t: performance.now() };
+  jgMissionCheck();
+}
+function jgGift(name, coins) { if (!cfg.live.on) return; jgPts(name, Math.min(50, Math.max(2, coins))); jgGoalAdd(Math.min(50, Math.max(2, coins))); }
+function jgFollow(name) {
+  if (!cfg.live.on) return;
+  jgPts(name, 5); jgGoalAdd(5);
+  if (cfg.live.res && name !== "alguém" && !isBlocked(name) && !cfg.live.people.some(p => jgKey(p) === jgKey(name))) {
+    cfg.live.people.unshift(name); if (cfg.live.people.length > 60) cfg.live.people.pop();
+    JG.back.add(jgKey(name)); save(); ui745();
+  }
+}
+/** relógio dos jogos (chamado a cada quadro; só agenda coisas com o chat da live sendo lido) */
+function jgTick(now) {
+  const l = cfg.live;
+  if (JG.poll) { if (!JG.poll.done && now >= JG.poll.until) jgPollEnd(); if (JG.poll.done && now >= JG.poll.done.until) { JG.poll = null; JG.nextPoll = now + l.voteEvery * 60000; } }
+  if (JG.quiz) { const q = JG.quiz; if (!q.done && now >= q.until) q.done = now + 5000; if (q.done && now >= q.done) { JG.quiz = null; JG.nextQuiz = now + l.quizEvery * 60000; } }
+  if (!l.on || !tt.on) { JG.started = false; return; }
+  if (!JG.started) { JG.started = true; JG.nextPoll = now + 60000; JG.nextQuiz = now + 150000; JG.timer = null; if (!JG.mission) JG.mission = jgMissionOf(); }
+  if (l.vote && !JG.poll && !JG.quiz && now >= JG.nextPoll) { if (!jgPollStart(false)) JG.nextPoll = now + 30000; }
+  if (l.quiz && !JG.poll && !JG.quiz && now >= JG.nextQuiz) { if (!jgQuizStart(false)) JG.nextQuiz = now + 30000; }
+  if (l.timer) {
+    if (!JG.timer) jgTimerPlan();
+    else if (now >= JG.timer.at) { gfRun(JG.timer.a); jgConfetti(60); jgMsg("⏰ Chegou a hora: " + JG.timer.label + "!"); JG.timer = null; }
+  } else JG.timer = null;
+  if (now - JG.checkAt > 5000) {   // prefeito: o mais ativo, por 10 min
+    JG.checkAt = now;
+    if (l.rank && (!JG.mayor || now >= JG.mayor.until)) {
+      const top = jgTop(1)[0];
+      if (top && top.n >= 10 && (!JG.mayor || JG.mayor.key !== jgKey(top.name) || now >= JG.mayor.until + 60000)) {
+        JG.mayor = { key: jgKey(top.name), name: top.name, until: now + 600000 };
+        jgMsg("👑 " + top.name + " é prefeito(a) por 10 min!"); jgVoice(top.name + " agora manda na cidade por dez minutos!");
+      } else if (JG.mayor && now >= JG.mayor.until) JG.mayor = null;
+    }
+  }
+}
+// ── desenho ──
+function jgCard(x, y, w, title, rows, f, hi) {
+  const pad = f * 0.55, rh = f * 1.55, h = pad * 2 + f * 1.35 + rows.length * rh;
+  ctx.fillStyle = "rgba(10,10,14,.74)"; ctx.beginPath(); ctx.roundRect(x, y, w, h, f * 0.6); ctx.fill();
+  ctx.lineWidth = Math.max(2, f * 0.08); ctx.strokeStyle = accent; ctx.stroke();
+  ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  ctx.font = `800 ${Math.round(f * 1.02)}px "Segoe UI", "Segoe UI Emoji", sans-serif`; ctx.fillStyle = "#fff";
+  ctx.fillText(fitText(ctx, title, w - pad * 2), x + pad, y + pad + f * 0.55);
+  let ry = y + pad + f * 1.35;
+  for (const r of rows) {
+    const cy = ry + rh / 2;
+    if (r.bar != null) { ctx.fillStyle = "rgba(255,255,255,.12)"; ctx.beginPath(); ctx.roundRect(x + pad * 0.5, ry + rh * 0.08, w - pad, rh * 0.84, f * 0.35); ctx.fill();
+      if (r.bar > 0) { ctx.fillStyle = accent; ctx.globalAlpha *= r.win ? 0.85 : 0.5; ctx.beginPath(); ctx.roundRect(x + pad * 0.5, ry + rh * 0.08, Math.max(f * 0.5, (w - pad) * Math.min(1, r.bar)), rh * 0.84, f * 0.35); ctx.fill(); ctx.globalAlpha = hi; } }
+    ctx.font = `${r.bold ? 800 : 600} ${f}px "Segoe UI", "Segoe UI Emoji", sans-serif`; ctx.fillStyle = r.dim ? "rgba(255,255,255,.75)" : "#fff";
+    const rt = r.right || ""; let rw = 0;
+    if (rt) { ctx.textAlign = "right"; ctx.fillText(rt, x + w - pad, cy); rw = ctx.measureText(rt).width + f * 0.5; ctx.textAlign = "left"; }
+    ctx.fillText(fitText(ctx, r.t, w - pad * 2 - rw), x + pad, cy);
+    ry += rh;
+  }
+  return h;
+}
+const jgClock = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+function jgProject(x, y, z, W, H) {
+  if (!CITY.cam || !CITY.holder) return null;
+  const v = CITY.holder.position.clone(); v.set(x, y, z); v.project(CITY.cam);
+  if (v.z < -1 || v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) return null;
+  return [(v.x * 0.5 + 0.5) * W, (1 - (v.y * 0.5 + 0.5)) * H];
+}
+function jgPill(text, cx, cy, f, strong) {
+  ctx.font = `700 ${f}px "Segoe UI", "Segoe UI Emoji", sans-serif`;
+  const w = ctx.measureText(text).width + f * 1.1, h = f * 1.6;
+  ctx.fillStyle = strong ? accent : "rgba(0,0,0,.6)"; ctx.beginPath(); ctx.roundRect(cx - w / 2, cy - h / 2, w, h, h / 2); ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(text, cx, cy);
+}
+function drawLive(W, H) {
+  const now = performance.now(), l = cfg.live;
+  jgTick(now);
+  if (!l.on) { JG.conf.length = 0; return; }
+  const base = Math.min(W, H), vert = !!cfg.vertical, f = Math.round(base * 0.029), inCity = cfg.scene === "city" && CITY.ready;
+  ctx.save();
+  // moradores: o nome em cima dos pedestres da cidade (os mais perto)
+  if (l.res && inCity && l.people.length) {
+    const fs = Math.round(base * 0.02); let shown = 0;
+    for (let i = 0; i < CITY.people.length && i < l.people.length && shown < 7; i++) {
+      const p = CITY.people[i]; if (!p.root.visible) continue;
+      const dz = p.z - CITY.me.z; if (dz < 1.5 || dz > 26) continue;
+      const s = jgProject(p.x, p.kid ? 1.45 : 2.0, p.z, W, H); if (!s) continue;
+      ctx.globalAlpha = Math.min(1, (26 - dz) / 6); jgPill("🏠 " + l.people[i], s[0], s[1], fs, false); shown++;
+    }
+    ctx.globalAlpha = 1;
+  }
+  // meta da live
+  let y = vert ? H * 0.2 : H * 0.14;
+  if (l.goal) {
+    const g = JG.goal; if (!g.target) g.target = l.goalN;
+    const bw = vert ? W * 0.9 : W * 0.44, bx = (W - bw) / 2, bh = f * 1.5, k = Math.min(1, g.n / g.target), fl = now - g.flash < 2500;
+    ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.beginPath(); ctx.roundRect(bx, y, bw, bh, bh / 2); ctx.fill();
+    if (k > 0 || fl) { ctx.fillStyle = accent; ctx.globalAlpha = fl ? 0.6 + 0.4 * Math.sin(now / 90) : 0.9; ctx.beginPath(); ctx.roundRect(bx, y, Math.max(bh, bw * (fl ? 1 : k)), bh, bh / 2); ctx.fill(); ctx.globalAlpha = 1; }
+    ctx.font = `800 ${Math.round(f * 0.92)}px "Segoe UI", "Segoe UI Emoji", sans-serif`; ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(fitText(ctx, fl ? "🎉 META BATIDA!" : "🎯 Meta " + (g.level + 1) + ": " + g.n + " / " + g.target + " — comente, siga e participe!", bw - f), W / 2, y + bh / 2 + 1);
+    y += bh + f * 0.5;
+  }
+  // um cartão por vez: votação ou pergunta (quando tem); senão reveza ranking, missão e o relógio do evento
+  const right = cfg.tt.chatPos === "top", cw = vert ? W * 0.6 : W * 0.3, cx = right ? W - cw - W * 0.03 : W * 0.03;
+  const giftPanel = now < GP.until && (cfg.gifts.side !== "left") === right;
+  if (JG.poll) {
+    const p = JG.poll, tot = p.opts.reduce((s, o) => s + o.n, 0), k = Math.min(1, (now - p.t0) / 300);
+    ctx.globalAlpha = k;
+    jgCard(cx, y, cw, p.done ? (p.done.idx >= 0 ? "✅ Ganhou: " + p.opts[p.done.idx].label : "Ninguém votou 😅") : "🗳️ Votação — comente 1, 2 ou 3  (" + jgClock(p.until - now) + ")",
+      p.opts.map((o, i) => ({ t: (i + 1) + "  " + o.label, right: String(o.n), bar: tot ? o.n / tot : 0, win: !!p.done && p.done.idx === i, bold: true })), f, k);
+  } else if (JG.quiz) {
+    const q = JG.quiz, k = Math.min(1, (now - q.t0) / 300);
+    ctx.globalAlpha = k; ctx.font = `700 ${f}px "Segoe UI", sans-serif`;
+    const lines = wrap2(ctx, q.q, cw - f * 1.1, cw - f * 1.1).map(t => ({ t, bold: true }));
+    lines.push(q.winner ? { t: "🏆 " + q.winner + " acertou!  (" + q.answers[0] + ")", bar: 1, win: true, bold: true } : q.done ? { t: "⏱️ Ninguém acertou: " + q.answers[0], dim: true } : { t: "Responda no chat!", right: jgClock(q.until - now), dim: true });
+    jgCard(cx, y, cw, "⚡ Pergunta relâmpago", lines, f, k);
+  } else if (!giftPanel) {
+    const cards = [];
+    if (l.rank && JG.pts.size) {
+      const top = jgTop(5), mk = JG.mayor && now < JG.mayor.until ? JG.mayor.key : "";
+      const rows = top.map((p, i) => ({ t: (i + 1) + ". " + (jgKey(p.name) === mk ? "👑 " : "") + p.name, right: String(p.n), bold: i === 0 }));
+      if (mk) rows.push({ t: "👑 manda: !festa !fogos !chuva", right: jgClock(JG.mayor.until - now), dim: true });
+      cards.push(["🏅 Mais ativos da live", rows]);
+    }
+    if (l.mission && JG.mission) {
+      const m = JG.mission, have = Math.min(m.n, m.k === "cmds" ? JG.cmds : m.k === "chatters" ? JG.chatters.size : JG.votes);
+      cards.push([m.done ? "🏆 Missão do dia cumprida!" : "🎯 Missão do dia (todo mundo junto)", [{ t: m.t, bold: true }, { t: have + " / " + m.n, bar: have / m.n, win: m.done }]]);
+    }
+    if (l.timer && JG.timer) cards.push(["⏰ Evento marcado", [{ t: JG.timer.label + " na live", right: jgClock(JG.timer.at - now), bold: true }, { t: "Fique até lá!", dim: true }]]);
+    // faltando 1 min para o evento, o relógio fica fixo
+    const last = l.timer && JG.timer && JG.timer.at - now < 60000 ? cards[cards.length - 1] : null;
+    const c = last || cards[Math.floor(now / 9000) % Math.max(1, cards.length)];
+    if (c) { const ph = (now % 9000) / 9000, k = last ? 1 : Math.min(1, ph / 0.05, (1 - ph) / 0.05); ctx.globalAlpha = Math.max(0, k); jgCard(cx, y, cw, c[0], c[1], f, Math.max(0, k)); }
+  }
+  ctx.globalAlpha = 1;
+  // quem mandou o comando: em cima do personagem (3,5 s)
+  if (JG.tag && now - JG.tag.t < 3500) {
+    const s = inCity ? jgProject(CITY.me.x, 2.35, CITY.me.z, W, H) : null, k = Math.min(1, (now - JG.tag.t) / 200, (3500 - (now - JG.tag.t)) / 400);
+    ctx.globalAlpha = Math.max(0, k);
+    jgPill("🎮 " + JG.tag.name + (JG.tag.cmd ? "  " + JG.tag.cmd : ""), s ? s[0] : W / 2, (s ? s[1] : H * (vert ? 0.47 : 0.4)) - (1 - k) * f, Math.round(f * 1.05), true);
+    ctx.globalAlpha = 1;
+  } else JG.tag = null;
+  // aviso: quem controla é o chat
+  if (l.notice) {
+    const fs = Math.round(base * 0.019), t = "🤖 Personagem controlado pelo chat";
+    ctx.font = `600 ${fs}px "Segoe UI", "Segoe UI Emoji", sans-serif`;
+    const w = ctx.measureText(t).width + fs * 1.2, h = fs * 1.7, nx = W * 0.03, ny = vert ? H * 0.655 : H * 0.94;
+    ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.beginPath(); ctx.roundRect(nx, ny, w, h, h / 2); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(t, nx + fs * 0.6, ny + h / 2);
+  }
+  // confete (meta, missão, acerto)
+  if (JG.conf.length) {
+    JG.conf = JG.conf.filter(c => now - c.t < 4200);
+    for (const c of JG.conf) {
+      const a = (now - c.t) / 1000, px = (c.x + c.vx * a) * W, py = (c.y + c.vy * a + 0.12 * a * a) * H;
+      ctx.globalAlpha = Math.max(0, Math.min(1, (4.2 - a) / 0.8)); ctx.fillStyle = c.c;
+      ctx.save(); ctx.translate(px, py); ctx.rotate(c.r + a * 4); ctx.fillRect(-base * 0.006, -base * 0.011, base * 0.012, base * 0.022); ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+function jgReset() { JG.pts.clear(); JG.chatters.clear(); JG.back.clear(); JG.cmds = 0; JG.votes = 0; JG.goal = { n: 0, target: cfg.live.goalN, level: 0, flash: -1e9 }; JG.mayor = null; JG.poll = null; JG.quiz = null; JG.timer = null; JG.mission = jgMissionOf(); JG.started = false; }
+if ($("jgOn")) {
+  for (const [id, k] of [["jgOn", "on"], ["jgGoal", "goal"], ["jgVote", "vote"], ["jgQuiz", "quiz"], ["jgTimer", "timer"], ["jgRank", "rank"], ["jgMission", "mission"], ["jgRes", "res"], ["jgTag", "tag"], ["jgNotice", "notice"], ["jgVoice", "voice"]])
+    $(id).onchange = e => { cfg.live[k] = e.target.checked; if (k === "timer") JG.timer = null; save(); };
+  $("jgGoalN").onchange = e => { cfg.live.goalN = Math.round(clampN(e.target.value, 20, 100000, 100)); e.target.value = String(cfg.live.goalN); if (!JG.goal.level) JG.goal.target = cfg.live.goalN; save(); };
+  for (const [id, k] of [["jgVoteEvery", "voteEvery"], ["jgQuizEvery", "quizEvery"], ["jgTimerEvery", "timerEvery"]]) $(id).onchange = e => { cfg.live[k] = +e.target.value; fix745(); if (k === "timerEvery") JG.timer = null; save(); };
+  $("jgQuizMine").onchange = e => { cfg.live.quizMine = e.target.value.slice(0, 4000); save(); };
+  $("jgPeopleClear").onclick = () => { cfg.live.people = []; save(); ui745(); toast("Moradores apagados."); };
+  $("jgSimVote").onclick = () => { if (!cfg.live.on) { toast("Ligue os jogos do chat primeiro."); return; } if (jgPollStart(true)) { let i = 0; for (const n of ["Ana", "Leo", "Bia", "Caio", "Duda"]) setTimeout(() => onTT({ kind: "chat", name: n, text: String(1 + (i++ % 2)) }), 600 + i * 500); } };
+  $("jgSimQuiz").onclick = () => { if (!cfg.live.on) { toast("Ligue os jogos do chat primeiro."); return; } if (jgQuizStart(true)) setTimeout(() => { if (JG.quiz) onTT({ kind: "chat", name: "Fã de Teste", text: "acho que é " + JG.quiz.answers[0] }); }, 4000); };
+  $("jgSimGoal").onclick = () => { if (!cfg.live.on) { toast("Ligue os jogos do chat primeiro."); return; } jgGoalAdd(Math.max(1, (JG.goal.target || cfg.live.goalN) - JG.goal.n)); };
+  $("jgZero").onclick = () => { jgReset(); toast("Placar, meta e missão zerados."); };
+  ui745();
 }
 
 // ── desenhado no vídeo: aviso (um de cada vez) e os últimos comentários ──
@@ -2543,7 +2896,7 @@ function drawOverlays61(W, H) {
     else {
       const k = Math.max(0, Math.min(1, a / 250, (life - a) / 400));
       const f = Math.round(base * 0.042);
-      const text = ov.cur.kind === "follow" ? "⭐ " + ov.cur.name + " começou a seguir" : "🎁 " + ov.cur.name + " mandou " + ov.cur.gift + (ov.cur.n > 1 ? " ×" + ov.cur.n : "");
+      const text = ov.cur.kind === "msg" ? ov.cur.text : ov.cur.kind === "follow" ? "⭐ " + ov.cur.name + " começou a seguir" : "🎁 " + ov.cur.name + " mandou " + ov.cur.gift + (ov.cur.n > 1 ? " ×" + ov.cur.n : "");
       ctx.save(); ctx.globalAlpha = k;
       ctx.font = `700 ${f}px "Segoe UI", "Segoe UI Emoji", sans-serif`;
       const t2 = fitText(ctx, text, W * 0.86 - f * 1.6), bw = ctx.measureText(t2).width + f * 1.6, bh = f * 2;
@@ -4088,7 +4441,7 @@ chrome.webview.addEventListener("message", async e => {
       if (!cfg.clock || typeof cfg.clock !== "object") cfg.clock = { mode: "off", min: 5, label: "Começa em", corner: "tr" };
       if (cfg.shareMode !== "window") cfg.shareMode = "video";
       if (!["both", "screen", "cam", "parts", "video", "city"].includes(cfg.scene)) cfg.scene = "both";
-      fix61(); fix62(); fix63(); fix64(); fix71(); fix74(); fix75();
+      fix61(); fix62(); fix63(); fix64(); fix71(); fix74(); fix75(); fix745();
       ai.hasKey = !!m.aiKey; ai.today = +m.aiToday || 0;
       applyCfgUi(); setupOutput(); renderParts(); renderCaps(); inkCfg();
       try { const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); s.getTracks().forEach(t => t.stop()); } catch (err) {}

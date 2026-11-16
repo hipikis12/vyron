@@ -8,7 +8,7 @@ namespace Vyron;
 // ════════════════════════════════════════════════════════════════════
 internal sealed class ServerRail : ScrollCanvas, ITooltipText
 {
-    enum Kind { Home, Inbox, Server, Add, Join, Premium, Arsenal }   // v7.06: Arsenal Abissal (loja de itens)   // v6.3: Inbox = mensagens do VYRON
+    enum Kind { Home, Inbox, Server, Add, Join, Premium, Arsenal, Games }   // v7.06: Arsenal Abissal (loja de itens)   // v6.3: Inbox = mensagens do VYRON
     sealed record Slot(Kind Kind, ServerItem? Server, Rectangle Rect, string Key, string Tooltip);
 
     readonly List<Slot> _slots = new();
@@ -22,7 +22,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
 
     public event Action<ServerItem>? ServerSelected;
     public event Action<ServerItem, Point>? ServerContextRequested;
-    public event Action? HomeClicked, AddClicked, JoinClicked, PremiumClicked, InboxClicked, ArsenalClicked;
+    public event Action? HomeClicked, AddClicked, JoinClicked, PremiumClicked, InboxClicked, ArsenalClicked, GamesClicked;
     int _inboxBadge; bool _inboxSelected;
     /// <summary>v6.3: mensagens do VYRON não lidas (contador vermelho no item 📣).</summary>
     public int InboxBadge { get => _inboxBadge; set { if (_inboxBadge == value) return; _inboxBadge = value; Invalidate(); } }
@@ -82,6 +82,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
         _slots.Add(new Slot(Kind.Add, null, new Rectangle(x, y, S, S), "add", "Adicionar um servidor")); y += step;
         _slots.Add(new Slot(Kind.Join, null, new Rectangle(x, y, S, S), "join", "Entrar com convite")); y += step;
         _slots.Add(new Slot(Kind.Arsenal, null, new Rectangle(x, y, S, S), "arsenal", "Arsenal Abissal — itens e pérolas")); y += step;   // v7.06
+        _slots.Add(new Slot(Kind.Games, null, new Rectangle(x, y, S, S), "games", "Jogos — jogue sozinho ou com a sala de voz")); y += step;   // v7.45: à vista, como na web
         if (_showPremium) { _slots.Add(new Slot(Kind.Premium, null, new Rectangle(x, y, S, S), "premium", _premiumActive ? "Seu Premium" : "Planos — Premium")); y += step; }   // v6.0
         // v6.3.1: novidades e promoções do VYRON no fim da barra (encostado embaixo quando sobra espaço)
         y = Math.Max(y + 4, Height - 12 - S);
@@ -100,7 +101,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
         if (ModernTheme.Cosmic)   // v7.05: sempre redondo (o Início é um quadrado arredondado); o aberto ganha um anel em vez da pílula
             return (s.Kind == Kind.Home ? 16f : Sz / 2f, sel ? 0f : unread ? 8f : 0f);
         float radius = sel || hov ? 16f : 24f;
-        float pill = s.Kind is Kind.Add or Kind.Join or Kind.Premium or Kind.Arsenal ? 0 : sel ? 40f : hov ? 20f : unread ? 8f : 0f;
+        float pill = s.Kind is Kind.Add or Kind.Join or Kind.Premium or Kind.Arsenal or Kind.Games ? 0 : sel ? 40f : hov ? 20f : unread ? 8f : 0f;
         return (radius, pill);
     }
 
@@ -168,6 +169,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
             case Kind.Join: JoinClicked?.Invoke(); break;
             case Kind.Premium: PremiumClicked?.Invoke(); break;
             case Kind.Arsenal: ArsenalClicked?.Invoke(); break;
+            case Kind.Games: GamesClicked?.Invoke(); break;   // v7.45
         }
         base.OnMouseClick(e);
     }
@@ -277,6 +279,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
                 case Kind.Premium:   // v6.0
                     bg = hov ? Color.FromArgb(123, 77, 255) : Color.FromArgb(38, 30, 62); fg = Color.White; break;
                 case Kind.Arsenal:   // v7.06
+                case Kind.Games:     // v7.45
                     bg = hov ? ModernTheme.Accent : ModernTheme.Bg; fg = hov ? ModernTheme.AccentText : ModernTheme.Accent; break;
                 case Kind.Inbox:     // v6.3
                     bg = sel || hov ? ModernTheme.Accent : ModernTheme.Bg; fg = sel || hov ? Color.White : ModernTheme.TextNormal; break;
@@ -292,7 +295,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
                 {
                     case Kind.Home: bg = hov && !sel ? ModernTheme.AccentHover : ModernTheme.Accent; fg = ModernTheme.AccentText; break;
                     case Kind.Add: case Kind.Join: bg = hov ? ModernTheme.Ring : ModernTheme.Rail; fg = ModernTheme.Accent; break;
-                    case Kind.Arsenal: bg = hov ? ModernTheme.Accent : ModernTheme.Input; fg = hov ? ModernTheme.AccentText : ModernTheme.Accent; break;
+                    case Kind.Arsenal: case Kind.Games: bg = hov ? ModernTheme.Accent : ModernTheme.Input; fg = hov ? ModernTheme.AccentText : ModernTheme.Accent; break;
                     case Kind.Inbox: bg = sel ? ModernTheme.Accent : hov ? ModernTheme.Selected : ModernTheme.Input; fg = sel ? ModernTheme.AccentText : ModernTheme.Text; break;
                     case Kind.Server:
                         bg = sel || hov ? ModernTheme.Selected : ModernTheme.Input; fg = ModernTheme.Text;
@@ -335,6 +338,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
                 case Kind.Join: ModernTheme.DrawCenter(g, ModernTheme.Glyph.Compass, ModernTheme.Icon(17f), r, fg); break;
                 case Kind.Premium: DrawGem(g, r, hov, _premiumActive); break;
                 case Kind.Arsenal: DrawTrident(g, r, fg); break;
+                case Kind.Games: ModernTheme.DrawCenter(g, ModernTheme.Glyph.Game, ModernTheme.Icon(17f), r, fg); break;   // v7.45
                 case Kind.Inbox:   // v6.3: megafone desenhado + contador de não lidas
                     DrawMegaphone(g, r, fg);
                     if (_inboxBadge > 0)
@@ -923,8 +927,9 @@ internal sealed class VoiceStatusPanel : Panel
     readonly IconButton _phone = new(ModernTheme.Glyph.Phone, "Usar o celular como câmera") { GlyphSize = 13f, HoverColor = ModernTheme.Text, HoverBack = ModernTheme.Selected };   // v6.31
     readonly IconButton _screenCam = new(ModernTheme.Glyph.Screen, "Transmitir tela + câmera no canto (câmera do PC ou do celular)") { GlyphSize = 13f, HoverColor = ModernTheme.Text, HoverBack = ModernTheme.Selected };   // v6.34
 
+    readonly IconButton _games = new(ModernTheme.Glyph.Game, "Jogar com a sala") { GlyphSize = 13f, HoverColor = ModernTheme.Text, HoverBack = ModernTheme.Selected, Visible = false };   // v7.45
     readonly IconButton _addPerson = new(ModernTheme.Glyph.AddFriend, "Adicionar pessoa à chamada") { GlyphSize = 13f, HoverColor = ModernTheme.Text, HoverBack = ModernTheme.Selected, Visible = false };   // v7.39
-    public event Action? ReturnClicked, DisconnectClicked, PhoneCamClicked, ScreenCamClicked, AddPersonClicked;
+    public event Action? ReturnClicked, DisconnectClicked, PhoneCamClicked, ScreenCamClicked, AddPersonClicked, GamesClicked;
     /// <summary>v6.44: botão direito na tela + câmera → "Laboratório: tela nativa (teste)".</summary>
     public event Action? NativeLabClicked;
 
@@ -933,7 +938,8 @@ internal sealed class VoiceStatusPanel : Panel
         Dock = DockStyle.Bottom; Height = 56; BackColor = ModernTheme.Cosmic ? ModernTheme.Rail : ModernTheme.UserBar; Visible = false;   // v7.05
         _status.Font = ModernTheme.Semibold(10f); _signal.Font = ModernTheme.Icon(12f);
         _where.Font = ModernTheme.F(9f); _where.LinkColor = _where.ActiveLinkColor = _where.VisitedLinkColor = ModernTheme.Muted;
-        Controls.AddRange(new Control[] { _signal, _status, _where, _addPerson, _screenCam, _phone, _hangup });
+        Controls.AddRange(new Control[] { _signal, _status, _where, _games, _addPerson, _screenCam, _phone, _hangup });
+        _games.Click += (_, _) => GamesClicked?.Invoke();
         _addPerson.Click += (_, _) => AddPersonClicked?.Invoke();
         _phone.Click += (_, _) => PhoneCamClicked?.Invoke();
         _screenCam.Click += (_, e) => { if (e is MouseEventArgs { Button: not MouseButtons.Left }) return; ScreenCamClicked?.Invoke(); };   // v6.46: o botão direito abria o Estúdio junto com o menu
@@ -952,10 +958,11 @@ internal sealed class VoiceStatusPanel : Panel
     void DoLayout()
     {
         _signal.SetBounds(8, 9, 20, 20);
-        int extra = _addPerson.Visible ? 36 : 0;   // v7.39
+        int extra = (_addPerson.Visible ? 36 : 0) + (_games.Visible ? 36 : 0);   // v7.39 / v7.45
         _status.SetBounds(30, 9, Width - 152 - extra, 20);
         _where.SetBounds(10, 29, Width - 132 - extra, 18);
         _addPerson.Location = new Point(Width - 150, 12);
+        _games.Location = new Point(Width - 150 - (_addPerson.Visible ? 36 : 0), 12);
         _screenCam.Location = new Point(Width - 114, 12);
         _phone.Location = new Point(Width - 78, 12);
         _hangup.Location = new Point(Width - 42, 12);
@@ -964,6 +971,8 @@ internal sealed class VoiceStatusPanel : Panel
     public void Show(string channel, string server) { _where.Text = $"{channel} / {server}"; Visible = true; }
     /// <summary>v7.39: ➕ só nas chamadas (a dois ou em grupo).</summary>
     public void SetAddPerson(bool on) { if (_addPerson.Visible == on) return; _addPerson.Visible = on; DoLayout(); }
+    /// <summary>v7.45: 🕹️ "Jogar com a sala" (só quando há jogos ligados).</summary>
+    public void SetGames(bool on) { if (_games.Visible == on) return; _games.Visible = on; DoLayout(); }
 
     System.Windows.Forms.Timer? _noteTimer;
     /// <summary>v5.2: aviso rápido no lugar de "Voz conectada" (ex.: "Fulano moveu você para Ausente").</summary>

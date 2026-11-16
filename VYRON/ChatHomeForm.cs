@@ -83,6 +83,7 @@ public sealed partial class ChatHomeForm : Form
         _rail.AddClicked += async () => await CreateServer();
         // v6.0: planos (💎 na barra de servidores)
         _rail.ArsenalClicked += () => OpenArsenal();   // v7.06: Arsenal Abissal dentro do app
+        _rail.GamesClicked += () => ArsenalForm.OpenPlay(this);   // v7.45: 🕹️ Jogos à vista na barra (antes só no menu do status)
         _rail.PremiumClicked += () => { using var d = new PremiumDialog(_api); d.ShowModal(this); _ = PlanState.RefreshAsync(_api); };
         PlanState.Changed += () => { try { BeginInvoke(() => _rail.SetPremium(PlanState.PlansOn, PlanState.PlansOn && PlanState.Current.Premium)); } catch { } };
         _rail.JoinClicked += async () => await JoinInvite();
@@ -103,6 +104,7 @@ public sealed partial class ChatHomeForm : Form
         _sidebar.Voice.PhoneCamClicked += OpenPhoneCam;   // v6.31
         _sidebar.Voice.AddPersonClicked += () => BeginInvoke(new Action(async () => await AddPeopleToCall()));   // v7.39: ➕ chamar mais pessoas
         _sidebar.Voice.ScreenCamClicked += OpenStudioQuick;   // v6.34
+        _sidebar.Voice.GamesClicked += () => { if (_voice != null && _voiceChannel is { Id: > 0 } vc) ArsenalForm.OpenPlay(this, vc.Id); else ArsenalForm.OpenPlay(this); };   // v7.45
         _sidebar.Voice.NativeLabClicked += OpenNativeLab;     // v6.44
         // v6.38: processador no limite durante a sala/chamada → avisa (a voz já está com prioridade maior)
         // v6.41: só uma mensagem curta no canto (some sozinha), sem janela com botões
@@ -615,6 +617,7 @@ public sealed partial class ChatHomeForm : Form
         _voice = v; _voiceChannel = c; _voiceServer = server; _voiceServerName = where;
         VoiceGuard.Start();   // v6.38: voz com prioridade + aviso de processador no limite
         if (c.Id > 0) SaveVoiceResume(); else ClearVoiceResume();   // v6.14: lembra a sala (chamada de DM não volta sozinha)
+        _sidebar.Voice.SetGames(c.Id > 0);   // v7.45: 🕹️ "Jogar com a sala" na barra da voz
         _contentHost.Controls.Add(v);
         v.Show();
         _sidebar.Voice.Show(c.Name, where);
@@ -683,6 +686,7 @@ public sealed partial class ChatHomeForm : Form
         _sidebar.Channels.RefreshVoice();
         if (_voiceChannel != null && _voiceChannel.Id > 0 && _hub != null && _hub.State == HubConnectionState.Connected) _ = _hub.InvokeAsync("VoiceLeave").ContinueWith(_ => { }, TaskScheduler.Default);
         _voiceChannel = null; _voiceServer = null; _afkMuted = false;
+        _sidebar.Voice.SetGames(false);
         _video = _streaming = false;   // v3.8: sem sala não existe câmera/transmissão ("AO VIVO" preso)
         _sidebar.Voice.Visible = false;
         _serverMuted = _serverDeafened = false; SyncAudioUi();
