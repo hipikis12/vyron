@@ -1,0 +1,17 @@
+VYRON 7.48 — Estúdio: chat da Twitch e do YouTube junto com o do TikTok
+
+Estúdio › aba TikTok › "Chat da Twitch e do YouTube"
+• Os comentários das outras plataformas entram no mesmo lugar que os do TikTok e valem para tudo: a voz que lê o chat,
+  os jogos do chat (meta, votação, pergunta…), o Jogo do chat (VYRON BOOM, Sumô, Futebol), a IA e a lista no vídeo.
+• 🟣 Twitch: escreva o canal (ou cole twitch.tv/canal) e toque em "Ler". Chat oficial e aberto, só leitura, sem login
+  e sem chave. Bits e inscrições (inclusive de presente) contam como presente (ex.: escudo no BOOM, poder no Sumô).
+• 🔴 YouTube: cole o link da live (youtube.com/live/…, watch?v=…, youtu.be/…) ou o @ do canal. Usa a API oficial com a
+  SUA chave grátis do Google Cloud (YouTube Data API v3) — fica criptografada neste PC (DPAPI), como a da IA, e nunca
+  vai para a página. Super Chat, Super Sticker e membros contam como presente.
+  Lê no ritmo que o YouTube pede (no mínimo a cada 8 s) para a cota grátis durar ~4 h de live por dia; com o @ do canal
+  ele procura a live a cada 2 min (a busca gasta mais cota — o link da live é melhor).
+• Opção: mostrar 🟣/🔴 antes do nome no vídeo (de qual plataforma é o comentário).
+• Reconecta sozinho se a conexão cair; avisos claros (canal não existe, live não começou, cota acabou, chave errada).
+  Registro em chat-plataformas.log (botão "Registro"). Máximo de 40 mensagens por segundo por plataforma.
+• Os jogos do chat agora andam com qualquer chat ligado (antes só com o do TikTok).
+App do Windows: StudioChatSources.cs (Twitch por WebSocket, YouTube pela API). Kick fica para depois.

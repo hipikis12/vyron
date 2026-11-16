@@ -281,6 +281,20 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <div class="row" style="margin-top:8px"><button class="btn sm" id="ttSimChat">Simular comentário</button><button class="btn sm" id="ttSimGift">Simular presente</button><button class="btn sm" id="ttLog">Registro</button></div>
     <div class="src wrap">O TikTok não tem um jeito oficial de ler o chat: o VYRON abre a página da sua live numa janela própria e lê de lá. Se o TikTok mudar a página, a leitura pode parar — a live continua normal.</div>
 
+    <h3>Chat da Twitch e do YouTube</h3>
+    <div class="src wrap">Os comentários (e bits, inscrições, Super Chats e membros) entram junto com os do TikTok: valem para a voz, os jogos do chat e a lista no vídeo.</div>
+    <label class="l">🟣 Canal da Twitch</label>
+    <div class="row"><input type="text" id="srcTw" maxlength="80" placeholder="seucanal (ou twitch.tv/seucanal)" autocomplete="off" spellcheck="false" style="flex:1;width:auto"><button class="btn pri" id="srcTwGo">Ler</button></div>
+    <div class="src wrap" id="srcTwSt">Desligado.</div>
+    <label class="l">🔴 Live do YouTube</label>
+    <div class="row"><input type="text" id="srcYt" maxlength="200" placeholder="link da live (youtube.com/live/…) ou @seucanal" autocomplete="off" spellcheck="false" style="flex:1;width:auto"><button class="btn pri" id="srcYtGo">Ler</button></div>
+    <div class="src wrap" id="srcYtSt">Desligado.</div>
+    <div class="row"><input type="password" id="ytKey" placeholder="Chave da API do YouTube (AIza…)" autocomplete="off" style="flex:1;width:auto"><button class="btn sm" id="ytKeySave">Salvar chave</button><button class="btn sm" id="ytKeyDel">Apagar</button></div>
+    <div class="src wrap" id="ytKeySt"></div>
+    <label class="chk"><input type="checkbox" id="srcIcons"> Mostrar 🟣/🔴 antes do nome (de qual plataforma é o comentário)</label>
+    <div class="row" style="margin-top:6px"><button class="btn sm" id="srcSimTw">Simular Twitch</button><button class="btn sm" id="srcSimYt">Simular YouTube</button><button class="btn sm" id="srcLog">Registro</button></div>
+    <div class="src wrap">Twitch: chat oficial e aberto, sem login. YouTube: API oficial com a <b>sua</b> chave grátis (Google Cloud › APIs › "YouTube Data API v3" › Credenciais › Chave de API); a chave fica criptografada neste PC. A cota grátis dá para cerca de 4 horas de live por dia; colar o <b>link da live</b> gasta menos do que o @ do canal.</div>
+
     <h3>Jogos do chat (live interativa)</h3>
     <div class="src wrap">O chat joga junto e ganha motivo para ficar: meta que todo mundo enche, votação, pergunta relâmpago, evento com hora marcada, ranking com prefeito, missão do dia e seguidor que vira morador da cidade. Tudo aparece no vídeo. Precisa do "Ler o chat da live" ligado.</div>
     <label class="chk"><input type="checkbox" id="jgOn"> <b>Ligar os jogos do chat</b></label>
@@ -1971,7 +1985,7 @@ function drawTtGuides(W, H) {
 // Abas do painel: cada função no seu lugar (e uma busca que acha qualquer ajuste)
 const TABS = [["cena", "🎬 Cena"], ["tiktok", "📱 TikTok"], ["pers", "🧍 Personagem"], ["som", "🎵 Som"], ["saida", "🔴 Gravar e ao vivo"]];
 const TAB_OF = [[/^(Imagem|Formato|Vídeo de fundo|Cidade 3D|Pedaços da tela|Câmera|Logo|Texto na tela|Caneta na tela|Cronômetro na tela)/, "cena"],
-  [/^(Modo TikTok|Chat do TikTok|Jogos do chat|Jogo do chat|Voz que lê o chat)/, "tiktok"], [/^(Personagem 3D|IA que responde)/, "pers"], [/^(Áudio|Música)/, "som"],
+  [/^(Modo TikTok|Chat do TikTok|Chat da Twitch|Jogos do chat|Jogo do chat|Voz que lê o chat)/, "tiktok"], [/^(Personagem 3D|IA que responde)/, "pers"], [/^(Áudio|Música)/, "som"],
   [/^(Contagem e marcadores|Gravação|Transmitir na sala|Ao vivo)/, "saida"]];
 let curTab = "cena";
 (function buildTabs() {
@@ -2536,9 +2550,50 @@ $("gfDur").onchange = e => { cfg.gifts.dur = +e.target.value; save(); };
 $("gfSide").onchange = e => { cfg.gifts.side = e.target.value === "left" ? "left" : "right"; save(); };
 $("studioRemove").onclick = () => post({ type: "studioRemove" });   // v6.72: o app pergunta antes
 $("gfShow").onclick = () => { if (!cfg.gifts.rules.some(r => r.g)) { toast("Adicione um presente primeiro."); return; } gfShow(); };
+// ── v7.48: chat da Twitch e do YouTube (o app lê; aqui só liga, desliga e mostra a situação) ──
+const SRC_ICON = { twitch: "🟣", youtube: "🔴" };
+const SRC = { tw: { on: false, mode: "", text: "Desligado." }, yt: { on: false, mode: "", text: "Desligado." }, ytKey: false };
+function fix748() { const s = cfg.src && typeof cfg.src === "object" ? cfg.src : {}; cfg.src = { tw: String(s.tw || "").slice(0, 80), yt: String(s.yt || "").slice(0, 200), icons: s.icons !== false }; }
+fix748();
+/** algum chat ligado (TikTok, Twitch ou YouTube) */
+function chatLive() { return !!(tt.on || SRC.tw.on || SRC.yt.on); }
+function srcUi() {
+  if (!$("srcTw")) return;
+  if (document.activeElement !== $("srcTw")) $("srcTw").value = cfg.src.tw;
+  if (document.activeElement !== $("srcYt")) $("srcYt").value = cfg.src.yt;
+  $("srcIcons").checked = cfg.src.icons;
+  for (const [k, id] of [["tw", "srcTw"], ["yt", "srcYt"]]) {
+    $(id + "Go").textContent = SRC[k].on ? "Parar" : "Ler"; $(id + "Go").className = "btn " + (SRC[k].on ? "" : "pri");
+    $(id + "St").textContent = SRC[k].text || (SRC[k].on ? "Ligado." : "Desligado.");
+  }
+  $("ytKeySt").textContent = SRC.ytKey ? "Chave salva (fica criptografada neste PC)." : "Sem chave do YouTube ainda (a Twitch não precisa).";
+  $("ytKeyDel").style.display = SRC.ytKey ? "" : "none";
+}
+function srcToggle(k) {
+  const src = k === "tw" ? "twitch" : "youtube", input = $(k === "tw" ? "srcTw" : "srcYt").value.trim();
+  if (SRC[k].on) { post({ type: "srcDisconnect", src }); return; }
+  if (!input) { toast(k === "tw" ? "Escreva o nome do seu canal da Twitch." : "Cole o link da sua live do YouTube (ou o @ do canal)."); return; }
+  if (k === "yt" && !SRC.ytKey) { toast("Salve primeiro a sua chave da API do YouTube (abaixo)."); return; }
+  cfg.src[k] = input; save();
+  SRC[k].on = true; SRC[k].text = "Conectando…"; srcUi();
+  post({ type: "srcConnect", src, input });
+}
+if ($("srcTw")) {
+  $("srcTwGo").onclick = () => srcToggle("tw");
+  $("srcYtGo").onclick = () => srcToggle("yt");
+  $("srcIcons").onchange = e => { cfg.src.icons = e.target.checked; save(); };
+  $("ytKeySave").onclick = () => { const k = $("ytKey").value.trim(); if (!k) { toast("Cole a chave da API do YouTube."); return; } post({ type: "ytKey", key: k }); $("ytKey").value = ""; };
+  $("ytKeyDel").onclick = () => post({ type: "ytKey", key: "" });
+  $("srcSimTw").onclick = () => { onTT({ kind: "chat", name: "streamer_fan", text: "salve da Twitch! jogar", src: "twitch" }); onTT({ kind: "gift", name: "streamer_fan", gift: "Bits", count: 1, diamonds: 100, src: "twitch" }); };
+  $("srcSimYt").onclick = () => { onTT({ kind: "chat", name: "Fã do YouTube", text: "oi do YouTube", src: "youtube" }); onTT({ kind: "gift", name: "Fã do YouTube", gift: "Super Chat", count: 1, diamonds: 500, src: "youtube" }); };
+  $("srcLog").onclick = () => post({ type: "srcLog" });
+  srcUi();
+}
+
 function onTT(ev) {
   if (!ev || typeof ev !== "object") return;
   const name = cleanName(ev.name || ev.handle);
+  const tagName = (cfg.src.icons && SRC_ICON[ev.src] ? SRC_ICON[ev.src] + " " : "") + name;   // v7.48: de qual plataforma (só no vídeo)
   if (ev.kind === "chat") {
     const text = String(ev.text || "").slice(0, 300);
     if (!text) return;
@@ -2549,14 +2604,14 @@ function onTT(ev) {
     const blocked = isBlocked(text);
     // v6.63: pergunta para a IA (a resposta já fala a pergunta; se não couber agora, segue como comentário normal)
     const aq = cfg.ai.on && ai.hasKey && !blocked ? aiQuestion(text) : null;
-    if (aq && aiAsk(name, aq)) { if (cfg.tt.showChat) { ov.chat.push({ name, text: text.replace(/[\u0000-\u001f]/g, " ").slice(0, 150), t: performance.now() }); if (ov.chat.length > 8) ov.chat.shift(); } ttUi(); return; }
-    if (!blocked && cfg.tt.showChat) { ov.chat.push({ name, text: text.replace(/[\u0000-\u001f]/g, " ").slice(0, 150), t: performance.now() }); if (ov.chat.length > 8) ov.chat.shift(); }
+    if (aq && aiAsk(name, aq)) { if (cfg.tt.showChat) { ov.chat.push({ name: tagName, text: text.replace(/[\u0000-\u001f]/g, " ").slice(0, 150), t: performance.now() }); if (ov.chat.length > 8) ov.chat.shift(); } ttUi(); return; }
+    if (!blocked && cfg.tt.showChat) { ov.chat.push({ name: tagName, text: text.replace(/[\u0000-\u001f]/g, " ").slice(0, 150), t: performance.now() }); if (ov.chat.length > 8) ov.chat.shift(); }
     if (!blocked && cfg.voice.on && cfg.voice.chat) { const t = speechText(text); if (t) say((cfg.voice.sayName ? name + " disse: " : "") + t, false); }
   } else if (ev.kind === "gift") {
     tt.n.gift++;
     let gift = speechText(ev.gift).slice(0, 30); if (!gift || isBlocked(gift)) gift = "um presente";
     const n = Math.max(1, Math.min(100000, ev.count | 0));
-    if (cfg.tt.showGifts) { if (ov.gifts.length >= 12) ov.gifts.shift(); ov.gifts.push({ kind: "gift", name, gift, n }); }
+    if (cfg.tt.showGifts) { if (ov.gifts.length >= 12) ov.gifts.shift(); ov.gifts.push({ kind: "gift", name: tagName, gift, n }); }
     const big = (Math.max(0, ev.diamonds | 0) || 1) * n >= cfg.char.big;
     jgGift(name, (Math.max(0, ev.diamonds | 0) || 1) * n);   // v7.45: soma na meta e no ranking como qualquer participação
     boomEvent(ev);   // v7.46: no jogo do chat, o personagem de quem mandou ganha escudo + fogo + bomba
@@ -2569,7 +2624,7 @@ function onTT(ev) {
     tt.n.follow++;
     jgFollow(name);   // v7.45: vira morador da cidade
     boomEvent(ev);   // v7.46: no jogo do chat: escudo e volta sozinho nesta rodada
-    if (cfg.tt.showGifts) { if (ov.gifts.length >= 12) ov.gifts.shift(); ov.gifts.push({ kind: "follow", name }); }
+    if (cfg.tt.showGifts) { if (ov.gifts.length >= 12) ov.gifts.shift(); ov.gifts.push({ kind: "follow", name: tagName }); }
     if (cfg.char.gifts) chAct("wave", true);   // v6.62
     if (cfg.char.gifts && cfg.scene === "city") cityCmd("acena");
     if (cfg.voice.on && cfg.voice.follows) say("Valeu por seguir, " + name + "!", true);
@@ -2747,7 +2802,7 @@ function jgTick(now) {
   const l = cfg.live;
   if (JG.poll) { if (!JG.poll.done && now >= JG.poll.until) jgPollEnd(); if (JG.poll.done && now >= JG.poll.done.until) { JG.poll = null; JG.nextPoll = now + l.voteEvery * 60000; } }
   if (JG.quiz) { const q = JG.quiz; if (!q.done && now >= q.until) q.done = now + 5000; if (q.done && now >= q.done) { JG.quiz = null; JG.nextQuiz = now + l.quizEvery * 60000; } }
-  if (!l.on || !tt.on) { JG.started = false; return; }
+  if (!l.on || !chatLive()) { JG.started = false; return; }
   if (!JG.started) { JG.started = true; JG.nextPoll = now + 60000; JG.nextQuiz = now + 150000; JG.timer = null; if (!JG.mission) JG.mission = jgMissionOf(); }
   if (l.vote && !JG.poll && !JG.quiz && now >= JG.nextPoll) { if (!jgPollStart(false)) JG.nextPoll = now + 30000; }
   if (l.quiz && !JG.poll && !JG.quiz && now >= JG.nextQuiz) { if (!jgQuizStart(false)) JG.nextQuiz = now + 30000; }
@@ -3157,6 +3212,13 @@ async function on61(m, e) {
       tt.on = !!m.on; tt.mode = String(m.mode || "");
       $("ttStatus").textContent = String(m.text || "");
       ttUi(); return true;
+    case "srcStatus": {   // v7.48
+      const k = m.src === "twitch" ? "tw" : m.src === "youtube" ? "yt" : ""; if (!k) return true;
+      SRC[k].on = !!m.on; SRC[k].mode = String(m.mode || ""); SRC[k].text = String(m.text || "").slice(0, 300); srcUi(); return true;
+    }
+    case "ytKey":
+      SRC.ytKey = !!m.has; if (m.error) toast(String(m.error)); else toast(m.has ? "Chave do YouTube salva (criptografada neste PC)." : "Chave do YouTube apagada.");
+      srcUi(); return true;
   }
   return false;
 }
@@ -4632,8 +4694,8 @@ chrome.webview.addEventListener("message", async e => {
       if (!cfg.clock || typeof cfg.clock !== "object") cfg.clock = { mode: "off", min: 5, label: "Começa em", corner: "tr" };
       if (cfg.shareMode !== "window") cfg.shareMode = "video";
       if (!["both", "screen", "cam", "parts", "video", "city", "boom"].includes(cfg.scene)) cfg.scene = "both";
-      fix61(); fix62(); fix63(); fix64(); fix71(); fix74(); fix75(); fix745(); fix746();
-      ai.hasKey = !!m.aiKey; ai.today = +m.aiToday || 0;
+      fix61(); fix62(); fix63(); fix64(); fix71(); fix74(); fix75(); fix745(); fix746(); fix748();
+      ai.hasKey = !!m.aiKey; ai.today = +m.aiToday || 0; SRC.ytKey = !!m.ytKey; srcUi();
       applyCfgUi(); setupOutput(); renderParts(); renderCaps(); inkCfg();
       try { const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); s.getTracks().forEach(t => t.stop()); } catch (err) {}
       await listDevices();

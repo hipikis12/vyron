@@ -32,6 +32,7 @@ internal sealed class StudioForm : Form
     CountdownOverlay? _countdown;    // v6.32: contagem antes de gravar
     string? _pendingMarks;           // v6.32: capítulos da gravação (gravados ao fechar o arquivo)
     TikTokChatWindow? _tt;           // v6.61: chat da live do TikTok
+    StudioChatSource? _twitch, _youtube;   // v7.48: chat da Twitch e do YouTube
     StudioVoice? _voice;             // v6.61: voz que lê o chat
 
     /// <summary>Transmitir uma janela na sala de voz (janela, só o vídeo?). Devolve o aviso (null = começou).</summary>
@@ -262,7 +263,7 @@ internal sealed class StudioForm : Form
             switch ((string?)d?["type"])
             {
                 case "ready":
-                    Post(new { type = "init", cfg = StudioSettings.Load(), logo = StudioSettings.Logo, folder = StudioSettings.Folder, pcAudio = ScreenAudioCapture.IsSupported, dests = StudioDestinations.ForPage(), ffmpeg = StudioLive.FfmpegPath() != null, quick = _quick, aiKey = StudioAI.HasKey, aiToday = StudioAI.Today() });
+                    Post(new { type = "init", cfg = StudioSettings.Load(), logo = StudioSettings.Logo, folder = StudioSettings.Folder, pcAudio = ScreenAudioCapture.IsSupported, dests = StudioDestinations.ForPage(), ffmpeg = StudioLive.FfmpegPath() != null, quick = _quick, aiKey = StudioAI.HasKey, aiToday = StudioAI.Today(), ytKey = StudioYouTubeKey.HasKey });
                     _quick = false;
                     SendBgVideo();   // v6.61
                     SendFile("charModel", "charNoHandle", StudioSettings.CharModel, false);   // v6.62
@@ -378,6 +379,19 @@ internal sealed class StudioForm : Form
                         break;
                     }
                 case "ttConnect": TikTokConnect((string?)d!["user"]); break;
+                // v7.48: chat de outras plataformas
+                case "srcConnect": SourceConnect((string?)d!["src"] ?? "", (string?)d["input"]); break;
+                case "srcDisconnect": SourceStop((string?)d!["src"] ?? ""); break;
+                case "ytKey":   // a chave só entra (criptografada); nunca volta para a página
+                    {
+                        var err = StudioYouTubeKey.SaveKey((string?)d!["key"] ?? "");
+                        Post(new { type = "ytKey", has = StudioYouTubeKey.HasKey, error = err ?? "" });
+                        break;
+                    }
+                case "srcLog":
+                    if (File.Exists(StudioChatSource.LogPath)) try { Process.Start(new ProcessStartInfo("notepad.exe", $"\"{StudioChatSource.LogPath}\"") { UseShellExecute = true }); } catch { }
+                    else Post(new { type = "toast", text = "Ainda não há registro do chat da Twitch/YouTube neste computador." });
+                    break;
                 case "ttDisconnect": try { _tt?.Close(); } catch { } break;
                 case "ttWindow":
                     if (_tt != null && !_tt.IsDisposed) { if (_tt.WindowState == FormWindowState.Minimized) _tt.WindowState = FormWindowState.Normal; _tt.Activate(); }
@@ -613,6 +627,39 @@ internal sealed class StudioForm : Form
         w.FormClosed += (_, _) => { if (ReferenceEquals(_tt, w)) _tt = null; };
         w.Show();
         BeginInvoke(new Action(() => { if (!IsDisposed) Activate(); }));   // o Estúdio fica na frente; o chat atrás
+    }
+
+    // ── v7.48: chat da Twitch e do YouTube ─────────────────────
+    void SourceConnect(string src, string? input)
+    {
+        StudioChatSource? s = null;
+        if (src == "twitch")
+        {
+            var ch = TwitchChatSource.CleanChannel(input);
+            if (ch == null) { Post(new { type = "srcStatus", src, on = false, mode = "erro", text = "Escreva o nome do canal da Twitch (ou o link twitch.tv/...)." }); return; }
+            s = new TwitchChatSource(ch);
+        }
+        else if (src == "youtube")
+        {
+            var (video, handle) = YouTubeChatSource.Parse(input);
+            if (video == null && handle == null) { Post(new { type = "srcStatus", src, on = false, mode = "erro", text = "Cole o link da sua live do YouTube (ou o @ do canal)." }); return; }
+            s = new YouTubeChatSource((input ?? "").Trim());
+        }
+        else return;
+        SourceStop(src);
+        if (src == "twitch") _twitch = s; else _youtube = s;
+        s.ChatEvent += ev => { if (ReferenceEquals(src == "twitch" ? _twitch : _youtube, s)) PostAny(new { type = "tt", ev }); };
+        s.StatusChanged += (mode, text) => { if (ReferenceEquals(src == "twitch" ? _twitch : _youtube, s)) PostAny(new { type = "srcStatus", src, on = mode != "fechado" && mode != "erro", mode, text }); };
+        s.Start();
+    }
+
+    void SourceStop(string src)
+    {
+        var s = src == "twitch" ? _twitch : src == "youtube" ? _youtube : null;
+        if (s == null) return;
+        if (src == "twitch") _twitch = null; else _youtube = null;
+        s.Dispose();
+        Post(new { type = "srcStatus", src, on = false, mode = "fechado", text = "Desligado." });
     }
 
     // ── v6.29: onde está o mouse (para o zoom que segue o mouse) ──
@@ -899,6 +946,7 @@ internal sealed class StudioForm : Form
     {
         try { _out?.Close(); } catch { }
         try { _tt?.Close(); } catch { }
+        try { _twitch?.Dispose(); _youtube?.Dispose(); } catch { }
         try { _voice?.Dispose(); } catch { }
         if (_hotkeys) foreach (var k in HotKeys) try { UnregisterHotKey(Handle, k.Id); } catch { }
         StopPcAudio();
