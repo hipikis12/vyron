@@ -2988,6 +2988,8 @@ function drawBoom(W, H) {
     ctx.fillText(BOOM.err || "Abrindo o jogo do chat…", W / 2, H / 2);
     return;
   }
+  // o quadro escondido não anda sozinho: cada quadro do vídeo dá um passo no jogo (que já desenha nele)
+  try { const fw = BOOM.frame.contentWindow; if (fw.__vyFrame) fw.__vyFrame(); } catch (e) {}
   const s = Math.max(W / cv.width, H / cv.height), dw = cv.width * s, dh = cv.height * s;
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
   ctx.drawImage(cv, (W - dw) / 2, (H - dh) / 2, dw, dh);
