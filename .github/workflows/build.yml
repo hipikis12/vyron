@@ -39,6 +39,9 @@ jobs:
         run: dotnet build VYRON.Server/VYRON.Server.csproj -c Release -nologo
       - name: App para Windows
         run: dotnet build VYRON/VYRON.csproj -c Release -p:Platform=x64 -nologo
+      # v7.51: testes de unidade (xUnit) dos leitores de chat (Twitch, YouTube, Kick) e do prompt da IA — veja docs/TESTES.md
+      - name: Testes de unidade (xUnit)
+        run: dotnet test tests/VYRON.Tests/VYRON.Tests.csproj -c Release -nologo
       # v6.72: o Estúdio é um complemento à parte (studio-pack.zip): fora do VYRON.dll, com o SHA-256 gravado no app
       - name: Complemento do Estúdio
         shell: pwsh
@@ -315,6 +318,9 @@ jobs:
           # v6.70: mascote .glb de teste (gerado aqui, nada baixado)
           python3 tools/page-tests/make_mascot.py "$T/mascot-test.glb"
           python3 tools/page-tests/test_pages.py "$T"
+          # v7.51: funções puras da página do Estúdio (filtro, nomes, texto da voz, perguntas da IA, configuração), uma a uma
+          T8=$(mktemp -d); cp VYRON/Web/studio.html "$T8"/
+          python3 tools/page-tests/test_studio_units.py "$T8"
           # v7.37: anti-vazamento do som do PC no AudioWorklet de verdade
           python3 tools/pcecho/browser_test.py
           python3 tools/deepfilternet/test/bridge_test.py   # v7.37: ponte da IA forte (com um DeepFilterNet de mentira)

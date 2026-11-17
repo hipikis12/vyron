@@ -1,3 +1,11 @@
+# VYRON v7.51 — Documentação e testes do Estúdio
+Guias em português (arquitetura, Estúdio, testes, como contribuir), mapa comentado no código do Estúdio e testes
+automáticos novos: C# (prompt da IA e leitores de chat da Twitch, YouTube e Kick) e funções da página. Sem mudança
+para quem usa. Detalhes: `V7.51-CHANGES.txt`.
+
+**Documentação:** [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md) · [`docs/ESTUDIO.md`](docs/ESTUDIO.md) ·
+[`docs/TESTES.md`](docs/TESTES.md) · [`CONTRIBUINDO.md`](CONTRIBUINDO.md) · [`SEGURANCA.md`](SEGURANCA.md)
+
 # VYRON v6.92 — Câmera que abre no celular
 Corrige "Não foi possível ligar a câmera: Could not start video source": a câmera abre com tentativas, solta a anterior
 antes e explica quando outro app está usando. Detalhes: `V6.92-CHANGES.txt`.

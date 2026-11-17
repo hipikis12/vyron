@@ -129,7 +129,7 @@ internal sealed class TwitchChatSource : StudioChatSource
         ws.SendAsync(Encoding.UTF8.GetBytes(line + "\r\n"), WebSocketMessageType.Text, true, ct);
 
     /// <summary>Uma linha do IRC. true = chegou algo do canal (a conexão está boa).</summary>
-    async Task<bool> Handle(ClientWebSocket ws, string line, CancellationToken ct)
+    internal async Task<bool> Handle(ClientWebSocket ws, string line, CancellationToken ct)
     {
         if (line.StartsWith("PING", StringComparison.Ordinal)) { await Send(ws, "PONG" + line[4..], ct); return false; }
         var tags = new Dictionary<string, string>();
@@ -353,7 +353,7 @@ internal sealed class YouTubeChatSource : StudioChatSource
         Status("fechado", "Desligado.");
     }
 
-    void Item(JsonNode? it)
+    internal void Item(JsonNode? it)
     {
         var sn = it?["snippet"]; if (sn == null) return;
         var name = Clean(Str(it!["authorDetails"]?["displayName"]), 40);
@@ -420,7 +420,7 @@ internal sealed class KickChatSource : StudioChatSource
 
     public override void Start() => _ = Task.Run(Run);
 
-    static long? ChatroomId(string? json)
+    internal static long? ChatroomId(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
         try
@@ -430,7 +430,7 @@ internal sealed class KickChatSource : StudioChatSource
         }
         catch { }
         var m = Regex.Match(json, "\"chatroom\"\\s*:\\s*\\{[^{}]*?\"id\"\\s*:\\s*(\\d{1,15})");
-        return m.Success && long.TryParse(m.Groups[1].Value, out var x) ? x : null;
+        return m.Success && long.TryParse(m.Groups[1].Value, out var x) && x > 0 ? x : null;
     }
 
     async Task<long?> FindRoom(CancellationToken ct)
@@ -506,7 +506,7 @@ internal sealed class KickChatSource : StudioChatSource
 
     static string? S(JsonNode? n) => n is JsonValue v ? (v.TryGetValue<string>(out var s) ? s : v.ToString()) : null;
 
-    async Task<bool> Handle(ClientWebSocket ws, string text, long room, CancellationToken ct)
+    internal async Task<bool> Handle(ClientWebSocket ws, string text, long room, CancellationToken ct)
     {
         JsonObject? m;
         try { m = JsonNode.Parse(text) as JsonObject; } catch { return false; }

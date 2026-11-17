@@ -181,6 +181,7 @@ internal sealed class StudioForm : Form
         }
     }
 
+    /// <summary>Manda uma mensagem JSON para a página do Estúdio ({type: "...", ...}); só da thread da tela. Do que chega de volta, veja <see cref="OnWebMessage"/>.</summary>
     void Post(object message)
     {
         try { _web.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(message)); } catch { }
@@ -254,6 +255,12 @@ internal sealed class StudioForm : Form
         }
     }
 
+    /// <summary>
+    /// Tudo o que a página do Estúdio (studio.html) pede ao app chega aqui como {type: "...", ...}: gravar, ao vivo,
+    /// chat (ttConnect/srcConnect), IA (ask, aiKey), voz (tts), arquivos (charPick, musicAdd…), configuração (save).
+    /// A página nunca recebe de volta as chaves (IA, YouTube, ElevenLabs, Azure): elas ficam criptografadas (DPAPI) só aqui.
+    /// O mapa completo das mensagens está em docs/ESTUDIO.md.
+    /// </summary>
     async void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         JsonNode? d;
@@ -283,11 +290,11 @@ internal sealed class StudioForm : Form
                 case "ask":
                     {
                         int id = (int?)d!["id"] ?? 0;
-                        StudioAI.Host? host = null;
+                        StudioHost? host = null;
                         if (d["host"] is JsonObject h)
                         {
                             static string[] Arr(JsonNode? n) => n is JsonArray a ? a.Select(x => (string?)x ?? "").Take(6).ToArray() : Array.Empty<string>();
-                            host = new StudioAI.Host((string?)h["kind"] ?? "q", Arr(h["names"]), (string?)h["style"] ?? "normal", (string?)h["channel"] ?? "", (string?)h["extra"] ?? "",
+                            host = new StudioHost((string?)h["kind"] ?? "q", Arr(h["names"]), (string?)h["style"] ?? "normal", (string?)h["channel"] ?? "", (string?)h["extra"] ?? "",
                                 (string?)h["topic"] ?? "", Arr(h["recent"]), (string?)h["what"] ?? "");
                         }
                         var (text, error, mood) = await StudioAI.Ask((string?)d["model"] ?? "", (string?)d["persona"] ?? "", (string?)d["name"] ?? "", (string?)d["q"] ?? "", (int?)d["daily"] ?? 300, host);
@@ -636,7 +643,13 @@ internal sealed class StudioForm : Form
         BeginInvoke(new Action(() => { if (!IsDisposed) Activate(); }));   // o Estúdio fica na frente; o chat atrás
     }
 
-    // ── v7.48: chat da Twitch e do YouTube ─────────────────────
+    // ── v7.48: chat da Twitch e do YouTube (v7.49: e da Kick) ─────────────────────
+    /// <summary>
+    /// Liga a leitura do chat de uma plataforma ("twitch", "youtube" ou "kick") e troca a anterior, se houver.
+    /// Os eventos viram {type: "tt", ev} para a página (o mesmo formato do chat do TikTok) e a situação vira {type: "srcStatus"}.
+    /// </summary>
+    /// <param name="src">Qual plataforma.</param>
+    /// <param name="input">O que a pessoa escreveu (canal, link ou @); é limpo por CleanChannel/Parse de cada fonte.</param>
     void SourceConnect(string src, string? input)
     {
         StudioChatSource? s = null;
@@ -711,6 +724,7 @@ internal sealed class StudioForm : Form
         finally { try { f.Close(); } catch { } }
     }
 
+    /// <summary>Desliga a leitura do chat de uma plataforma e avisa a página ("Desligado.").</summary>
     void SourceStop(string src)
     {
         var s = GetSource(src);

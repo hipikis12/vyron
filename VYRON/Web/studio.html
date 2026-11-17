@@ -586,6 +586,31 @@ body.present #viewWrap:hover #exitPresent{display:block}
 <div id="toast"></div>
 <script>
 "use strict";
+/* ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
+ * MAPA DO ARQUIVO (v7.51) — o Estúdio inteiro é esta página; o app (VYRON/StudioForm.cs) só dá acesso ao PC.
+ *
+ * Como ler: cada bloco abaixo começa com um comentário "// ── vX.XX: assunto ──" (procure por "// ── v"). Em ordem:
+ *   • começo ........ $ e post() (falar com o app), estado do ao vivo, desenho do quadro: draw() copia câmera/tela/cena
+ *                     para o canvas "out", que é o que vai para a gravação e para o ao vivo
+ *   • "pedaços da tela" (v6.29), "fundo da câmera e logo" (v6.28), "câmera do celular" (v6.30), "caneta/cronômetro" (v6.32)
+ *   • "ao vivo" (v6.27) e "tamanho e quadros do ao vivo" (v6.74)
+ *   • "música de fundo, modo TikTok, abas" (v6.75) — e TABS/TAB_OF: de que aba é cada seção do painel
+ *   • "em pé, chat do TikTok e voz" (v6.61) — onTT(ev) é a porta de entrada de TODO comentário/presente/seguidor
+ *   • voz: say() → fila → app gera o áudio → onTtsAudio() toca na mistura; "motores da voz" (v6.66)
+ *   • "presentes que fazem ações" (v6.71)
+ *   • "chat da Twitch, YouTube e Kick" (v7.48/49) — SRC; o app lê, aqui só liga/desliga e mostra a situação
+ *   • "jogos do chat" (v7.45) JG, "jogo do chat BOOM/Sumô/Futebol" (v7.46/47) BOOM — quadro (iframe) escondido
+ *   • "personagem 3D" (v6.62) CH, "mascote/boca/emoção" (v6.70), "movimentos .vrma" (v6.65)
+ *   • "IA que responde" (v6.63) ai/aiAsk/onAiAnswer e "apresentadora" (v7.50) hostS/hostTick: boas-vindas e piadas
+ *   • "cidade 3D" (v6.64/67) — cena 6
+ *   • no fim: o ouvinte de mensagens do app (switch (m.type)) — o que o app manda, veja docs/ESTUDIO.md
+ *
+ * Fluxo de um comentário:  app (leitor da plataforma) → {type:"tt", ev:{kind,name,text,...,src}} → onTT(ev)
+ *   → jogos/comandos (boomEvent, jgChat, chCommand) → pergunta para a IA (aiQuestion/aiAsk) → lista no vídeo → voz (say).
+ * Regras que não mudam: segredos nunca vêm para cá; texto de fora (chat) passa por cleanName/isBlocked/speechText antes
+ * de aparecer ou ser falado; nada de eval/new Function (o CI confere); config nova entra por uma função fixNN() que
+ * valida e dá o padrão. Testes: tools/page-tests/ (veja docs/TESTES.md).
+ * ═══════════════════════════════════════════════════════════════════════════════════════════════════════════ */
 const $ = id => document.getElementById(id);
 const post = m => { try { chrome.webview.postMessage(m); } catch (e) {} };
 // v6.74: estado do ao vivo menor / "leve automático" (aqui no começo: o desenho usa desde o primeiro quadro)

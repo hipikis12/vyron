@@ -1,0 +1,24 @@
+<!-- v7.51: testes de unidade (xUnit) da lógica do Estúdio que não depende de tela: leitores de chat (Twitch, YouTube, Kick)
+     e montagem do prompt da IA. Compila os MESMOS arquivos do app (Compile Include), sem WinForms.
+     Rodar:  dotnet test tests/VYRON.Tests -c Release   (veja tests/README.md) -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Vyron.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\VYRON\StudioPrompts.cs" Link="App\StudioPrompts.cs" />
+    <Compile Include="..\..\VYRON\StudioAI.cs" Link="App\StudioAI.cs" />
+    <Compile Include="..\..\VYRON\StudioChatSources.cs" Link="App\StudioChatSources.cs" />
+  </ItemGroup>
+</Project>
