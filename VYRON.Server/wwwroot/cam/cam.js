@@ -3,7 +3,7 @@
 // cabeçalho X-Cam-Key. O servidor só repassa a oferta e a resposta do WebRTC; a imagem vai direto para o PC.
 "use strict";
 (function () {
-  const VERSION = "6.60.0-web";
+  const VERSION = "7.55.0-web";
   const $ = id => document.getElementById(id);
   const prev = $("prev");
 
@@ -19,7 +19,7 @@
   }
 
   let stream = null, track = null, pc = null, dc = null, sender = null, facing = "environment", torchOn = false;
-  let quality = "720", stopped = false, seq = 0, ice = null, wake = null, retryT = 0, discT = 0, gen = 0;
+  let quality = "auto", stopped = false, seq = 0, ice = null, wake = null, retryT = 0, discT = 0, gen = 0;
 
   function setState(text, kind) {
     $("state").textContent = text;
@@ -55,15 +55,42 @@
     return "Celular";
   }
 
+  // v7.54: perfis de qualidade. "auto" (padrão) pede 1080p e ajusta a taxa de vídeo sozinho conforme o Wi-Fi.
+  const PROFILES = {
+    "auto":    { w: 1920, h: 1080, fps: 30, max: 6000000, label: "Automático" },
+    "720":     { w: 1280, h: 720,  fps: 30, max: 3500000, label: "720p" },
+    "1080":    { w: 1920, h: 1080, fps: 30, max: 6000000, label: "1080p" },
+    "1080-60": { w: 1920, h: 1080, fps: 60, max: 9000000, label: "1080p 60" }
+  };
+  const MIN_BITRATE = 1200000;
+  const prof = () => PROFILES[quality] || PROFILES.auto;
   function constraints() {
-    const h = quality === "1080" ? 1080 : 720, w = quality === "1080" ? 1920 : 1280;
-    return { video: { facingMode: { ideal: facing }, width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: 30, max: 30 } }, audio: false };
+    const c = prof();
+    return { video: { facingMode: { ideal: facing }, width: { ideal: c.w }, height: { ideal: c.h }, frameRate: { ideal: c.fps, max: c.fps } }, audio: false };
   }
+  /** Foco, exposição e balanço de branco contínuos (o celular acompanha a luz e o movimento), nos aparelhos que deixam. */
+  async function tuneCamera(t) {
+    try {
+      const caps = t.getCapabilities ? t.getCapabilities() : {}, adv = {};
+      for (const k of ["focusMode", "exposureMode", "whiteBalanceMode"]) if (Array.isArray(caps[k]) && caps[k].includes("continuous")) adv[k] = "continuous";
+      if (Object.keys(adv).length) await t.applyConstraints({ advanced: [adv] });
+    } catch (e) {}
+  }
+  /** Próxima taxa de vídeo: desce 25% se perder pacotes/atrasar/faltar CPU; sobe 15% depois de 3 medições boas seguidas. */
+  function nextBitrate(cur, cap, m, good) {
+    const bad = (m.loss || 0) > 0.05 || (m.rtt || 0) > 0.35 || m.limit === "cpu";
+    if (bad) return { rate: Math.max(MIN_BITRATE, Math.round(cur * 0.75)), good: 0 };
+    const ok = (m.loss || 0) < 0.01 && (m.rtt || 0) < 0.15 && m.limit !== "bandwidth";
+    if (ok && good + 1 >= 3 && cur < cap) return { rate: Math.min(cap, Math.round(cur * 1.15)), good: 0 };
+    return { rate: cur, good: ok ? good + 1 : 0 };
+  }
+  window.VyCam = { nextBitrate, PROFILES };
 
   async function openCamera() {
     const s = await navigator.mediaDevices.getUserMedia(constraints());
     const t = s.getVideoTracks()[0];
     try { t.contentHint = "motion"; } catch (e) {}
+    await tuneCamera(t);
     const old = stream;
     stream = s; track = t; torchOn = false;
     prev.srcObject = s; prev.play().catch(() => {});
@@ -102,16 +129,41 @@
     });
   }
 
-  async function setBitrate() {
+  let curRate = 0, goodN = 0, lastBytes = 0, lastAt = 0, statT = 0;
+  async function setBitrate(rate) {
     if (!sender) return;
     try {
+      const c = prof();
+      curRate = rate || c.max;
       const p = sender.getParameters();
       if (!p.encodings || !p.encodings.length) p.encodings = [{}];
-      p.encodings[0].maxBitrate = quality === "1080" ? 6000000 : 3500000;
-      p.encodings[0].maxFramerate = 30;
-      p.degradationPreference = "maintain-framerate";
+      p.encodings[0].maxBitrate = curRate;
+      p.encodings[0].maxFramerate = c.fps;
+      p.degradationPreference = quality === "auto" ? "balanced" : "maintain-framerate";
       await sender.setParameters(p);
     } catch (e) {}
+  }
+  /** A cada 2 s: lê as estatísticas do envio, ajusta a taxa e mostra "1080p • 30 fps • 4,2 Mbps". */
+  async function watchStats() {
+    clearInterval(statT); lastBytes = 0; lastAt = 0; goodN = 0;
+    statT = setInterval(async () => {
+      if (!pc || !sender || stopped || pc.connectionState !== "connected") return;
+      try {
+        const m = { loss: 0, rtt: 0, limit: "none" }; let out = null;
+        (await sender.getStats()).forEach(r => {
+          if (r.type === "outbound-rtp" && r.kind === "video") { out = r; m.limit = r.qualityLimitationReason || "none"; }
+          else if (r.type === "remote-inbound-rtp" && r.kind === "video") { m.loss = r.fractionLost || 0; m.rtt = r.roundTripTime || 0; }
+        });
+        if (!out) return;
+        const now = performance.now(); let mbps = 0;
+        if (lastAt) mbps = ((out.bytesSent - lastBytes) * 8) / ((now - lastAt) / 1000) / 1e6;
+        lastBytes = out.bytesSent; lastAt = now;
+        const n = nextBitrate(curRate || prof().max, prof().max, m, goodN); goodN = n.good;
+        if (n.rate !== curRate) setBitrate(n.rate);
+        const why = m.limit === "bandwidth" ? " • internet limitando" : m.limit === "cpu" ? " • celular limitando" : "";
+        $("info").textContent = (out.frameHeight ? out.frameHeight + "p" : prof().label) + " • " + Math.round(out.framesPerSecond || 0) + " fps • " + mbps.toFixed(1).replace(".", ",") + " Mbps" + why;
+      } catch (e) {}
+    }, 2000);
   }
 
   async function connect() {
@@ -131,7 +183,7 @@
       p.onconnectionstatechange = () => {
         if (my !== gen) return;
         const s = p.connectionState;
-        if (s === "connected") { clearTimeout(discT); setState("Conectado ao PC", "on"); setBitrate(); }
+        if (s === "connected") { clearTimeout(discT); setState("Conectado ao PC", "on"); setBitrate(); watchStats(); }
         else if (s === "failed") { setState("A conexão caiu. Tentando de novo…", "wait"); retryT = setTimeout(connect, 1500); }
         else if (s === "disconnected") { setState("Sinal fraco…", "wait"); clearTimeout(discT); discT = setTimeout(() => { if (my === gen && p.connectionState !== "connected") connect(); }, 6000); }
       };
@@ -162,7 +214,7 @@
   async function command(m) {
     if (m.cmd === "flip") flip();
     else if (m.cmd === "torch") torch(!!m.on);
-    else if (m.cmd === "quality" && (m.q === "720" || m.q === "1080")) { $("quality").value = m.q; setQuality(m.q); }
+    else if (m.cmd === "quality" && PROFILES[m.q]) { $("quality").value = m.q; setQuality(m.q); }
     else if (m.cmd === "bye") { stopAll(false); setState("O PC desligou a câmera do celular", ""); }
   }
 
@@ -177,13 +229,13 @@
     tell();
   }
   async function setQuality(q) {
-    quality = q;
+    quality = PROFILES[q] ? q : "auto";
     try { await openCamera(); await setBitrate(); } catch (e) {}
   }
 
   function stopAll(expired) {
     stopped = true; gen++;
-    clearTimeout(retryT); clearTimeout(discT);
+    clearTimeout(retryT); clearTimeout(discT); clearInterval(statT);
     if (pc) { try { pc.close(); } catch (e) {} pc = null; }
     if (stream) stream.getTracks().forEach(t => t.stop());
     stream = null; track = null; prev.srcObject = null;

@@ -336,6 +336,9 @@ jobs:
           # v7.53: aviso de cookies e armazenamento (site e app web): essencial x aceitar tudo, política e link para reabrir
           T9=$(mktemp -d); cp -r VYRON.Server/wwwroot "$T9/www"
           python3 tools/page-tests/test_consent.py "$T9/www"
+          # v7.54: câmera do celular como webcam (perfis, 60 quadros, taxa automática)
+          T10=$(mktemp -d); cp -r VYRON.Server/wwwroot "$T10/www"
+          python3 tools/page-tests/test_cam.py "$T10/www"
           # v6.89: a web de verdade num celular (API falsa): barra de baixo, gaveta, Notificações e lista leve; e o PC igual
           T5=$(mktemp -d); cp -r VYRON.Server/wwwroot "$T5/www"
           python3 tools/page-tests/test_app_mobile.py "$T5/www"

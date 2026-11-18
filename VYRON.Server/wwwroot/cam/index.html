@@ -9,13 +9,13 @@
 <title>Câmera do VYRON</title>
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" type="image/svg+xml" href="/shared/vyron-logo.svg">
-<link rel="stylesheet" href="/shared/vyron.css?v=7540">
-<link rel="stylesheet" href="/cam/cam.css?v=6950">
+<link rel="stylesheet" href="/shared/vyron.css?v=7550">
+<link rel="stylesheet" href="/cam/cam.css?v=7550">
 </head>
 <body>
 <div id="stage">
   <video id="prev" muted playsinline autoplay></video>
-  <div id="badge" class="wait"><span><i></i><b id="state">Preparando…</b></span></div>
+  <div id="badge" class="wait"><span><i></i><b id="state">Preparando…</b></span><small id="info"></small></div>
   <div id="intro">
     <img src="/shared/vyron-logo.svg" alt="">
     <h1>Câmera do celular no VYRON</h1>
@@ -26,9 +26,9 @@
 <div id="bar" class="hide">
   <button class="btn" id="flip">🔄 Trocar câmera</button>
   <button class="btn hide" id="torch">🔦 Lanterna</button>
-  <select id="quality" aria-label="Qualidade"><option value="720">720p (mais leve)</option><option value="1080">1080p</option></select>
+  <select id="quality" aria-label="Qualidade"><option value="auto">Automático (melhor)</option><option value="1080-60">1080p • 60 quadros</option><option value="1080">1080p</option><option value="720">720p (mais leve)</option></select>
   <button class="btn" id="stop">Parar</button>
 </div>
-<script src="/cam/cam.js?v=6600"></script>
+<script src="/cam/cam.js?v=7550"></script>
 </body>
 </html>

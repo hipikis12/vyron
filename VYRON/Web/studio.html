@@ -440,7 +440,7 @@ body.present #viewWrap:hover #exitPresent{display:block}
       <div id="phoneOn" style="display:none">
         <div class="row" style="margin-top:6px"><button class="btn sm" id="phoneFlip">🔄 Trocar câmera</button><button class="btn sm" id="phoneTorch" style="display:none">🔦 Lanterna</button><button class="btn sm" id="phoneNew2">Novo QR Code</button></div>
         <label class="l">Qualidade do celular</label>
-        <select id="phoneQ"><option value="720">720p (mais leve)</option><option value="1080">1080p</option></select>
+        <select id="phoneQ"><option value="auto">Automático (melhor)</option><option value="1080-60">1080p • 60 quadros</option><option value="1080">1080p</option><option value="720">720p (mais leve)</option></select>
       </div>
     </div></div>
     <label class="chk"><input type="checkbox" id="mirror"> Espelhar a câmera</label>
@@ -638,7 +638,7 @@ function applyCfgUi() {
   $("pcProg").style.display = cfg.pcMode === "program" ? "" : "none";
   $("zoomSel").value = String(cfg.zoom || 0);
   $("countdown").value = String(cfg.countdown || 0); inkUi(); clockUi(); renderShareMode();
-  $("phoneQ").value = cfg.phoneQ === "1080" ? "1080" : "720";
+  $("phoneQ").value = ["auto", "1080-60", "1080", "720"].includes(cfg.phoneQ) ? cfg.phoneQ : "auto";   // v7.54: antes 720 por padrão
   $("camBg").value = cfg.camBg || "none"; $("logoSize").value = cfg.logoSize; $("logoAlpha").value = cfg.logoAlpha; $("splitAudio").checked = !!cfg.splitAudio;
   document.querySelectorAll("#logoCorner button").forEach(b => b.classList.toggle("on", b.dataset.c === cfg.logoCorner));
   ui61(); ui62(); ui63(); ui64(); gfUi(); if (typeof ui745 === "function") ui745(); if (window.__boomReady) { boomUi(); boomPush(); } if (typeof ui74 === "function" && $("liveRes")) ui74(); if (typeof ui75 === "function" && $("muVol")) ui75();
@@ -1397,7 +1397,7 @@ async function phoneOffer(m) {
   };
   pc.ondatachannel = e => {
     const dc = e.channel; phone.dc = dc;
-    const hello = () => { if (cfg.phoneQ === "1080") phoneCmd({ cmd: "quality", q: "1080" }); };
+    const hello = () => phoneCmd({ cmd: "quality", q: ["auto", "1080-60", "1080", "720"].includes(cfg.phoneQ) ? cfg.phoneQ : "auto" });
     if (dc.readyState === "open") hello(); else dc.onopen = hello;
     dc.onmessage = ev => {
       let s = {}; try { s = JSON.parse(ev.data); } catch (err) { return; }
