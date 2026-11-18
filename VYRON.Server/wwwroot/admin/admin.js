@@ -1037,6 +1037,9 @@
       // v7.37: Tencent do VYRON como reserva (desligado: tudo nas VPS, uma cobrindo a outra)
       '<div class="panel"><h2>🎙️ Voz — reserva no Tencent</h2>' +
       ck("tencentFallback", "Usar o Tencent do VYRON como reserva", "Desligado (recomendado com VPS em redundância): voz, câmera e tela ficam só nas VPS; se uma cai, as salas vão para a outra; sem nenhuma no ar, as salas tentam reconectar sozinhas a cada poucos segundos. Ligado: como antes (VPS fora, cheia, câmera/tela com a VPS no limite ou rede bloqueada vão para o Tencent, que cobra por minuto). Servidores com o Tencent próprio do dono não mudam.") + "</div>" +
+      // v7.52: voz nativa do app Android (chamadas e salas) — desligada até confirmar num celular de verdade
+      '<div class="panel"><h2>📱 Voz nativa no app Android</h2>' +
+      ck("androidNativeVoice", "Voz nativa nas chamadas e nas salas (app Android)", "Ligado: o app Android fala pelo motor nativo (som estável com a tela desligada e no fone Bluetooth); as chamadas com o app passam pela sala na VPS de voz. Desligado (padrão): tudo pelo navegador interno do app, como sempre. Se o app fechar enquanto a voz nativa liga, aquele celular volta sozinho para o navegador interno.") + "</div>" +
       '<div class="panel"><h2>🤖 VYRON IA (OpenRouter)</h2>' +
       (r.openRouter ? '<p class="muted small">Chave do OpenRouter configurada no servidor.</p>' : '<div class="banner bad">Falta a chave: <code>OpenRouter__ApiKey=...</code> em /etc/vyron.env (e reiniciar o serviço). Ela nunca vai para o app nem para a página.</div>') +
       ck("guideAi", "IA no canal geral do servidor geral", (r.publicServer ? "Responde perguntas (com \"?\") e quem chama @ia, para orientar os novos usuários. Ao ligar, ela se apresenta no canal." : "Crie o servidor geral em Servidores para a IA ter onde conversar.")) +

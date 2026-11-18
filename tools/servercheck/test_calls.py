@@ -265,6 +265,11 @@ code, loc = head_of("Mozilla/5.0 (Linux; Android 14; wv) Chrome/131 VYRON-Androi
 check(code in (301, 302) and loc and loc.endswith("/app/"), f"app Android: / vai direto para /app/ ({code} {loc})")
 # (navegador comum: no teste não há a página do site no wwwroot, então "/" já manda para /app/ de qualquer jeito)
 
+# ── 12) v7.52: "native=1" (app Android antigo) não é mais "Valor inválido em native" ──
+for q in ("1", "true"):
+    code, r = call("GET", f"/api/voice/channels/1/connect?native={q}", token=A["t"])
+    check(code != 400 or "native" not in str(r), f"sala de voz com native={q} aceita o pedido ({code} {str(r)[:80]})")
+
 for x in (a1, b_web, b_cel2, b_old, c1): x.close()
 if fails: raise SystemExit(f"::error::{len(fails)} falha(s) nas chamadas")
 print("chamadas ok")

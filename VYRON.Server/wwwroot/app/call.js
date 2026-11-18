@@ -27,7 +27,7 @@
   };
   /** v7.39: que aparelho é este (o servidor mostra "atendida no celular/PC/web") */
   // v7.44: "+native" = o app fala pela voz nativa (a central manda a chamada para a sala na VPS de voz)
-  const device = () => (window.VyNative && VyNative.isApp) ? (VyNative.canNativeVoice ? "android+native" : "android") : "web";
+  const device = () => (window.VyNative && VyNative.isApp) ? (VyNative.canNativeVoice && VyNative.nativeVoice.enabled ? "android+native" : "android") : "web";
   const where = d => d === "android" ? "no celular" : d === "pc" ? "no PC" : d === "web" ? "na web" : "em outro aparelho";
   const hubMsg = e => String((e && e.message) || e || "").replace(/^.*HubException:\s*/, "");
   function inv(name, ...args) { const rt = A().rt; return rt ? rt.invoke(name, ...args) : Promise.reject(new Error("Sem conexão com o servidor.")); }

@@ -17,7 +17,7 @@
     audios: new Map(), cams: new Map(), screens: new Map(), speaking: new Set(), muted: false, camOn: false, screenOn: false, ent: null,
     nv: null, facing: "user", ringOut: false   // v7.44: voz nativa do app Android ({ identity }) • câmera da frente/traseira • "chamando"
   };
-  const canNative = () => !!(window.VyNative && VyNative.isApp && VyNative.canNativeVoice);
+  const canNative = () => !!(window.VyNative && VyNative.isApp && VyNative.canNativeVoice && VyNative.nativeVoice.enabled);   // v7.52: painel + este celular
   const active = () => !!G.callId;
   const hubMsg = e => String((e && e.message) || e || "").replace(/^.*HubException:\s*/, "");
   function inv(name, ...args) { const rt = A().rt; return rt ? rt.invoke(name, ...args) : Promise.reject(new Error("Sem conexão com o servidor.")); }

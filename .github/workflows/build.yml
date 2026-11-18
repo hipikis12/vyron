@@ -874,8 +874,9 @@ jobs:
             sleep 4
             adb shell pidof br.com.vyronbr.app || { echo "::error::o app fechou ao sair da tela de autorizações (Android ${{ matrix.api }})"; exit 1; }
             adb exec-out screencap -p > tela-${{ matrix.api }}.png
-            adb shell dumpsys activity top > top-${{ matrix.api }}.txt; python3 tools/androidcheck/barra_topo.py top-${{ matrix.api }}.txt ${{ matrix.api }}
+            for i in 1 2 3 4 5 6; do adb shell dumpsys activity top > top-${{ matrix.api }}.txt; grep -q "br.com.vyronbr.app/.MainActivity" top-${{ matrix.api }}.txt && break; sleep 2; done; python3 tools/androidcheck/barra_topo.py top-${{ matrix.api }}.txt ${{ matrix.api }}
             echo "::notice::Android ${{ matrix.api }}: app de lançamento (R8) abriu e ficou rodando"
+            bash tools/androidcheck/abrir_frio.sh ${{ matrix.api }}
       - uses: actions/upload-artifact@v6
         if: always()
         with:

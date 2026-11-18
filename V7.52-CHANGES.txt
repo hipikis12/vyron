@@ -1,0 +1,33 @@
+VYRON 7.52 — app Android: não fecha mais ao atender (app fechado/tela bloqueada) e voz nativa com proteção
+
+O erro (prints do "fechado forçadamente", v7.42 e v7.44)
+• NullPointerException em MainActivity ao abrir o app FECHADO pelo "Atender"/tela de chamada: o Capacitor chama
+  onNewIntent(getIntent()) dentro do super.onCreate (BridgeActivity.load), antes do bloqueio do app (AppLock) existir, e o
+  atender usava o bloqueio. Era isso o "atende e desliga". O mesmo acontecia ao abrir pelo aviso de mensagem com o app fechado
+  (ali o erro era engolido e o aviso não abria nada).
+• Correção: durante a abertura o pedido é tratado só no fim do onCreate (uma vez só) e nada depende do bloqueio já existir.
+
+Erros do Android no painel
+• CrashLog: erro que fecha o app é guardado e enviado na próxima abertura para /admin › ⚠️ Erros (origem "app", área
+  "android"): detalhe técnico, versão, aparelho e Android. Sem mensagens nem dados pessoais.
+
+Voz nativa (app Android)
+• "Valor inválido em native" na sala de voz: o servidor só aceitava native=true/false e o app mandava native=1 (desde a
+  v6.96 — a voz nativa nunca tinha funcionado nas salas). Agora aceita os dois e a página manda true.
+• Painel › Recursos › "📱 Voz nativa no app Android": DESLIGADA por padrão até confirmar num celular de verdade; vale para
+  chamadas e salas sem app novo. Cada celular pode desligar a dele em Configurações › Notificações e som.
+• Proteção: se o app fechar enquanto a voz nativa liga, na próxima abertura aquele celular desliga a voz nativa sozinho e
+  volta para o navegador interno (com aviso). Se ela não conectar, a chamada/sala segue pelo navegador interno.
+
+CI
+• Emulador (Android 10 e 15): abre o app FECHADO pelo "Atender" e pelo "tocar" do aviso de chamada e pelo aviso de mensagem
+  (tools/androidcheck/abrir_frio.sh) — o app não pode fechar. Esse teste pega o erro do "fechado forçadamente".
+• A conferência da faixa no topo espera a tela principal voltar (no Android 15 ela não lia a tela).
+• Servidor: native=1 e native=true na sala de voz não dão mais "Valor inválido".
+
+Versões: servidor e app do Windows 7.52.0; app Android 7.52.0 (código 75200); web ?v=7520.
+
+Publicar
+  .\deploy-server.ps1 -Server root@177.153.68.22
+  Google Play: o .aab do artefato vyron-android-release, com o texto de VYRON.Mobile/store/notas-7.52.txt.
+  (O app do Windows não mudou nesta versão — só o número.)

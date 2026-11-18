@@ -164,7 +164,7 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
         var call = NewCall(uid, conn, conv, video, legacy, device);
         await FillCaller(db, call, uid);
         var callee = await AddMember(db, call, other, uid, conv);
-        if (!legacy && NativeOf(device) && livekit.Enabled) { call.Mode = "room"; call.Note("voz nativa do Android: a chamada vai pela sala na VPS de voz"); }   // v7.44
+        if (!legacy && NativeOf(device) && Features.AndroidNativeVoiceOn && livekit.Enabled) { call.Mode = "room"; call.Note("voz nativa do Android: a chamada vai pela sala na VPS de voz"); }   // v7.44
         call.MaxPeople = (await scope.ServiceProvider.GetRequiredService<Entitlements>().For(uid)).Premium ? PremiumMax : FreeMax;
         _calls[call.Id] = call;
         call.Note($"ligou {DeviceLabel(call.Caller.Device)}{(legacy ? " (app antigo)" : "")}{(video ? " com vídeo" : "")}");
@@ -265,7 +265,7 @@ public sealed class CallCenter(IHubContext<ChatHub> hub, IServiceScopeFactory sc
             m.State = "joined"; m.Conn = conn; m.Device = dev; m.JoinedAt = DateTime.UtcNow; m.GoneSince = null;
             if (c.State == "ringing") { c.State = "active"; c.AnsweredAt = DateTime.UtcNow; }
             // v7.44: atendeu pelo app Android com voz nativa → a chamada a dois vai para a sala (quem ligou entra nela sozinho)
-            if (c.Mode == "p2p" && !c.Legacy && NativeOf(device) && livekit.Enabled) { c.Mode = "room"; c.Note("voz nativa do Android: a chamada passou para a sala na VPS de voz"); }
+            if (c.Mode == "p2p" && !c.Legacy && NativeOf(device) && Features.AndroidNativeVoiceOn && livekit.Enabled) { c.Mode = "room"; c.Note("voz nativa do Android: a chamada passou para a sala na VPS de voz"); }
             others = ChatHub.ConnectionIds(uid).Where(x => x != conn).ToList();
         }
         c.Note($"{m.Name} atendeu {DeviceLabel(dev)}");

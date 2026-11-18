@@ -23,14 +23,18 @@ public sealed class Features
     /// <param name="TencentFallback">v7.37: Tencent do VYRON como reserva automática (VPS fora, VPS cheia, câmera/tela, rede de alguém bloqueada).
     /// Desligado (padrão): voz e transmissão ficam só nas VPS (uma cobre a outra); sem nenhuma VPS no ar a sala tenta de novo sozinha.
     /// Servidores com o Tencent próprio do dono continuam no Tencent deles.</param>
+    /// <param name="AndroidNativeVoice">v7.52: o app Android fala pela voz nativa (LiveKit no Android) nas chamadas e nas salas.
+    /// Desligado (padrão): tudo pelo navegador interno do app, como sempre. Cada celular ainda pode desligar a dele.</param>
     public sealed record Values(bool Shops = true, bool ShopPixManual = true, bool ShopMpOAuth = true, bool ShopExtWebhook = true, bool ShopAssistantAi = true,
         bool GuideAi = false, string AiModel = "openai/gpt-4o-mini", string GuideKnowledge = "", int GuideDailyCap = 300, int GuidePerUserHour = 10,
-        bool TencentFallback = false);
+        bool TencentFallback = false, bool AndroidNativeVoice = false);
 
     /// <summary>v7.37: para quem não recebe por injeção (VoiceModes, monitores estáticos).</summary>
     public static Features? Instance { get; private set; }
     /// <summary>v7.37: o Tencent do VYRON pode entrar sozinho como reserva?</summary>
     public static bool TencentFallbackOn => Instance?.Current.TencentFallback ?? false;
+    /// <summary>v7.52: voz nativa do app Android (chamadas e salas) — desligada até ser confirmada num celular de verdade.</summary>
+    public static bool AndroidNativeVoiceOn => Instance?.Current.AndroidNativeVoice ?? false;
 
     static string FilePath => Path.Combine("Data", "features.json");
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };

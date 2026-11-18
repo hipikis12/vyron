@@ -80,7 +80,7 @@
       V.afkForced = false;
       if (V.afk && !V.muted) { V.muted = true; V.afkForced = true; }
       const wantNv = !!(window.VyNative && VyNative.canNativeVoice && VyNative.nativeVoice.enabled);   // v6.96: voz nativa (teste)
-      const info = await Api.get("/api/voice/channels/" + c.id + "/connect" + (wantNv ? "?native=1" : ""));
+      const info = await Api.get("/api/voice/channels/" + c.id + "/connect" + (wantNv ? "?native=true" : ""));
       // v6.16: sala no modo vídeo (Tencent) também entra pela web
       if (info.mode === "trtc" && info.trtc) { await joinTrtc(c, info); return; }
       if (!info.url || !info.token) throw new Error("O servidor de voz não respondeu direito. Tente de novo em instantes.");

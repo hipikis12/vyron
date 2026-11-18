@@ -240,6 +240,8 @@
     try {
       const [acc, prof] = await Promise.all([Api.get("/api/auth/me"), Api.get("/api/social/me")]);
       try { S.limits = Object.assign(S.limits, await Api.get("/api/config")); } catch (e) {}   // v5.10: limites do painel
+      if (window.VyNative && VyNative.nativeVoice && VyNative.nativeVoice.setServer) VyNative.nativeVoice.setServer(!!S.limits.nativeVoice);   // v7.52
+      if (window.VyNative && VyNative.nativeVoice && VyNative.nativeVoice.crashedNow) setTimeout(() => toast("⚠️ O app fechou enquanto ligava a voz nativa. Neste celular as chamadas e salas voltaram a usar o navegador do app (dá para ligar de novo em Configurações › Notificações e som)."), 2500);
       loadBilling();   // v6.0: plano da pessoa (ícone 💎 na barra)
       loadTheme();     // v6.1: visual Premium da conta
       S.me = { id: acc.userId, username: acc.username, email: acc.email || "", isAdmin: !!acc.isAdmin, displayName: prof.displayName || acc.username, avatarUrl: prof.avatarUrl || "", status: prof.status || "Online", bio: prof.bio || "",
@@ -2753,7 +2755,8 @@
           // v6.88: vibração leve ao tocar (a do próprio Android — se a "vibração ao tocar" do celular estiver desligada, não vibra)
           const haptics = !VyNative.canHaptic ? "" : '<div class="card"><label class="check"><input type="checkbox" id="hpOn"' + (VyNative.hapticsOn() ? " checked" : "") + "> Vibração leve ao tocar (entrar na sala, mutar, enviar, desligar)</label></div>";   // v6.91: só com o APK que vibra
           // v6.96: voz nativa (teste) — só com o APK que tem
-          const nvoice = !VyNative.canNativeVoice ? "" : '<div class="card"><label class="check"><input type="checkbox" id="nvOn"' + (VyNative.nativeVoice.enabled ? " checked" : "") + "> Voz nativa (teste) — o microfone e o som da sala pelo Android, não pelo navegador do app</label>" +
+          const nvoice = !VyNative.canNativeVoice ? "" : '<div class="card"><label class="check"><input type="checkbox" id="nvOn"' + (VyNative.nativeVoice.chosen ? " checked" : "") + (VyNative.nativeVoice.server ? "" : " disabled") + "> Voz nativa — o microfone e o som das chamadas e salas pelo Android, não pelo navegador do app</label>" +
+            (!VyNative.nativeVoice.server ? '<p class="muted small">Ainda desligada pela equipe do VYRON para todos.</p>' : VyNative.nativeVoice.crashedAt && !VyNative.nativeVoice.chosen ? '<p class="small" style="color:var(--yellow)">Desligada sozinha neste celular porque o app fechou enquanto ela ligava.</p>' : "") +
             '<p class="muted small">Menos bateria e som mais estável com a tela desligada e no Bluetooth. Vale a partir da próxima vez que entrar numa sala. Se algo der errado, desligue aqui.</p></div>';
           box.innerHTML = '<h3>Notificações e som</h3><div class="card">' + skelBlock(2) + "</div>" + (VyNative.calls && VyNative.calls.can ? '<div class="card" id="callReady">' + skelBlock(2) + "</div>" : "") + sounds + haptics + nvoice;
           if (VyNative.calls && VyNative.calls.can) callReadyCard($("#callReady", box), () => show("notify"));   // v7.42

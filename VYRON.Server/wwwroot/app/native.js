@@ -349,11 +349,31 @@
   // a página recarregou com a voz nativa ligada (sobrou do carregamento anterior): solta — a sala oferece voltar
   if (canNativeVoice) { Native.nativeVoiceStop().catch(() => {}); }
   if (isApp && has("liveScreenStop")) Native.liveScreenStop().catch(() => {});
+  // v7.52: a voz nativa só liga com ela ligada no painel do VYRON (servidor) e neste celular (padrão: ligada; dá para
+  // desligar em Configurações). Proteção: se o app FECHAR enquanto ela liga (marca "tentando" sobrou da última vez),
+  // este celular desliga a voz nativa sozinho e volta para o navegador interno — um erro dela não deixa as chamadas inúteis.
+  const NV_TRY = "vyron.nativeVoice.trying", NV_CRASH = "vyron.nativeVoice.crashed";
+  let nvServer = false, nvCrashedNow = false;
+  try {
+    if (canNativeVoice && localStorage.getItem(NV_TRY)) { localStorage.removeItem(NV_TRY); localStorage.setItem(NV_KEY, "0"); localStorage.setItem(NV_CRASH, String(Date.now())); nvCrashedNow = true; }
+  } catch (e) {}
+  const nvTried = () => { try { localStorage.removeItem(NV_TRY); } catch (e) {} };
+  nvCbs.push(d => { if (d && (d.state === "connected" || d.state === "disconnected")) nvTried(); });
   const nativeVoice = Object.freeze({
-    get enabled() { try { return canNativeVoice && localStorage.getItem(NV_KEY) === "1"; } catch (e) { return false; } },
-    setEnabled: on => { try { localStorage.setItem(NV_KEY, on ? "1" : "0"); } catch (e) {} },
-    start: o => Native.nativeVoiceStart(o),   // { url, token, ice, mic }
-    stop: () => Native.nativeVoiceStop().catch(() => {}),
+    /** vale usar agora? (app com a voz nativa + ligada no painel + não desligada neste celular) */
+    get enabled() { try { return canNativeVoice && nvServer && localStorage.getItem(NV_KEY) !== "0"; } catch (e) { return false; } },
+    /** a escolha deste celular (a caixinha das configurações) */
+    get chosen() { try { return localStorage.getItem(NV_KEY) !== "0"; } catch (e) { return false; } },
+    get server() { return nvServer; },
+    get crashedAt() { try { return +(localStorage.getItem(NV_CRASH) || 0); } catch (e) { return 0; } },
+    get crashedNow() { return nvCrashedNow; },
+    setServer: on => { nvServer = !!on; },
+    setEnabled: on => { try { localStorage.setItem(NV_KEY, on ? "1" : "0"); if (on) localStorage.removeItem(NV_CRASH); } catch (e) {} },
+    start: async o => {   // { url, token, ice, mic }
+      try { localStorage.setItem(NV_TRY, String(Date.now())); } catch (e) {}
+      try { const r = await Native.nativeVoiceStart(o); setTimeout(nvTried, 8000); return r; } catch (e) { nvTried(); throw e; }   // 8 s depois de conectar: passou do ponto de risco
+    },
+    stop: () => { nvTried(); return Native.nativeVoiceStop().catch(() => {}); },
     mic: on => Native.nativeVoiceMic({ on: !!on }),
     deaf: on => Native.nativeVoiceDeaf({ on: !!on }).catch(() => {}),
     volume: (identity, volume) => Native.nativeVoiceVolume({ identity: String(identity), volume: Math.round(volume) }).catch(() => {}),

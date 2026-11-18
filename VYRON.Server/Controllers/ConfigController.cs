@@ -25,6 +25,6 @@ public sealed class ConfigController(SiteConfig site, UsageMonitor usage, Entitl
         int uid = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value);
         int maxUp = (int)(await ents.MaxUploadBytes(uid) / 1048576);
         return Ok(new { MaxUploadMB = maxUp, v.MaxImageMB, v.MaxEmojiKB, v.VoiceBackend, VideoOnOwnServer = site.VideoOnOwnServer, VideoNow = usage.VideoAllowedOnOwnServer,
-            Feedback = FeedbackSettings.Public(), Steam = steam.Active });   // v7.15: Steam ligada no painel   // v6.18: canal "fale com o VYRON" em todos os servidores
+            Feedback = FeedbackSettings.Public(), Steam = steam.Active, NativeVoice = Features.AndroidNativeVoiceOn });   // v7.52: voz nativa do app Android (painel)   // v7.15: Steam ligada no painel   // v6.18: canal "fale com o VYRON" em todos os servidores
     }
 }

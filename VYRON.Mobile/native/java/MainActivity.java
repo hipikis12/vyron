@@ -43,6 +43,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        CrashLog.install(this);   // v7.52: erro que fechar o app vai para o painel (/admin › Erros) na próxima abertura
         registerPlugin(VyronNativePlugin.class);   // anexos, avisos, sala em segundo plano (antes do super.onCreate)
         super.onCreate(savedInstanceState);
         // v7.28: de ponta a ponta SÓ DEPOIS do super.onCreate. O BridgeActivity troca o tema de abertura pelo
@@ -92,6 +93,7 @@ public class MainActivity extends BridgeActivity {
         Intent first = getIntent();
         boolean callIntent = first != null && (CallNotifier.ACTION_ANSWER.equals(first.getAction()) || CallNotifier.ACTION_RING.equals(first.getAction()));
         handleCallIntent(getIntent());
+        CrashLog.sendPending(this);   // v7.52
         if (!callIntent && savedInstanceState == null && PermissionsActivity.needed(this)) {
             try { startActivity(new Intent(this, PermissionsActivity.class)); } catch (Exception ignored) { }
         }
@@ -106,6 +108,10 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        // v7.52: o Capacitor chama onNewIntent(getIntent()) DENTRO do super.onCreate (BridgeActivity.load), antes do
+        // bloqueio do app existir — com o app fechado, "Atender" na tela bloqueada fechava o app (NullPointerException em
+        // lock). Ainda abrindo: o fim do onCreate trata esse mesmo pedido, uma vez só.
+        if (lock == null) return;
         handleCallIntent(intent);
     }
 
@@ -170,13 +176,16 @@ public class MainActivity extends BridgeActivity {
     private static void appState(boolean fg) { JSObject d = new JSObject(); d.put("foreground", fg); VyronNativePlugin.emit("appState", d, false); }
 
     /** Tocou no aviso de chamada (tela cheia ou o aviso) ou em Atender. */
+    /** v7.52: nunca depende do bloqueio já existir (sem ele, segue na hora). */
+    private void whenUnlocked(Runnable r) { if (lock != null) lock.runWhenUnlocked(r); else r.run(); }
+
     private void handleCallIntent(Intent i) {
         if (i == null) return;
         String a = i.getAction();
         if (AppAlerts.ACTION_OPEN.equals(a)) {   // v6.86: tocou num aviso do próprio app → a página abre o lugar certo
             try {
                 JSObject d = new JSObject(i.getStringExtra("data") == null ? "{}" : i.getStringExtra("data"));
-                lock.runWhenUnlocked(() -> VyronNativePlugin.emit("notifAction", d, true));   // v6.90: só depois do desbloqueio
+                whenUnlocked(() -> VyronNativePlugin.emit("notifAction", d, true));   // v6.90: só depois do desbloqueio
             } catch (Exception ignored) { }
             setIntent(new Intent(this, MainActivity.class));
             return;
@@ -193,7 +202,7 @@ public class MainActivity extends BridgeActivity {
         d.put("fromName", i.getStringExtra("fromName"));
         if (i.getStringExtra("callId") != null) d.put("callId", i.getStringExtra("callId"));   // v7.42
         // guarda até a página terminar de abrir; v6.90: com o app bloqueado, só depois do desbloqueio (ninguém atende sem você)
-        lock.runWhenUnlocked(() -> VyronNativePlugin.emit("callAction", d, true));
+        whenUnlocked(() -> VyronNativePlugin.emit("callAction", d, true));
         setIntent(new Intent(this, MainActivity.class));   // girar a tela não repete a chamada
     }
 

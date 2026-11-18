@@ -23,8 +23,11 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
     int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
     [Authorize, HttpGet("api/voice/channels/{channelId:int}/connect")]
-    public async Task<IActionResult> Connect(int channelId, bool native = false)   // v6.96: native = voz nativa do app Android
+    public async Task<IActionResult> Connect(int channelId, [FromQuery(Name = "native")] string? nativeArg = null)   // v6.96: native = voz nativa do app Android
     {
+        // v7.52: o app manda "native=1" e o servidor só aceitava true/false ("Valor inválido em native" — a voz nativa nunca
+        // tinha funcionado nas salas). Aceita os dois; e só vale com a voz nativa ligada no painel.
+        bool native = nativeArg is "1" or "true" or "True" && Features.AndroidNativeVoiceOn;
         // v5.6: versão mínima do app nas salas de voz (Clients:MinVersion; vazio = qualquer uma).
         // Evita salas "partidas" quando alguém com um app muito antigo entra (cada um num servidor de voz).
         if (TooOld(out var min)) return StatusCode(426, $"Seu VYRON está desatualizado. Atualize para a versão {min} ou mais nova (ícone de atualização no canto da janela ou reinicie o app).");
