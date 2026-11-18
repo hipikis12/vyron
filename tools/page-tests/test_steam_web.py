@@ -83,7 +83,7 @@ def check(cond, msg):
 with sync_playwright() as p:
     b = p.chromium.launch(**({"executable_path": os.environ["CHROMIUM_PATH"]} if os.environ.get("CHROMIUM_PATH") else {}))
     ctx = b.new_context(viewport={"width": 1280, "height": 860}, device_scale_factor=1.5)
-    ctx.add_init_script("localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
+    ctx.add_init_script("localStorage.setItem('vyron.consent', JSON.stringify({v:1,c:'all'})); localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
     errors = []
     pg = ctx.new_page()
     pg.on("pageerror", lambda e: errors.append(str(e)))

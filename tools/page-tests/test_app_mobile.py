@@ -79,7 +79,7 @@ with sync_playwright() as p:
     kw = {"executable_path": os.environ["CHROMIUM_PATH"]} if os.environ.get("CHROMIUM_PATH") else {}
     b = p.chromium.launch(**kw)
     ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
-    ctx.add_init_script("localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
+    ctx.add_init_script("localStorage.setItem('vyron.consent', JSON.stringify({v:1,c:'all'})); localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
     errors = []
     pg = ctx.new_page()
     pg.on("pageerror", lambda e: errors.append(str(e)))
@@ -174,7 +174,7 @@ with sync_playwright() as p:
 
     # PC: nada muda (sem barra de baixo, servidores à esquerda)
     pc = b.new_context(viewport={"width": 1280, "height": 800})
-    pc.add_init_script("localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
+    pc.add_init_script("localStorage.setItem('vyron.consent', JSON.stringify({v:1,c:'all'})); localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
     pp = pc.new_page(); pp.goto(BASE + "/app/#/friends"); pp.wait_for_selector("#rail .rail-item", timeout=15000); pp.wait_for_timeout(500)
     check(not pp.evaluate("getComputedStyle(document.getElementById('tabbar')).display !== 'none'"), "PC: sem barra de baixo")
     check(pp.evaluate("document.getElementById('rail').getBoundingClientRect().width") >= 70, "PC: servidores à esquerda como sempre")
@@ -201,7 +201,7 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
                                                               "nativeVoiceStart", "nativeVoiceStop", "nativeVoiceMic", "nativeVoiceDeaf", "nativeVoiceVolume", "nativeVoiceCamera", "nativeVoiceSwitchCamera",
                                                               "pip", "pipEnter"])]:
         c = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, user_agent="Mozilla/5.0 (Linux; Android 14) VYRON-Android/6.84")
-        c.add_init_script("localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
+        c.add_init_script("localStorage.setItem('vyron.consent', JSON.stringify({v:1,c:'all'})); localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
         c.add_init_script(fake(methods))
         q = c.new_page(); errs = []; q.on("pageerror", lambda e, errs=errs: errs.append(str(e)))
         q.goto(BASE + "/app/#/s/5/11"); q.wait_for_selector("#msgs .msg", timeout=15000); q.wait_for_timeout(400)
@@ -272,7 +272,7 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
 
     # v6.95: a CSP mais rígida (sem <style> embutido) não quebra nada nas páginas daqui
     c = b.new_context(viewport={"width": 390, "height": 844}, extra_http_headers={"X-Test-Csp": "1"})
-    c.add_init_script("localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
+    c.add_init_script("localStorage.setItem('vyron.consent', JSON.stringify({v:1,c:'all'})); localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
     for url in ["/app/#/s/5/11", "/404.html", "/cam/"]:
         q = c.new_page(); watch_csp(q); q.goto(BASE + url); q.wait_for_timeout(1500)
         if url.startswith("/app"):

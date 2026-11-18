@@ -3138,11 +3138,18 @@
     setTimeout(() => toast(k === "ok" ? "Pagamento recebido! O Premium liga em instantes." : k === "pending" ? "Pagamento em análise. Avisamos quando for aprovado." : "O pagamento não foi concluído.", k === "ok"), 1500);
   }
 
-  // v6.7: versão web instalável (PWA) — o service worker não guarda nada em cache, só deixa instalar
+  // v6.7: versão web instalável (PWA)
   let installPrompt = null;
   window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e; });
   window.addEventListener("appinstalled", () => { installPrompt = null; });
-  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/app/sw.js", { scope: "/app/" }).catch(() => {});
+  // v7.53: o service worker (instalar o app + cache de arquivos) só entra com o aceite do aviso de cookies
+  const regSw = () => {
+    if (!("serviceWorker" in navigator) || location.protocol !== "https:" || !(window.VyronConsent && VyronConsent.allowed())) return;
+    navigator.serviceWorker.register("/app/sw.js", { scope: "/app/" })
+      .then(() => navigator.serviceWorker.ready).then(r => { if (r.active) r.active.postMessage({ type: "vyron-consent", all: true }); }).catch(() => {});
+  };
+  regSw();
+  window.addEventListener("vyron-consent", regSw);
   window.VyApp = {
     storeApp,   // v7.22
     S, openPremium, loadBilling, PERM, can, toast, modal, confirmBox, avatar, color, openCtx, closeCtx, userMenu, initials, skel, skelBlock, sectionNav,

@@ -51,6 +51,15 @@ with sync_playwright() as p:
     def settle():
         pg.wait_for_timeout(300)
 
+    def consent(all_):
+        pg.evaluate("a => navigator.serviceWorker.ready.then(r => r.active.postMessage({ type: 'vyron-consent', all: a }))", all_)
+        pg.wait_for_timeout(400)
+
+    # v7.53: sem o aceite do aviso de cookies, nada vai para o cache
+    get("/app/x.js?v=0"); get("/app/x.js?v=0"); settle()
+    check(cached() == [] and hits.get("/app/x.js?v=0", 0) == 2, "sem aceite: nada guardado e tudo vai ao servidor")
+    consent(True)
+
     get("/app/x.js?v=1"); get("/shared/y.css?v=1"); get("/app/img.png?v=1"); settle()
     n = hits.get("/app/x.js?v=1", 0)
     get("/app/x.js?v=1"); get("/app/x.js?v=1"); settle()
@@ -70,6 +79,10 @@ with sync_playwright() as p:
     check("/app/z.js" not in c and "/app/z.js?v=1&x=2" not in c, "sem ?v= (ou com outros parâmetros) não é guardado")
     check(not any("index.html" in x or "sw.js" in x or "/uploads/" in x for x in c), "página, service worker e anexos não são guardados")
     check(hits.get("/api/auth/me?v=1", 0) == 2 and hits.get("/app/z.js", 0) == 2, "o que não é guardado vai sempre ao servidor")
+    consent(False)
+    check(cached() == [], "escolher só o essencial apaga o cache de arquivos")
+    get("/app/x.js?v=3"); get("/app/x.js?v=3"); settle()
+    check(cached() == [] and hits.get("/app/x.js?v=3", 0) == 2, "depois de recusar, nada volta ao cache")
     b.close()
 
 srv.shutdown()

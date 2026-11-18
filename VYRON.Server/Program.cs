@@ -535,7 +535,7 @@ static CspKind CspKindOf(PathString path)
     if (path.StartsWithSegments("/app") || path.StartsWithSegments("/cam")) return CspKind.App;   // v6.33: câmera do celular também transmite
     if (path.StartsWithSegments("/admin")) return CspKind.Admin;
     if (path == "/" || path.StartsWithSegments("/index.html") || path.StartsWithSegments("/site") || path.StartsWithSegments("/shared")
-        || path.StartsWithSegments("/termos") || path.StartsWithSegments("/ajuda") || path.StartsWithSegments("/baixar") || path.StartsWithSegments("/loja"))
+        || path.StartsWithSegments("/termos") || path.StartsWithSegments("/ajuda") || path.StartsWithSegments("/baixar") || path.StartsWithSegments("/loja") || path.StartsWithSegments("/cookies"))
         return CspKind.Site;
     return CspKind.None;
 }

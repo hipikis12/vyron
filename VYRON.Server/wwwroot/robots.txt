@@ -7,6 +7,7 @@ Allow: /shared/
 Allow: /app/
 Allow: /baixar/
 Allow: /termos/
+Allow: /cookies/
 Allow: /ajuda/
 Allow: /loja/
 Allow: /api/public/

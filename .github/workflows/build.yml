@@ -333,6 +333,9 @@ jobs:
           # v6.87: o service worker guarda só os arquivos com ?v= (nunca a página, a API ou anexos)
           T4=$(mktemp -d); mkdir -p "$T4/app"; cp VYRON.Server/wwwroot/app/sw.js "$T4/app/"
           python3 tools/page-tests/test_sw.py "$T4"
+          # v7.53: aviso de cookies e armazenamento (site e app web): essencial x aceitar tudo, política e link para reabrir
+          T9=$(mktemp -d); cp -r VYRON.Server/wwwroot "$T9/www"
+          python3 tools/page-tests/test_consent.py "$T9/www"
           # v6.89: a web de verdade num celular (API falsa): barra de baixo, gaveta, Notificações e lista leve; e o PC igual
           T5=$(mktemp -d); cp -r VYRON.Server/wwwroot "$T5/www"
           python3 tools/page-tests/test_app_mobile.py "$T5/www"

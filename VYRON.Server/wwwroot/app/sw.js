@@ -6,9 +6,22 @@
 // Páginas, API, anexos, login e qualquer coisa sem ?v= continuam vindo sempre do servidor.
 "use strict";
 const STATIC = "vyron-static-v1";
+// v7.53: o cache de arquivos só funciona com o aceite de cookies/armazenamento (a página avisa por mensagem; o sinal fica guardado no aparelho).
+const FLAG = "vyron-consent-v1";
+async function consentOk() { try { return !!(await caches.match("/__consent", { cacheName: FLAG })); } catch (e) { return false; } }
+self.addEventListener("message", e => {
+  const d = e.data;
+  if (!d || d.type !== "vyron-consent") return;
+  e.waitUntil((async () => {
+    try {
+      if (d.all === true) { const c = await caches.open(FLAG); await c.put("/__consent", new Response("1")); }
+      else { await caches.delete(FLAG); await caches.delete(STATIC); }
+    } catch (x) {}
+  })());
+});
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil((async () => {
-  for (const k of await caches.keys()) if (k !== STATIC) await caches.delete(k);   // caches de versões antigas do service worker
+  for (const k of await caches.keys()) if (k !== STATIC && k !== FLAG) await caches.delete(k);   // caches de versões antigas do service worker
   await self.clients.claim();
 })()));
 
@@ -23,6 +36,7 @@ function versioned(req) {
   return u;
 }
 async function fromCache(req, u) {
+  if (!(await consentOk())) return fetch(req);   // sem aceite: nada vai para o cache
   let c;
   try { c = await caches.open(STATIC); } catch (e) { return fetch(req); }   // sem armazenamento (modo anônimo): direto
   const hit = await c.match(req);

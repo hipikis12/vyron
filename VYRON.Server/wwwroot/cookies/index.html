@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0a0b0e">
+<title>Cookies e armazenamento — VYRON</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="/shared/vyron-logo.svg">
+<link rel="stylesheet" href="/shared/vyron.css?v=7530">
+<link rel="stylesheet" href="/shared/docs.css?v=6600">
+<link rel="stylesheet" href="/shared/consent.css?v=7530">
+</head>
+<body>
+<header class="doc-top"><div class="in">
+  <a class="brand" href="/"><div class="logo">V</div><b>VYRON</b></a>
+  <nav><a href="/baixar/">Baixar</a><a href="/ajuda/">Central de ajuda</a><a href="/termos/">Termos de uso</a><a href="/app/" class="cta">Abrir o VYRON</a></nav>
+</div></header>
+<div class="doc-wrap one">
+<article>
+<h1>Cookies e armazenamento</h1>
+<p class="meta">Site e versão web do VYRON · versão 7.53</p>
+<p>O VYRON guarda poucas coisas no seu aparelho. Esta página diz quais são, para que servem e como você escolhe.</p>
+
+<h2 id="essencial">Essencial (sempre ativo)</h2>
+<table>
+<tr><th>O quê</th><th>Para quê</th><th>Quanto tempo</th></tr>
+<tr><td>Cookie de login <code>__Host-vyron</code> (HttpOnly)</td><td>Manter você conectado. O site não consegue ler o conteúdo dele.</td><td>Até fechar o navegador, ou por tempo limitado se você marcar "manter conectado".</td></tr>
+<tr><td>Sua escolha neste aviso (<code>vyron.consent</code>)</td><td>Lembrar se você aceitou ou não, para não perguntar de novo.</td><td>Até você limpar os dados do site.</td></tr>
+</table>
+
+<h2 id="opcional">Opcional (só com o seu aceite)</h2>
+<table>
+<tr><th>O quê</th><th>Para quê</th></tr>
+<tr><td>Preferências no aparelho (<code>localStorage</code>, chaves que começam com <code>vyron.</code> ou <code>vy</code>)</td><td>Lembrar tema, sons, volumes, tamanho de janelas, rascunhos e escolhas da interface.</td></tr>
+<tr><td>Cache de arquivos (service worker, <code>vyron-static-v1</code>)</td><td>Guardar scripts, estilos e imagens com número de versão para o app abrir mais rápido. Páginas, mensagens e anexos nunca ficam no cache.</td></tr>
+</table>
+<div class="note ok"><b>Só o essencial:</b> o VYRON continua funcionando. As preferências valem só enquanto a aba estiver aberta e o cache de arquivos não é usado.</div>
+
+<h2 id="nao">O que não usamos</h2>
+<ul><li>Anúncios e rastreio entre sites.</li><li>Ferramentas de análise de terceiros.</li><li>Cookies que identifiquem você fora do VYRON.</li></ul>
+<p>Notificações push só funcionam se você as ligar no app; é uma permissão separada do navegador.</p>
+
+<h2 id="mudar">Mudar a escolha</h2>
+<p><a href="#" data-consent-open>Abrir o aviso de cookies</a> para escolher de novo. Para apagar tudo, limpe os dados do site nas configurações do navegador.</p>
+</article>
+</div>
+<footer class="doc-foot"><span>© VYRON</span><a href="/termos/">Termos de uso</a><a href="/ajuda/">Central de ajuda</a><a href="#" data-consent-open>Cookies</a></footer>
+<script src="/shared/consent.js?v=7530"></script>
+</body>
+</html>
