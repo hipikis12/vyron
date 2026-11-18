@@ -559,6 +559,7 @@ body.present #viewWrap:hover #exitPresent{display:block}
     </select>
     <div class="row" style="margin-top:6px"><select id="liveRes" title="Tamanho do vídeo que vai para o ao vivo (a gravação continua no tamanho dela)" style="flex:1"><option value="same">Tamanho: igual à gravação</option><option value="720">Tamanho: 720p (mais leve)</option><option value="540">Tamanho: 540p (bem leve)</option></select>
       <select id="liveFps" title="Quadros por segundo do ao vivo"><option value="same">Quadros: iguais</option><option value="30">30 quadros</option></select></div>
+    <label class="chk"><input type="checkbox" id="liveReconnect"> Reconectar sozinho se o ao vivo cair (até 8 tentativas, esperando cada vez mais)</label>
     <label class="chk"><input type="checkbox" id="liveAuto"> Leve automático: se o PC ou a internet não derem conta, o ao vivo fica mais leve sozinho (reconecta em poucos segundos)</label>
     <div class="src" id="liveNow"></div>
     <div class="src" id="liveUp"></div>
@@ -1699,6 +1700,32 @@ function startLive() {   // v6.32: com a contagem antes
   }
   withCountdown("live", startLiveNow);
 }
+// ── v7.53: se o ao vivo cair (internet, o destino derrubou), tenta voltar sozinho: 2, 4, 8, 15, 30, 30, 60 e 60 segundos ──
+const RC = { tries: 0, t: null, stable: null, left: 0 }, RC_WAIT = [2, 4, 8, 15, 30, 30, 60, 60];
+function cancelReconnect() {
+  clearTimeout(RC.t); clearInterval(RC.cd); clearTimeout(RC.stable); RC.t = RC.cd = RC.stable = null; RC.tries = 0;
+  if (!live && !liveWantStart) liveUi(false);
+}
+/** Agenda a próxima tentativa. Devolve false se desligado, sem tentativas ou sem destino/fonte (aí o aviso normal de queda vale). */
+function scheduleReconnect(why) {
+  if (!cfg.liveReconnect || RC.tries >= RC_WAIT.length || !dests.some(d => d.enabled) || !hasSource()) {
+    if (RC.tries >= RC_WAIT.length) { $("liveStatus").className = "bad"; $("liveStatus").textContent = "Caiu e não voltou depois de " + RC_WAIT.length + " tentativas: " + why; toast("Não deu para reconectar o ao vivo. Confira a internet e a chave de transmissão.", 9000); }
+    cancelReconnect(); return false;
+  }
+  clearTimeout(RC.t); clearInterval(RC.cd);
+  const n = ++RC.tries; RC.left = RC_WAIT[n - 1];
+  liveUi(false); $("liveBtn").textContent = "■ Cancelar reconexão"; $("liveBtn").className = "btn wide";
+  const show = () => { $("liveStatus").className = "bad"; $("liveStatus").textContent = "Caiu (" + why + "). Reconectando em " + RC.left + " s — tentativa " + n + " de " + RC_WAIT.length + "…"; };
+  show();
+  RC.cd = setInterval(() => { if (RC.left > 0) RC.left--; show(); }, 1000);
+  RC.t = setTimeout(async () => {
+    clearInterval(RC.cd); RC.t = RC.cd = null;
+    $("liveStatus").className = ""; $("liveStatus").textContent = "Reconectando (tentativa " + n + ")…";
+    await startLiveNow(true);
+    if (!live && !liveWantStart) scheduleReconnect("não foi possível começar");   // não saiu nem do lugar (ex.: fonte sumiu)
+  }, RC.left * 1000);
+  return true;
+}
 async function startLiveNow(auto) {
   auto = auto === true;
   if (live || liveWantStart) return;
@@ -1731,6 +1758,7 @@ function beginLiveRecorder() {
 }
 function stopLive(silent, auto) {
   liveWantStart = false;
+  if (!auto) cancelReconnect();
   if (live && !auto) flushMarks("live");   // v6.32
   const rec = live; live = null; renderMarks();
   if (rec) { try { rec.stop(); } catch (e) { post({ type: "liveStop" }); } }
@@ -1751,7 +1779,7 @@ function liveUi(on) {
   if (!on) $("liveTimer").textContent = "Fora do ar";
 }
 setInterval(() => { if (!live) return; const t = fmt(performance.now() - liveStart); $("liveTimer").textContent = "AO VIVO • " + t; $("liveBadgeT").textContent = t; }, 500);
-$("liveBtn").onclick = () => st.cd && st.cd.kind === "live" ? cancelCountdown() : (live || liveWantStart) ? stopLive() : startLive();
+$("liveBtn").onclick = () => RC.t ? (cancelReconnect(), $("liveStatus").textContent = "Reconexão cancelada.") : st.cd && st.cd.kind === "live" ? cancelCountdown() : (live || liveWantStart) ? stopLive() : startLive();
 $("ffDl").onclick = () => { $("ffDl").disabled = true; $("ffBar").style.display = "block"; $("ffMsg").textContent = "Baixando…"; post({ type: "ffmpegDownload" }); };
 $("ffPick").onclick = () => post({ type: "ffmpegPick" });
 $("liveLog").onclick = () => post({ type: "liveLog" });
@@ -1763,10 +1791,10 @@ $("liveLog").onclick = () => post({ type: "liveLog" });
 function fix74() {
   cfg.liveRes = ["same", "720", "540"].includes(cfg.liveRes) ? cfg.liveRes : "same";
   cfg.liveFps = cfg.liveFps === "30" ? "30" : "same";
-  cfg.liveAuto = cfg.liveAuto !== false;
+  cfg.liveAuto = cfg.liveAuto !== false; cfg.liveReconnect = cfg.liveReconnect !== false;
 }
 fix74();
-function ui74() { $("liveRes").value = cfg.liveRes; $("liveFps").value = cfg.liveFps; $("liveAuto").checked = cfg.liveAuto; liveNowUi(); }
+function ui74() { $("liveRes").value = cfg.liveRes; $("liveFps").value = cfg.liveFps; $("liveAuto").checked = cfg.liveAuto; $("liveReconnect").checked = cfg.liveReconnect; liveNowUi(); }
 function liveBase() {
   const q = Q[cfg.quality] || Q["1080p30"], short = Math.min(out.width, out.height) || q.h;
   const res = cfg.liveRes === "same" ? short : Math.min(short, +cfg.liveRes);
@@ -1862,6 +1890,7 @@ function liveRestartNow() {
 $("liveRes").onchange = e => { cfg.liveRes = e.target.value; save(); liveNowUi(); };
 $("liveFps").onchange = e => { cfg.liveFps = e.target.value; save(); liveNowUi(); };
 $("liveAuto").onchange = e => { cfg.liveAuto = e.target.checked; save(); };
+$("liveReconnect").onchange = e => { cfg.liveReconnect = e.target.checked; save(); if (!e.target.checked) cancelReconnect(); };
 // ── v6.75: música de fundo (abaixa quando a voz fala), modo TikTok, guias do app do TikTok e abas do painel ──
 const MU = { files: [], names: [], missing: [], i: -1, order: [], el: new Audio(), src: null, gain: null, mon: null, url: "", holdUntil: 0, errs: 0, playing: false };
 MU.el.preload = "auto";
@@ -1967,7 +1996,7 @@ $("ttGuides").onchange = e => { cfg.ttGuides = e.target.checked; save(); };
 function ttModeApply(kind) {
   if (busy61()) { toast("Pare a gravação e o ao vivo para trocar o modo."); return; }
   cfg.vertical = true; cfg.quality = "1080p30"; cfg.ttGuides = true;
-  cfg.liveKbps = 4500; $("liveQ").value = "4500"; cfg.liveRes = "same"; cfg.liveFps = "30"; cfg.liveAuto = true;
+  cfg.liveKbps = 4500; $("liveQ").value = "4500"; cfg.liveRes = "same"; cfg.liveFps = "30"; cfg.liveAuto = true; cfg.liveReconnect = true;
   if (kind === "screen") {
     cfg.scene = "both"; cfg.scrFit = "blur"; cfg.shape = cfg.shape || "circle";
     cfg.cam = { x: 0.32, y: 0.035, w: 0.36 };   // câmera em cima, no meio (fora do que o TikTok cobre)
@@ -2065,14 +2094,15 @@ function onLiveMessage(m) {
     case "ffmpegProgress": $("ffBar").querySelector("i").style.width = m.pct + "%"; $("ffMsg").textContent = "Baixando… " + m.pct + "%"; return true;
     case "ffmpegReady": $("ffmpegBox").style.display = "none"; $("ffDl").disabled = false; toast("FFmpeg pronto. Já dá para entrar ao vivo."); return true;
     case "ffmpegFailed": $("ffDl").disabled = false; $("ffMsg").textContent = m.error || "Não deu para baixar."; return true;
-    case "liveFailed": liveWantStart = false; liveUi(false); $("liveStatus").textContent = m.error || "Não deu para começar."; toast(m.error || "Não deu para começar o ao vivo.", 7000); return true;
-    case "liveStarted": LV.gen = m.gen == null ? null : m.gen; beginLiveRecorder(); $("liveStatus").textContent = LV.level ? "Reconectado, mais leve. Mandando o vídeo…" : "Conectado. Mandando o vídeo…"; return true;
+    case "liveFailed": liveWantStart = false; liveUi(false); if (RC.tries > 0 && scheduleReconnect(m.error || "não conectou")) return true; $("liveStatus").textContent = m.error || "Não deu para começar."; toast(m.error || "Não deu para começar o ao vivo.", 7000); return true;
+    case "liveStarted": LV.gen = m.gen == null ? null : m.gen; beginLiveRecorder(); clearTimeout(RC.stable); RC.stable = setTimeout(() => { RC.tries = 0; }, 45000); $("liveStatus").textContent = LV.level ? "Reconectado, mais leve. Mandando o vídeo…" : "Conectado. Mandando o vídeo…"; return true;
     case "liveStatus": $("liveStatus").className = m.ok ? "" : "bad"; $("liveStatus").textContent = m.text || ""; liveNetCheck(m); return true;
     case "liveWarn": toast(m.text || "", 7000); return true;
     case "liveEnded":
       if (m.gen != null && LV.gen != null && m.gen !== LV.gen) return true;   // v6.74: o fim de uma conexão anterior
       if (LV.restarting) { liveRestartNow(); return true; }   // v6.74: era a parada para reconectar mais leve
-      if (live || liveWantStart) { const rec = live; live = null; liveWantStart = false; if (rec) { try { rec.ondataavailable = null; rec.onstop = null; rec.stop(); } catch (e) {} } liveTrackStop(); LV.level = 0; LV.steps = null; LV.sessionStart = 0; liveNowUi(); setupOutput(); liveUi(false); post({ type: "living", on: false }); }
+      clearTimeout(RC.stable); const wasLive = !!(live || liveWantStart);
+      if (wasLive) { const rec = live; live = null; liveWantStart = false; if (rec) { try { rec.ondataavailable = null; rec.onstop = null; rec.stop(); } catch (e) {} } liveTrackStop(); LV.level = 0; LV.steps = null; LV.sessionStart = 0; liveNowUi(); setupOutput(); liveUi(false); post({ type: "living", on: false }); }
       if (m.error && m.early && m.h264 && m.codec && !liveNoH264 && !liveRetried) {
         // v6.35: caiu antes de mandar o vídeo com H.264 → tenta de novo sozinho em VP8/VP9 (convertido pelo FFmpeg)
         liveNoH264 = true; liveRetried = true;
@@ -2082,6 +2112,7 @@ function onLiveMessage(m) {
         setTimeout(() => { liveRetried = true; startLiveNow(); }, 1500);
         return true;
       }
+      if (m.error && wasLive && scheduleReconnect(m.error)) { toast("O ao vivo caiu: " + m.error + ". Tentando voltar sozinho…", 6000); return true; }
       if (!m.early) liveRetried = false;
       $("liveStatus").className = m.error ? "bad" : ""; $("liveStatus").textContent = m.error ? "Caiu: " + m.error : "Ao vivo encerrado.";
       if (m.error) toast("O ao vivo caiu: " + m.error, 8000);
@@ -2407,7 +2438,17 @@ $("vMonitor").onchange = e => { cfg.voice.monitor = e.target.checked; save(); ga
 $("vTest").onclick = () => { const t = speechText($("vTestText").value) || "Olá! Eu sou o NPC da cidade."; nodes61(); say(t, true); };
 
 // ── chat do TikTok (a janela "Chat do TikTok" lê e o VYRON passa para cá) ──
-const tt = { on: false, mode: "", n: { chat: 0, gift: 0, follow: 0 } };
+const tt = { on: false, mode: "", n: { chat: 0, gift: 0, follow: 0 }, want: false, was: false, tries: 0, t: null };
+// v7.53: o chat do TikTok caiu depois de ter funcionado → tenta abrir de novo sozinho (2, 4, 8, 15, 30, 30, 60, 60 s); parar de ler cancela
+function ttRetryStop() { clearTimeout(tt.t); tt.t = null; tt.tries = 0; }
+function ttRetry(why) {
+  if (!tt.want || !tt.was || !cfg.tt.user || tt.tries >= RC_WAIT.length) { if (tt.want && tt.tries >= RC_WAIT.length) { $("ttStatus").textContent = "O chat do TikTok caiu e não voltou. Clique em \"Ler o chat da live\" para tentar de novo."; } tt.want = false; return; }
+  const n = ++tt.tries, w = RC_WAIT[n - 1];
+  tt.on = true; ttUi();
+  $("ttStatus").textContent = "O chat do TikTok caiu (" + why + "). Tentando de novo em " + w + " s — tentativa " + n + " de " + RC_WAIT.length + "…";
+  clearTimeout(tt.t);
+  tt.t = setTimeout(() => { tt.t = null; if (!tt.want) return; tt.mode = "abrindo"; $("ttStatus").textContent = "Reconectando o chat do TikTok…"; post({ type: "ttConnect", user: cfg.tt.user }); }, w * 1000);
+}
 const ov = { chat: [], gifts: [], cur: null };
 function ttUi() {
   $("ttConnect").textContent = tt.on ? "Parar de ler o chat" : "Ler o chat da live";
@@ -2418,10 +2459,11 @@ function ttUi() {
   $("ttCount").textContent = n.chat || n.gift || n.follow ? `Lidos: ${n.chat} comentário${n.chat === 1 ? "" : "s"} • ${n.gift} presente${n.gift === 1 ? "" : "s"} • ${n.follow} seguidor${n.follow === 1 ? "" : "es"}` : "";
 }
 $("ttConnect").onclick = () => {
-  if (tt.on) { post({ type: "ttDisconnect" }); return; }
+  if (tt.on) { tt.want = false; ttRetryStop(); post({ type: "ttDisconnect" }); return; }
   const u = $("ttUser").value.trim();
   if (!u) { toast("Escreva o seu @ do TikTok."); $("ttUser").focus(); return; }
   cfg.tt.user = u.slice(0, 40); save();
+  tt.want = true; tt.was = false; ttRetryStop();
   tt.on = true; tt.mode = "abrindo"; $("ttStatus").textContent = "Abrindo a página da sua live…"; ttUi();
   post({ type: "ttConnect", user: cfg.tt.user });
 };
@@ -3260,7 +3302,11 @@ async function on61(m, e) {
     case "ttStatus":
       tt.on = !!m.on; tt.mode = String(m.mode || "");
       $("ttStatus").textContent = String(m.text || "");
-      ttUi(); return true;
+      if (tt.mode === "eventos" || tt.mode === "pagina") { tt.was = true; clearTimeout(tt.stable); tt.stable = setTimeout(() => { tt.tries = 0; }, 45000); }
+      ttUi();
+      if (tt.want && tt.mode === "erro" && !tt.t) ttRetry(String(m.text || "erro").slice(0, 80));
+      else if (tt.mode === "fechado" && !tt.t) tt.want = false;
+      return true;
     case "srcStatus": {   // v7.48
       const k = m.src === "twitch" ? "tw" : m.src === "youtube" ? "yt" : m.src === "kick" ? "kk" : ""; if (!k) return true;
       SRC[k].on = !!m.on; SRC[k].mode = String(m.mode || ""); SRC[k].text = String(m.text || "").slice(0, 300); srcUi(); return true;
