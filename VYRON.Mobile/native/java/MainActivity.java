@@ -182,6 +182,11 @@ public class MainActivity extends BridgeActivity {
     private void handleCallIntent(Intent i) {
         if (i == null) return;
         String a = i.getAction();
+        if (ShareActivity.isShare(i)) {   // v7.54: chegou algo do "Compartilhar" → a página abre o "Enviar para…"
+            whenUnlocked(() -> VyronNativePlugin.emit("share", new JSObject(), true));
+            setIntent(new Intent(this, MainActivity.class));
+            return;
+        }
         if (AppAlerts.ACTION_OPEN.equals(a)) {   // v6.86: tocou num aviso do próprio app → a página abre o lugar certo
             try {
                 JSObject d = new JSObject(i.getStringExtra("data") == null ? "{}" : i.getStringExtra("data"));

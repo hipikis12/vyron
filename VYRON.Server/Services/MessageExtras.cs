@@ -133,6 +133,33 @@ public sealed class MessageExtras(AppDbContext db, IConfiguration cfg, SiteConfi
 
     public static string TypeOf(string contentType) => contentType.StartsWith("video/") ? "Video" : contentType.StartsWith("image/") ? "Image" : "File";
 
+    /// <summary>
+    /// v7.54: tipo da mensagem olhando o arquivo que chegou. Imagem que o navegador não mostra (HEIC/HEIF) ou que não abre
+    /// (cortada no meio, extensão trocada) vira "File" — antes aparecia uma imagem vazia na conversa e parecia enviada.
+    /// Cada caso vai para /admin › Erros (sem o conteúdo, só tipo, extensão e tamanho).
+    /// </summary>
+    public string TypeOfStored(string contentType, string stored, long size)
+    {
+        var t = TypeOf(contentType);
+        if (t != "Image") return t;
+        var ct = contentType.ToLowerInvariant();
+        string? why = null;
+        if (ct.Contains("heic") || ct.Contains("heif")) why = "formato HEIC/HEIF (o navegador não mostra)";
+        else
+        {
+            try
+            {
+                using var codec = SkiaSharp.SKCodec.Create(Path.Combine(StorageRoot, stored));
+                if (codec == null || codec.Info.Width <= 0 || codec.Info.Height <= 0) why = "a imagem não abre (arquivo incompleto ou de outro tipo)";
+            }
+            catch (Exception ex) { why = "a imagem não abre: " + ex.GetType().Name; }
+        }
+        if (why == null) return t;
+        ErrorSink.CaptureMessage("warning", "upload: imagem", "Imagem enviada virou arquivo: " + why,
+            $"tipo {ErrorSink.Clip(contentType, 60)} • extensão {Path.GetExtension(stored)} • {size / 1024} KB");
+        return "File";
+    }
+
     /// <summary>Filtros da busca no estilo do Discord: from:usuario, in:canal, has:file|image|video|link|pin e palavras soltas.</summary>
     public sealed record SearchQuery(List<string> Terms, string? From, string? In, HashSet<string> Has);
 

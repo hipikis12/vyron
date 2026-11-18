@@ -1067,8 +1067,12 @@ async function toggleCamera() {
   const chk = await askVideoOk("camera");   // v5.11: VPS no limite → a sala vai para o Tencent (v6.0: se o plano deixar)
   if (!chk.ok) { videoRefused(chk, "camera"); return; }
   try {
-    const track = await LK.createLocalVideoTrack({ resolution: LK.VideoPresets.h720.resolution });
-    camPub = await room.localParticipant.publishTrack(track, { source: LK.Track.Source.Camera, name: "camera", simulcast: true });
+    // v7.54: câmera do PC no máximo dela até 1080p 30 e envio pelo tamanho que abriu (antes 720p e o padrão do LiveKit)
+    const track = await LK.createLocalVideoTrack({ resolution: LK.VideoPresets.h1080.resolution });
+    const ch = (track.mediaStreamTrack.getSettings && track.mediaStreamTrack.getSettings().height) || 720;
+    camPub = await room.localParticipant.publishTrack(track, { source: LK.Track.Source.Camera, name: "camera", simulcast: true,
+      videoEncoding: { maxBitrate: (ch >= 1000 ? 4000 : ch >= 700 ? 2500 : 1300) * 1000, maxFramerate: 30 },
+      videoSimulcastLayers: [LK.VideoPresets.h180, LK.VideoPresets.h360] });
     setTileVideo(tileOf(me.identity), track, true);
   } catch (e) { camPub = null; if (e && e.name !== "NotAllowedError") toast("Não foi possível ligar a câmera: " + e.message); }
   mediaChanged();

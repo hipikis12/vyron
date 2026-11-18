@@ -158,14 +158,31 @@
     if (on && G.ent && !G.ent.camera) { A().toast("Câmera não liberada no seu plano."); return; }
     if (G.nv) { try { await VyNative.nativeVoice.camera(on, G.facing); G.camOn = on; } catch (e) { A().toast((e && e.message) || "A câmera não abriu."); G.camOn = false; } render(); return; }   // v7.44
     if (!G.room) return;
-    try { await G.room.localParticipant.setCameraEnabled(on, { facingMode: "user", resolution: { width: 640, height: 480 } }); G.camOn = on; }
-    catch (e) { A().toast(e.name === "NotAllowedError" ? "Sem permissão para usar a câmera." : (e.message || "A câmera não abriu.")); G.camOn = false; }
+    // v7.54: câmera no máximo do aparelho (antes 640×480 fixo) e envio pelo tamanho que abriu, com 3 camadas (simulcast)
+    const lp = G.room.localParticipant;
+    try {
+      if (!on) {
+        for (const pub of [...lp.videoTrackPublications.values()]) if (pub.source === "camera" && pub.track) await lp.unpublishTrack(pub.track, true);
+        G.camOn = false;
+      } else {
+        const mst = await M().openCamera({ facingMode: G.facing });
+        const LK = window.LivekitClient;
+        await lp.publishTrack(mst, { source: LK.Track.Source.Camera, name: "camera", simulcast: true,
+          videoEncoding: { maxBitrate: M().cameraKbps(mst) * 1000, maxFramerate: 30 },
+          videoSimulcastLayers: [LK.VideoPresets.h180, LK.VideoPresets.h360] });
+        G.camOn = true;
+        try { const st = mst.getSettings(); note("câmera: " + st.width + "×" + st.height + " " + Math.round(st.frameRate || 0) + " qps, até " + M().cameraKbps(mst) + " kbps"); } catch (e) {}
+      }
+    } catch (e) { A().toast(e.name === "NotAllowedError" ? "Sem permissão para usar a câmera." : (e.message || "A câmera não abriu.")); G.camOn = false; }
     render();
   }
   async function flipCam() {
     if (G.nv) { G.facing = G.facing === "environment" ? "user" : "environment"; VyNative.nativeVoice.switchCamera(G.facing); return; }   // v7.44
+    G.facing = G.facing === "environment" ? "user" : "environment";
     const pub = G.room && [...G.room.localParticipant.videoTrackPublications.values()].find(p => p.source === "camera");
     const t = pub && pub.track; if (!t || !t.restartTrack) return;
+    const prof = M().cameraProfile();
+    try { await t.restartTrack({ facingMode: G.facing, resolution: { width: prof.width, height: prof.height, frameRate: 30 } }); render(); return; } catch (e) {}
     const cur = (t.mediaStreamTrack.getSettings && t.mediaStreamTrack.getSettings().facingMode) || "user";
     try { await t.restartTrack({ facingMode: cur === "environment" ? "user" : "environment" }); } catch (e) { A().toast("Não foi possível trocar a câmera."); }
     render();

@@ -114,6 +114,7 @@ public class VyronNativePlugin extends Plugin {
         // v7.44: só a origem do site (sem caminho)
         try { FrameBridge.attach(getBridge().getWebView(), CallServer.origin(getBridge().getConfig().getServerUrl())); } catch (Exception ignored) { }
         AudioRoute.watch(getContext());   // v6.94: fone/Bluetooth entrou ou saiu → evento "audioRoutes"
+        try { NativeUpload.restore(getContext()); } catch (Exception ignored) { }   // v7.54: envios que o app fechou no meio continuam
         synchronized (waiting) {
             for (Object[] w : waiting) notifyListeners((String) w[0], (JSObject) w[1], true);
             waiting.clear();
@@ -556,6 +557,76 @@ public class VyronNativePlugin extends Plugin {
 
     @PluginMethod
     public void saveAbort(PluginCall call) { abort(call.getString("id")); call.resolve(); }
+
+    // ── v7.54: envio de fotos e arquivos pelo Android (NativeUpload) — continua com o app em segundo plano ──
+    //   upStart({ path, name, mime, size, fields, prepare }) → { id }; upChunk({ id, data }); upGo({ id })
+    //   upRetry({ id }), upCancel({ id }), upList() → { items }; evento "upload" { id, state, pct, error, name, path }
+    @PluginMethod
+    public void upStart(PluginCall call) {
+        try {
+            JSObject f = call.getObject("fields", new JSObject());
+            NativeUpload.Job j = NativeUpload.create(getContext(), call.getString("path"), call.getString("name"), call.getString("mime"),
+                call.getLong("size", 0L), f, Boolean.TRUE.equals(call.getBoolean("prepare", true)));
+            JSObject r = new JSObject(); r.put("id", j.id); call.resolve(r);
+        } catch (Exception e) { call.reject(String.valueOf(e.getMessage()), "UPLOAD"); }
+    }
+
+    @PluginMethod
+    public void upChunk(PluginCall call) {
+        try { NativeUpload.chunk(String.valueOf(call.getString("id")), Base64.decode(call.getString("data", ""), Base64.DEFAULT)); call.resolve(); }
+        catch (Exception e) { NativeUpload.cancel(getContext(), call.getString("id")); call.reject("Falha ao preparar o envio: " + e.getMessage(), "IO"); }
+    }
+
+    @PluginMethod
+    public void upGo(PluginCall call) {
+        try { NativeUpload.go(getContext(), String.valueOf(call.getString("id"))); call.resolve(); }
+        catch (Exception e) { call.reject(String.valueOf(e.getMessage()), "UPLOAD"); }
+    }
+
+    @PluginMethod
+    public void upRetry(PluginCall call) {
+        try { NativeUpload.retry(getContext(), String.valueOf(call.getString("id"))); call.resolve(); }
+        catch (Exception e) { call.reject(String.valueOf(e.getMessage()), "UPLOAD"); }
+    }
+
+    @PluginMethod
+    public void upCancel(PluginCall call) { NativeUpload.cancel(getContext(), call.getString("id")); call.resolve(); }
+
+    @PluginMethod
+    public void upList(PluginCall call) {
+        JSObject r = new JSObject(); r.put("items", NativeUpload.list(getContext())); call.resolve(r);
+    }
+
+    // ── v7.54: o que veio do "Compartilhar" de outro app (ShareActivity) ──
+    //   shareTake() → { items:[{ key, name, mime, size }], text, subject, target } ou {} ; evento "share" quando chega algo
+    //   shareSend({ key, path, fields, prepare }) → { id } (vira um envio do NativeUpload); shareDiscard()
+    //   shareTargets({ items:[{ id:"d:12"|"c:SERVIDOR:CANAL", label }] }) → atalhos de conversa no "Compartilhar" (Direct Share)
+    @PluginMethod
+    public void shareTake(PluginCall call) {
+        JSObject o = ShareActivity.peek(getContext());
+        call.resolve(o == null ? new JSObject() : o);
+    }
+
+    @PluginMethod
+    public void shareSend(PluginCall call) {
+        File f = ShareActivity.fileOf(getContext(), call.getString("key"));
+        if (f == null) { call.reject("Esse arquivo compartilhado não está mais guardado. Compartilhe de novo.", "NOT_FOUND"); return; }
+        try {
+            NativeUpload.Job j = NativeUpload.fromFile(getContext(), f, call.getString("path"), call.getString("name"), call.getString("mime"),
+                call.getObject("fields", new JSObject()), Boolean.TRUE.equals(call.getBoolean("prepare", true)));
+            NativeUpload.go(getContext(), j.id);
+            JSObject r = new JSObject(); r.put("id", j.id); call.resolve(r);
+        } catch (Exception e) { call.reject(String.valueOf(e.getMessage()), "UPLOAD"); }
+    }
+
+    @PluginMethod
+    public void shareDiscard(PluginCall call) { ShareActivity.clear(getContext()); call.resolve(); }
+
+    @PluginMethod
+    public void shareTargets(PluginCall call) {
+        try { ShareTargets.publish(getContext(), call.getArray("items", new com.getcapacitor.JSArray())); call.resolve(); }
+        catch (Exception e) { call.reject(String.valueOf(e.getMessage()), "SHORTCUTS"); }
+    }
 
     private void abort(String id) {
         if (id == null) return;

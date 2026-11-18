@@ -452,6 +452,14 @@ app.UseStaticFiles(new StaticFileOptions
     OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache"
 });
 
+// v7.54: "Compartilhar" para o app instalado pelo Chrome (share_target do manifest). Quem recebe é o sw.js, no próprio
+// aparelho; se ele ainda não estiver ativo o pedido chega aqui — não guarda nada, só abre o VYRON.
+app.Use(async (c, next) =>
+{
+    if (HttpMethods.IsPost(c.Request.Method) && c.Request.Path.Equals("/app/compartilhar"))
+    { c.Response.StatusCode = 303; c.Response.Headers.Location = "/app/"; return; }
+    await next();
+});
 app.UseAuthentication();
 app.Use(async (c, next) =>
 {

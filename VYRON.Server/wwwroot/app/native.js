@@ -407,12 +407,55 @@
   const pip = Object.freeze({ can: canPip, want: pipWant, enter: () => canPip ? Native.pipEnter().catch(() => {}) : Promise.resolve(),
     get active() { return document.documentElement.classList.contains("vy-pip"); } });
 
+  // ── v7.54: envio pelo Android (continua em segundo plano, aviso com %, tenta de novo sozinho; foto vira JPEG ≤ 2560 px
+  //    sem GPS — HEIC também). Os bytes passam em pedaços para o app, igual ao salvar; a sessão nunca sai do WebView. ──
+  const canUpload = isApp && has("upStart");
+  const upCbs = [];
+  if (canUpload && Native.addListener) { try { Native.addListener("upload", d => { for (const f of upCbs) { try { f(d || {}); } catch (e) {} } }); } catch (e) {} }
+  const UP_MAX = 90 * 1048576;   // maior que isso: a página manda em partes (o Android manda num pedido só)
+  async function upStart(path, file, fields, prepare, onStage) {
+    let mime = String(file.type || "").toLowerCase();
+    if (!mime && /\.(heic|heif)$/i.test(file.name || "")) mime = "image/heic";
+    const st = await Native.upStart({ path, name: String(file.name || "arquivo"), mime: mime || "application/octet-stream", size: file.size, fields: fields || {}, prepare: prepare !== false });
+    try {
+      for (let off = 0; off < file.size; off += CHUNK) {
+        const part = await file.slice(off, Math.min(file.size, off + CHUNK)).arrayBuffer();
+        await Native.upChunk({ id: st.id, data: b64(part) });
+        if (onStage) onStage(Math.round(Math.min(file.size, off + CHUNK) * 100 / Math.max(1, file.size)));
+      }
+      await Native.upGo({ id: st.id });
+      return st.id;
+    } catch (e) { Native.upCancel({ id: st.id }).catch(() => {}); throw e; }
+  }
+  const uploads = Object.freeze({
+    can: canUpload, max: UP_MAX,
+    fits: file => canUpload && !!file && file.size <= UP_MAX,
+    start: upStart,
+    retry: id => Native.upRetry({ id }),
+    cancel: id => Native.upCancel({ id }).catch(() => {}),
+    list: () => canUpload ? Native.upList().then(r => (r && r.items) || [], () => []) : Promise.resolve([]),
+    on: cb => { if (typeof cb === "function") upCbs.push(cb); }   // { id, state: queued|preparing|sending|waiting|failed|done, pct, error, name, path }
+  });
+
+  // ── v7.54: o VYRON no "Compartilhar" do Android (ShareActivity) e conversas recentes no Compartilhar (Direct Share) ──
+  const canShareIn = isApp && has("shareTake");
+  let shareCb = null, shareWaiting = false;
+  if (canShareIn && Native.addListener) { try { Native.addListener("share", () => { if (shareCb) shareCb(); else shareWaiting = true; }); } catch (e) {} }
+  const shareIn = Object.freeze({
+    can: canShareIn,
+    take: () => canShareIn ? Native.shareTake().then(r => r || {}, () => ({})) : Promise.resolve({}),
+    send: (key, path, name, mime, fields, prepare) => Native.shareSend({ key, path, name, mime, fields: fields || {}, prepare: prepare !== false }).then(r => r && r.id),
+    discard: () => canShareIn ? Native.shareDiscard().catch(() => {}) : Promise.resolve(),
+    targets: items => has("shareTargets") ? Native.shareTargets({ items: items || [] }).catch(() => {}) : Promise.resolve(),
+    on: cb => { shareCb = cb; if (shareWaiting) { shareWaiting = false; setTimeout(cb, 0); } }
+  });
+
   window.VyNative = Object.freeze({ isApp, platform: isApp ? "android" : "web", canSave: has("saveStart"), saveBlob, canShareScreen, secure, lockStatus, lockSet,
     has, appVersion, canHaptic: has("haptic"), canLock: has("lockStatus"), canAlert: has("showAlert"),
     haptic, hapticsOn, setHaptics,
     pushAvailable, pushRegister, pushUnregister, onPushAction, clearNotifications, screenStats, alert,
     get foreground() { return foreground; },
     session, onSession, onCallAction, callDismiss, lockScreen, calls,
-    canLiveScreen, liveScreen, canAudioRoute, audio, canNativeVoice, nativeVoice, pip });
+    canLiveScreen, liveScreen, canAudioRoute, audio, canNativeVoice, nativeVoice, pip, uploads, shareIn });
   if (isApp) document.documentElement.classList.add("vy-android");
 })();

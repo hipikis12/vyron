@@ -478,9 +478,11 @@ async function onIce(d) {
 }
 async function flushIce() { const list = pendingIce; pendingIce = []; for (const c of list) { try { await pc.addIceCandidate(c); } catch (e) {} } }
 
-/** Limites de envio: câmera ~1,2 Mbps; tela conforme a qualidade escolhida (v5.6: até ~4,5 Mbps em 1080p30), priorizando nitidez. */
+/** Limites de envio: câmera pelo tamanho que abriu (v7.54: 1080p 4 Mbps, 720p 2,5 Mbps; antes 1,2 Mbps fixo); tela conforme a
+ *  qualidade escolhida (v5.6: até ~4,5 Mbps em 1080p30), priorizando nitidez. */
+function camKbps() { let h = 720; try { h = (camTrack && camTrack.getSettings().height) || 720; } catch (e) {} return h >= 1000 ? 4000 : h >= 700 ? 2500 : h >= 500 ? 1300 : 800; }
 async function tuneSenders() {
-  for (const [tr, max] of [[tC, 1200000], [tS, Math.max(300, quality.kbps || 2500) * 1000]]) {
+  for (const [tr, max] of [[tC, camKbps() * 1000], [tS, Math.max(300, quality.kbps || 2500) * 1000]]) {
     if (!tr) continue;
     try {
       const p = tr.sender.getParameters();
@@ -659,9 +661,11 @@ async function toggleCam() {
     $("meVideo").srcObject = null; $("meTile").classList.remove("has-video");
   } else {
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
+      // v7.54: no PC a câmera abre no máximo dela até 1080p 30 (antes 720p)
+      const s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } });
       camTrack = s.getVideoTracks()[0];
-      if (tC) await tC.sender.replaceTrack(camTrack);
+      try { camTrack.contentHint = "motion"; } catch (e) {}
+      if (tC) { await tC.sender.replaceTrack(camTrack); tuneSenders(); }
       $("meVideo").srcObject = new MediaStream([camTrack]); $("meTile").classList.add("has-video");
     } catch (e) { toast("Não foi possível ligar a câmera: " + e.message); return; }
   }

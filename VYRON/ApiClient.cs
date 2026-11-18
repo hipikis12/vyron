@@ -238,6 +238,14 @@ public sealed class ApiClient
 
     async Task<string> PostFile(string path,string filePath,IProgress<int>? progress,CancellationToken ct,int expiresInMinutes=0,int? channelId=null,string deleteAfter="")
     {
+        // v7.54: foto até 2560 px, de pé e sem localização GPS (ImagePrep)
+        var prep=ImagePrep.TryPrepare(filePath);
+        try{return await PostFileAs(path,prep??filePath,prep!=null?ImagePrep.NameFor(filePath,prep):Path.GetFileName(filePath),progress,ct,expiresInMinutes,channelId,deleteAfter);}
+        finally{if(prep!=null)try{File.Delete(prep);}catch{}}
+    }
+
+    async Task<string> PostFileAs(string path,string filePath,string sendName,IProgress<int>? progress,CancellationToken ct,int expiresInMinutes,int? channelId,string deleteAfter)
+    {
         Auth();
         // v6.18: arquivos grandes vão em pedaços (a Cloudflare recusa pedidos acima de 100 MB; um pedaço que falha vai de novo sem recomeçar)
         var size=new FileInfo(filePath).Length;
@@ -246,7 +254,7 @@ public sealed class ApiClient
         using var content=new MultipartFormDataContent();
         using var streamContent=new ProgressStreamContent(fs,81920,progress);
         streamContent.Headers.ContentType=new MediaTypeHeaderValue(GetMime(filePath));
-        content.Add(streamContent,"file",Path.GetFileName(filePath));
+        content.Add(streamContent,"file",sendName);
         if(expiresInMinutes>0)content.Add(new StringContent(expiresInMinutes.ToString()),"expiresInMinutes");   // v5.5: mensagem temporária
         if(deleteAfter is "first" or "all")content.Add(new StringContent(deleteAfter),"deleteAfter");   // v6.22: apagar depois de baixado
         // arquivos grandes: sem o limite de 20 s das outras chamadas

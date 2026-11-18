@@ -60,6 +60,23 @@ object NativeVoice {
 
     private fun isScreen(id: String) = id.endsWith(".tela")
 
+    /** v7.54: perfil da câmera pelo aparelho — núcleos do processador e memória (a câmera abre no tamanho mais perto que tiver). */
+    data class CamProfile(val w: Int, val h: Int, val bps: Int)
+    @JvmStatic
+    fun camProfile(ctx: Context): CamProfile {
+        val cores = Runtime.getRuntime().availableProcessors()
+        val mem = try {
+            val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            val mi = android.app.ActivityManager.MemoryInfo(); am.getMemoryInfo(mi); mi.totalMem / (1024L * 1024L)   // MB (um celular de "6 GB" mostra ~5,6 GB)
+        } catch (e: Throwable) { 3_000L }
+        val lowRam = try { (ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice } catch (e: Throwable) { false }
+        return when {
+            !lowRam && cores >= 8 && mem >= 5_200 -> CamProfile(1920, 1080, 4_000_000)
+            !lowRam && cores >= 6 && mem >= 2_700 -> CamProfile(1280, 720, 2_500_000)
+            else -> CamProfile(960, 540, 1_300_000)
+        }
+    }
+
     /**
      * { url, token, ice: [{ urls, username, credential }], mic } → entra e liga (ou não) o microfone.
      * Eventos para a página: "nativeVoice" { state: connected | reconnecting | disconnected, reason }.
@@ -75,8 +92,9 @@ object NativeVoice {
                 dynacast = true,
                 audioTrackCaptureDefaults = LocalAudioTrackOptions(noiseSuppression = true, echoCancellation = true, autoGainControl = true),
                 audioTrackPublishDefaults = AudioTrackPublishDefaults(audioBitrate = 40_000, dtx = true, red = true),
-                videoTrackCaptureDefaults = LocalVideoTrackOptions(position = CameraPosition.FRONT, captureParams = VideoCaptureParameter(1280, 720, 30)),
-                videoTrackPublishDefaults = VideoTrackPublishDefaults(videoEncoding = VideoEncoding(1_500_000, 30), simulcast = true),
+                // v7.54: câmera no máximo que ESTE celular aguenta (1080p nos fortes, 720p nos médios, 540p nos simples)
+                videoTrackCaptureDefaults = LocalVideoTrackOptions(position = CameraPosition.FRONT, captureParams = camProfile(app).let { VideoCaptureParameter(it.w, it.h, 30) }),
+                videoTrackPublishDefaults = VideoTrackPublishDefaults(videoEncoding = VideoEncoding(camProfile(app).bps, 30), simulcast = true),
             ),
             // o som "de conversa" (modo, foco, saída) fica com o VYRON (AudioRoute), igual à voz do WebView
             LiveKitOverrides(audioOptions = AudioOptions(audioHandler = NoAudioHandler())),

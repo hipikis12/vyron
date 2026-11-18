@@ -190,7 +190,12 @@ const comps = {
   // v7.44: tela de chamada recebida nativa (por cima da tela bloqueada) e as autorizações na 1ª abertura / depois de atualizar.
   // Tema do próprio Android SEM barra de título (a v7.24–7.27 mostrou o que acontece com barra: a faixa "VYRON" em cima).
   ".IncomingCallActivity": '<activity android:name=".IncomingCallActivity" android:exported="false" android:showWhenLocked="true" android:turnScreenOn="true" android:launchMode="singleTop" android:excludeFromRecents="true" android:taskAffinity="br.com.vyronbr.app.chamada" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />',
-  ".PermissionsActivity": '<activity android:name=".PermissionsActivity" android:exported="false" android:launchMode="singleTop" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />'
+  ".PermissionsActivity": '<activity android:name=".PermissionsActivity" android:exported="false" android:launchMode="singleTop" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />',
+  // v7.54: o VYRON no "Compartilhar" do Android (fotos, vídeos, arquivos, links, texto). Tela invisível: copia e abre o app.
+  ".ShareActivity": '<activity android:name=".ShareActivity" android:exported="true" android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="br.com.vyronbr.app.compartilhar" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:label="VYRON">\n' +
+    '            <intent-filter>\n                <action android:name="android.intent.action.SEND" />\n                <category android:name="android.intent.category.DEFAULT" />\n                <data android:mimeType="*/*" />\n            </intent-filter>\n' +
+    '            <intent-filter>\n                <action android:name="android.intent.action.SEND_MULTIPLE" />\n                <category android:name="android.intent.category.DEFAULT" />\n                <data android:mimeType="*/*" />\n            </intent-filter>\n' +
+    '        </activity>'
 };
 for (const [name, xml] of Object.entries(comps)) {
   if (man.includes('android:name="' + name + '"')) continue;
@@ -201,6 +206,10 @@ man = man.replace(/<activity\b([^>]*android:name="\.MainActivity"[^>]*)>/, (m, a
   if (/supportsPictureInPicture/.test(attrs)) return m;
   return "<activity" + attrs + ' android:supportsPictureInPicture="true" android:resizeableActivity="true">';
 });
+// v7.54: conversas recentes no "Compartilhar" (Direct Share) — os atalhos ficam ligados ao MainActivity (a tela do ícone)
+man = man.replace(/(<activity\b[^>]*android:name="\.MainActivity"[^>]*>)/, (m0) => man.includes("@xml/vyron_share_targets") ? m0 :
+  m0 + '\n            <meta-data android:name="android.app.shortcuts" android:resource="@xml/vyron_share_targets" />');
+if (!man.includes("@xml/vyron_share_targets")) fail("Não consegui ligar os atalhos de compartilhar no MainActivity do manifesto");
 if (!/supportsPictureInPicture="true"/.test(man)) fail("Não consegui ligar a janelinha (picture-in-picture) no MainActivity do manifesto");
 writeFileSync(manPath, man);
 ok("manifesto: microfone, câmera, sem backup, só HTTPS");

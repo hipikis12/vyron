@@ -47,6 +47,26 @@ with sync_playwright() as p:
     r = pg.evaluate("VyMedia.openCamera({}).then(() => 'abriu', e => e.name)")
     n = pg.evaluate("window.__gum.length")
     check(r == "NotAllowedError" and n == 1, f"sem permissão → não insiste ({r}, {n} tentativa)")
+
+    # v7.54: qualidade da câmera pelo aparelho e foto antes de enviar
+    pg = page()
+    r = pg.evaluate("VyMedia.cameraProfile()")
+    check(r.get("height") in (540, 720, 1080) and r.get("width") in (960, 1280, 1920) and r.get("fps") == 30, f"perfil da câmera pelo aparelho ({r})")
+    r = pg.evaluate("[VyMedia.cameraKbps({ getSettings: () => ({ height: 1080 }) }), VyMedia.cameraKbps({ getSettings: () => ({ height: 720 }) }), VyMedia.cameraKbps({ getSettings: () => ({ height: 360 }) })]")
+    check(r == [4000, 2500, 800], f"bitrate pela resolução de verdade ({r})")
+    r = pg.evaluate("""async () => {
+      const cv = document.createElement('canvas'); cv.width = 4000; cv.height = 3000;
+      const g = cv.getContext('2d'); g.fillStyle = '#c33'; g.fillRect(0, 0, 4000, 3000); g.fillStyle = '#3c3'; g.fillRect(0, 0, 2000, 1500);
+      const big = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.95));
+      const f = await VyMedia.prepareImage(new File([big], 'IMG_0001.JPG', { type: 'image/jpeg' }));
+      const bmp = await createImageBitmap(f);
+      const small = new File([await new Promise(r => { const c2 = document.createElement('canvas'); c2.width = 40; c2.height = 40; c2.toBlob(r, 'image/png'); })], 'icone.png', { type: 'image/png' });
+      const same = (await VyMedia.prepareImage(small)) === small;
+      const pdf = new File(['%PDF-1.4'], 'a.pdf', { type: 'application/pdf' });
+      return { w: bmp.width, h: bmp.height, type: f.type, name: f.name, same, pdf: (await VyMedia.prepareImage(pdf)) === pdf, heic: VyMedia.isPhoto(new File(['x'], 'a.HEIC')) };
+    }""")
+    check(r["w"] == 2560 and r["h"] == 1920 and r["type"] == "image/jpeg" and r["name"] == "IMG_0001.jpg", f"foto grande vira JPEG de 2560 px ({r})")
+    check(r["same"] and r["pdf"] and r["heic"], f"PNG pequeno e PDF vão como estão; HEIC é foto ({r})")
     b.close()
 srv.shutdown()
 if fails: sys.exit(1)

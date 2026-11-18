@@ -1,0 +1,35 @@
+VYRON 7.54 — câmera melhor nas chamadas, envio de fotos confiável e o VYRON no "Compartilhar" do Android
+
+Câmera nas chamadas, salas e chamadas em grupo (pela capacidade de cada aparelho)
+• A câmera abre no maior tamanho que o aparelho aguenta: 1080p (PC e celulares fortes: 8+ núcleos e 6 GB+), 720p (a maioria)
+  ou 540p (aparelhos simples, economia de dados, 2G/3G). 30 quadros por segundo.
+• O envio acompanha o tamanho que a câmera abriu de verdade: 1080p até 4 Mbps, 720p até 2,5 Mbps, 540p até 1,3 Mbps.
+  Com a internet apertada, equilibra quadros e nitidez em vez de derrubar a resolução de cara.
+• Salas e chamadas em grupo enviam em camadas (180p, 360p e a cheia): quem tem internet fraca recebe a menor sem estragar a de
+  quem tem internet boa. Assistindo: qualidade alta até 4 câmeras na tela (antes caía para média com 3).
+• Voz nativa do Android: mesma regra (1080p/720p/540p pelo aparelho) com camadas.
+• App do Windows (chamada e sala): 1080p e envio pelo tamanho de verdade.
+• Na chamada aparece a qualidade da câmera (ex.: "câmera: 1280×720 30 qps, até 2500 kbps") — ajuda a ver o que o aparelho entregou.
+
+Envio de fotos e arquivos (o problema da barrinha parando na metade)
+• No app Android, quem envia agora é o próprio Android (não a página): continua com o app em segundo plano ou a tela apagada,
+  com aviso "Enviando foto… 45%". Se a internet piscar, tenta de novo sozinho (até 5 vezes). Se não der, fica
+  "Não enviada — tocar para tentar de novo" na conversa e um aviso; o arquivo fica guardado até enviar ou cancelar (até 2 dias).
+• Fotos viram JPEG de até 2560 px, já de pé e SEM a localização (GPS) e os dados escondidos da câmera. HEIC (iPhone, Samsung)
+  vira JPEG no Android. Opção "Enviar no tamanho original" na hora de enviar. Web e PC fazem o mesmo (menos HEIC).
+• Bandeja de envios em cima do campo de mensagem: nome, andamento, "tocar para tentar de novo" e ✕ para descartar.
+• Servidor: imagem que não abre (cortada, HEIC) vira arquivo para baixar — nunca mais "enviada" com a imagem vazia — e o caso
+  aparece em /admin › Erros. Na conversa, imagem que não carrega vira o cartão do arquivo (dá para baixar).
+
+O VYRON no "Compartilhar" do Android
+• Fotos, vídeos, arquivos (até 10 por vez), links e textos de qualquer app → "Enviar para…": conversas, amigos, canais dos seus
+  servidores, busca, até 5 destinos e mensagem opcional. Nada é enviado antes de escolher e tocar em Enviar; cancelar apaga a cópia.
+• As 4 conversas mais recentes aparecem direto no Compartilhar (Direct Share) e segurando o ícone do VYRON.
+• Segurança: só aceita arquivos que o outro app entregou (content://); file:// e endereços internos do próprio VYRON são recusados.
+• Versão web instalada pelo Chrome também aparece no Compartilhar (share_target): o arquivo fica só no aparelho até escolher o destino.
+
+Testes novos (CI): foto antes de enviar e perfil da câmera (test_camera.py), bandeja de envios e "Enviar para…" (test_app_mobile.py),
+Compartilhar da web instalada (test_sw.py), imagem cortada/HEIC vira arquivo (test_friends.py), VYRON no Compartilhar e receber com
+o app fechado no emulador (abrir_frio.sh).
+
+Para publicar: -Version 7.54.0 (servidor, Windows e Android 7.54.0)

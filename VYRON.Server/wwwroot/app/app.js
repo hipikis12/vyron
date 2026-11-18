@@ -324,6 +324,7 @@
     if (qc && window.VyCall) { history.replaceState(null, "", location.pathname + location.hash); waitRealtime(10000).then(ok => { if (ok) VyCall.appAction({ action: "answer", callId: qc[1], conversationId: +(qc[2] || 0) }); }); }
     const qv = /[?&]voice=(\d+):(\d+)/.exec(location.search);   // v6.22: clicou num aviso de sala com o VYRON fechado
     if (qv) { history.replaceState(null, "", location.pathname + location.hash); joinFromAlert(+qv[1], +qv[2]); }
+    if (/[?&]share=1/.test(location.search)) { history.replaceState(null, "", location.pathname + location.hash); openWebShare(); }   // v7.54: Compartilhar → app do Chrome
     if (pushOn()) pushEnable().catch(() => {});   // v6.22: renova a inscrição (o navegador pode trocar sem avisar)
     if (window.VyNative && VyNative.isApp) {   // v6.82: app Android
       VyNative.onPushAction(d => { openFromPush(d).catch(e => toast(e.message)); });
@@ -333,6 +334,8 @@
         error: () => toast("O Android não deixou manter o som com a tela desligada. Deixe o VYRON aberto durante a sala.")
       });
       VyNative.onCallAction(d => { onAppCall(d).catch(e => toast(e.message)); });
+      initUploads();   // v7.54: envios que o Android continuou (ou que falharam) aparecem na conversa
+      if (VyNative.shareIn && VyNative.shareIn.can) { VyNative.shareIn.on(() => { openShareInbox().catch(e => toast(e.message)); }); openShareInbox().catch(() => {}); }
       if (appPushOn()) { appPushEnable(false).catch(() => {}); setTimeout(() => checkCallReadiness().catch(() => {}), 6000); }   // o identificador do aparelho pode mudar; sessão nova precisa dele • v7.42: chamadas
       else setTimeout(() => offerAppPush().catch(() => {}), 4000);
     }
@@ -1208,6 +1211,7 @@
   // ── início (DMs e amigos) ──────────────────────────────────
   async function loadDms() {
     try { S.dms = await Api.get("/api/social/dms"); } catch (e) {}
+    pushShareTargets();   // v7.54
     renderRail(); if (S.serverId === null) renderDmList();
   }
   function renderDmList() {
@@ -1698,7 +1702,7 @@
     const isFile = a || ["file", "image", "video"].includes((m.type || "").toLowerCase());
     if (isFile && a) {
       const ct = (a.contentType || "").toLowerCase();
-      if (ct.startsWith("image/")) return '<img class="att-img" data-att="' + a.id + '" data-scope="' + (m.dm ? "d" : "c") + '" alt="' + esc(a.originalName) + '">';
+      if (ct.startsWith("image/") && (m.type || "").toLowerCase() !== "file") return '<img class="att-img" data-att="' + a.id + '" data-scope="' + (m.dm ? "d" : "c") + '" alt="' + esc(a.originalName) + '">';
       if (ct.startsWith("video/")) return '<video class="att-img" controls preload="none" data-att="' + a.id + '" data-scope="' + (m.dm ? "d" : "c") + '"></video>' + fileCard(m, a);
       if (codeLang(a.originalName)) return codeCard(m, a);   // v7.38: arquivo de código (prévia colorida + "Abrir código")
       return fileCard(m, a);
@@ -1972,14 +1976,23 @@
     catch (e) { if (!thumb) throw e; b = await Api.blob("/api/files/" + id); }   // servidor antigo: sem miniatura
     const u = URL.createObjectURL(b); S.attUrls.set(key, u); return u;
   }
+  /** v7.54: imagem que não abre (formato que o navegador não mostra, arquivo incompleto) vira o cartão do arquivo — dá para baixar */
+  function brokenImg(img) {
+    img.classList.remove("loading"); img.classList.add("failed"); img.dataset.state = "failed"; img.alt = "Imagem indisponível";
+    const id = +img.dataset.att, pool = S.messages.concat(S.thread && S.thread.messages || []);
+    const m = pool.find(x => x && x.attachment && x.attachment.id === id);
+    if (!m || !img.isConnected) return;
+    const box = document.createElement("div"); box.innerHTML = '<div class="muted small">Não deu para mostrar esta imagem aqui — baixe para abrir.</div>' + fileCard(m, m.attachment);
+    img.replaceWith(box);
+  }
   function hydrateMedia(rootEl) {
     for (const img of $$("img.att-img:not([data-state])", rootEl)) {
       img.dataset.state = "loading"; img.classList.add("loading");
       const key = (img.dataset.scope || "c") + img.dataset.att + "t";
       if (S.attUrls.has(key)) { img.src = S.attUrls.get(key); }   // já baixada: sem piscar
       img.addEventListener("load", () => { img.classList.remove("loading"); img.dataset.state = "ok"; keepBottom(img); }, { once: true });
-      img.addEventListener("error", () => { img.classList.remove("loading"); img.classList.add("failed"); img.dataset.state = "failed"; }, { once: true });
-      if (!img.src) attUrl(img.dataset.att, img.dataset.scope, true).then(u => { img.src = u; }).catch(() => { img.classList.remove("loading"); img.classList.add("failed"); img.alt = "Imagem indisponível"; });
+      img.addEventListener("error", () => brokenImg(img), { once: true });
+      if (!img.src) attUrl(img.dataset.att, img.dataset.scope, true).then(u => { img.src = u; }).catch(() => brokenImg(img));
     }
     for (const v of $$("video.att-img:not([data-ready])", rootEl)) {
       v.dataset.ready = "1";
@@ -2032,12 +2045,13 @@
   function renderComposer() {
     const el = $("#composer"); if (!el) return;
     const target = S.channelId ? "#" + ((S.channels.find(c => c.id === S.channelId) || {}).name || "") : S.dm ? "@" + (S.dm.displayName || S.dm.username) : "";
-    el.innerHTML = '<div class="upload-progress" id="upl"></div>' + (S.replyTo ? '<div class="reply-bar"><span>Respondendo a <b>' + esc(S.replyTo.authorName) + '</b></span><button class="icon-btn" data-act="cancelReply" style="width:22px;height:22px;font-size:12px">✕</button></div>' : "") +
+    el.innerHTML = '<div class="up-tray" id="upTray"></div><div class="upload-progress" id="upl"></div>' + (S.replyTo ? '<div class="reply-bar"><span>Respondendo a <b>' + esc(S.replyTo.authorName) + '</b></span><button class="icon-btn" data-act="cancelReply" style="width:22px;height:22px;font-size:12px">✕</button></div>' : "") +
       '<div class="box"><button class="icon-btn" data-act="attach" title="Enviar arquivo">➕</button><textarea id="input" rows="1" maxlength="4000" placeholder="Conversar em ' + esc(target) + '"></textarea>' +
       (window.VyAudioMsg && VyAudioMsg.supported() ? '<button class="icon-btn" data-act="voiceRec" title="Mensagem de áudio (dá para escolher &quot;temporário&quot; antes de enviar)">🎙</button>' : "") +
       '<button class="icon-btn" data-act="emoji" title="Emojis">😊</button>' +
       '<button class="icon-btn send-btn" data-act="send" title="Enviar (Ctrl+Enter) — Enter quebra a linha" aria-label="Enviar">' + SEND_ICON + "</button></div>" +   // v7.29
       '<input type="file" id="file" multiple class="hidden">';
+    const tray = $("#upTray"); tray.addEventListener("click", onTrayClick); paintUploads();   // v7.54
     const ta = $("#input");
     if (S.channelId) attachMentions(ta, S.channelId);   // v6.60: "@" mostra quem tem acesso ao canal
     ta.addEventListener("input", () => { fit(ta); sendTyping(); });
@@ -2139,14 +2153,17 @@
   function uploadOptions(files) {
     return new Promise(res => {
       const dm = !S.channelId, srv = S.servers.find(x => x.id === S.serverId), days = !dm && srv ? srv.fileRetentionDays || 0 : 0;
+      const photos = window.VyMedia && VyMedia.isPhoto ? files.filter(f => VyMedia.isPhoto(f)).length : 0;   // v7.54
       const opts = [["", "", "Como nas suas configurações"], ["0", "", "Não apagar"], ["60", "", "Apagar em 1 hora"], ["1440", "", "Apagar em 1 dia"], ["10080", "", "Apagar em 1 semana"],
         ["0", "first", dm ? "Apagar depois que a pessoa baixar" : "Apagar depois que a primeira pessoa baixar"]].concat(dm ? [] : [["0", "all", "Apagar depois que todos do canal baixarem"]]);
       let done = false; const fin = v => { if (!done) { done = true; res(v); } };
       const back = modal(files.length === 1 ? "Enviar " + files[0].name : "Enviar " + files.length + " arquivos",
         '<div class="muted small" style="margin-bottom:10px">' + files.slice(0, 6).map(f => esc(f.name) + " • " + fmtBytes(f.size)).join("<br>") + (files.length > 6 ? "<br>e mais " + (files.length - 6) : "") + "</div>" +
         '<div class="field"><label>Apagar o arquivo</label><select class="input" id="upDel">' + opts.map((o, i) => '<option value="' + i + '">' + esc(o[2]) + "</option>").join("") + "</select></div>" +
-        (days ? '<p class="muted small">Neste servidor, arquivos com mais de ' + days + " dia(s) são apagados (regra do dono).</p>" : ""),
-        [{ text: "Cancelar", cls: "link", onClick: () => fin(null) }, { text: "Enviar", cls: "primary", onClick: b => { const o = opts[+$("#upDel", b).value || 0]; fin({ exp: o[0] === "" ? null : +o[0], del: o[1] }); } }]);
+        (days ? '<p class="muted small">Neste servidor, arquivos com mais de ' + days + " dia(s) são apagados (regra do dono).</p>" : "") +
+        (photos ? '<label class="check small" style="display:flex;gap:8px;align-items:flex-start;margin-top:6px"><input type="checkbox" id="upOrig"><span>Enviar ' + (photos > 1 ? "as fotos" : "a foto") +
+          ' no tamanho original<br><span class="muted">Sem marcar: até 2560 px, já de pé e sem a localização (GPS) e os dados escondidos da foto.</span></span></label>' : ""),
+        [{ text: "Cancelar", cls: "link", onClick: () => fin(null) }, { text: "Enviar", cls: "primary", onClick: b => { const o = opts[+$("#upDel", b).value || 0]; const oc = $("#upOrig", b); fin({ exp: o[0] === "" ? null : +o[0], del: o[1], orig: !!(oc && oc.checked) }); } }]);
       const obs = new MutationObserver(() => { if (!back.isConnected) { obs.disconnect(); fin(null); } }); obs.observe(document.body, { childList: true });
     });
   }
@@ -2154,20 +2171,209 @@
   async function uploadFiles(files) {
     files = files.slice(0, 10);
     if (!files.length) return;
+    const path = curUpPath(); if (!path) return;
     const choice = await uploadOptions(files);   // v6.22
     if (!choice) return;
     for (const f of files) {
       if (f.size > S.limits.maxUploadMB * 1048576) { toast(f.name + ": maior que o limite de " + S.limits.maxUploadMB + " MB."); continue; }
       const exp = choice.exp === null ? (S.channelId ? prefs.expireChannel : prefs.expireDm) : choice.exp;
-      const bar = $("#upl");
-      try {
-        const path = S.channelId ? "/api/channels/" + S.channelId + "/files" : S.dmId ? "/api/social/dms/" + S.dmId + "/files" : null;
-        if (!path) return;
-        // v6.18: arquivos grandes vão em pedaços (passam do limite de 100 MB da Cloudflare e retomam se a internet piscar)
-        await Api.uploadFile(path, f, { expiresInMinutes: exp || "", deleteAfter: choice.del || "" }, p => { if (bar) bar.style.width = p + "%"; }, { channelId: S.channelId || null });
-      } catch (e) { toast(f.name + ": " + e.message); }
-      finally { if (bar) bar.style.width = "0"; }
+      queueUpload({ path, file: f, name: f.name, mime: f.type || "", fields: { expiresInMinutes: exp || "", deleteAfter: choice.del || "" },
+        prepare: !choice.orig && !!(window.VyMedia && VyMedia.isPhoto && VyMedia.isPhoto(f)), channelId: S.channelId || null });
     }
+  }
+
+  // ── v7.54: envios na conversa — bandeja em cima do campo com o andamento de cada arquivo ──
+  // No app Android o próprio Android envia (continua com o app em segundo plano, tenta de novo sozinho, aviso com %);
+  // no navegador/PC a página envia (arquivo grande em partes, como antes). Falhou: "Não enviada — tocar para tentar de novo".
+  const ups = [];   // { key, path, name, mime, pct, state, err, file, fields, prepare, channelId, nid (envio do Android) }
+  let upSeq = 0, upChain = Promise.resolve(), upPaint = 0, upInit = false;
+  const UP_TXT = { staging: "preparando", preparing: "preparando a foto", queued: "na fila", sending: "enviando", waiting: "a conexão caiu — tentando de novo", failed: "Não enviada" };
+  function curUpPath() { return S.channelId ? "/api/channels/" + S.channelId + "/files" : S.dmId ? "/api/social/dms/" + S.dmId + "/files" : null; }
+  function paintUploadsSoon() { if (!upPaint) upPaint = requestAnimationFrame(() => { upPaint = 0; paintUploads(); }); }
+  function paintUploads() {
+    const el = $("#upTray"); if (!el) return;
+    const p = curUpPath(), list = ups.filter(u => u.path === p);
+    el.innerHTML = list.map(u => '<div class="up-item' + (u.state === "failed" ? " bad" : "") + '" data-k="' + u.key + '"><span class="up-ico">' + (/^image\//i.test(u.mime) || /\.(jpe?g|png|webp|heic|heif)$/i.test(u.name) ? "🖼️" : /^video\//i.test(u.mime) ? "🎬" : "📎") + "</span>" +
+      '<div class="up-info"><div class="up-name">' + esc(u.name) + "</div>" +
+      (u.state === "failed" ? '<button class="up-err" data-up="retry">' + esc(u.err || "Não enviada") + " — tocar para tentar de novo</button>"
+        : '<div class="up-bar"><i style="width:' + (u.pct || 0) + '%"></i></div><div class="up-st">' + (UP_TXT[u.state] || "enviando") + (u.state === "sending" || u.state === "staging" ? " " + (u.pct || 0) + "%" : "") + "</div>") +
+      '</div><button class="icon-btn" data-up="x" title="' + (u.state === "failed" ? "Descartar" : "Cancelar") + '" aria-label="Cancelar">✕</button></div>').join("");
+  }
+  function onTrayClick(e) {
+    const b = e.target.closest("[data-up]"); if (!b) return;
+    const it = b.closest(".up-item"), u = ups.find(x => String(x.key) === (it && it.dataset.k)); if (!u) return;
+    if (b.dataset.up === "retry") { u.state = "queued"; u.err = ""; paintUploads(); upChain = upChain.then(() => runUpload(u)); }
+    else { if (u.nid && window.VyNative) VyNative.uploads.cancel(u.nid); dropUpload(u); }
+  }
+  function dropUpload(u) { const i = ups.indexOf(u); if (i >= 0) ups.splice(i, 1); u.dead = true; paintUploadsSoon(); }
+  function queueUpload(o) {
+    initUploads();
+    const u = Object.assign({ key: ++upSeq, pct: 0, state: "queued", err: "" }, o);
+    ups.push(u); paintUploadsSoon();
+    upChain = upChain.then(() => runUpload(u));
+    return u;
+  }
+  async function runUpload(u) {
+    if (u.dead) return;
+    u.err = ""; u.pct = 0;
+    try {
+      if (u.nid) { u.state = "queued"; paintUploadsSoon(); await VyNative.uploads.retry(u.nid); return; }   // o Android ainda tem o arquivo
+      const nat = window.VyNative && VyNative.uploads;
+      if (u.file && nat && nat.fits(u.file)) {
+        u.state = "staging"; paintUploadsSoon();
+        u.nid = await nat.start(u.path, u.file, u.fields, u.prepare, p => { u.pct = p; paintUploadsSoon(); });
+        if (u.dead) { nat.cancel(u.nid); return; }
+        u.file = null; u.state = "queued"; u.pct = 0; paintUploadsSoon();   // daqui para frente, os eventos "upload" do Android
+        return;
+      }
+      if (!u.file) throw new Error("O arquivo não está mais guardado. Escolha de novo.");
+      let f = u.file;
+      if (u.prepare && window.VyMedia && VyMedia.prepareImage) { u.state = "preparing"; paintUploadsSoon(); f = await VyMedia.prepareImage(f); }
+      if (u.dead) return;
+      u.state = "sending"; paintUploadsSoon();
+      // v6.18: arquivos grandes vão em pedaços (passam do limite de 100 MB da Cloudflare e retomam se a internet piscar)
+      await Api.uploadFile(u.path, f, u.fields, p => { u.pct = p; paintUploadsSoon(); }, { channelId: u.channelId || null });
+      dropUpload(u);
+    } catch (e) {
+      if (u.dead) return;
+      u.state = "failed"; u.err = (e && e.message) || "Falha no envio"; paintUploadsSoon();
+    }
+  }
+  function onNativeUpload(d) {
+    if (!d || !d.id) return;
+    let u = ups.find(x => x.nid === d.id);
+    if (!u) {   // envio que continuou depois de o app fechar/abrir de novo
+      if (d.state === "done" || d.state === "canceled") return;
+      u = { key: ++upSeq, nid: d.id, path: d.path, name: d.name || "arquivo", mime: "", pct: 0, state: "queued", err: "" }; ups.push(u);
+    }
+    if (d.state === "done") { dropUpload(u); return; }
+    if (d.name) u.name = d.name;
+    u.state = d.state || u.state; u.pct = +d.pct || 0; u.err = d.error || "";
+    paintUploadsSoon();
+  }
+  function initUploads() {
+    if (upInit) return; upInit = true;
+    if (window.VyNative && VyNative.uploads && VyNative.uploads.can) {
+      VyNative.uploads.on(onNativeUpload);
+      VyNative.uploads.list().then(items => { for (const d of items) onNativeUpload(d); });
+    }
+  }
+
+  // ── v7.54: "Enviar para…" — o que veio do Compartilhar do Android (ou do app instalado pelo Chrome) ──
+  // Nada é enviado antes de escolher o destino e tocar em Enviar. Até 5 destinos de uma vez.
+  async function openShareInbox() {
+    if (!window.VyNative || !VyNative.shareIn || !VyNative.shareIn.can || !Session.active() || !S.me) return;
+    if (document.querySelector(".share-modal")) return;   // já está aberto (o aviso e a abertura chegam juntos)
+    const box = await VyNative.shareIn.take();
+    const items = (box && box.items) || [];
+    const text = [box && box.subject, box && box.text].filter(x => x && String(x).trim()).filter((x, i, a) => a.indexOf(x) === i).join("\n");
+    if (!items.length && !text) return;
+    shareTo({ items: items.map(x => ({ key: x.key, name: x.name, mime: x.mime, size: x.size })), text, target: box.target, native: true });
+  }
+  async function openWebShare() {
+    // sw.js guardou o que veio do "Compartilhar" (share_target do manifest) no cache "vyron-share"
+    try {
+      if (!("caches" in window)) return;
+      const c = await caches.open("vyron-share");
+      const meta = await c.match("/__share/meta"); if (!meta) return;
+      const m = await meta.json();
+      const files = [];
+      for (const f of m.files || []) { const r = await c.match("/__share/f/" + f.i); if (r) files.push(new File([await r.blob()], f.name, { type: f.type || "" })); }
+      await caches.delete("vyron-share");
+      const text = [m.title, m.text, m.url].filter(x => x && String(x).trim()).filter((x, i, a) => a.indexOf(x) === i).join("\n");
+      if (!files.length && !text) return;
+      shareTo({ items: files.map((f, i) => ({ key: "w" + i, name: f.name, mime: f.type, size: f.size, file: f })), text, native: false });
+    } catch (e) { toast("Não deu para abrir o que foi compartilhado: " + e.message); }
+  }
+  async function shareTargetsList() {
+    const out = [];
+    const dms = S.dms.slice().sort((a, b) => (Date.parse(b.lastAt || 0) || 0) - (Date.parse(a.lastAt || 0) || 0));
+    for (const d of dms) out.push({ id: "d:" + d.id, kind: "dm", dm: d.id, uid: d.otherUserId, name: d.displayName || d.username || "Conversa", sub: "Conversa", av: d.avatarUrl });
+    try {
+      const fr = await Api.get("/api/social/friends");
+      for (const f of fr) if (!S.dms.some(d => d.otherUserId === f.id)) out.push({ id: "u:" + f.id, kind: "friend", uid: f.id, name: f.displayName || f.username, sub: "Amigo", av: f.avatarUrl });
+    } catch (e) {}
+    const lists = await Promise.all(S.servers.map(s => Api.get("/api/servers/" + s.id + "/channels").then(ch => ({ s, ch }), () => ({ s, ch: [] }))));
+    for (const { s, ch } of lists) for (const c of ch) if ((c.type || "Text") === "Text") out.push({ id: "c:" + s.id + ":" + c.id, kind: "channel", sid: s.id, cid: c.id, name: "# " + c.name, sub: s.name, sicon: s.iconUrl, sname: s.name });
+    return out;
+  }
+  function shareTo(sh) {
+    const kinds = sh.items.reduce((a, x) => { const k = /^image\//.test(x.mime || "") ? "foto" : /^video\//.test(x.mime || "") ? "vídeo" : "arquivo"; a[k] = (a[k] || 0) + 1; return a; }, {});
+    const what = Object.entries(kinds).map(([k, n]) => n + " " + (n > 1 ? (k === "foto" ? "fotos" : k === "vídeo" ? "vídeos" : "arquivos") : k)).join(", ");
+    const photos = sh.items.filter(x => /^image\/(jpeg|jpg|png|webp|heic|heif)$/i.test(x.mime || "")).length;
+    let all = [], picked = sh.target ? [sh.target] : [], sent = false;
+    const back = modal("Enviar para…", (what ? '<p class="muted small" style="margin:0 0 8px">' + esc(what) + ": " + esc(sh.items.slice(0, 3).map(x => x.name).join(", ")) + (sh.items.length > 3 ? "…" : "") + "</p>" : "") +
+      '<input class="input" id="shQ" placeholder="Buscar conversa, amigo ou canal" autocomplete="off">' +
+      '<div class="share-list" id="shList">' + skel("list", 6) + "</div>" +
+      '<div class="field" style="margin-top:8px"><label>Mensagem (opcional)</label><textarea class="input" id="shMsg" rows="2" maxlength="4000"></textarea></div>' +
+      (photos ? '<label class="check small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="shOrig"><span>Fotos no tamanho original (com os dados da foto)</span></label>' : "") +
+      '<p class="error-text"></p>',
+      [{ text: "Cancelar", cls: "link", onClick: () => {} }, { text: "Enviar", cls: "primary", onClick: async b => {
+        if (!picked.length) throw new Error("Escolha pelo menos um destino.");
+        await shareSend(sh, picked.map(id => all.find(x => x.id === id)).filter(Boolean), $("#shMsg", b).value.trim(), !!($("#shOrig", b) && $("#shOrig", b).checked));
+        sent = true;
+      } }], { cls: "share-modal" });
+    $("#shMsg", back).value = sh.text || "";
+    const obs = new MutationObserver(() => { if (!back.isConnected) { obs.disconnect(); if (sh.native) VyNative.shareIn.discard(); if (!sent) toast("Nada foi enviado."); } });
+    obs.observe(document.body, { childList: true });
+    const paint = () => {
+      const q = fold($("#shQ", back).value.trim());
+      const list = all.filter(x => !q || fold(x.name + " " + x.sub).includes(q));
+      const sel = all.filter(x => picked.includes(x.id) && !list.includes(x));
+      $("#shList", back).innerHTML = sel.concat(list).slice(0, 80).map(x => '<label class="share-row' + (picked.includes(x.id) ? " on" : "") + '"><input type="checkbox" data-id="' + esc(x.id) + '"' + (picked.includes(x.id) ? " checked" : "") + ">" +
+        (x.kind === "channel" ? '<div class="av sq" style="background:' + color(x.sid) + '">' + (mediaUrl(x.sicon) ? '<img src="' + esc(mediaUrl(x.sicon)) + '" alt="">' : esc(initials(x.sname))) + "</div>" : avatar(x.uid, x.name, x.av)) +
+        '<span class="nm"><b>' + esc(x.name) + "</b><small>" + esc(x.sub) + "</small></span></label>").join("") || '<div class="empty">Nada encontrado.</div>';
+    };
+    $("#shList", back).addEventListener("change", e => {
+      const c = e.target.closest("input[data-id]"); if (!c) return;
+      const id = c.dataset.id;
+      if (c.checked) { if (picked.length >= 5) { c.checked = false; toast("Até 5 destinos de uma vez."); return; } picked.push(id); } else picked = picked.filter(x => x !== id);
+      c.closest(".share-row").classList.toggle("on", c.checked);
+    });
+    $("#shQ", back).addEventListener("input", paint);
+    shareTargetsList().then(l => { all = l; picked = picked.filter(id => all.some(x => x.id === id)); if (back.isConnected) paint(); }, e => { $("#shList", back).innerHTML = '<div class="empty">' + esc(e.message) + "</div>"; });
+  }
+  async function shareSend(sh, dests, msg, orig) {
+    let first = null, fails = 0;
+    for (const d of dests) {
+      try {
+        let path, msgPath, exp;
+        if (d.kind === "channel") { path = "/api/channels/" + d.cid + "/files"; msgPath = "/api/channels/" + d.cid + "/messages"; exp = prefs.expireChannel; }
+        else {
+          let conv = d.dm;
+          if (!conv) { conv = (await Api.post("/api/social/dms/with/" + d.uid)).id; }
+          path = "/api/social/dms/" + conv + "/files"; msgPath = "/api/social/dms/" + conv + "/messages"; exp = prefs.expireDm;
+          d.dm = conv;
+        }
+        if (msg) await Api.post(msgPath, { content: msg, type: "Text", expiresInMinutes: exp });
+        for (const it of sh.items) {
+          const prepare = !orig && !!(window.VyMedia && VyMedia.isPhoto({ type: it.mime, name: it.name }));
+          const fields = { expiresInMinutes: exp || "", deleteAfter: "" };
+          if (sh.native && (!it.size || it.size <= VyNative.uploads.max)) {
+            initUploads();
+            const nid = await VyNative.shareIn.send(it.key, path, it.name, it.mime, fields, prepare);
+            if (!ups.some(x => x.nid === nid)) ups.push({ key: ++upSeq, nid, path, name: it.name, mime: it.mime || "", pct: 0, state: "queued", err: "" });
+          } else if (it.file) queueUpload({ path, file: it.file, name: it.name, mime: it.mime || "", fields, prepare, channelId: d.cid || null });
+          else { fails++; toast(it.name + ": grande demais para enviar pelo Compartilhar. Envie pelo ➕ da conversa."); }
+        }
+        if (!first) first = d;
+      } catch (e) { fails++; toast(d.name + ": " + e.message); }
+    }
+    if (!first) throw new Error("Nada foi enviado.");
+    await loadDms();
+    if (first.kind === "channel") await openServer(first.sid, first.cid);
+    else { const dm = S.dms.find(x => x.id === first.dm); if (dm) await openDm(dm); }
+    paintUploadsSoon();
+    toast(dests.length > 1 ? "Enviando para " + dests.length + " destinos." : "Enviando…", true);
+  }
+  /** v7.54: as conversas mais recentes aparecem direto no Compartilhar do Android (Direct Share) */
+  let shareTargetsSent = "";
+  function pushShareTargets() {
+    if (!window.VyNative || !VyNative.shareIn || !VyNative.shareIn.can) return;
+    const top = S.dms.slice().sort((a, b) => (Date.parse(b.lastAt || 0) || 0) - (Date.parse(a.lastAt || 0) || 0)).slice(0, 4)
+      .map(d => ({ id: "d:" + d.id, label: d.displayName || d.username || "Conversa" }));
+    const key = JSON.stringify(top); if (key === shareTargetsSent) return;
+    shareTargetsSent = key; VyNative.shareIn.targets(top);
   }
 
   function startEdit(m, inThread) {

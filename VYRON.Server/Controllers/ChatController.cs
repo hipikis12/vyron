@@ -110,7 +110,7 @@ namespace Vyron.Server.Controllers;
   var stored=await extras.SaveUpload(file);
   var delMode=voice?"":FileRules.Mode(deleteAfter);   // v6.22: apagar depois que baixarem
   var retDays=upServer is int rsid?await FileRules.RetentionDays(db,rsid):0;   // v6.22: prazo dos arquivos do servidor
-  var m=new Message{ChannelId=channelId,UserId=Uid,Type=voice?"Voice":MessageExtras.TypeOf(ct),Content=voice?MessageExtras.VoiceText(once):name,
+  var m=new Message{ChannelId=channelId,UserId=Uid,Type=voice?"Voice":extras.TypeOfStored(ct,stored,file.Length),Content=voice?MessageExtras.VoiceText(once):name,
    ExpiresAt=FileRules.Expiry(voice?MessageExtras.VoiceExpiry(MessageExtras.ExpiryFrom(expiresInMinutes),once):MessageExtras.ExpiryFrom(expiresInMinutes),retDays,delMode)};db.Messages.Add(m);await db.SaveChangesAsync();
   var a=new Attachment{MessageId=m.Id,OriginalName=name,StoredName=stored,ContentType=ct,Size=file.Length,Scope="c",DurationMs=voice?voiceMs:0,Waveform=voice?waveform??"":"",Once=voice&&once,DeleteMode=delMode};db.Attachments.Add(a);await db.SaveChangesAsync();
   if(upServer is int asid)ServerStorage.Added(asid,file.Length);

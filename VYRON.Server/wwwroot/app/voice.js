@@ -596,7 +596,9 @@
         mst = await VyMedia.openCamera({ facingMode: V.facing });   // v6.92: com tentativas (antes: "Could not start video source" no celular)
         V.facing = VyMedia.facingOf(mst) || V.facing;
         V.camCount = (await VyMedia.cameras()).length;
-        V.camPub = await V.room.localParticipant.publishTrack(mst, { source: LK.Track.Source.Camera, name: "camera", simulcast: true });
+        V.camPub = await V.room.localParticipant.publishTrack(mst, { source: LK.Track.Source.Camera, name: "camera", simulcast: true,
+          videoEncoding: { maxBitrate: VyMedia.cameraKbps(mst) * 1000, maxFramerate: 30 },   // v7.54: pelo tamanho que a câmera abriu
+          videoSimulcastLayers: [LK.VideoPresets.h180, LK.VideoPresets.h360] });
       } catch (e) { VyMedia.releaseCamera(mst); V.camPub = null; if (e && e.name !== "NotAllowedError") A().toast(e.message || "A câmera não abriu."); }
     }
     await pushState(); render();
@@ -966,7 +968,7 @@
       if (ra && ra.low) { q = VQ.LOW; if (svc && typeof pub.setVideoFPS === "function" && vfps.get(pub) !== 15) { vfps.set(pub, 15); try { pub.setVideoFPS(15); } catch (e) {} } }
       else if (!screen && mini) q = VQ.LOW;
       if (svc && typeof pub.setVideoFPS === "function" && vfps.get(pub) !== (free ? 15 : 60)) { vfps.set(pub, free ? 15 : 60); try { pub.setVideoFPS(free ? 15 : 60); } catch (e) {} }
-      else if (!screen && focusKey !== "p:" + p.identity && cams > 2) q = VQ.MEDIUM;
+      else if (!screen && focusKey !== "p:" + p.identity && cams > 4) q = VQ.MEDIUM;   // v7.54: até 4 câmeras todas na melhor
       // v6.10: câmera que não aparece (sala em miniatura, aba escondida) não é recebida nem desenhada — continua assinada e volta na hora.
       // A tela que você assiste nunca para por isso.
       if (!screen && pub.setEnabled) { const on = !mini && document.visibilityState !== "hidden"; if (pub.isEnabled !== on) { try { pub.setEnabled(on); } catch (e) {} } }

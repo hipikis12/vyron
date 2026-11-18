@@ -19,6 +19,9 @@ class H(http.server.SimpleHTTPRequestHandler):
             b = json.dumps({"ok": True}).encode()
             self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
         super().do_GET()
+    def do_POST(self):
+        hits["POST " + self.path] = hits.get("POST " + self.path, 0) + 1
+        self.send_response(303); self.send_header("Location", "/app/index.html"); self.end_headers()
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")   # o teste mede o service worker, não o cache do navegador
         super().end_headers()
@@ -83,6 +86,18 @@ with sync_playwright() as p:
     check(cached() == [], "escolher só o essencial apaga o cache de arquivos")
     get("/app/x.js?v=3"); get("/app/x.js?v=3"); settle()
     check(cached() == [] and hits.get("/app/x.js?v=3", 0) == 2, "depois de recusar, nada volta ao cache")
+    # v7.54: "Compartilhar" para o app do Chrome (share_target) — o service worker guarda no aparelho e abre o VYRON
+    posts = len([k for k in hits if k.startswith("POST")])
+    r = pg.evaluate("""async () => {
+      const f = new FormData(); f.append('text', 'olha isso'); f.append('files', new File(['foto'], 'praia.jpg', { type: 'image/jpeg' }));
+      const res = await fetch('/app/compartilhar', { method: 'POST', body: f, redirect: 'manual' });
+      const c = await caches.open('vyron-share'); const m = await (await c.match('/__share/meta')).json();
+      const f0 = await (await c.match('/__share/f/0')).text();
+      return { type: res.type, meta: m, f0 };
+    }""")
+    check(r["meta"]["text"] == "olha isso" and r["meta"]["files"][0]["name"] == "praia.jpg" and r["f0"] == "foto" and r["type"] == "opaqueredirect",
+          f"Compartilhar: guardado só no aparelho e abre o VYRON ({r['type']}, {r['meta']})")
+    check(len([k for k in hits if k.startswith("POST")]) == posts, "Compartilhar: nada vai ao servidor antes de escolher o destino")
     b.close()
 
 srv.shutdown()

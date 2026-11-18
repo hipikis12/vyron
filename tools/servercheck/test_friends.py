@@ -223,6 +223,18 @@ try:
     check(ctype == "image/webp" and im.format == "WEBP", f"miniatura em WebP ({ctype}, {im.format}, {len(th)} bytes de {len(jpg)})")
     check(im.size == (540, 720), f"miniatura em pé (girada pelo EXIF) e no máximo 720 px: {im.size}")
     check(b"CameraTeste" not in th and not im.getexif(), "miniatura sem os dados da câmera (EXIF)")
+    check((up.get("message") or {}).get("type") == "Image", f"foto boa continua mensagem de imagem ({(up.get('message') or {}).get('type')})")
+    # v7.54: imagem que não abre (cortada) ou HEIC (o navegador não mostra) vira arquivo — nada de imagem vazia na conversa
+    def up_file(name, ctype, data):
+        b2 = uuid.uuid4().hex
+        bd = (f"--{b2}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: {ctype}\r\n\r\n").encode() + data + f"\r\n--{b2}--\r\n".encode()
+        rq = urllib.request.Request(BASE + f"/api/channels/{tch['id']}/files", data=bd, method="POST")
+        rq.add_header("Content-Type", "multipart/form-data; boundary=" + b2); rq.add_header("X-Vyron-Version", "7.54.0"); rq.add_header("Authorization", "Bearer " + T("alice"))
+        with urllib.request.urlopen(rq, timeout=30) as r: return json.loads(r.read().decode())
+    cut = up_file("cortada.jpg", "image/jpeg", jpg[:200])
+    check((cut.get("message") or {}).get("type") == "File", f"JPEG cortado no meio vira arquivo ({(cut.get('message') or {}).get('type')})")
+    heic = up_file("foto.heic", "image/heic", b"\x00\x00\x00\x18ftypheic" + _os.urandom(2000))
+    check((heic.get("message") or {}).get("type") == "File", f"HEIC vira arquivo ({(heic.get('message') or {}).get('type')})")
 except ImportError:
     print("::warning::sem Pillow: teste da miniatura pulado")
 

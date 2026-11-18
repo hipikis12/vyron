@@ -60,8 +60,27 @@
       : (e && e.message) || "A câmera não abriu.";
     const out = new Error(msg); out.name = n || "Error"; out.cause = e; return out;
   }
+  /**
+   * v7.54: o máximo de câmera que ESTE aparelho aguenta (processador, memória e a rede que ele diz ter):
+   * forte → 1080p 30 (4 Mbps) • médio → 720p 30 (2,5 Mbps) • simples ou rede fraca/economia de dados → 540p 30 (1,3 Mbps).
+   * A câmera abre no tamanho mais perto que tiver; o envio segue o tamanho que abriu de verdade (cameraKbps).
+   */
+  M.cameraProfile = () => {
+    const cores = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || 4, mobile = M.touch();
+    const c = navigator.connection || {};
+    const slow = !!c.saveData || /(^|-)2g|3g/.test(c.effectiveType || "");
+    if (slow) return { width: 960, height: 540, fps: 30 };
+    if ((!mobile && cores >= 4) || (cores >= 8 && mem >= 6)) return { width: 1920, height: 1080, fps: 30 };
+    if (!mobile || (cores >= 6 && mem >= 3)) return { width: 1280, height: 720, fps: 30 };
+    return { width: 960, height: 540, fps: 30 };
+  };
+  /** v7.54: kbps de envio pela imagem que a câmera abriu de verdade */
+  M.cameraKbps = t => {
+    let h = 720; try { h = (t && t.getSettings && t.getSettings().height) || 720; } catch (e) {}
+    return h >= 1000 ? 4000 : h >= 700 ? 2500 : h >= 500 ? 1300 : 800;
+  };
   M.openCamera = async want => {
-    want = want || {};
+    want = Object.assign({}, M.cameraProfile(), want || {});   // v7.54: perfil do aparelho (quem chama pode pedir outro)
     for (const t of camOpen) { try { if (t.readyState === "live") t.stop(); } catch (e) {} }   // câmera esquecida aberta
     camOpen.clear();
     const size = { width: { ideal: want.width || 1280 }, height: { ideal: want.height || 720 }, frameRate: { ideal: want.fps || 30 } };
@@ -84,6 +103,7 @@
         const st = await navigator.mediaDevices.getUserMedia({ video: v });
         const t = st.getVideoTracks()[0];
         st.getAudioTracks().forEach(a => a.stop());
+        try { t.contentHint = "motion"; } catch (e) {}   // v7.54: câmera = movimento (o navegador escolhe melhor o que sacrificar)
         camOpen.add(t);
         t.addEventListener("ended", () => camOpen.delete(t));
         return t;
@@ -203,6 +223,36 @@
         VyApp.toast("A saída de som mudou (" + want.name + " saiu).", true);
     });
   }
+
+  /**
+   * v7.54: foto antes de enviar (web e PC pelo navegador) — até 2560 px no lado maior, de pé (orientação da câmera) e sem
+   * os dados escondidos (localização GPS, modelo do celular): o canvas grava só os pixels. JPEG 0,85; PNG continua PNG.
+   * GIF, vídeo, arquivo e formato que o navegador não abre (HEIC no Chrome) vão como estão. Qualquer falha: o original.
+   */
+  M.prepareImage = async file => {
+    const t = String(file && file.type || "").toLowerCase();
+    if (!/^image\/(jpeg|jpg|png|webp)$/.test(t) || typeof createImageBitmap !== "function" || file.size > 80 * 1048576) return file;
+    let bmp;
+    try { bmp = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch (e) { return file; }
+    try {
+      const k = Math.min(1, 2560 / Math.max(bmp.width, bmp.height, 1));
+      const png = t === "image/png";
+      if (png && k >= 1 && file.size < 2.5 * 1048576) return file;   // PNG pequeno: sem GPS e já leve
+      const w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
+      const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+      const g = cv.getContext("2d");
+      if (!png) { g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); }
+      g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+      g.drawImage(bmp, 0, 0, w, h);
+      const blob = await new Promise(r => cv.toBlob(r, png ? "image/png" : "image/jpeg", 0.85));
+      if (!blob) return file;
+      if (png && blob.size >= file.size) return file;
+      const base = String(file.name || "foto").replace(/\.[^.]{1,8}$/, "");
+      return new File([blob], base + (png ? ".png" : ".jpg"), { type: png ? "image/png" : "image/jpeg", lastModified: Date.now() });
+    } catch (e) { return file; }
+    finally { try { bmp.close(); } catch (e) {} }
+  };
+  M.isPhoto = f => /^image\/(jpeg|jpg|png|webp|heic|heif)$/i.test(String(f && f.type || "")) || /\.(heic|heif)$/i.test(String(f && f.name || ""));
 
   window.VyMedia = M;
 })();

@@ -58,7 +58,11 @@ class H(http.server.SimpleHTTPRequestHandler):
         return super().do_GET()
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0); self.rfile.read(n)
+        path = self.path.split("?")[0]
+        POSTS.append(path)
+        if path == "/api/channels/11/files" and POSTS.count(path) == 1: return self._json({"error": "O servidor caiu no meio (teste)."}, 500)   # v7.54: 1º envio falha
         return self._json({})
+POSTS = []
 
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 8772), functools.partial(H, directory=ROOT))
 threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -180,6 +184,22 @@ with sync_playwright() as p:
     check(pp.evaluate("document.getElementById('rail').getBoundingClientRect().width") >= 70, "PC: servidores à esquerda como sempre")
     pp.screenshot(path=os.path.join(OUT, "5-pc.png"))
 
+    # v7.54: envio com bandeja — falhou mostra "tocar para tentar de novo"; tocar envia de novo e some
+    c = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    c.add_init_script("localStorage.setItem('vyron.consent', JSON.stringify({v:1,c:'all'})); localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
+    q = c.new_page(); errs = []; q.on("pageerror", lambda e: errs.append(str(e)))
+    q.goto(BASE + "/app/#/s/5/11"); q.wait_for_selector("#msgs .msg", timeout=15000)
+    q.set_input_files("#file", files=[{"name": "relatorio.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4 teste"}])
+    q.wait_for_selector(".modal-foot .btn.primary", timeout=5000); q.click(".modal-foot .btn.primary")
+    q.wait_for_selector("#upTray .up-item.bad", timeout=8000)
+    t = q.inner_text("#upTray")
+    check("relatorio.pdf" in t and "tocar para tentar de novo" in t and "caiu no meio" in t, "envio que falhou fica na bandeja com \"tocar para tentar de novo\" (" + t.replace("\n", " | ") + ")")
+    q.screenshot(path=os.path.join(OUT, "7-envio-falhou.png"))
+    q.click("#upTray .up-err"); q.wait_for_timeout(1500)
+    check(q.evaluate("document.querySelectorAll('#upTray .up-item').length") == 0 and POSTS.count("/api/channels/11/files") == 2, f"tocar envia de novo e a bandeja some ({POSTS.count('/api/channels/11/files')} envios)")
+    check(not errs, "envio com bandeja: sem erros de JavaScript " + " | ".join(errs[:2]))
+    c.close()
+
     # v6.91: app Android com APK ANTIGO (só os comandos da v6.84) e com o APK novo — a web publicada nunca pode quebrar
     # por faltar um comando nativo (antes: "Native.haptic is not a function")
     OLD = ["addListener", "saveStart", "saveChunk", "saveFinish", "saveAbort", "pushAvailable", "sessionStart", "sessionStop",
@@ -248,6 +268,27 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
         errs2 = [e for e in errs]
         check(not errs2, f"{label}: saída do som sem erros")
         c.close()
+    # v7.54: "Compartilhar" do Android → "Enviar para…" (nada vai antes de escolher) e conversas no Compartilhar
+    NEW = OLD + ["haptic", "isForeground", "upStart", "upChunk", "upGo", "upRetry", "upCancel", "upList", "shareTake", "shareSend", "shareDiscard", "shareTargets"]
+    c = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, user_agent="Mozilla/5.0 (Linux; Android 14) VYRON-Android/7.54")
+    c.add_init_script("localStorage.setItem('vyron.consent', JSON.stringify({v:1,c:'all'})); localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
+    c.add_init_script(fake(NEW).replace("if (m === 'isForeground')", "if (m === 'shareTake') return window.__shareTaken ? {} : (window.__shareTaken = true, { items: [{ key: '0f0e0d0c-0b0a-0908-0706-050403020100', name: 'praia.heic', mime: 'image/heic', size: 2048 }], text: 'olha que foto' }); if (m === 'shareSend') { __calls.push('send:' + a.path + ':' + a.prepare); return { id: 'n1' }; } if (m === 'upList') return { items: [] }; if (m === 'shareTargets') __calls.push('targets:' + a.items.map(x => x.id).join(',')); if (m === 'isForeground')"))
+    q = c.new_page(); errs = []; q.on("pageerror", lambda e: errs.append(str(e)))
+    before = len(POSTS)
+    q.goto(BASE + "/app/#/s/5/11"); q.wait_for_selector(".share-modal .share-row", timeout=15000)
+    t = q.inner_text(".share-modal")
+    check("1 foto" in t and "Ana" in t and "# geral" in t and "# dúvidas" in t and q.input_value("#shMsg") == "olha que foto", "Compartilhar: \"Enviar para…\" com conversas, amigos e canais e o texto que veio")
+    check(not any(p.endswith("/files") or p.endswith("/messages") for p in POSTS[before:]), "Compartilhar: nada enviado antes de escolher")
+    q.screenshot(path=os.path.join(OUT, "8-enviar-para.png"))
+    q.fill("#shQ", "geral"); q.wait_for_timeout(100)
+    q.click(".share-row:has-text('# geral') input"); q.click(".share-modal .modal-foot .btn.primary"); q.wait_for_timeout(1200)
+    calls = q.evaluate("__calls")
+    check("send:/api/channels/11/files:true" in calls and "/api/channels/11/messages" in POSTS[before:], f"Compartilhar: manda a foto (preparada) e a mensagem para o canal escolhido ({[x for x in calls if x.startswith('send:')]})")
+    check("VyronNative.shareDiscard" in calls and not q.is_visible(".share-modal"), "Compartilhar: depois de enviar, apaga a cópia guardada")
+    check(any(x == "targets:d:9" for x in calls), "Compartilhar: conversas recentes vão para o Compartilhar do Android")
+    check(not errs, "Compartilhar: sem erros de JavaScript " + " | ".join(errs[:2]))
+    c.close()
+
     # v6.98: cadastro resolve o desafio anti-robô e manda o campo-isca vazio
     import hashlib
     c = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)

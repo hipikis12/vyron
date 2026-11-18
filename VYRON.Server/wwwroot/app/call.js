@@ -211,9 +211,16 @@
   }
   async function flushIce() { const l = C.pendingIce; C.pendingIce = []; for (const c of l) { try { await C.pc.addIceCandidate(c); } catch (e) {} } }
   async function tuneSenders() {
-    for (const [tr, max] of [[C.tC, 1200000], [C.tS, 2500000]]) {
+    // v7.54: a câmera manda conforme o tamanho que abriu (1080p 4 Mbps, 720p 2,5 Mbps, 540p 1,3 Mbps — antes 1,2 Mbps fixo)
+    const camMax = (M().cameraKbps ? M().cameraKbps(C.cam) : 2500) * 1000;
+    for (const [tr, max] of [[C.tC, camMax], [C.tS, 2500000]]) {
       if (!tr) continue;
-      try { const p = tr.sender.getParameters(); if (!p.encodings || !p.encodings.length) p.encodings = [{}]; p.encodings[0].maxBitrate = max; await tr.sender.setParameters(p); } catch (e) {}
+      try {
+        const p = tr.sender.getParameters(); if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+        p.encodings[0].maxBitrate = max; p.encodings[0].maxFramerate = 30; p.encodings[0].scaleResolutionDownBy = 1;
+        if (tr === C.tC) p.degradationPreference = "balanced";
+        await tr.sender.setParameters(p);
+      } catch (e) {}
     }
   }
 
@@ -278,7 +285,8 @@
         C.facing = M().facingOf(C.cam) || C.facing;
       } catch (e) { C.cam = null; if (!quiet || e.name !== "NotAllowedError") A().toast(e.name === "NotAllowedError" ? "Sem permissão para usar a câmera." : (e.message || "A câmera não abriu.")); }
     } else { if (C.cam) C.cam.stop(); C.cam = null; }
-    if (C.tC) { try { await C.tC.sender.replaceTrack(C.cam); } catch (e) {} }
+    if (C.tC) { try { await C.tC.sender.replaceTrack(C.cam); } catch (e) {} if (C.cam) tuneSenders(); }   // v7.54: envio pelo tamanho da câmera
+    if (C.cam) { try { const st = C.cam.getSettings(); note("câmera: " + st.width + "×" + st.height + " " + Math.round(st.frameRate || 0) + " qps, até " + M().cameraKbps(C.cam) + " kbps"); } catch (e) {} }
     sendState(); paint();
   }
 

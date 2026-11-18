@@ -136,7 +136,12 @@
         x.upload.onprogress = e => { if (e.lengthComputable && onProgress) onProgress(Math.round(e.loaded * 100 / e.total)); };
         x.onload = () => {
           if (x.status >= 200 && x.status < 300) { try { resolve(x.responseText ? JSON.parse(x.responseText) : null); } catch (e) { resolve(null); } }
-          else reject(new ApiError(x.status, x.responseText && x.responseText.length < 400 && !x.responseText.startsWith("<") ? x.responseText : "Falha no envio (" + x.status + ")."));
+          else {
+            // v7.54: o erro pode vir como texto, "texto entre aspas" ou { error } — a pessoa vê só a frase
+            let t = x.responseText || "";
+            try { const j = JSON.parse(t); t = typeof j === "string" ? j : (j && (j.error || j.message || j.title)) || ""; } catch (e) {}
+            reject(new ApiError(x.status, t && t.length < 400 && !t.startsWith("<") ? t : "Falha no envio (" + x.status + ")."));
+          }
         };
         x.onerror = () => reject(new ApiError(0, "Sem conexão com o servidor."));
         x.send(form);

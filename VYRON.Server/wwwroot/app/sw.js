@@ -21,7 +21,7 @@ self.addEventListener("message", e => {
 });
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil((async () => {
-  for (const k of await caches.keys()) if (k !== STATIC && k !== FLAG) await caches.delete(k);   // caches de versões antigas do service worker
+  for (const k of await caches.keys()) if (k !== STATIC && k !== FLAG && k !== "vyron-share") await caches.delete(k);   // caches de versões antigas do service worker
   await self.clients.claim();
 })()));
 
@@ -54,7 +54,29 @@ async function fromCache(req, u) {
   }
   return resp;
 }
+// ── v7.54: "Compartilhar" de outro app para o VYRON instalado pelo Chrome (share_target do manifest.json) ──
+// Guarda o que veio só neste aparelho (cache "vyron-share") e abre o VYRON, que mostra "Enviar para…". Nada vai para o
+// servidor antes de a pessoa escolher o destino e tocar em Enviar.
+async function takeShare(req) {
+  try {
+    const form = await req.formData();
+    await caches.delete("vyron-share");
+    const c = await caches.open("vyron-share");
+    const files = [];
+    for (const f of form.getAll("files").slice(0, 10)) {
+      if (!f || typeof f === "string" || !f.size || f.size > 500 * 1048576) continue;
+      const i = files.length;
+      await c.put("/__share/f/" + i, new Response(f, { headers: { "Content-Type": f.type || "application/octet-stream" } }));
+      files.push({ i, name: String(f.name || "arquivo").slice(0, 120), type: f.type || "" });
+    }
+    const str = k => { const v = form.get(k); return typeof v === "string" ? v.slice(0, 4000) : ""; };
+    await c.put("/__share/meta", new Response(JSON.stringify({ files, title: str("title"), text: str("text"), url: str("url") }), { headers: { "Content-Type": "application/json" } }));
+  } catch (x) {}
+  return Response.redirect("/app/?share=1", 303);
+}
+
 self.addEventListener("fetch", e => {
+  if (e.request.method === "POST" && new URL(e.request.url).pathname === "/app/compartilhar") { e.respondWith(takeShare(e.request)); return; }
   const u = versioned(e.request);
   if (u) { e.respondWith(fromCache(e.request, u)); return; }
   if (e.request.mode !== "navigate") return;   // só a abertura da página; o resto segue direto

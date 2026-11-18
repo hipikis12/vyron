@@ -1162,3 +1162,30 @@ html[data-base="superficie"] .tk-c{color:#8a8f98}html[data-base="superficie"] .t
 .gm-allow label{display:flex;align-items:center;gap:8px;cursor:pointer}
 .gm-al-x{width:110px}
 body.embed .embed-games,.embed-games .main{height:100vh}
+
+/* v7.54: bandeja de envios (em cima do campo de mensagem) */
+.up-tray{display:flex;flex-direction:column;gap:4px;margin-bottom:4px}
+.up-tray:empty{display:none}
+.up-item{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:10px;background:var(--bg-2,rgba(255,255,255,.05));font-size:13px}
+.up-item .up-ico{font-size:18px;line-height:1}
+.up-item .up-info{flex:1;min-width:0}
+.up-item .up-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.up-item .up-bar{height:4px;border-radius:2px;background:rgba(255,255,255,.1);margin:4px 0 2px;overflow:hidden}
+.up-item .up-bar i{display:block;height:100%;background:var(--accent);transition:width .2s}
+.up-item .up-st{font-size:11px;opacity:.7}
+.up-item.bad{background:rgba(224,36,47,.12)}
+.up-item .up-err{all:unset;cursor:pointer;color:#ff6b74;font-size:12px;display:block;margin-top:2px}
+.up-item .up-err:focus-visible{outline:2px solid var(--accent)}
+.up-item .icon-btn{width:26px;height:26px;font-size:12px;flex:none}
+/* v7.54: "Enviar para…" (Compartilhar do Android / app do Chrome) */
+.share-list{max-height:min(46vh,380px);overflow:auto;margin-top:8px;display:flex;flex-direction:column;gap:2px}
+.share-row{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:10px;cursor:pointer}
+.share-row:hover{background:rgba(255,255,255,.05)}
+.share-row.on{background:rgba(224,36,47,.14)}
+.share-row input{width:18px;height:18px;accent-color:var(--accent);flex:none}
+.share-row .av{width:34px;height:34px;flex:none}
+.share-row .av.sq{border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#fff;overflow:hidden}
+.share-row .av.sq img{width:100%;height:100%;object-fit:cover}
+.share-row .nm{display:flex;flex-direction:column;min-width:0}
+.share-row .nm b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.share-row .nm small{opacity:.65;font-size:11px}
