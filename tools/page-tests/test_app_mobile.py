@@ -253,7 +253,10 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
     c = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
     q = c.new_page(); bodies = []
     q.on("request", lambda r: bodies.append(r.post_data) if r.url.endswith("/api/auth/register") else None)
-    q.goto(BASE + "/app/"); q.wait_for_selector("[data-go=register]", timeout=15000); q.click("[data-go=register]")
+    q.goto(BASE + "/app/"); q.wait_for_selector("[data-go=register]", timeout=15000)
+    check(q.locator(".vy-consent").count() == 1, "cookies: primeira visita no app mostra o aviso")
+    q.click(".vy-consent-ok"); check(q.locator(".vy-consent").count() == 0, "cookies: aceitar fecha o aviso")
+    q.click("[data-go=register]")
     q.fill("input[name=email]", "novo@exemplo.com"); q.fill("input[name=username]", "novo_teste"); q.fill("input[name=birth]", "2000-01-02")
     q.fill("input[name=password]", "Senha-Forte-Teste-123!"); q.fill("input[name=password2]", "Senha-Forte-Teste-123!"); q.check("input[name=terms]")
     check(q.evaluate("(() => { const r = document.querySelector('input[name=website]').getBoundingClientRect(); return r.right < 0 || r.width <= 1; })()"), "cadastro: o campo-isca fica fora da tela (pessoas não veem)")
