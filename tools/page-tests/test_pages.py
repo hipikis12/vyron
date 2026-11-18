@@ -391,7 +391,7 @@ with sync_playwright() as p:
             # v7.53: VYRON BOOM menor — imagens leves (288 px) funcionam e o "modo leve" faz o mapa compacto
             check(until(pg, "BOOM.frame.contentWindow.BoomArenaSprites.ready('cat', 'classic')", 20000) and pg.evaluate("(() => { const w = BOOM.frame.contentWindow; return w.BoomArenaSprites.loadedCount() > 0 && w.BoomArenaSprites.draw(document.createElement('canvas').getContext('2d'), 'cat', 'classic', 'down', 0, 0, 0, 58); })()"), "boom leve: as imagens menores (atlas 288 px) carregam e desenham")
             area_giant = st["cols"] * st["rows"]
-            pg.click("#bmLite"); pg.wait_for_timeout(150)
+            pg.evaluate("$('bmLite').click()"); pg.wait_for_timeout(150)
             check(pg.evaluate("[cfg.boom.size, cfg.boom.round, cfg.boom.bots, cfg.boom.max].join()") == "compact,180,3,20" and pg.evaluate("$('bmSize').value") == "compact", "boom leve: 'Modo leve' liga mapa compacto, 3 min, 3 bots e 20 jogadores")
             pg.evaluate("boomGame().nextRound()")
             check(until(pg, "(() => { const s = boomGame().status(); return s.cols * s.rows < " + str(area_giant * 0.7) + "; })()", 20000), "boom leve: o mapa compacto é bem menor que o gigante")
