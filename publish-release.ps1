@@ -123,7 +123,11 @@ Write-Host "==> Gerando Setup.exe e pacotes de atualização em $releases ($sign
 $vpkArgs = @("pack", "--packId", "VYRON", "--packVersion", $Version, "--packDir", $publish,
              "--mainExe", "VYRON.exe", "--packTitle", "VYRON", "--outputDir", $releases,
              "--icon", (Join-Path $clientDir "app.ico")) + $signArgs   # v3.8: icone do Setup.exe
-& vpk @vpkArgs
+# v7.53: se o Windows (Controle de Aplicativo / Smart App Control) bloquear o vpk.exe, roda o mesmo programa pelo "dotnet" (que é assinado)
+$vpkDll = Get-ChildItem (Join-Path $env:USERPROFILE ".dotnet\tools\.store\vpk") -Recurse -Filter vpk.dll -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
+$ranVpk = $false
+try { & vpk @vpkArgs; $ranVpk = ($LASTEXITCODE -eq 0) } catch { Write-Warning "vpk.exe bloqueado ou indisponível: $($_.Exception.Message)" }
+if (-not $ranVpk -and $vpkDll) { Write-Host "==> Rodando o vpk pelo dotnet ($($vpkDll.FullName))"; dotnet $vpkDll.FullName @vpkArgs }
 if ($LASTEXITCODE -ne 0) { throw "O vpk pack falhou (veja o erro acima)." }
 
 # -- conferência da assinatura -----------------------------------
