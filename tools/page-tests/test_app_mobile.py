@@ -15,7 +15,7 @@ MSGS = [{"id": i, "channelId": 11, "userId": 2 if i % 3 else 1, "type": "Text", 
 API = {
     "/api/auth/me": {"userId": 1, "username": "charles", "email": "c@exemplo.com", "isAdmin": False},
     "/api/social/me": {"displayName": "Charles", "avatarUrl": "", "status": "Online", "bio": ""},
-    "/api/config": {}, "/api/billing/me": {}, "/api/billing/plans": {}, "/api/me/theme": {},
+    "/api/config": {"nativeVoice": True},   # v7.52: voz nativa ligada no painel "/api/billing/me": {}, "/api/billing/plans": {}, "/api/me/theme": {},
     "/api/servers": [{"id": 5, "name": "Gamers Ariquemes", "iconUrl": "", "role": "Owner", "voiceAlerts": True}, {"id": 6, "name": "Estudos", "iconUrl": "", "role": "Member"}],
     "/api/unread": [{"channelId": 11, "serverId": 5, "mentions": 0}, {"channelId": 21, "serverId": 6, "mentions": 2}],
     "/api/social/dms": [{"id": 9, "otherUserId": 2, "username": "ana", "displayName": "Ana", "avatarUrl": "", "status": "Online", "unread": 3, "lastMessage": "bora jogar?", "lastAt": iso(5)}],
@@ -213,6 +213,10 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
         nvbox = q.evaluate("!!document.getElementById('nvOn')")
         check(nvbox == (not old), f"{label}: opção de voz nativa {'escondida' if old else 'aparece'}")
         if not old:
+            # v7.52: ligada no painel → ligada por padrão neste celular; desligar e ligar de novo fica guardado
+            check(q.evaluate("VyNative.nativeVoice.enabled && document.getElementById('nvOn').checked && !document.getElementById('nvOn').disabled"), "voz nativa: ligada no painel = ligada por padrão")
+            q.click("#nvOn"); q.wait_for_timeout(200)
+            check(q.evaluate("!VyNative.nativeVoice.enabled && localStorage.getItem('vyron.nativeVoice') === '0'"), "voz nativa: desligar neste celular fica guardado")
             q.click("#nvOn"); q.wait_for_timeout(200)
             check(q.evaluate("VyNative.nativeVoice.enabled && localStorage.getItem('vyron.nativeVoice') === '1'"), "voz nativa: ligar fica guardado")
             check("VyronNative.nativeVoiceStop" in q.evaluate("__calls"), "voz nativa: ao abrir a página, solta uma voz nativa que sobrou")
