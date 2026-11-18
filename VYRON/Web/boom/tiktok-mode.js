@@ -20,7 +20,7 @@
     const c = Object.assign({}, DEFAULTS, o || {});
     const out = {};
     for (const k of Object.keys(DEFAULTS)) out[k] = typeof DEFAULTS[k] === 'boolean' ? c[k] !== false && c[k] !== 'false' && c[k] !== '0' && c[k] !== 0 : c[k];
-    out.size = c.size === 'mega' ? 'mega' : 'giant';
+    out.size = c.size === 'mega' ? 'mega' : c.size === 'compact' ? 'compact' : 'giant';   // v7.53: compact = mapa pequeno
     out.roundSeconds = Math.round(clamp(c.roundSeconds, 60, 1800, 300));
     out.bots = Math.round(clamp(c.bots, 0, 12, 6));
     out.maxPlayers = Math.round(clamp(c.maxPlayers, 2, 80, 40));

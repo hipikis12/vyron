@@ -342,7 +342,8 @@ body.present #viewWrap:hover #exitPresent{display:block}
     <div class="row"><button class="btn pri" id="bmOpen">🎮 Abrir o jogo do chat</button></div>
     <div class="src wrap" id="bmSt"></div>
     <div class="row" data-bm="boom futebol"><label class="l" style="flex:1">Tempo da rodada (no futebol: a partida)</label><select id="bmRound" style="width:auto"><option value="180">3 min</option><option value="300">5 min</option><option value="420">7 min</option><option value="600">10 min</option></select></div>
-    <div class="row" data-bm="boom"><label class="l" style="flex:1">Mapa</label><select id="bmSize" style="width:auto"><option value="giant">Gigante</option><option value="mega">Mega (PC forte)</option></select></div>
+    <div class="row" data-bm="boom"><label class="l" style="flex:1">Mapa</label><select id="bmSize" style="width:auto"><option value="compact">Compacto (PC fraco, rodada rápida)</option><option value="giant">Gigante</option><option value="mega">Mega (PC forte)</option></select></div>
+    <div class="row" data-bm="boom"><button class="btn sm" id="bmLite" title="Mapa compacto, rodada de 3 min, 3 bots e até 20 jogadores">⚡ Modo leve (menor e mais rápido)</button></div>
     <div class="row" data-bm="boom"><label class="l" style="flex:1">Bots no começo</label><select id="bmBots" style="width:auto"><option value="0">Nenhum</option><option value="3">3</option><option value="6">6</option><option value="9">9</option><option value="12">12</option></select></div>
     <div class="row" data-bm="boom"><label class="l" style="flex:1">Jogadores do chat ao mesmo tempo</label><select id="bmMax" style="width:auto"><option value="20">20</option><option value="40">40</option><option value="60">60</option><option value="80">80 (PC forte)</option></select></div>
     <div class="row" data-bm="boom"><label class="l" style="flex:1">Quem cai volta</label><select id="bmRespawn" style="width:auto"><option value="0">escrevendo jogar (na hora)</option><option value="4">escrevendo jogar (depois de 4 s)</option><option value="10">escrevendo jogar (depois de 10 s)</option><option value="auto">sozinho</option></select></div>
@@ -3013,7 +3014,7 @@ function fix746() {
   const b = cfg.boom && typeof cfg.boom === "object" ? cfg.boom : {};
   const pick = (v, list, d) => list.includes(+v) ? +v : d;
   cfg.boom = { round: pick(b.round, [180, 300, 420, 600], 300), bots: pick(b.bots, [0, 3, 6, 9, 12], 6), max: pick(b.max, [20, 40, 60, 80], 40),
-    respawn: pick(b.respawn, [0, 4, 10], 4), size: b.size === "mega" ? "mega" : "giant", auto: !!b.auto, commands: b.commands !== false, gifts: b.gifts !== false,
+    respawn: pick(b.respawn, [0, 4, 10], 4), size: ["compact", "giant", "mega"].includes(b.size) ? b.size : "giant",   // v7.53: compacto auto: !!b.auto, commands: b.commands !== false, gifts: b.gifts !== false,
     follows: b.follows !== false, intro: b.intro !== false, spotlight: b.spotlight !== false, season: b.season !== false, sound: b.sound !== false, music: !!b.music,
     gain: Math.round(clampN(b.gain, 0, 200, 80)), words: String(b.words || "jogar, play, entrar, bora").slice(0, 200),
     game: ["boom", "sumo", "futebol"].includes(b.game) ? b.game : "boom", giftTable: b.giftTable !== false, botStart: b.botStart !== false };   // v7.47: qual jogo
@@ -3146,6 +3147,8 @@ if ($("bmRound")) {
   $("bmMax").onchange = e => set("max", +e.target.value);
   $("bmRespawn").onchange = e => { cfg.boom.auto = e.target.value === "auto"; if (!cfg.boom.auto) cfg.boom.respawn = +e.target.value; fix746(); save(); boomPush(); };
   $("bmSize").onchange = e => set("size", e.target.value);
+  // v7.53: "modo leve" = o VYRON BOOM menor: mapa compacto, rodada de 3 min, 3 bots, até 20 jogadores do chat
+  $("bmLite").onclick = () => { Object.assign(cfg.boom, { size: "compact", round: 180, bots: 3, max: 20 }); fix746(); save(); boomPush(); boomUi(); toast("Modo leve ligado: mapa compacto, 3 min, 3 bots, até 20 jogadores."); };
   $("bmWords").onchange = e => { set("words", e.target.value); e.target.value = cfg.boom.words; };
   $("bmGain").oninput = e => { cfg.boom.gain = +e.target.value; $("bmGainV").textContent = cfg.boom.gain + "%"; boomGains(); save(); };
   for (const [id, k] of [["bmCommands", "commands"], ["bmGifts", "gifts"], ["bmFollows", "follows"], ["bmIntro", "intro"], ["bmSpot", "spotlight"], ["bmSeason", "season"], ["bmSound", "sound"], ["bmMusic", "music"], ["bmGiftTable", "giftTable"], ["bmBotStart", "botStart"], ["bmGifts2", "gifts"]])

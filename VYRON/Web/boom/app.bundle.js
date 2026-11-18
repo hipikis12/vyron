@@ -533,7 +533,7 @@
 ;
 
 /* --- sprites.js --- */
-/* VYRON HD sprite atlases: 4 directions × 4 frames, 96 pixels per frame. */
+/* VYRON HD sprite atlases: 4 directions × 4 frames. v7.53: atlas leve (288 px = 72 px por quadro, 128 cores); o tamanho do quadro sai da própria imagem (aceita 384 px também). */
 (() => {
  'use strict';
  const ANIMALS=new Set(['hamster','rabbit','fox','cat']);
@@ -542,12 +542,12 @@
  const DIRECTION={down:0,left:1,right:2,up:3};
  const SIZE=96,cache=new Map();
  function id(animal,skin){const base=CATALOG?.BASE_SKIN(skin)||skin;return (ANIMALS.has(animal)?animal:'hamster')+'-'+(SKINS.has(base)?base:'classic');}
- function url(animal,skin){const k=id(animal,skin);return window.__BOOM_EMBEDDED_SPRITES?.[k]||'assets/sprites-hd/'+k+'.png?v=2323';}
+ function url(animal,skin){const k=id(animal,skin);return window.__BOOM_EMBEDDED_SPRITES?.[k]||'assets/sprites-hd/'+k+'.png?v=2324';}
  function get(animal,skin){
   const k=id(animal,skin);
   if(!cache.has(k)){
    const img=new Image();const entry={img,loaded:false,failed:false};cache.set(k,entry);
-   img.onload=()=>{entry.loaded=img.naturalWidth===SIZE*4&&img.naturalHeight===SIZE*4;entry.failed=!entry.loaded;};
+   img.onload=()=>{entry.loaded=img.naturalWidth>=128&&img.naturalWidth===img.naturalHeight&&img.naturalWidth%4===0;entry.failed=!entry.loaded;};
    img.onerror=()=>{entry.failed=true;};
    img.src=url(animal,skin);
   }
@@ -558,7 +558,7 @@
   const entry=get(animal,skin);
   if(!entry.loaded)return false;
   const row=DIRECTION[direction]??0,column=Math.max(0,Math.min(3,Math.floor(frame)||0));
-  ctx.save();if(CATALOG)ctx.filter=CATALOG.FILTER_SKIN(skin);ctx.drawImage(entry.img,column*SIZE,row*SIZE,SIZE,SIZE,x,y,size,size);ctx.restore();return true;
+  ctx.save();if(CATALOG)ctx.filter=CATALOG.FILTER_SKIN(skin);const fs=entry.img.naturalWidth/4;ctx.drawImage(entry.img,column*fs,row*fs,fs,fs,x,y,size,size);ctx.restore();return true;
  }
  function requestedCount(){return cache.size;}
  function loadedCount(){return [...cache.values()].filter(item=>item.loaded).length;}
@@ -955,8 +955,10 @@
   const ARENA_SIZES=Object.freeze({small:Object.freeze({cols:19,rows:13,label:'Compacta'}),medium:Object.freeze({cols:25,rows:17,label:'Clássica'}),large:Object.freeze({cols:35,rows:25,label:'Gigante'}),chaos:Object.freeze({cols:45,rows:31,label:'Caos total'}),
     // TikTok (VYRON Estúdio): mapas gigantes deitados e em pé (9:16) para dezenas de jogadores do chat.
     giant:Object.freeze({cols:63,rows:35,label:'Gigante TikTok'}),giantv:Object.freeze({cols:35,rows:63,label:'Gigante TikTok em pé'}),
-    mega:Object.freeze({cols:81,rows:45,label:'Mega TikTok'}),megav:Object.freeze({cols:45,rows:81,label:'Mega TikTok em pé'})});
-  const TIKTOK_SIZES=Object.freeze(['giant','giantv','mega','megav']);
+    mega:Object.freeze({cols:81,rows:45,label:'Mega TikTok'}),megav:Object.freeze({cols:45,rows:81,label:'Mega TikTok em pé'}),
+    // v7.53: compacto (a metade do gigante): PC/celular fraco e rodadas rápidas com menos gente.
+    compact:Object.freeze({cols:45,rows:25,label:'Compacto TikTok'}),compactv:Object.freeze({cols:25,rows:45,label:'Compacto TikTok em pé'})});
+  const TIKTOK_SIZES=Object.freeze(['giant','giantv','mega','megav','compact','compactv']);
   const LAYOUTS=Object.freeze({classic:'Equilibrado',lanes:'Corredores',maze:'Labirinto',cross:'Encruzilhadas',chaos:'Caos total'});
   function normalizeSize(size){return Object.hasOwn(ARENA_SIZES,size)?size:'medium';}
   function normalizeLayout(layout){return Object.hasOwn(LAYOUTS,layout)?layout:'classic';}
@@ -3277,8 +3279,8 @@ return Object.freeze({TYPES,palettes:PALETTES,elements:ELEMENTS,draw,version:'pr
 })(typeof globalThis!=='undefined'?globalThis:null,function(){
   'use strict';
   const TRACKS=Object.freeze({
-    menu:'assets/audio/vyron-menu.mp3?v=2325',
-    battle:'assets/audio/vyron-battle.mp3?v=2325',
+    menu:'assets/audio/vyron-menu.mp3?v=2326',
+    battle:'assets/audio/vyron-battle.mp3?v=2326',
     boss:'assets/audio/vyron-boss.mp3?v=2325'
   });
   const clamp=n=>Math.max(0,Math.min(1,Number.isFinite(+n)?+n:0));
@@ -4142,8 +4144,8 @@ return Object.freeze({TYPES,palettes:PALETTES,elements:ELEMENTS,draw,version:'pr
     streamRound={kind:'arena',map:mapName,mapIndex:ttRoundNo,mapTotal:0,cycle:1,attempt:1};streamResult=null;
     storyMode=false;storyPlayers=1;storyStage=0;storyWon=false;storyCarry=null;soloExtreme=false;soloMode='ffa';matchMode='ffa';difficulty='hard';remixEnabled=false;
     arenaLayout=mapName==='chaos'?'chaos':['classic','lanes','cross','maze'][ttRoundNo%4];
-    const vertical=cfg.vertical!==false,mega=cfg.size==='mega';
-    setArenaDimensions(mega?(vertical?'megav':'mega'):(vertical?'giantv':'giant'));
+    const vertical=cfg.vertical!==false,mega=cfg.size==='mega',compact=cfg.size==='compact';
+    setArenaDimensions(compact?(vertical?'compactv':'compact'):mega?(vertical?'megav':'mega'):(vertical?'giantv':'giant'));
     cameraMode='full';updateViewButton();
     customMap=null;round=ttRoundNo;points=0;roundKills=0;
     streamRoundTimeLimit=Math.max(60,Math.min(1800,Math.round(Number(cfg.roundSeconds)||300)));

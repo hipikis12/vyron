@@ -388,6 +388,16 @@ with sync_playwright() as p:
             pg.evaluate("draw()")
             colors = pg.evaluate("(()=>{const d=ctx.getImageData(0,0,out.width,out.height).data;const s=new Set();for(let i=0;i<d.length;i+=4*997)s.add(d[i]>>4<<8|d[i+1]>>4<<4|d[i+2]>>4);return s.size})()")
             check(colors > 15, f"jogo do chat: o jogo aparece no vídeo ({colors} cores)")
+            # v7.53: VYRON BOOM menor — imagens leves (288 px) funcionam e o "modo leve" faz o mapa compacto
+            check(until(pg, "BOOM.frame.contentWindow.BoomArenaSprites.ready('cat', 'classic')", 20000) and pg.evaluate("(() => { const w = BOOM.frame.contentWindow; return w.BoomArenaSprites.loadedCount() > 0 && w.BoomArenaSprites.draw(document.createElement('canvas').getContext('2d'), 'cat', 'classic', 'down', 0, 0, 0, 58); })()"), "boom leve: as imagens menores (atlas 288 px) carregam e desenham")
+            area_giant = st["cols"] * st["rows"]
+            pg.click("#bmLite"); pg.wait_for_timeout(150)
+            check(pg.evaluate("[cfg.boom.size, cfg.boom.round, cfg.boom.bots, cfg.boom.max].join()") == "compact,180,3,20" and pg.evaluate("$('bmSize').value") == "compact", "boom leve: 'Modo leve' liga mapa compacto, 3 min, 3 bots e 20 jogadores")
+            pg.evaluate("boomGame().nextRound()")
+            check(until(pg, "(() => { const s = boomGame().status(); return s.cols * s.rows < " + str(area_giant * 0.7) + "; })()", 20000), "boom leve: o mapa compacto é bem menor que o gigante")
+            st2 = pg.evaluate("boomGame().status()")
+            check(st2["rows"] > st2["cols"] if pg.evaluate("cfg.vertical") else st2["cols"] > st2["rows"], f"boom leve: segue no formato do vídeo ({st2['cols']}x{st2['rows']})")
+            pg.evaluate("cfg.boom.size = 'giant'; fix746(); boomPush(); 0")
             pg.evaluate("s => setScene(s)", scene0); pg.wait_for_timeout(200)
             check(pg.evaluate("BOOM.gain.gain.value") == 0, "jogo do chat: fora da cena o som do jogo sai da mistura")
             pg.evaluate("boomClose(); voice.q = []; voice.busy = false; voice.wait = null; voice.times = []; ov.chat = []; ov.gifts = []; ov.cur = null; 0")
