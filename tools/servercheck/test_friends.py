@@ -268,6 +268,19 @@ call("POST", "/api/social/blocks", {"userId": U["bob"]["id"]}, token=T("alice"),
 _, feed2 = call("GET", "/api/home/feed", token=T("alice"), expect=200)
 check(not any(x["userId"] == U["bob"]["id"] for x in feed2.get("messages", [])), "Início: nada de quem você bloqueou")
 
+# v7.56: limite de servidores por conta (conta nova: até 3 nas primeiras 24 h) e servidor criado completo (canais + sala Ausente)
+for i in range(3):
+    code, sv = call("POST", "/api/servers", {"name": f"Servidor do limite {i + 1}"}, token=T("eve"))
+    check(code == 200 and sv and sv.get("afkChannelId"), f"servidor {i + 1} de 3 da conta nova ({code})")
+    if i == 0:
+        _, chs = call("GET", f"/api/servers/{sv['id']}/channels", token=T("eve"), expect=200)
+        names = sorted(c["name"] for c in (chs.get("channels", chs) if isinstance(chs, dict) else chs))
+        check(names == ["Ausente", "Geral", "geral"], f"servidor novo nasce completo ({names})")
+code, r = call("POST", "/api/servers", {"name": "Servidor do limite 4"}, token=T("eve"))
+check(code == 400 and "Contas novas" in str(r), f"conta nova: o 4º servidor é recusado com aviso ({code}, {str(r)[:80]})")
+code, mine = call("GET", "/api/servers", token=T("eve"))
+check(code == 200 and sum(1 for x in mine if str(x["name"]).startswith("Servidor do limite")) == 3, "a conta ficou só com os 3 servidores")
+
 print()
 if fails: raise SystemExit(f"::error::{len(fails)} falha(s)")
 print("encontrar pessoas: tudo certo")

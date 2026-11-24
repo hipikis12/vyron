@@ -11,23 +11,31 @@ namespace Vyron.Server.Controllers;
  }
  /// <summary>v6.3: servidor do canal (para o filtro do servidor).</summary>
  async Task<int?> ServerOf(int channelId)=>await HotCache.ServerOf(db,channelId);   // v7.40: da memória (muda quando o canal muda)
- [HttpPost("servers")] public async Task<IActionResult> CreateServer(CreateServerRequest r)
+ [HttpPost("servers"),Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("servercreate")] public async Task<IActionResult> CreateServer(CreateServerRequest r)
  {
   var name=(r.Name??"").Trim();if(name.Length==0)return BadRequest("Dê um nome ao servidor.");if(name.Length>100)name=name[..100];
   if(await this.Filter().NameProblem(name) is string np)return BadRequest(np);   // v6.3
   if(await Discipline.WriteBlock(db,Uid,null) is string wbs)return StatusCode(403,wbs);   // v6.3: conta suspensa não cria servidor
-  var s=new ChatServer{Name=name,OwnerUserId=Uid};db.Servers.Add(s);await db.SaveChangesAsync();
-  db.ServerMembers.Add(new ServerMember{ServerId=s.Id,UserId=Uid,Role="Owner"});
-  // v3.4: como no Discord — categorias de texto e voz com "geral" em cada uma
-  var text=new ChannelCategory{ServerId=s.Id,Name="Canais de texto",Position=0};var voice=new ChannelCategory{ServerId=s.Id,Name="Canais de voz",Position=1};
-  db.ChannelCategories.AddRange(text,voice);await db.SaveChangesAsync();
-  db.Channels.Add(new Channel{ServerId=s.Id,Name="geral",Type="Text",CategoryId=text.Id,Position=0});
-  db.Channels.Add(new Channel{ServerId=s.Id,Name="Geral",Type="Voice",CategoryId=voice.Id,Position=0});
-  // v5.2: sala "Ausente" — quem fica muito tempo silenciado vai para ela (e lá ninguém fala)
-  var afk=new Channel{ServerId=s.Id,Name="Ausente",Type="Voice",CategoryId=voice.Id,Position=1};db.Channels.Add(afk);
-  await db.SaveChangesAsync();
-  s.AfkChannelId=afk.Id;await db.SaveChangesAsync();
-  return Ok(new{s.Id,s.Name,Role="Owner",s.IconUrl,s.AfkChannelId,s.AfkTimeoutMinutes});
+  if(await ServerCap.Problem(db,cfg,Uid) is string cap)return BadRequest(cap);   // v7.56: limite de servidores por conta
+  // v7.56: tudo numa transação só — antes, uma queda no meio deixava um servidor pela metade (sem canais ou sem sala "Ausente").
+  // O bloco pode rodar de novo se o banco piscar: por isso limpa o que sobrou da tentativa anterior e cria os objetos de novo.
+  ChatServer? s=null;Channel? afk=null;
+  await DbTx.Run(db,async()=>
+  {
+   db.ChangeTracker.Clear();
+   s=new ChatServer{Name=name,OwnerUserId=Uid};db.Servers.Add(s);await db.SaveChangesAsync();
+   db.ServerMembers.Add(new ServerMember{ServerId=s.Id,UserId=Uid,Role="Owner"});
+   // v3.4: como no Discord — categorias de texto e voz com "geral" em cada uma
+   var text=new ChannelCategory{ServerId=s.Id,Name="Canais de texto",Position=0};var voice=new ChannelCategory{ServerId=s.Id,Name="Canais de voz",Position=1};
+   db.ChannelCategories.AddRange(text,voice);await db.SaveChangesAsync();
+   db.Channels.Add(new Channel{ServerId=s.Id,Name="geral",Type="Text",CategoryId=text.Id,Position=0});
+   db.Channels.Add(new Channel{ServerId=s.Id,Name="Geral",Type="Voice",CategoryId=voice.Id,Position=0});
+   // v5.2: sala "Ausente" — quem fica muito tempo silenciado vai para ela (e lá ninguém fala)
+   afk=new Channel{ServerId=s.Id,Name="Ausente",Type="Voice",CategoryId=voice.Id,Position=1};db.Channels.Add(afk);
+   await db.SaveChangesAsync();
+   s.AfkChannelId=afk.Id;await db.SaveChangesAsync();
+  });
+  return Ok(new{s!.Id,s.Name,Role="Owner",s.IconUrl,s.AfkChannelId,s.AfkTimeoutMinutes});
  }
  [HttpGet("servers/{serverId:int}/channels")] public async Task<IActionResult> Channels(int serverId){var role=await perms.Role(serverId,Uid);if(role==null)return Forbid();var elevated=ServerPermissionService.AtLeast(role,"Moderator");if(!elevated)elevated=await perms.Has(serverId,Uid,Perm.ManageChannels);return Ok(await db.Channels.Where(c=>c.ServerId==serverId&&(!c.IsPrivate||elevated||db.ChannelAccesses.Any(a=>a.ChannelId==c.Id&&a.UserId==Uid))).OrderBy(c=>c.Position).ThenBy(c=>c.Id).ToListAsync());}
  // v3.0: quem está em cada sala de voz do servidor (só salas que o usuário pode ver)

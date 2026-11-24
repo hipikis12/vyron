@@ -214,6 +214,8 @@ b.Services.AddRateLimiter(o =>
     o.AddPolicy("export", c => RateLimitPartition.GetFixedWindowLimiter("exp:" + UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 3, Window = TimeSpan.FromHours(1) }));
     // mensagens, reações, edições: 20 a cada 10 s por usuário (rajada curta, como o "slow down" do Discord)
     o.AddPolicy("write", c => RateLimitPartition.GetSlidingWindowLimiter(UserOrIp(c), _ => new SlidingWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromSeconds(10), SegmentsPerWindow = 5 }));
+    // v7.56: criar servidor — 5 por hora por conta (appsettings: Limits:ServerCreatesPerHour)
+    o.AddPolicy("servercreate", c => RateLimitPartition.GetFixedWindowLimiter("svc:" + UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = Math.Clamp(b.Configuration.GetValue("Limits:ServerCreatesPerHour", ServerCap.DefaultPerHour), 1, 1000), Window = TimeSpan.FromHours(1) }));
     // uploads: 30 por minuto por usuário
     o.AddPolicy("upload", c => RateLimitPartition.GetFixedWindowLimiter(UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
     // v6.18: pedaços dos envios grandes (8 MB cada; 600/min ≈ 80 MB/s — o limite real é o tamanho combinado no início)
