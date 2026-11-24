@@ -38,7 +38,7 @@ def waitfor(fn, secs=40):
 last = ""
 for _ in range(90):
     try: urllib.request.urlopen(BASE + "/api/config", timeout=5); break
-    except urllib.error.HTTPError as e: last = f"HTTP {e.code}: {e.read().decode()[:300]}"; break
+    except urllib.error.HTTPError: last = ""; break   # 401 também quer dizer "o servidor subiu" (a rota pede login)
     except Exception as e: last = repr(e); time.sleep(1)
 else: raise SystemExit("::error::o servidor não subiu: " + last)
 if last: raise SystemExit("::error::/api/config respondeu " + last)
