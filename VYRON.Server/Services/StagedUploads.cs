@@ -161,7 +161,9 @@ public static class StagedUploads
         var limit = DateTime.UtcNow - maxAge;
         foreach (var f in new DirectoryInfo(dir).EnumerateFiles())
             if (f.LastWriteTimeUtc < limit) {
-                if (f.Extension == ".json") { try { var dm = JsonSerializer.Deserialize<Meta>(File.ReadAllText(f.FullName)); if (dm is { Direct: true, Done: false }) R2Store.QueueAbort(dm.Key, dm.UploadId); } catch { } }   // v7.58 try { f.Delete(); Locks.TryRemove(Path.GetFileNameWithoutExtension(f.Name), out _); } catch { } }
+                if (f.Extension == ".json") { try { var dm = JsonSerializer.Deserialize<Meta>(File.ReadAllText(f.FullName)); if (dm is { Direct: true, Done: false }) R2Store.QueueAbort(dm.Key, dm.UploadId); } catch { } }   // v7.58: parte abandonada no R2 também é cancelada
+                try { f.Delete(); Locks.TryRemove(Path.GetFileNameWithoutExtension(f.Name), out _); } catch { }
+            }
     }
 }
 
