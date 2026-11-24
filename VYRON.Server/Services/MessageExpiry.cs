@@ -17,7 +17,7 @@ public sealed class MessageExpiry(IServiceProvider services, ILogger<MessageExpi
         // v5.6.1: uma vez ao iniciar — mensagens e arquivos de canais/servidores excluídos em versões antigas (ficavam no disco)
         try { await Task.Delay(TimeSpan.FromSeconds(20), stop); await CleanOrphans(); }
         catch (TaskCanceledException) { return; }
-        catch (Exception ex) { log.LogWarning("Limpeza de mensagens órfãs: {Error}", ex.Message); }
+        catch (Exception ex) { log.LogWarning("Limpeza de mensagens órfãs: {Error}", DbGate.Describe(ex)); }
         var lastRetention = DateTime.MinValue;
         while (!stop.IsCancellationRequested)
         {
@@ -25,9 +25,9 @@ public sealed class MessageExpiry(IServiceProvider services, ILogger<MessageExpi
             {
                 lastRetention = DateTime.UtcNow;
                 try { using var sc = services.CreateScope(); var n = await FileRules.SweepRetention(sc.ServiceProvider.GetRequiredService<AppDbContext>()); if (n > 0) log.LogInformation("Prazo dos arquivos: {Count} arquivo(s) vão sumir", n); }
-                catch (Exception ex) { log.LogWarning("Prazo dos arquivos: {Error}", ex.Message); }
+                catch (Exception ex) { log.LogWarning("Prazo dos arquivos: {Error}", DbGate.Describe(ex)); }
             }
-            try { await Sweep(); } catch (Exception ex) { log.LogWarning("Mensagens temporárias: {Error}", ex.Message); }
+            try { await Sweep(); } catch (Exception ex) { log.LogWarning("Mensagens temporárias: {Error}", DbGate.Describe(ex)); }
             try { await Task.Delay(TimeSpan.FromSeconds(30), stop); } catch (TaskCanceledException) { break; }
         }
     }

@@ -29,3 +29,6 @@ Cópia de segurança dos anexos que estão no R2
 
 Testes novos: tools/servercheck/test_r2.py (+ fake_s3.py, que confere a assinatura V4), R2SignTests.cs (exemplo oficial da AWS).
 Para publicar: -Version 7.57.0
+
+Também na v7.57: os avisos das tarefas de fundo (Pix das lojas, mensagens temporárias, "Ausente") agora mostram a CAUSA do erro do banco
+(tipo, código do PostgreSQL e mensagem), em vez de só "estourou o limite de tentativas".

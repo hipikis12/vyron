@@ -208,7 +208,7 @@ public sealed class ShopPayWatch(IServiceProvider services, ILogger<ShopPayWatch
                     }
                 }
             }
-            catch (Exception ex) { log.LogWarning("Pix das lojas: {Error}", ex.Message); }
+            catch (Exception ex) { log.LogWarning("Pix das lojas: {Error}", DbGate.Describe(ex)); }
             // v7.40: sem Pix esperando, confere a cada 1 min (antes: a cada 30 s, sempre)
             try { await Task.Delay(TimeSpan.FromSeconds(idle ? 60 : 30), stop); } catch (TaskCanceledException) { break; }
         }
