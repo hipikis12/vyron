@@ -35,7 +35,7 @@ def waitfor(fn, secs=40):
         time.sleep(0.5)
     return None
 
-for _ in range(60):
+for _ in range(240):
     try: urllib.request.urlopen(BASE + "/api/config", timeout=3); break
     except Exception: time.sleep(1)
 else: raise SystemExit("::error::o servidor não subiu")

@@ -379,12 +379,12 @@ jobs:
           set -e
           dotnet build VYRON.Server/VYRON.Server.csproj -c Release -nologo -v:minimal -o "$RUNNER_TEMP/srv"
           W=$(mktemp -d); mkdir -p "$W/Data" "$W/Uploads"; cp "$RUNNER_TEMP/srv/appsettings.json" "$W/"; cd "$W"
-          python3 "$GITHUB_WORKSPACE/tools/servercheck/fake_s3.py" 5303 vyron-arquivos AKIATESTE0000000000 SEGREDO-DE-TESTE-1234567890 > "$W/s3.log" 2>&1 &
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/fake_s3.py" 5303 vyron-arquivos CHAVE-DE-TESTE-R2 SEGREDO-DE-TESTE-1234567890 > "$W/s3.log" 2>&1 &
           export ASPNETCORE_URLS=http://127.0.0.1:5304 ASPNETCORE_ENVIRONMENT=Production
           export ConnectionStrings__Default="Data Source=$W/Data/teste.db" Storage__Root="$W/Uploads"
           export Jwt__Key="$(head -c 48 /dev/urandom | base64 -w0)"
           export Security__RequireEmail=false Security__RequireTerms=false Security__RequireBirthDate=false Security__RegistrationsPerIpPerDay=100
-          export R2__Endpoint=http://127.0.0.1:5303 R2__AccountId=teste R2__Bucket=vyron-arquivos R2__AccessKeyId=AKIATESTE0000000000 R2__SecretAccessKey=SEGREDO-DE-TESTE-1234567890
+          export R2__Endpoint=http://127.0.0.1:5303 R2__AccountId=teste R2__Bucket=vyron-arquivos R2__AccessKeyId=CHAVE-DE-TESTE-R2 R2__SecretAccessKey=SEGREDO-DE-TESTE-1234567890
           export R2__OffloadAfterSeconds=2 R2__OffloadEverySeconds=1 R2__OffloadMinBytes=100000 R2__SweepEverySeconds=8
           dotnet "$RUNNER_TEMP/srv/VYRON.Server.dll" > "$W/server.log" 2>&1 &
           PID=$!
