@@ -1,0 +1,31 @@
+VYRON v7.57 — anexos no Cloudflare R2 (bucket privado)
+======================================================
+
+O que muda para quem usa: nada (o app baixa do mesmo jeito). O que muda para o servidor: arquivos grandes saem do disco e da
+internet dele.
+
+Como funciona (DESLIGADO por padrão — só liga com as 4 chaves abaixo)
+  • O arquivo continua chegando pelo servidor (envio em pedaços, antivírus/limites como antes).
+  • Depois de 1 hora, arquivos de 256 KB ou mais são movidos para o bucket PRIVADO do R2. O servidor confere que o R2 tem o
+    arquivo com o mesmo tamanho antes de apagar do disco. Miniaturas de imagem ficam no disco.
+  • Para baixar, o app continua chamando o servidor; o servidor confere quem pode ver (canal, DM, "apagar depois de baixado")
+    e manda para um link assinado que vale 10 minutos. Quem não pode ver nunca recebe o link.
+  • Ficam no servidor (suas regras dependem dele): áudio temporário, "apagar depois de baixado" e arquivos pequenos.
+  • Apagar a mensagem (ou o canal/servidor, ou expirar) apaga o arquivo no R2 também. Uma limpeza diária apaga do R2 o que
+    ficou sem mensagem (com trava: se mais da metade parecer sem dono, não apaga nada).
+  • Segurança: as chaves do R2 ficam só no /etc/vyron.env do servidor. O bucket não tem domínio nem r2.dev.
+
+Para ligar (no /etc/vyron.env do servidor do app, depois reiniciar o vyron)
+  R2__AccountId=<seu Account ID>
+  R2__Bucket=vyron-arquivos
+  R2__AccessKeyId=<do token>
+  R2__SecretAccessKey=<do token>
+  (opcionais) R2__OffloadAfterSeconds=3600  R2__OffloadMinBytes=262144  R2__LinkSeconds=600
+  O bucket precisa da regra de CORS (veja a explicação no chat) para o app poder baixar pelo link.
+
+Cópia de segurança dos anexos que estão no R2
+  sudo bash deploy/backup-arquivos-r2.sh install   → todo dia às 04:30 copia vyron-arquivos para o vyron-backup (criptografado),
+  guardando apagados por 14 dias. Os que ficam no disco continuam no vyron-app-backup de sempre.
+
+Testes novos: tools/servercheck/test_r2.py (+ fake_s3.py, que confere a assinatura V4), R2SignTests.cs (exemplo oficial da AWS).
+Para publicar: -Version 7.57.0

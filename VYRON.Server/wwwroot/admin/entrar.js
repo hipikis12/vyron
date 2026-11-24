@@ -5,7 +5,7 @@
   const { Session, Api, esc } = window.Vy;
   const $ = (s, r) => (r || document).querySelector(s);
   const root = $("#root");
-  const ADMIN_JS = "/admin/admin.js?v=7560";
+  const ADMIN_JS = "/admin/admin.js?v=7570";
 
   function card(inner) { root.innerHTML = '<div class="auth"><div class="auth-card"><div class="brand"><div class="logo">V</div><b>VYRON</b></div>' + inner + "</div></div>"; }
 
