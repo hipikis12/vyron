@@ -71,6 +71,7 @@ public sealed class DownloadController(IConfiguration cfg) : ControllerBase
     {
         var f = Setup();
         if (f == null) return NotFound("O instalador ainda não foi publicado neste servidor.");
+        if (Vyron.Server.Services.R2Public.UrlFor(cfg, f.Name) is { } r2) { Response.Headers.CacheControl = "no-cache"; return Redirect(r2); }   // v7.56: sai do R2 se configurado
         var v = Version();
         Response.Headers.CacheControl = "no-cache";
         Response.Headers["X-Content-Type-Options"] = "nosniff";
@@ -113,6 +114,7 @@ public sealed class DownloadController(IConfiguration cfg) : ControllerBase
     {
         var f = DesktopFile(file);
         if (f == null) return NotFound("Esta versão ainda não foi publicada neste servidor.");
+        if (Vyron.Server.Services.R2Public.UrlFor(cfg, file) is { } r2) { Response.Headers.CacheControl = "no-cache"; return Redirect(r2); }   // v7.56
         Response.Headers.CacheControl = "no-cache";
         Response.Headers["X-Content-Type-Options"] = "nosniff";
         Response.Headers["Content-Security-Policy"] = "default-src 'none'; sandbox";

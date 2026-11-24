@@ -445,6 +445,13 @@ app.UseStaticFiles(new StaticFileOptions
     }
 });
 
+// v7.56: pacotes grandes (.nupkg etc.) podem sair do R2 (R2:PublicBase); a lista releases.win.json continua daqui
+app.Use(async (c, next) =>
+{
+    if (HttpMethods.IsGet(c.Request.Method) && c.Request.Path.StartsWithSegments("/updates", out var rest) && rest.Value is { Length: > 1 } rv && rv.IndexOf('/', 1) < 0
+        && R2Public.UrlFor(b.Configuration, rv[1..]) is { } r2) { c.Response.Headers.CacheControl = "no-cache"; c.Response.Redirect(r2, false); return; }
+    await next();
+});
 // v3.4: pasta das atualizações do app (gerada pelo "vpk pack" do Velopack) servida em /updates
 var releases = Path.GetFullPath(b.Configuration["Updates:Root"] ?? "Releases"); Directory.CreateDirectory(releases);
 app.UseStaticFiles(new StaticFileOptions
