@@ -182,6 +182,8 @@ internal sealed class StudioForm : Form
     }
 
     /// <summary>Manda uma mensagem JSON para a página do Estúdio ({type: "...", ...}); só da thread da tela. Do que chega de volta, veja <see cref="OnWebMessage"/>.</summary>
+    readonly StudioTikTokKey _ttk = new();   // v7.56
+    void PostTtk(string? error = null, string? ok = null) => Post(new { type = "ttk", on = StudioTikTokKey.Enabled, logged = StudioTikTokKey.LoggedIn, open = _ttk.HasOpenStream, error = error ?? "", ok = ok ?? "" });
     void Post(object message)
     {
         try { _web.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(message)); } catch { }
@@ -393,6 +395,25 @@ internal sealed class StudioForm : Form
                         break;
                     }
                 case "ttConnect": TikTokConnect((string?)d!["user"]); break;
+                // v7.56: chave do TikTok LIVE pelo login (opcional, desligado por padrão); token e chave nunca vão para a página
+                case "ttkInfo": PostTtk(); break;
+                case "ttkEnable": StudioTikTokKey.SetEnabled((bool?)d!["on"] == true); PostTtk(); break;
+                case "ttkLogout": StudioTikTokKey.Logout(); PostTtk(); break;
+                case "ttkLogin": { var err = await _ttk.LoginAsync(); PostTtk(err); break; }
+                case "ttkCats": { var (items, err) = await _ttk.CategoriesAsync((string?)d!["q"] ?? ""); Post(new { type = "ttkCats", items = items.Select(x => new { id = x.Id, name = x.Name }).ToArray(), error = err ?? "" }); if (err != null && !StudioTikTokKey.LoggedIn) PostTtk(); break; }
+                case "ttkStart":
+                    {
+                        var (srv, key, err) = await _ttk.StartAsync((string?)d!["title"] ?? "", (string?)d["category"] ?? "");
+                        if (err == null)
+                        {
+                            var dest = StudioDestinations.Current.Dests.First(x => x.Id == "tiktok");
+                            dest.Server = srv!; dest.Key = key!; dest.Enabled = true; StudioDestinations.Save();
+                            Post(new { type = "dests", items = StudioDestinations.ForPage() });
+                        }
+                        PostTtk(err, err == null ? "Chave nova pronta e o destino TikTok já está marcado." : null);
+                        break;
+                    }
+                case "ttkEnd": await _ttk.EndAsync(); break;
                 // v7.48: chat de outras plataformas
                 case "srcConnect": SourceConnect((string?)d!["src"] ?? "", (string?)d["input"]); break;
                 case "srcDisconnect": SourceStop((string?)d!["src"] ?? ""); break;
@@ -1030,6 +1051,7 @@ internal sealed class StudioForm : Form
         _cursorTimer?.Dispose();
         try { _web.Dispose(); } catch { }
         if (ReferenceEquals(_open, this)) _open = null;
+        try { _ = _ttk.EndAsync(); } catch { }   // v7.56: avisa o TikTok se a live foi aberta por aqui
         base.OnFormClosed(e);
         if (_removeOnClose) StudioPack.Remove();   // v6.72
     }

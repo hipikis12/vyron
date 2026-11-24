@@ -550,6 +550,22 @@ body.present #viewWrap:hover #exitPresent{display:block}
 
     <h3>Ao vivo (YouTube, Twitch, Kick, TikTok…)</h3>
     <div id="dests"></div>
+    <details id="ttk" class="dest">
+      <summary class="top" style="cursor:pointer">TikTok sem copiar a chave (opcional)</summary>
+      <div class="hint">Entra com a sua conta pelo Streamlabs e o VYRON pede o endereço e a chave de cada live sozinho. <b>Atenção:</b> é um serviço de terceiros, sem contrato com o VYRON — pode mudar ou parar, e o TikTok pode não gostar desse uso. A conta precisa ter o TikTok LIVE liberado. Nada fica na página: o acesso fica criptografado só neste PC. Se falhar, cole a chave no jeito manual acima.</div>
+      <label class="row" style="gap:6px"><input type="checkbox" id="ttkOn"> Li o aviso e quero usar</label>
+      <div id="ttkBox" hidden>
+        <div class="row"><button class="btn sm" id="ttkLogin" type="button">Entrar com o TikTok (abre o navegador)</button><button class="btn sm" id="ttkOut" type="button" hidden>Sair da conta</button></div>
+        <div id="ttkLive" hidden>
+          <label class="l">Título da live (até 32 letras)</label><input type="text" id="ttkTitle" maxlength="32" placeholder="Ao vivo no VYRON" style="width:100%">
+          <label class="l">Categoria (jogo/tema)</label>
+          <div class="row"><input type="text" id="ttkQ" maxlength="25" placeholder="Buscar categoria…" style="flex:1;width:auto"><button class="btn sm" id="ttkFind" type="button">Buscar</button></div>
+          <select id="ttkCat" style="width:100%"><option value="">(sem categoria)</option></select>
+          <div class="row" style="margin-top:8px"><button class="btn pri sm" id="ttkGet" type="button">Pegar a chave desta live</button></div>
+        </div>
+        <div id="ttkMsg" class="hint"></div>
+      </div>
+    </details>
     <label class="l">Qualidade do ao vivo</label>
     <select id="liveQ">
       <option value="2500">Leve • 2,5 Mbps (internet fraca)</option>
@@ -1645,6 +1661,20 @@ $("qGo").onclick = () => shareRoom("video");
 $("qClose").onclick = () => quickShow(false);
 setInterval(quickSync, 1000);
 
+// ── v7.56: chave do TikTok pelo login (opcional) — o app faz tudo; aqui só botões e avisos ──
+const TTK = { on: false, logged: false };
+function ttkRender(m) {
+  if (m) { TTK.on = !!m.on; TTK.logged = !!m.logged; }
+  $("ttkOn").checked = TTK.on; $("ttkBox").hidden = !TTK.on;
+  $("ttkLogin").hidden = TTK.logged; $("ttkOut").hidden = !TTK.logged; $("ttkLive").hidden = !TTK.logged;
+  if (m) { const t = m.error || m.ok || ""; $("ttkMsg").textContent = t; $("ttkMsg").className = "hint" + (m.error ? " bad" : ""); if (m.error || m.ok) toast(t); }
+}
+$("ttkOn").onchange = e => post({ type: "ttkEnable", on: e.target.checked });
+$("ttkLogin").onclick = () => { $("ttkMsg").textContent = "Abri o navegador: entre com a sua conta e volte aqui…"; post({ type: "ttkLogin" }); };
+$("ttkOut").onclick = () => post({ type: "ttkLogout" });
+$("ttkFind").onclick = () => post({ type: "ttkCats", q: $("ttkQ").value });
+$("ttkGet").onclick = () => { $("ttkMsg").textContent = "Pedindo a chave…"; post({ type: "ttkStart", title: $("ttkTitle").value, category: $("ttkCat").value }); };
+post({ type: "ttkInfo" });
 // ── v6.27: ao vivo ─────────────────────────────────────────
 let dests = [], live = null, liveStart = 0, liveQ = Promise.resolve(), liveWantStart = false;
 function escH(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
@@ -1765,6 +1795,7 @@ function stopLive(silent, auto) {
   else post({ type: "liveStop" });
   setTimeout(liveTrackStop, 1500);   // depois dos últimos quadros
   if (auto) return;   // v6.74: reconectando mais leve (o resto continua como está)
+  if (TTK.on && TTK.logged) post({ type: "ttkEnd" });   // v7.56: avisa o TikTok que acabou
   LV.restarting = false; LV.level = 0; LV.steps = null; LV.sessionStart = 0; liveNowUi(); setupOutput();
   liveUi(false);
   post({ type: "living", on: false });
@@ -2089,6 +2120,8 @@ function showTab(k) {
 function onLiveMessage(m) {
   switch (m.type) {
     case "dests": dests = m.items || []; renderDests(); return true;
+    case "ttk": ttkRender(m); return true;
+    case "ttkCats": { const sel = $("ttkCat"); sel.innerHTML = '<option value="">(sem categoria)</option>' + (m.items || []).map(c => '<option value="' + escH(c.name) + '">' + escH(c.name) + "</option>").join(""); if (m.error) { $("ttkMsg").className = "hint bad"; $("ttkMsg").textContent = m.error; } else $("ttkMsg").textContent = (m.items || []).length ? "" : "Nenhuma categoria achada."; return true; }
     case "destError": { const d = document.querySelector('.dest[data-id="' + m.id + '"]'); if (d) { d.classList.add("open"); d.querySelector(".err").textContent = m.error; } return true; }
     case "liveNeedFfmpeg": liveWantStart = false; liveUi(false); $("ffmpegBox").style.display = "block"; $("liveStatus").textContent = "Falta o FFmpeg (veja acima)."; return true;
     case "ffmpegProgress": $("ffBar").querySelector("i").style.width = m.pct + "%"; $("ffMsg").textContent = "Baixando… " + m.pct + "%"; return true;

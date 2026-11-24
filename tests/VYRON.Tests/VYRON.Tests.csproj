@@ -20,5 +20,6 @@
     <Compile Include="..\..\VYRON\StudioPrompts.cs" Link="App\StudioPrompts.cs" />
     <Compile Include="..\..\VYRON\StudioAI.cs" Link="App\StudioAI.cs" />
     <Compile Include="..\..\VYRON\StudioChatSources.cs" Link="App\StudioChatSources.cs" />
+    <Compile Include="..\..\VYRON\StudioTikTokKey.cs" Link="App\StudioTikTokKey.cs" />
   </ItemGroup>
 </Project>

@@ -104,6 +104,21 @@ with sync_playwright() as p:
     s = ev("cfg.src")
     check(len(s["tw"]) == 80 and s["yt"] == "" and s["kk"] == "5" and s["icons"] is True, "fix748: textos limitados e os ícones só desligam com false de verdade")
 
+    # ── v7.56: chave do TikTok pelo login (opcional): desligado por padrão, nada sensível na página ──
+    check(ev("document.getElementById('ttkOn').checked") is False and ev("document.getElementById('ttkBox').hidden") is True, "TikTok pelo login: desligado por padrão (e escondido)")
+    check(any(x.get("type") == "ttkInfo" for x in ev("window.__posts")), "TikTok pelo login: a página pergunta ao app a situação ao abrir")
+    ev("window.__posts.length = 0; document.getElementById('ttkOn').click(); 0")
+    check(ev("window.__posts").pop().get("on") is True, "TikTok pelo login: ligar manda ttkEnable com on=true")
+    ev("window.__send({type:'ttk', on:true, logged:false, open:false, error:'', ok:''})")
+    check(ev("document.getElementById('ttkBox').hidden") is False and ev("document.getElementById('ttkLive').hidden") is True and ev("document.getElementById('ttkLogin').hidden") is False, "TikTok pelo login: ligado e sem conta mostra só o botão de entrar")
+    ev("window.__send({type:'ttk', on:true, logged:true, open:false, error:'', ok:''})")
+    check(ev("document.getElementById('ttkLive').hidden") is False and ev("document.getElementById('ttkOut').hidden") is False, "TikTok pelo login: com conta mostra título/categoria e 'Sair'")
+    ev("window.__send({type:'ttkCats', items:[{id:'1',name:'<b>Jogo</b>'}], error:''})")
+    check(ev("document.querySelectorAll('#ttkCat option').length") == 2 and ev("document.querySelector('#ttkCat b')") is None, "TikTok pelo login: categorias entram como texto (sem HTML)")
+    ev("window.__posts.length = 0; document.getElementById('ttkTitle').value = 'Minha live'; document.getElementById('ttkGet').click(); 0")
+    m = ev("window.__posts").pop()
+    check(m.get("type") == "ttkStart" and m.get("title") == "Minha live" and "key" not in m, "TikTok pelo login: pedir a chave manda só título e categoria")
+
     check(not errs, "sem erro de JavaScript: " + "; ".join(errs))
     b.close()
 srv.shutdown()
