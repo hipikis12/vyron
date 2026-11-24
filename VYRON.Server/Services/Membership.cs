@@ -111,6 +111,7 @@ public sealed class Membership(AppDbContext db, IHubContext<ChatHub> hub, LiveKi
         {
             if (string.IsNullOrWhiteSpace(name) || name.Contains('/') || name.Contains('\\') || name.Contains("..")) continue;
             try { File.Delete(Path.Combine(root, name)); } catch { }
+            R2Store.QueueDelete(name);   // v7.57
         }
     }
 }

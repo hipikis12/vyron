@@ -364,6 +364,33 @@ jobs:
           # v7.11: página inicial — dados estruturados (JSON-LD) válidos, título/descrição e arquivos para buscadores e IAs
           python3 tools/page-tests/check_landing.py VYRON.Server/wwwroot
 
+  # v7.57: anexos no R2 privado — servidor de verdade + S3 de mentira que confere a assinatura
+  r2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - name: Anexos grandes vão para o R2, download por link assinado, apagar junto, varredura
+        shell: bash
+        run: |
+          set -e
+          dotnet build VYRON.Server/VYRON.Server.csproj -c Release -nologo -v:minimal -o "$RUNNER_TEMP/srv"
+          W=$(mktemp -d); mkdir -p "$W/Data" "$W/Uploads"; cp "$RUNNER_TEMP/srv/appsettings.json" "$W/"; cd "$W"
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/fake_s3.py" 5303 vyron-arquivos AKIATESTE0000000000 SEGREDO-DE-TESTE-1234567890 > "$W/s3.log" 2>&1 &
+          export ASPNETCORE_URLS=http://127.0.0.1:5304 ASPNETCORE_ENVIRONMENT=Production
+          export ConnectionStrings__Default="Data Source=$W/Data/teste.db" Storage__Root="$W/Uploads"
+          export Jwt__Key="$(head -c 48 /dev/urandom | base64 -w0)"
+          export Security__RequireEmail=false Security__RequireTerms=false Security__RequireBirthDate=false Security__RegistrationsPerIpPerDay=100
+          export R2__Endpoint=http://127.0.0.1:5303 R2__AccountId=teste R2__Bucket=vyron-arquivos R2__AccessKeyId=AKIATESTE0000000000 R2__SecretAccessKey=SEGREDO-DE-TESTE-1234567890
+          export R2__OffloadAfterSeconds=2 R2__OffloadEverySeconds=1 R2__OffloadMinBytes=100000 R2__SweepEverySeconds=8
+          dotnet "$RUNNER_TEMP/srv/VYRON.Server.dll" > "$W/server.log" 2>&1 &
+          PID=$!
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_r2.py" http://127.0.0.1:5304 http://127.0.0.1:5303 "$W/Uploads" || { echo "---- log do servidor ----"; tail -n 80 "$W/server.log"; echo "---- s3 ----"; tail -n 20 "$W/s3.log"; kill $PID 2>/dev/null; exit 1; }
+          kill $PID 2>/dev/null || true
+
   # v6.78: encontrar pessoas e pedir amizade, no servidor de verdade (SQLite, contas de teste)
   friends:
     runs-on: ubuntu-24.04

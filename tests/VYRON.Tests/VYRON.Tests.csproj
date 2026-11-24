@@ -21,5 +21,6 @@
     <Compile Include="..\..\VYRON\StudioAI.cs" Link="App\StudioAI.cs" />
     <Compile Include="..\..\VYRON\StudioChatSources.cs" Link="App\StudioChatSources.cs" />
     <Compile Include="..\..\VYRON\StudioTikTokKey.cs" Link="App\StudioTikTokKey.cs" />
+    <Compile Include="..\..\VYRON.Server\Services\R2Sign.cs" Link="Server\R2Sign.cs" />
   </ItemGroup>
 </Project>

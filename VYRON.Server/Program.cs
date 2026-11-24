@@ -103,6 +103,8 @@ b.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
 b.Services.AddHostedService<SessionJanitor>();
 b.Services.AddSingleton<HealthWatch>();             // v6.11: monitoramento (banco, disco, cópias, VPS de voz) → painel e e-mail
 b.Services.AddHostedService(sp => sp.GetRequiredService<HealthWatch>());
+R2Store.Init(b.Configuration);   // v7.57: anexos no R2 privado (desligado se não houver as chaves)
+b.Services.AddHostedService<R2Offload>();
 b.Services.AddSingleton<StorageJanitor>();          // v6.11: limpeza diária de arquivos sem uso
 b.Services.AddHostedService(sp => sp.GetRequiredService<StorageJanitor>());
 // v6.11: respostas compactadas (Brotli/Gzip): listas de mensagens e páginas 3 a 5 vezes menores
@@ -310,7 +312,7 @@ if (app.Configuration.GetValue<bool>("Security:HttpsRedirect")) { app.UseHsts();
 
 // v6.2: o servidor de mídia (LiveKit) pode estar em outro endereço/porta — só ele entra no connect-src além do próprio site
 // v6.5: todas as VPS de voz
-var mediaOrigins = string.Concat(app.Services.GetRequiredService<LiveKitService>().PublicOrigins().Distinct().Select(o => " " + o));
+var mediaOrigins = string.Concat(app.Services.GetRequiredService<LiveKitService>().PublicOrigins().Concat(R2Store.Origin is { } r2o ? new[] { r2o } : Array.Empty<string>()).Distinct().Select(o => " " + o));   // v7.57: o app baixa anexos do R2 por link assinado
 
 // v3.5: cabeçalhos de segurança em todas as respostas
 app.Use(async (c, next) =>

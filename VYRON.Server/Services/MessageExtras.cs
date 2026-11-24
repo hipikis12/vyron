@@ -105,7 +105,7 @@ public sealed class MessageExtras(AppDbContext db, IConfiguration cfg, SiteConfi
         return stored;
     }
 
-    public void DeleteStored(string storedName) { try { File.Delete(Path.Combine(StorageRoot, storedName)); } catch { } }
+    public void DeleteStored(string storedName) { try { File.Delete(Path.Combine(StorageRoot, storedName)); } catch { } R2Store.QueueDelete(storedName); }   // v7.57: e no R2, se estiver lá
 
     /// <summary>Mensagens de texto só podem ter tipos de texto (o cliente não cria avisos de fixação nem anexos falsos).</summary>
     public static string TextType(string? t) => t is "Text" or "Link" or "YouTube" or "Code" ? t : "Text";
