@@ -97,12 +97,19 @@ public sealed class MessageExtras(AppDbContext db, IConfiguration cfg, SiteConfi
     {
         var root = StorageRoot; Directory.CreateDirectory(root);
         // v5.6.1: extensão limpa (só letras/números, até 10) — o nome interno nunca leva nada estranho do nome original
-        var ext = Path.GetExtension(SecurityPolicy.CleanFileName(file.FileName)).TrimStart('.').ToLowerInvariant();
-        ext = new string(ext.Where(char.IsAsciiLetterOrDigit).Take(10).ToArray());
-        var stored = $"{Guid.NewGuid():N}{(ext.Length > 0 ? "." + ext : "")}";
+        if (file is StagedFile { Remote: true } rem) { rem.Finish(); return rem.RemoteKey; }   // v7.58: já está no R2 com o nome final
+        var stored = NewStoredName(file.FileName);
         if (file is StagedFile staged) { staged.MoveTo(Path.Combine(root, stored)); return stored; }   // v6.18: chegou em pedaços — só move
         await using (var fs = File.Create(Path.Combine(root, stored))) await file.CopyToAsync(fs);
         return stored;
+    }
+
+    /// <summary>Nome interno novo (GUID + extensão limpa: só letras/números, até 10).</summary>
+    public static string NewStoredName(string fileName)
+    {
+        var ext = Path.GetExtension(SecurityPolicy.CleanFileName(fileName)).TrimStart('.').ToLowerInvariant();
+        ext = new string(ext.Where(char.IsAsciiLetterOrDigit).Take(10).ToArray());
+        return $"{Guid.NewGuid():N}{(ext.Length > 0 ? "." + ext : "")}";
     }
 
     public void DeleteStored(string storedName) { try { File.Delete(Path.Combine(StorageRoot, storedName)); } catch { } R2Store.QueueDelete(storedName); }   // v7.57: e no R2, se estiver lá

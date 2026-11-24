@@ -30,7 +30,7 @@ internal sealed class StudioTikTokKey
     static HttpClient Make()
     {
         var h = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-        h.DefaultRequestHeaders.UserAgent.ParseAdd("VYRON-Studio/7.57");
+        h.DefaultRequestHeaders.UserAgent.ParseAdd("VYRON-Studio/7.58");
         return h;
     }
 

@@ -38,6 +38,10 @@ public static class R2Sign
 
     /// <summary>Endereço assinado (vale por "expires" segundos) para baixar um objeto. path = caminho já sem codificar (ex.: /bucket/chave).</summary>
     public static string PresignGet(string scheme, string host, string path, IDictionary<string, string>? extra, string accessKey, string secret, string region, DateTime nowUtc, int expires)
+        => Presign("GET", scheme, host, path, extra, accessKey, secret, region, nowUtc, expires);
+
+    /// <summary>v7.58: o mesmo link assinado para outro método (PUT = enviar um pedaço direto para o R2).</summary>
+    public static string Presign(string method, string scheme, string host, string path, IDictionary<string, string>? extra, string accessKey, string secret, string region, DateTime nowUtc, int expires)
     {
         var amz = Stamp(nowUtc); var date = amz[..8]; var scope = $"{date}/{region}/s3/aws4_request";
         var q = new List<KeyValuePair<string, string>>
@@ -47,7 +51,7 @@ public static class R2Sign
         };
         if (extra != null) q.AddRange(extra);
         var cq = CanonicalQuery(q);
-        var canonical = $"GET\n{Enc(path, true)}\n{cq}\nhost:{host}\n\nhost\n{Unsigned}";
+        var canonical = $"{method}\n{Enc(path, true)}\n{cq}\nhost:{host}\n\nhost\n{Unsigned}";
         var sts = $"AWS4-HMAC-SHA256\n{amz}\n{scope}\n{Sha256Hex(canonical)}";
         var sig = Hex(HMACSHA256.HashData(SigningKey(secret, date, region, "s3"), Encoding.UTF8.GetBytes(sts)));
         return $"{scheme}://{host}{Enc(path, true)}?{cq}&X-Amz-Signature={sig}";

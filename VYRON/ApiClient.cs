@@ -249,7 +249,8 @@ public sealed class ApiClient
         Auth();
         // v6.18: arquivos grandes vão em pedaços (a Cloudflare recusa pedidos acima de 100 MB; um pedaço que falha vai de novo sem recomeçar)
         var size=new FileInfo(filePath).Length;
-        if(size>ChunkAbove)return await PostFileChunked(path,filePath,size,progress,ct,expiresInMinutes,channelId,deleteAfter);
+        var directAbove=await DirectAboveAsync();   // v7.58: servidor com R2 → arquivos grandes vão direto para o armazenamento
+        if(size>ChunkAbove||(directAbove>0&&size>=directAbove&&DirectOk(filePath)))return await PostFileChunked(path,filePath,size,progress,ct,expiresInMinutes,channelId,deleteAfter,directAbove>0&&size>=directAbove&&DirectOk(filePath));
         await using var fs=File.OpenRead(filePath);
         using var content=new MultipartFormDataContent();
         using var streamContent=new ProgressStreamContent(fs,81920,progress);
@@ -269,24 +270,48 @@ public sealed class ApiClient
     const long ChunkAbove=32L*1024*1024;
 
     /// <summary>v6.18: envio em pedaços de 8 MB com retomada (servidor: /api/uploads). No fim, o envio normal recebe "staged".</summary>
-    async Task<string> PostFileChunked(string path,string filePath,long size,IProgress<int>? progress,CancellationToken ct,int expiresInMinutes,int? channelId,string deleteAfter="")
+    long? _directAbove;
+    /// <summary>v7.58: a partir de quantos bytes o servidor aceita envio direto para o R2 (0 = não aceita). Pergunta uma vez por sessão.</summary>
+    async Task<long> DirectAboveAsync()
+    {
+        if(_directAbove is long d)return d;
+        try{using var r=await _http.GetAsync(Url("/api/config"));if(r.IsSuccessStatusCode){using var doc=JsonDocument.Parse(await r.Content.ReadAsStringAsync());_directAbove=doc.RootElement.TryGetProperty("directUploadMB",out var v)&&v.TryGetInt32(out var mb)&&mb>0?mb*1024L*1024:0;return _directAbove.Value;}}catch{}
+        return 0;
+    }
+    static bool DirectOk(string filePath)
+    {
+        var mime=GetMime(filePath);var ext=Path.GetExtension(filePath).ToLowerInvariant();
+        return !mime.StartsWith("image/")&&!mime.StartsWith("audio/")&&ext is not(".jpg" or ".jpeg" or ".png" or ".gif" or ".webp" or ".heic" or ".heif" or ".bmp" or ".svg" or ".avif" or ".mp3" or ".ogg" or ".opus" or ".m4a" or ".wav" or ".webm" or ".aac" or ".flac");
+    }
+
+    async Task<string> PostFileChunked(string path,string filePath,long size,IProgress<int>? progress,CancellationToken ct,int expiresInMinutes,int? channelId,string deleteAfter="",bool wantDirect=false)
     {
         using var http=NetFix.Client(TimeSpan.FromMinutes(3),false);
         http.DefaultRequestHeaders.Authorization=_http.DefaultRequestHeaders.Authorization;
         http.DefaultRequestHeaders.TryAddWithoutValidation("X-Vyron-Version",AppVersion);
-        var startJson=JsonSerializer.Serialize(new{fileName=Path.GetFileName(filePath),size,contentType=GetMime(filePath),channelId});
-        string id;int chunk;
-        using(var sr=await http.PostAsync(Url("/api/uploads"),new StringContent(startJson,System.Text.Encoding.UTF8,"application/json"),ct))
+        string id="";int chunk=8*1024*1024;bool direct=false;
+        for(int attempt=0;attempt<2;attempt++)
         {
+            var startJson=JsonSerializer.Serialize(new{fileName=Path.GetFileName(filePath),size,contentType=GetMime(filePath),channelId,direct=wantDirect});
+            using var sr=await http.PostAsync(Url("/api/uploads"),new StringContent(startJson,System.Text.Encoding.UTF8,"application/json"),ct);
             var sbody=await sr.Content.ReadAsStringAsync(ct);
             if(!sr.IsSuccessStatusCode)throw new Exception(UploadError(sbody,sr));
             using var sdoc=JsonDocument.Parse(sbody);
             id=sdoc.RootElement.GetProperty("id").GetString()??throw new Exception("Resposta de upload inválida.");
             chunk=sdoc.RootElement.TryGetProperty("chunkSize",out var cs)&&cs.TryGetInt32(out var c)&&c>0?c:8*1024*1024;
+            direct=sdoc.RootElement.TryGetProperty("direct",out var dv)&&dv.ValueKind==JsonValueKind.True;
+            if(!direct)break;
+            // v7.58: cada parte vai direto para o R2 por link assinado; se não der para falar com o armazenamento, recomeça pelo servidor
+            bool ok;
+            try{ok=await DirectUploadAsync(http,id,sdoc.RootElement,filePath,size,progress,ct);}
+            catch{try{using var d=await http.DeleteAsync(Url($"/api/uploads/{id}"));}catch{}throw;}
+            if(ok)break;
+            try{using var d=await http.DeleteAsync(Url($"/api/uploads/{id}"));}catch{}
+            wantDirect=false;direct=false;
         }
         long offset=0;int fails=0;
-        var buf=new byte[chunk];
-        try
+        var buf=new byte[direct?0:chunk];
+        if(!direct)try
         {
             await using var fs=File.OpenRead(filePath);
             while(offset<size)
@@ -325,6 +350,51 @@ public sealed class ApiClient
         if(!fr.IsSuccessStatusCode)throw new Exception(UploadError(fbody,fr));
         progress?.Report(100);
         return fbody;
+    }
+
+    /// <summary>v7.58: envio direto para o R2: uma parte por vez, até 4 tentativas cada (renova o link se vencer). false = sem acesso ao armazenamento (vai pelo servidor).</summary>
+    async Task<bool> DirectUploadAsync(HttpClient api,string id,JsonElement start,string filePath,long size,IProgress<int>? progress,CancellationToken ct)
+    {
+        int ps=start.GetProperty("partSize").GetInt32(),n=start.GetProperty("parts").GetInt32();
+        var urls=new Dictionary<int,string>();var have=new HashSet<int>();
+        void Read(JsonElement e){if(e.TryGetProperty("urls",out var u)&&u.ValueKind==JsonValueKind.Object)foreach(var p in u.EnumerateObject())if(int.TryParse(p.Name,out var k))urls[k]=p.Value.GetString()??"";
+            if(e.TryGetProperty("have",out var h)&&h.ValueKind==JsonValueKind.Array){have.Clear();foreach(var x in h.EnumerateArray())have.Add(x.GetInt32());}}
+        Read(start);
+        using var r2=NetFix.Client(TimeSpan.FromMinutes(10),false);   // sem o cabeçalho de login: o link já leva a assinatura
+        bool anyOk=false;
+        for(int round=0;round<4;round++)
+        {
+            for(int i=1;i<=n;i++)
+            {
+                if(have.Contains(i))continue;
+                long off=(long)(i-1)*ps;int len=(int)Math.Min(ps,size-off);var buf=new byte[len];
+                await using(var fs=File.OpenRead(filePath)){fs.Position=off;await fs.ReadExactlyAsync(buf.AsMemory(0,len),ct);}
+                for(int tr=1;;tr++)
+                {
+                    try
+                    {
+                        using var c=new ByteArrayContent(buf);using var rq=new HttpRequestMessage(HttpMethod.Put,urls[i]){Content=c};
+                        using var rs=await r2.SendAsync(rq,ct);
+                        if(rs.IsSuccessStatusCode){have.Add(i);anyOk=true;progress?.Report((int)Math.Min(99,have.Count*(long)ps*100/size));break;}
+                        if((int)rs.StatusCode==403&&tr<4){using var q=await api.GetAsync(Url($"/api/uploads/{id}"),ct);if(q.IsSuccessStatusCode){using var d=JsonDocument.Parse(await q.Content.ReadAsStringAsync(ct));Read(d.RootElement);if(have.Contains(i))break;}}
+                        if(tr>=4)throw new Exception($"O armazenamento recusou uma parte do arquivo (HTTP {(int)rs.StatusCode}).");
+                    }
+                    catch(Exception ex)when((ex is HttpRequestException or TaskCanceledException or IOException)&&!ct.IsCancellationRequested)
+                    {
+                        if(!anyOk&&tr>=2)return false;
+                        if(tr>=4)throw new Exception("A conexão com o armazenamento caiu várias vezes. Tente de novo.");
+                    }
+                    await Task.Delay(TimeSpan.FromMilliseconds(800*tr),ct);
+                }
+            }
+            using var cr=await api.PostAsync(Url($"/api/uploads/{id}/complete"),new StringContent("",System.Text.Encoding.UTF8,"application/json"),ct);
+            var cb=await cr.Content.ReadAsStringAsync(ct);
+            if(cr.IsSuccessStatusCode){progress?.Report(99);return true;}
+            if((int)cr.StatusCode!=409)throw new Exception(UploadError(cb,cr));
+            using var st=await api.GetAsync(Url($"/api/uploads/{id}"),ct);   // faltou parte: vê o que chegou e manda o resto
+            using var sd=JsonDocument.Parse(await st.Content.ReadAsStringAsync(ct));Read(sd.RootElement);
+        }
+        throw new Exception("Não deu para terminar o envio. Tente de novo.");
     }
 
     static long? ReceivedOf(string body)

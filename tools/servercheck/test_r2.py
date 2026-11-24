@@ -110,6 +110,70 @@ st3 = a3.get("storedName")
 time.sleep(6)
 check(not st3 or (st3 not in state()), "'apagar depois de baixado' fica no servidor")
 
+
+# ── v7.58: envio DIRETO para o R2 (o arquivo não passa pelo servidor) ──
+def put_part(url, data):
+    rq = urllib.request.Request(url, data=data, method="PUT")
+    with urllib.request.urlopen(rq, timeout=60) as g: return g.status
+def start(name, ctype, size, direct=True, token=None):
+    code, r, _ = call("POST", "/api/uploads", {"fileName": name, "size": size, "contentType": ctype, "channelId": tch["id"], "direct": direct}, token or U["ana"])
+    return code, (j(r) or {})
+vid = os.urandom(12 * 1024 * 1024 + 123)   # 12 MiB + 123 bytes → 3 partes de 5 MiB (5 + 5 + 2,000...)
+code, st = start("video grande.mp4", "video/mp4", len(vid))
+check(code == 200 and st.get("direct") is True and st.get("partSize") == 5242880 and st.get("parts") == 3, f"envio direto começa com partes de 5 MiB ({code}, {st.get('partSize')}, {st.get('parts')})")
+check(all(u.startswith(S3 + "/vyron-arquivos/") and "X-Amz-Signature=" in u and "partNumber=" in u for u in (st.get("urls") or {}).values()) and len(st.get("urls") or {}) == 3, "um link assinado por parte, direto para o R2")
+did = st["id"]; ps = st["partSize"]
+check(st["urls"]["1"].startswith(S3) and "/" + did not in st["urls"]["1"], "o link não passa pelo servidor")
+# a parte 2 primeiro, para testar a retomada
+check(put_part(st["urls"]["2"], vid[ps:2 * ps]) == 200, "parte 2 enviada direto (assinatura aceita)")
+code, body, _ = call("GET", f"/api/uploads/{did}", token=U["ana"]); sj = j(body) or {}
+check(code == 200 and sj.get("have") == [2] and sorted(sj.get("urls", {})) == ["1", "3"], f"retomada: o servidor sabe que a parte 2 chegou ({sj.get('have')}, faltam {sorted(sj.get('urls', {}))})")
+code, body, _ = call("POST", f"/api/uploads/{did}/complete", token=U["ana"])
+check(code == 409 and (j(body) or {}).get("missing") == [1, 3], f"juntar com partes faltando é recusado ({code})")
+code, body, _ = call("GET", f"/api/uploads/{did}", token=U["beto"])
+check(code == 404, f"outra pessoa não enxerga o envio ({code})")
+code, body, _ = call("POST", f"/api/uploads/{did}/complete", token=U["beto"])
+check(code == 404, f"outra pessoa não consegue fechar o envio ({code})")
+put_part(st["urls"]["1"], vid[:ps]); put_part(st["urls"]["3"], vid[2 * ps:])
+code, body, _ = call("POST", f"/api/uploads/{did}/complete", token=U["ana"])
+check(code == 200 and (j(body) or {}).get("done") is True, f"juntar com tudo certo ({code})")
+b = uuid.uuid4().hex
+body = (f"--{b}\r\nContent-Disposition: form-data; name=\"staged\"\r\n\r\n{did}\r\n--{b}--\r\n").encode()
+code, r, _ = call("POST", f"/api/channels/{tch['id']}/files", token=U["ana"], raw=body, headers={"Content-Type": "multipart/form-data; boundary=" + b})
+rj = j(r) or {}; att4 = rj.get("attachment") or {}
+check(code == 200 and att4.get("id"), f"a mensagem com o arquivo enviado direto é criada ({code} {str(r)[:120]})")
+check((rj.get("message") or {}).get("type") == "Video", f"tipo da mensagem: vídeo ({(rj.get('message') or {}).get('type')})")
+sk = att4.get("storedName", "")
+check(sk.endswith(".mp4") and sk in state() and not os.path.exists(os.path.join(UP, sk)), "o arquivo está no R2 e nunca esteve no disco do servidor")
+code, body, hd = call("GET", f"/api/files/{att4['id']}", token=U["ana"]); loc2 = hd.get("Location") or ""
+with urllib.request.urlopen(loc2, timeout=60) as g: got2 = g.read()
+check(code == 302 and got2 == vid, "baixar devolve exatamente o arquivo enviado direto")
+code, _, _ = call("GET", f"/api/files/{att4['id']}", token=U["beto"])
+check(code == 403, f"quem não é do canal continua barrado ({code})")
+# mensagem apagada → arquivo some do R2
+call("DELETE", f"/api/messages/{att4.get('messageId')}", token=U["ana"])
+check(bool(waitfor(lambda: sk not in state(), 15)), "apagar a mensagem apaga o arquivo enviado direto")
+# imagem e áudio não vão direto (passam pelo servidor); cliente antigo (sem direct) também não
+def start_del(*a, **k):
+    code, x = start(*a, **k)
+    if x.get("id"): call("DELETE", f"/api/uploads/{x['id']}", token=U["ana"])
+    return code, x
+code, st2 = start_del("foto.jpg", "image/jpeg", 20 * 1024 * 1024); check(code == 200 and not st2.get("direct") and "chunkSize" in st2, "imagem grande continua pelo servidor")
+code, st3 = start_del("nota.ogg", "audio/ogg", 20 * 1024 * 1024); check(code == 200 and not st3.get("direct"), "áudio continua pelo servidor")
+code, st4 = start_del("filme.mp4", "video/mp4", 20 * 1024 * 1024, direct=False); check(code == 200 and not st4.get("direct"), "cliente que não pede envio direto continua como sempre")
+code, st5 = start_del("pequeno.zip", "application/zip", 500 * 1024); check(code == 200 and not st5.get("direct"), "arquivo abaixo do mínimo continua pelo servidor")
+# parte com tamanho errado → recusado e cancelado
+code, st6 = start("adulterado.bin", "application/octet-stream", 6 * 1024 * 1024)
+put_part(st6["urls"]["1"], os.urandom(5 * 1024 * 1024 + 7)); put_part(st6["urls"]["2"], os.urandom(1024 * 1024))
+code, body, _ = call("POST", f"/api/uploads/{st6['id']}/complete", token=U["ana"])
+check(code == 400, f"parte com tamanho diferente do combinado é recusada ({code})")
+check(json.loads(urllib.request.urlopen(S3 + "/_mp", timeout=5).read()) == 0, "o envio recusado foi cancelado no R2")
+# cancelar um envio direto aborta no R2
+code, st7 = start("cancelar.bin", "application/octet-stream", 9 * 1024 * 1024)
+before = json.loads(urllib.request.urlopen(S3 + "/_mp", timeout=5).read())
+call("DELETE", f"/api/uploads/{st7['id']}", token=U["ana"])
+check(bool(waitfor(lambda: json.loads(urllib.request.urlopen(S3 + "/_mp", timeout=5).read()) == before - 1, 10)), "cancelar o envio cancela no R2")
+
 # objeto velho sem mensagem é varrido
 urllib.request.urlopen(urllib.request.Request(S3 + "/_orphan/velho.bin", data=b"x" * 50, method="PUT"), timeout=5)
 check("velho.bin" in state(), "(preparo) objeto velho colocado no R2 de mentira")

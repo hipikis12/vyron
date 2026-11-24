@@ -6,6 +6,8 @@ import sys, hmac, hashlib, json, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT, BUCKET, AK, SK = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
 OBJ = {}   # chave -> (bytes, contentType, tempo)
+MP = {}    # uploadId -> {"key", "ct", "parts": {n: bytes}}   (envio em partes)
+import re, uuid
 def h(k, d): return hmac.new(k, d.encode(), hashlib.sha256).digest()
 def enc(s, slash=False): return urllib.parse.quote(s, safe="-_.~/" if slash else "-_.~")
 def skey(date): return h(h(h(h(("AWS4" + SK).encode(), date), "auto"), "s3"), "aws4_request")
@@ -50,22 +52,53 @@ class H(BaseHTTPRequestHandler):
         if not self.ok_sig(): return self.reply(403, b"<Error><Code>SignatureDoesNotMatch</Code></Error>")
         k = self.key()
         if not k: return self.reply(404)
+        qd = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+        if "uploadId" in qd:   # uma parte do envio em partes
+            up = MP.get(qd["uploadId"])
+            if not up or up["key"] != k: return self.reply(404, b"<Error><Code>NoSuchUpload</Code></Error>")
+            up["parts"][int(qd["partNumber"])] = data
+            return self.reply(200, b"", {"ETag": '"' + hashlib.md5(data).hexdigest() + '"', "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "ETag"})
         OBJ[k] = (data, self.headers.get("Content-Type", ""), time.time()); self.reply(200)
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", "0")); data = self.rfile.read(n)
+        if not self.ok_sig(): return self.reply(403, b"<Error><Code>SignatureDoesNotMatch</Code></Error>")
+        k = self.key(); qd = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query, keep_blank_values=True))
+        if "uploads" in qd:
+            uid = uuid.uuid4().hex; MP[uid] = {"key": k, "ct": self.headers.get("Content-Type", ""), "parts": {}}
+            return self.reply(200, f"<InitiateMultipartUploadResult><Bucket>{BUCKET}</Bucket><Key>{k}</Key><UploadId>{uid}</UploadId></InitiateMultipartUploadResult>".encode(), {"Content-Type": "application/xml"})
+        if "uploadId" in qd:
+            up = MP.get(qd["uploadId"])
+            if not up: return self.reply(404, b"<Error><Code>NoSuchUpload</Code></Error>")
+            nums = [int(x) for x in re.findall(rb"<PartNumber>(\d+)</PartNumber>", data)]
+            if not nums or any(x not in up["parts"] for x in nums) or nums != sorted(nums): return self.reply(400, b"<Error><Code>InvalidPart</Code></Error>")
+            OBJ[k] = (b"".join(up["parts"][x] for x in nums), up["ct"], time.time()); del MP[qd["uploadId"]]
+            return self.reply(200, b"<CompleteMultipartUploadResult/>", {"Content-Type": "application/xml"})
+        self.reply(400)
     def do_GET(self):
         u = urllib.parse.urlsplit(self.path)
         if u.path == "/_state": return self.reply(200, json.dumps(sorted(OBJ)).encode(), {"Content-Type": "application/json"})
+        if u.path == "/_mp": return self.reply(200, json.dumps(len(MP)).encode(), {"Content-Type": "application/json"})
         if not self.ok_sig(): return self.reply(403, b"<Error><Code>SignatureDoesNotMatch</Code></Error>")
         if u.path == "/" + BUCKET:
             items = "".join(f"<Contents><Key>{k}</Key><LastModified>{time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(v[2]))}</LastModified><Size>{len(v[0])}</Size></Contents>" for k, v in sorted(OBJ.items()))
             return self.reply(200, f'<?xml version="1.0"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><IsTruncated>false</IsTruncated>{items}</ListBucketResult>'.encode(), {"Content-Type": "application/xml"})
         k = self.key()
-        if k not in OBJ: return self.reply(404, b"<Error><Code>NoSuchKey</Code></Error>")
         qd = dict(urllib.parse.parse_qsl(u.query))
+        if "uploadId" in qd and "X-Amz-Signature" not in qd:   # ListParts
+            up = MP.get(qd["uploadId"])
+            if not up: return self.reply(404, b"<Error><Code>NoSuchUpload</Code></Error>")
+            items = "".join(f'<Part><PartNumber>{n}</PartNumber><Size>{len(b)}</Size><ETag>"{hashlib.md5(b).hexdigest()}"</ETag></Part>' for n, b in sorted(up["parts"].items()))
+            return self.reply(200, f"<ListPartsResult><IsTruncated>false</IsTruncated>{items}</ListPartsResult>".encode(), {"Content-Type": "application/xml"})
+        if k not in OBJ: return self.reply(404, b"<Error><Code>NoSuchKey</Code></Error>")
         hd = {"Content-Type": qd.get("response-content-type", OBJ[k][1] or "application/octet-stream"), "Access-Control-Allow-Origin": "*"}
         if "response-content-disposition" in qd: hd["Content-Disposition"] = qd["response-content-disposition"]
         self.reply(200, OBJ[k][0], hd)
     do_HEAD = do_GET
     def do_DELETE(self):
         if not self.ok_sig(): return self.reply(403)
+        qd = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+        if "uploadId" in qd: MP.pop(qd["uploadId"], None); return self.reply(204)
         OBJ.pop(self.key() or "", None); self.reply(204)
+    def do_OPTIONS(self):   # CORS: o navegador pergunta antes de enviar a parte
+        self.reply(200, b"", {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, PUT, HEAD", "Access-Control-Allow-Headers": "*"})
 ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()

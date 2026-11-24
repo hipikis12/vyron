@@ -20,6 +20,10 @@ public sealed class R2Store
 
     readonly string _scheme, _host, _bucket, _ak, _sk, _origin;
     public int LinkSeconds { get; }
+    /// <summary>v7.58: a partir de quantos bytes o app envia direto para o R2 (0 = desligado) e o tamanho de cada parte.</summary>
+    public long DirectMin { get; }
+    public int PartBytes { get; }
+    public int PartLinkSeconds { get; }
     public long MinBytes { get; }
     public int AfterSeconds { get; }
     public int EverySeconds { get; }
@@ -33,6 +37,9 @@ public sealed class R2Store
         if (ep.Length == 0) ep = $"https://{acc}.r2.cloudflarestorage.com";
         var u = new Uri(ep); _scheme = u.Scheme; _host = u.IsDefaultPort ? u.Host : $"{u.Host}:{u.Port}"; _origin = $"{u.Scheme}://{_host}";
         LinkSeconds = Math.Clamp(c.GetValue("R2:LinkSeconds", 600), 60, 3600);
+        DirectMin = Math.Max(0, c.GetValue("R2:DirectMinBytes", 8L * 1024 * 1024));   // 0 desliga o envio direto
+        PartBytes = Math.Clamp(c.GetValue("R2:PartBytes", 16 * 1024 * 1024), 5 * 1024 * 1024, 256 * 1024 * 1024);   // o mínimo do S3/R2 é 5 MiB
+        PartLinkSeconds = Math.Clamp(c.GetValue("R2:PartLinkSeconds", 7200), 600, 86400);
         MinBytes = Math.Max(0, c.GetValue("R2:OffloadMinBytes", 262144L));
         AfterSeconds = Math.Max(0, c.GetValue("R2:OffloadAfterSeconds", 3600));
         EverySeconds = Math.Clamp(c.GetValue("R2:OffloadEverySeconds", 120), 1, 3600);
@@ -119,6 +126,63 @@ public sealed class R2Store
         var x = XDocument.Parse(await r.Content.ReadAsStringAsync(ct)); var ns = x.Root!.Name.Namespace;
         var items = x.Root.Elements(ns + "Contents").Select(e => ((string)e.Element(ns + "Key")!, DateTime.Parse((string)e.Element(ns + "LastModified")!, null, System.Globalization.DateTimeStyles.AdjustToUniversal))).ToList();
         return (items, (string?)x.Root.Element(ns + "NextContinuationToken"));
+    }
+
+    // ── v7.58: envio em partes (multipart) — o app manda cada parte direto para o R2; o servidor só abre, confere e fecha ──
+    public async Task<string?> CreateMultipartAsync(string key, string contentType, CancellationToken ct = default)
+    {
+        if (!SafeKey(key)) return null;
+        using var rq = Req(HttpMethod.Post, key, new[] { new KeyValuePair<string, string>("uploads", "") });
+        rq.Content = new ByteArrayContent(Array.Empty<byte>()); rq.Content.Headers.ContentType = MediaTypeHeaderValue.TryParse(contentType, out var c) ? c : new MediaTypeHeaderValue("application/octet-stream");
+        using var r = await Http.SendAsync(rq, ct);
+        if (!r.IsSuccessStatusCode) return null;
+        var x = XDocument.Parse(await r.Content.ReadAsStringAsync(ct));
+        return x.Root?.Elements().FirstOrDefault(e => e.Name.LocalName == "UploadId")?.Value;
+    }
+
+    /// <summary>Link assinado para o app enviar a parte "n" direto ao R2 (vale PartLinkSeconds).</summary>
+    public string PresignPart(string key, string uploadId, int n)
+        => R2Sign.Presign("PUT", _scheme, _host, PathOf(key), new Dictionary<string, string> { ["partNumber"] = n.ToString(), ["uploadId"] = uploadId }, _ak, _sk, "auto", DateTime.UtcNow, PartLinkSeconds);
+
+    /// <summary>Partes que já chegaram: (número, tamanho, etag). null = o envio não existe mais.</summary>
+    public async Task<List<(int N, long Size, string ETag)>?> ListPartsAsync(string key, string uploadId, CancellationToken ct = default)
+    {
+        var all = new List<(int, long, string)>(); int marker = 0;
+        for (int page = 0; page < 20; page++)
+        {
+            var q = new List<KeyValuePair<string, string>> { new("uploadId", uploadId) };
+            if (marker > 0) q.Add(new("part-number-marker", marker.ToString()));
+            using var r = await Http.SendAsync(Req(HttpMethod.Get, key, q), ct);
+            if (r.StatusCode == HttpStatusCode.NotFound) return null;
+            r.EnsureSuccessStatusCode();
+            var x = XDocument.Parse(await r.Content.ReadAsStringAsync(ct)); var root = x.Root!;
+            foreach (var p in root.Elements().Where(e => e.Name.LocalName == "Part"))
+                all.Add((int.Parse(p.Elements().First(e => e.Name.LocalName == "PartNumber").Value), long.Parse(p.Elements().First(e => e.Name.LocalName == "Size").Value), p.Elements().First(e => e.Name.LocalName == "ETag").Value));
+            var trunc = root.Elements().FirstOrDefault(e => e.Name.LocalName == "IsTruncated")?.Value;
+            if (!string.Equals(trunc, "true", StringComparison.OrdinalIgnoreCase)) break;
+            marker = int.Parse(root.Elements().First(e => e.Name.LocalName == "NextPartNumberMarker").Value);
+        }
+        return all;
+    }
+
+    public async Task<bool> CompleteMultipartAsync(string key, string uploadId, List<(int N, long Size, string ETag)> parts, CancellationToken ct = default)
+    {
+        var xml = "<CompleteMultipartUpload>" + string.Concat(parts.OrderBy(p => p.N).Select(p => $"<Part><PartNumber>{p.N}</PartNumber><ETag>{System.Security.SecurityElement.Escape(p.ETag)}</ETag></Part>")) + "</CompleteMultipartUpload>";
+        using var rq = Req(HttpMethod.Post, key, new[] { new KeyValuePair<string, string>("uploadId", uploadId) });
+        rq.Content = new StringContent(xml, System.Text.Encoding.UTF8, "application/xml");
+        using var r = await Http.SendAsync(rq, ct);
+        return r.IsSuccessStatusCode;   // (o S3 pode dar 200 com erro no corpo; quem chama confere o tamanho com HEAD depois)
+    }
+
+    public async Task AbortMultipartAsync(string key, string uploadId)
+    {
+        try { using var r = await Http.SendAsync(Req(HttpMethod.Delete, key, new[] { new KeyValuePair<string, string>("uploadId", uploadId) })); } catch { }
+    }
+
+    public static void QueueAbort(string key, string uploadId)
+    {
+        var s = Instance; if (s == null || string.IsNullOrEmpty(uploadId)) return;
+        _ = Task.Run(() => s.AbortMultipartAsync(key, uploadId));
     }
 
     /// <summary>Apaga no R2 sem esperar (o que ficar para trás a limpeza diária acha). Sem R2 ligado não faz nada.</summary>

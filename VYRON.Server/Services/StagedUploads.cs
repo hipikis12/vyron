@@ -29,6 +29,12 @@ public static class StagedUploads
         public long Size { get; set; }
         public long Received { get; set; }
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+        // v7.58: envio direto para o R2 (o arquivo não passa pelo servidor)
+        public bool Direct { get; set; }
+        public string Key { get; set; } = "";        // nome final do arquivo no R2 (= StoredName)
+        public string UploadId { get; set; } = "";   // número do envio em partes no R2
+        public int PartSize { get; set; }
+        public bool Done { get; set; }               // todas as partes chegaram e o R2 juntou
     }
 
     public static string Dir(string root) => Path.Combine(root, "staging");
@@ -67,6 +73,24 @@ public static class StagedUploads
         return (id, null);
     }
 
+    /// <summary>v7.58: começa um envio DIRETO para o R2 (sem arquivo local). Erro = mensagem para a pessoa.</summary>
+    public static (string? Id, string? Error) CreateDirect(string root, int userId, string name, string contentType, long size, string key, string uploadId, int partSize)
+    {
+        Directory.CreateDirectory(Dir(root));
+        Cleanup(root, TimeSpan.FromHours(24));
+        int active = 0;
+        foreach (var f in Directory.EnumerateFiles(Dir(root), "*.json"))
+        {
+            try { if (JsonSerializer.Deserialize<Meta>(File.ReadAllText(f))?.UserId == userId) active++; } catch { }
+        }
+        if (active >= MaxActivePerUser) return (null, "Você já tem envios grandes em andamento. Espere terminar (ou cancele) e tente de novo.");
+        var id = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+        Save(root, id, new Meta { UserId = userId, Name = name, ContentType = contentType, Size = size, Direct = true, Key = key, UploadId = uploadId, PartSize = partSize });
+        return (id, null);
+    }
+
+    public static void MarkDone(string root, string id) { var m = Load(root, id); if (m == null) return; m.Done = true; m.Received = m.Size; Save(root, id, m); }
+
     /// <summary>
     /// Grava um pedaço que começa em <paramref name="offset"/>. Tem que continuar de onde parou (Received); um pedaço
     /// interrompido no meio não conta e é sobrescrito na próxima tentativa.
@@ -80,6 +104,7 @@ public static class StagedUploads
         {
             var m = Load(root, id);
             if (m == null || m.UserId != userId) return (404, 0, "Envio não encontrado (expirou?). Envie o arquivo de novo.");
+            if (m.Direct) return (409, m.Received, "Este envio vai direto para o armazenamento.");
             if (offset != m.Received) return (409, m.Received, "Pedaço fora de ordem.");
             long max = Math.Min(ChunkSize, m.Size - offset);
             if (max <= 0) return (409, m.Received, "O arquivo já chegou inteiro.");
@@ -110,7 +135,9 @@ public static class StagedUploads
     public static StagedFile? Take(string root, string id, int userId)
     {
         var m = Load(root, id);
-        if (m == null || m.UserId != userId || m.Received != m.Size) return null;
+        if (m == null || m.UserId != userId) return null;
+        if (m.Direct) return m.Done && R2Store.On ? new StagedFile(root, id, "", m) : null;   // v7.58: já está no R2 (juntado e conferido)
+        if (m.Received != m.Size) return null;
         var part = PartPath(root, id);
         if (!File.Exists(part) || new FileInfo(part).Length != m.Size) return null;
         return new StagedFile(root, id, part, m);
@@ -133,7 +160,8 @@ public static class StagedUploads
         if (!Directory.Exists(dir)) return;
         var limit = DateTime.UtcNow - maxAge;
         foreach (var f in new DirectoryInfo(dir).EnumerateFiles())
-            if (f.LastWriteTimeUtc < limit) { try { f.Delete(); Locks.TryRemove(Path.GetFileNameWithoutExtension(f.Name), out _); } catch { } }
+            if (f.LastWriteTimeUtc < limit) {
+                if (f.Extension == ".json") { try { var dm = JsonSerializer.Deserialize<Meta>(File.ReadAllText(f.FullName)); if (dm is { Direct: true, Done: false }) R2Store.QueueAbort(dm.Key, dm.UploadId); } catch { } }   // v7.58 try { f.Delete(); Locks.TryRemove(Path.GetFileNameWithoutExtension(f.Name), out _); } catch { } }
     }
 }
 
@@ -141,6 +169,10 @@ public static class StagedUploads
 public sealed class StagedFile(string root, string id, string partPath, StagedUploads.Meta meta) : Microsoft.AspNetCore.Http.IFormFile
 {
     public string PartPath => partPath;
+    /// <summary>v7.58: o arquivo já está no R2 (envio direto).</summary>
+    public bool Remote => meta.Direct;
+    public string RemoteKey => meta.Key;
+    public void Finish() => StagedUploads.Delete(root, id);
     public string ContentType => meta.ContentType;
     public string ContentDisposition => "form-data; name=\"file\"; filename=\"" + meta.Name.Replace("\"", "") + "\"";
     public Microsoft.AspNetCore.Http.IHeaderDictionary Headers { get; } = new Microsoft.AspNetCore.Http.HeaderDictionary();

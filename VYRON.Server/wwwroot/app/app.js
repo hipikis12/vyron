@@ -240,6 +240,7 @@
     try {
       const [acc, prof] = await Promise.all([Api.get("/api/auth/me"), Api.get("/api/social/me")]);
       try { S.limits = Object.assign(S.limits, await Api.get("/api/config")); } catch (e) {}   // v5.10: limites do painel
+      Api.directAbove = (+S.limits.directUploadMB || 0) * 1048576;   // v7.58: servidor com R2: arquivos grandes vão direto para o armazenamento
       if (window.VyNative && VyNative.nativeVoice && VyNative.nativeVoice.setServer) VyNative.nativeVoice.setServer(!!S.limits.nativeVoice);   // v7.52
       if (window.VyNative && VyNative.nativeVoice && VyNative.nativeVoice.crashedNow) setTimeout(() => toast("⚠️ O app fechou enquanto ligava a voz nativa. Neste celular as chamadas e salas voltaram a usar o navegador do app (dá para ligar de novo em Configurações › Notificações e som)."), 2500);
       loadBilling();   // v6.0: plano da pessoa (ícone 💎 na barra)
