@@ -35,10 +35,13 @@ def waitfor(fn, secs=40):
         time.sleep(0.5)
     return None
 
-for _ in range(240):
-    try: urllib.request.urlopen(BASE + "/api/config", timeout=3); break
-    except Exception: time.sleep(1)
-else: raise SystemExit("::error::o servidor não subiu")
+last = ""
+for _ in range(90):
+    try: urllib.request.urlopen(BASE + "/api/config", timeout=5); break
+    except urllib.error.HTTPError as e: last = f"HTTP {e.code}: {e.read().decode()[:300]}"; break
+    except Exception as e: last = repr(e); time.sleep(1)
+else: raise SystemExit("::error::o servidor não subiu: " + last)
+if last: raise SystemExit("::error::/api/config respondeu " + last)
 
 def solve():
     _, c, _ = call("GET", "/api/auth/challenge"); c = j(c)
