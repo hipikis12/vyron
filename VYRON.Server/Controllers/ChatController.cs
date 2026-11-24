@@ -370,7 +370,7 @@ namespace Vyron.Server.Controllers;
   }
   db.Messages.Remove(m);
   await db.SaveChangesAsync();
-  foreach(var f in files){try{System.IO.File.Delete(Path.Combine(root,f));}catch{}}   // v5.6.1: o arquivo só sai do disco depois que o banco confirmou
+  foreach(var f in files){try{System.IO.File.Delete(Path.Combine(root,f));}catch{}R2Store.QueueDelete(f);}   // v7.57: e no R2; v5.6.1: o arquivo só sai do disco depois que o banco confirmou
   if(m.UserId!=Uid&&ch!=null)await audit.Add(ch.ServerId,Uid,"Excluiu mensagem",m.UserId,$"#{ch.Name}: {(m.Content.Length>80?m.Content[..80]+"…":m.Content)}");
   await hub.Clients.Group($"channel:{m.ChannelId}").SendAsync("MessageDeleted",m.ChannelId,id);
   if(wasPinned)await hub.Clients.Group($"channel:{m.ChannelId}").SendAsync("PinsChanged",m.ChannelId);
