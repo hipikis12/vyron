@@ -289,6 +289,25 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
     check(not errs, "Compartilhar: sem erros de JavaScript " + " | ".join(errs[:2]))
     c.close()
 
+    # v7.59: telas nativas — a página entra sozinha com a sessão do app (cookie), abre a tela que a parte nativa pede e tem o liga/desliga
+    NAT = OLD + ["haptic", "isForeground", "nativeUi", "nativeUiSet", "openNative"]
+    c = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, user_agent="Mozilla/5.0 (Linux; Android 14) VYRON-Android/7.59")
+    c.add_init_script("localStorage.setItem('vyron.consent', JSON.stringify({v:1,c:'all'}))")   # sem vyron.session: entrou pela tela nativa
+    c.add_init_script(fake(NAT).replace("m === 'addListener' ? (() => Promise.resolve({ remove(){} }))", "m === 'addListener' ? ((ev, fn) => { (window.__ls = window.__ls || {})[ev] = fn; return Promise.resolve({ remove(){} }); })")
+                      .replace("if (m === 'isForeground')", "if (m === 'nativeUi') return { on: true, wanted: true, crashedOff: false }; if (m === 'isForeground')"))
+    q = c.new_page(); errs = []; q.on("pageerror", lambda e: errs.append(str(e)))
+    q.goto(BASE + "/app/"); q.wait_for_timeout(3000)
+    check(q.evaluate("!document.querySelector('.auth') && !!document.getElementById('app')"), "telas nativas: a página entra sozinha com a sessão do app (sem pedir login de novo)")
+    q.evaluate("__ls.navigate({ hash: '#/s/6/21' })"); q.wait_for_timeout(1500)
+    check("dúvidas" in q.inner_text("#main") or q.evaluate("location.hash") == "#/s/6/21", "telas nativas: tocar num canal/sala abre o lugar certo aqui (" + q.evaluate("location.hash") + ")")
+    q.evaluate("__ls.navigate({ hash: '#/config/notify' })"); q.wait_for_selector("#nuOn", timeout=6000)
+    check(q.is_checked("#nuOn"), "telas nativas: opção aparece ligada em Notificações e som")
+    q.click("#nuOn"); q.wait_for_timeout(300)
+    check("VyronNative.nativeUiSet" in q.evaluate("__calls"), "telas nativas: desligar avisa o app")
+    q.screenshot(path=os.path.join(OUT, "9-telas-nativas-opcao.png"))
+    check(not errs, "telas nativas: sem erros de JavaScript " + " | ".join(errs[:2]))
+    c.close()
+
     # v6.98: cadastro resolve o desafio anti-robô e manda o campo-isca vazio
     import hashlib
     c = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)

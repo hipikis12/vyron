@@ -1,0 +1,36 @@
+VYRON 7.59 — telas nativas no app Android (1ª etapa: entrar, servidores, canais e chat)
+
+O que mudou no app Android
+• As telas mais usadas agora são do próprio Android (Kotlin + Jetpack Compose), não a página: entrar na conta, a gaveta com os
+  servidores e os canais (com não lidas, menções, quem está em cada sala de voz) e o chat de texto. Abrem na hora, rolam mais
+  leves e seguem o tema escuro do VYRON.
+• Chat nativo: mensagens com formatação (negrito, itálico, código, citação, spoiler, links, @menções), respostas, reações
+  (tocar para reagir), "editado", tópicos, separador de dias, mais antigas ao subir, "digitando…", tempo real (novas,
+  editadas, apagadas, reações) e reconexão sozinha.
+• Segurar uma mensagem: reagir (6 rápidas), responder, copiar, editar e excluir as suas, abrir na versão completa.
+• Fotos na conversa (miniatura; tocar abre em tela cheia com zoom e "Baixar"), arquivos com "Baixar" direto para Downloads
+  (aviso com andamento; tocar no aviso abre), mensagens de áudio tocam no próprio app (inclusive as "ouvir uma vez").
+• Enviar: seletor de fotos do Android e de arquivos (até 10); vai pelo envio do Android da 7.54 (segundo plano, nova
+  tentativa, foto sem GPS, HEIC→JPEG) com a bandeja de andamento em cima do campo.
+• Aviso de menção abre direto no chat nativo; a menção do canal que você já está lendo não vira aviso.
+• As 4 conversas recentes continuam no "Compartilhar" do Android.
+
+O que continua pela página (próximas etapas)
+• Conversas diretas e amigos, salas de voz e chamadas (a voz e a câmera por baixo já são nativas), configurações, perfil,
+  loja, jogos, criar/entrar em servidor, busca, fixadas e membros. Tocar neles abre a página no lugar certo; o Voltar da página
+  volta para as telas nativas. A página fica viva por baixo, então chamadas, salas e avisos funcionam como antes.
+• "Criar conta" e "Esqueci a senha" abrem a página.
+
+Segurança e proteção
+• Mesma sessão da página (cookie HttpOnly do app): entrar ou sair numa vale para a outra. Nenhuma chave nem senha fica no app;
+  arquivos guardados fora (R2) são baixados pelo link assinado sem a sessão.
+• O bloqueio com digital/senha cobre as telas nativas também, e desbloquear numa libera a outra (o tempo só conta com o app
+  fora da tela).
+• Liga/desliga: Configurações › Notificações e som › "Telas nativas (beta)", ou ⋮ › "Usar as telas da versão web".
+• Se o app fechar 2 vezes nas telas nativas (em 24 h), elas desligam sozinhas, o app volta para a página e avisa; o erro vai
+  para /admin › Erros com "(telas nativas)".
+
+Testes novos (CI): no emulador (Android 10 e 15) o login nativo aparece por cima da página e a página fica viva por baixo;
+na web, a página entra sozinha com a sessão do app, abre a tela pedida pela parte nativa e tem o liga/desliga.
+
+Para publicar: -Version 7.59.0 (servidor e Windows 7.59.0; Android 7.59.0)
