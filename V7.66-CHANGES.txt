@@ -1,0 +1,5 @@
+VYRON 7.66 — figurinhas revisadas (segurança e atualização), tela do celular nas chamadas sem travar, salas mais leves
+
+(em andamento — detalhes completos no fim desta versão)
+
+Para publicar: -Version 7.66.0 (servidor, Windows e Android 7.66.0)
