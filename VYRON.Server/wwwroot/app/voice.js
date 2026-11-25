@@ -561,6 +561,7 @@
     else if (V.nv && pub.kind === "audio") { try { pub.setSubscribed(false); } catch (e) {} }   // v6.96: a voz toca no app, não aqui
     else if (V.nv && p.identity === myId() && pub.source === S.Camera) { try { pub.setSubscribed(true); } catch (e) {} }   // v6.96: a sua câmera (do app) aparece aqui
     else if (V.nv && pub.source === S.Camera && !V.video) { try { pub.setSubscribed(false); } catch (e) {} }
+    else if (V.noPageVideo && pub.source === S.Camera) { try { pub.setSubscribed(false); } catch (e) {} }   // v7.61: a tela nativa mostra
     else { try { if (!pub.isSubscribed) pub.setSubscribed(true); } catch (e) {} }
   }
   function notifyWatch(identity, on) {
@@ -1692,5 +1693,36 @@
     mutedForMe: uid => { const id = peerOf(uid); return !!id && (V.volumes.get(id) ?? 100) === 0; },
     setMutedForMe(uid, on) { const id = peerOf(uid); if (!id) return; if (on) { const cur = V.volumes.get(id) ?? 100; if (cur > 0) prevVol.set(id, cur); peer.setVolume(uid, 0); } else peer.setVolume(uid, prevVol.get(id) || 100); }
   };
-  window.VyVoice = { diag, peer, toggleMute, toggleDeaf, get muted() { return V.muted; }, get deaf() { return V.deaf; }, open, leave, offerResume, hubEvent, onReconnected, planChanged, decoChanged: (uid, d) => { decoCache.set(uid, d || null); if (V.channel && $("#vGrid")) render(); }, show: () => { if (V.channel) show(); }, get channelId() { return V.channel ? V.channel.id : 0; }, get serverId() { return V.channel ? V.serverId : 0; } };
+  // ── v7.61: telas nativas do Android — o estado da sala para a tela nativa e os comandos que vêm dela ──
+  function nativeState() {
+    if (!V.channel) return null;
+    const app = A(), srv = (app.S.servers || []).find(x => x.id === V.serverId), list = (V.room || V.trtc) ? people() : [];
+    return { kind: "voice", serverId: V.serverId, channelId: V.channel.id, title: V.channel.name, sub: srv ? srv.name : "", status: V.joining ? "Conectando…" : "",
+      connecting: !!V.joining || (!V.room && !V.trtc), muted: !!(V.muted || V.deaf), deaf: !!V.deaf, cam: !!V.camPub, camOk: !!(V.video || V.nv), canFlip: !!V.camPub && VyMedia.touch(),
+      native: !!V.nv, me: myId(),
+      people: list.map(p => ({ id: p.id, uid: p.uid || 0, name: String(p.name || "").replace(/ \(você\)$/, ""), avatar: p.avatar || "", muted: !!p.muted, speaking: V.speaking.has(p.id),
+        cam: p.local ? !!V.camPub : !!V.cams.get(p.id), screen: p.local ? !!V.screenPub : V.screens.has(p.id), me: !!p.local })) };
+  }
+  /** a tela nativa mostra as câmeras pelo app: a página para de baixar as mesmas câmeras (não gasta internet em dobro) */
+  function pageVideo(on) {
+    V.noPageVideo = !on;
+    if (!V.room || !V.LK) return;
+    const S = V.LK.Track.Source;
+    for (const p of V.room.remoteParticipants.values()) for (const pub of p.trackPublications.values()) {
+      if (pub.source !== S.Camera || p.identity === myId()) continue;
+      if (on) onRemotePub(pub, p); else { try { pub.setSubscribed(false); } catch (e) {} }
+    }
+  }
+  function nativeCmd(a) {
+    if (a === "mute") return toggleMute();
+    if (a === "deaf") return toggleDeaf();
+    if (a === "cam") return toggleCamera();
+    if (a === "flip") return switchCamera();
+    if (a === "leave") return leave();
+    if (a === "pageVideoOff") return pageVideo(false);
+    if (a === "pageVideoOn") return pageVideo(true);
+    if (a === "web") return show();
+  }
+
+  window.VyVoice = { nativeState, nativeCmd, diag, peer, toggleMute, toggleDeaf, get muted() { return V.muted; }, get deaf() { return V.deaf; }, open, leave, offerResume, hubEvent, onReconnected, planChanged, decoChanged: (uid, d) => { decoCache.set(uid, d || null); if (V.channel && $("#vGrid")) render(); }, show: () => { if (V.channel) show(); }, get channelId() { return V.channel ? V.channel.id : 0; }, get serverId() { return V.channel ? V.serverId : 0; } };
 })();

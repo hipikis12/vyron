@@ -632,11 +632,26 @@ public class VyronNativePlugin extends Plugin {
     @PluginMethod
     public void nativeUiSet(PluginCall call) { NatPrefs.set(getContext(), Boolean.TRUE.equals(call.getBoolean("on", true))); call.resolve(); }
 
+    // ── v7.61: sala de voz/chamada nas telas nativas ──
+    //   mediaState({ state }) (state = null: não está em nenhuma) ; nativeToast({ text }) ; evento "mediaCmd" { action, ... }
+    @PluginMethod
+    public void mediaState(PluginCall call) {
+        try { NativeMedia.set(call.getData().isNull("state") ? null : call.getObject("state")); } catch (Exception e) { NativeMedia.set(null); }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void nativeToast(PluginCall call) { NativeMedia.toast(String.valueOf(call.getString("text", ""))); call.resolve(); }
+
     @PluginMethod
     public void openNative(PluginCall call) {
         if (!NatPrefs.on(getContext())) { call.reject("Telas nativas desligadas.", "OFF"); return; }
         Activity a = getActivity();
-        try { HomeActivity.Companion.open(a != null ? a : getContext(), call.getInt("serverId", 0), call.getInt("channelId", 0), call.getLong("dmId", 0L)); call.resolve(); }
+        try {
+            if (Boolean.TRUE.equals(call.getBoolean("media", false))) NativeVm.Companion.openRoomOnShow();   // v7.61: começou uma chamada/sala com a página na frente
+            HomeActivity.Companion.open(a != null ? a : getContext(), call.getInt("serverId", 0), call.getInt("channelId", 0), call.getLong("dmId", 0L));
+            call.resolve();
+        }
         catch (Exception e) { call.reject(String.valueOf(e.getMessage()), "OPEN"); }
     }
 

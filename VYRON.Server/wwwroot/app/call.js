@@ -627,6 +627,25 @@
   /** v6.83: Recusar pelo aviso do Android com a página viva — avisa quem ligou. */
   function decline(conv) { appAction({ action: "decline", conversationId: conv }); }
 
-  window.VyCall = { start, hangup, onRing, onSignal, expand, answer, decline, onCallRing, onCallEnded, onCallUpdate, onConnected, appAction, expectAnswer,
+  // ── v7.61: telas nativas do Android (a chamada direta P2P continua no WebView; a tela nativa mostra e comanda) ──
+  function nativeState() {
+    if (!active() || !C.peer) return null;
+    const me = C.me || {};
+    return { kind: "call", group: false, conv: C.conv, callId: C.callId || "", title: C.peer.name, sub: "", status: C.status || (C.connected ? "" : "Chamando…"),
+      connecting: !C.connected, muted: !!C.muted, deaf: false, cam: !!C.cam, camOk: true, canFlip: !!C.cam && M().touch(), native: false, me: "me",
+      people: [
+        { id: "peer", uid: C.peer.id, name: C.peer.name, avatar: C.peer.avatar || "", muted: !!C.peerState.muted, speaking: false, cam: !!C.peerState.cam, screen: !!C.peerState.screen, me: false },
+        { id: "me", uid: me.id || 0, name: me.name || "Você", avatar: me.avatar || "", muted: !!C.muted, speaking: false, cam: !!C.cam, screen: !!C.screen, me: true }] };
+  }
+  function nativeCmd(a) {
+    const click = id => { const b = $(id); if (b) b.click(); };
+    if (a === "mute") return click("#cMic");
+    if (a === "cam") return click("#cCam");
+    if (a === "flip") return click("#cFlip");
+    if (a === "leave") return hangup(false, "botão desligar (tela nativa)");
+    if (a === "web") { C.mini = false; paint(); }
+  }
+
+  window.VyCall = { nativeState, nativeCmd, start, hangup, onRing, onSignal, expand, answer, decline, onCallRing, onCallEnded, onCallUpdate, onConnected, appAction, expectAnswer,
     get active() { return active(); }, get conv() { return C.conv; }, get callId() { return C.callId; } };
 })();

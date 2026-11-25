@@ -107,6 +107,40 @@ class NativeVm private constructor(private val ctx: Application) {
     companion object {
         @Volatile private var inst: NativeVm? = null
         fun get(app: Application): NativeVm = inst ?: synchronized(this) { inst ?: NativeVm(app).also { inst = it } }
+        @Volatile private var roomOnShow = false
+        /** v7.61: a próxima vez que as telas nativas aparecerem, abrem na tela da sala/chamada */
+        @JvmStatic fun openRoomOnShow() {
+            roomOnShow = true
+            android.os.Handler(android.os.Looper.getMainLooper()).post { inst?.let { it.roomOpen = true; roomOnShow = false } }
+        }
+        fun takeRoomOnShow(): Boolean { val v = roomOnShow; roomOnShow = false; return v }
+    }
+
+    // ── v7.61: sala de voz / chamada (a página conecta; aqui é a tela) ──
+    var roomOpen by mutableStateOf(false)
+    /** esperando a página entrar ("Sala 1", "Ligando para Ana") — some quando chega o estado ou depois de 25 s */
+    var roomPending by mutableStateOf("")
+    private var pendingJob: Job? = null
+
+    fun joinVoice(ch: NChan) {
+        val st = NativeMedia.state.value
+        if (st != null && st.kind == "voice" && st.channelId == ch.id) { roomOpen = true; return }
+        NativeMedia.cmd("join", mapOf("serverId" to ch.serverId, "channelId" to ch.id))
+        waitRoom(ch.name)
+    }
+    fun call(conv: Long, video: Boolean) {
+        val st = NativeMedia.state.value
+        if (st != null && st.kind == "call") { roomOpen = true; return }
+        NativeMedia.cmd("call", mapOf("convId" to conv, "video" to video))
+        waitRoom("Ligando para " + (dms.firstOrNull { it.id == conv }?.name ?: "…"))
+    }
+    private fun waitRoom(label: String) {
+        roomPending = label; roomOpen = true
+        pendingJob?.cancel()
+        pendingJob = viewModelScope.launch {
+            delay(25_000)
+            if (roomPending.isNotEmpty() && NativeMedia.state.value == null) { roomPending = ""; roomOpen = false; toast("Não deu para conectar agora. Tente de novo.") }
+        }
     }
     private val viewModelScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val rt = VyRealtime(ctx, viewModelScope)
@@ -159,6 +193,16 @@ class NativeVm private constructor(private val ctx: Application) {
         NativeUpload.listeners.add(upListener)
         viewModelScope.launch { rt.events.collect { (name, args) -> try { onEvent(name, args) } catch (e: Exception) { } } }
         viewModelScope.launch { rt.state.collect { rtState = it } }
+        viewModelScope.launch {
+            var had = false
+            NativeMedia.state.collect { st ->
+                if (st != null) { roomPending = ""; pendingJob?.cancel() }
+                if (st == null && had && roomPending.isEmpty()) roomOpen = false   // saiu da sala / desligou
+                had = st != null
+            }
+        }
+        viewModelScope.launch { NativeMedia.toasts.collect { toast(it) } }
+        if (takeRoomOnShow()) roomOpen = true
         rt.onReconnected = { viewModelScope.launch { refreshAfterGap() } }
         viewModelScope.launch {   // "digitando" some sozinho depois de 8 s sem novidade
             while (true) { delay(2000); val now = System.currentTimeMillis(); typing.keys.filter { (typing[it]?.second ?: 0) < now }.forEach { typing.remove(it) } }
@@ -346,7 +390,8 @@ class NativeVm private constructor(private val ctx: Application) {
 
     fun openChannel(cid: Int) {
         val ch = channels.firstOrNull { it.id == cid } ?: return
-        if (ch.type != "Text") { openWeb.tryEmit("#/s/${ch.serverId}/${ch.id}"); return }   // sala de voz: a página entra (voz nativa por baixo)
+        if (ch.type == "Voice") { joinVoice(ch); return }   // v7.61: sala de voz na tela nativa (a página conecta por baixo)
+        if (ch.type != "Text") { openWeb.tryEmit("#/s/${ch.serverId}/${ch.id}"); return }
         railHome = false
         if (view == "channel" && channelId == cid && messages.isNotEmpty()) return
         view = "channel"; dmId = 0

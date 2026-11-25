@@ -32,6 +32,7 @@
 
   // ── utilidades ─────────────────────────────────────────────
   function toast(text, ok) {
+    if (window.VyNative && VyNative.nativeUi && VyNative.nativeUi.on) VyNative.nativeUi.toast(text);   // v7.61: telas nativas na frente
     const t = document.createElement("div"); t.className = "toast" + (ok ? " ok" : ""); t.textContent = text;
     $("#toasts").appendChild(t); setTimeout(() => t.remove(), 4500);
   }
@@ -354,6 +355,18 @@
     // v7.59: telas nativas do Android pedem uma tela daqui (sala de voz, conversas, configurações...)
     if (window.VyNative && VyNative.nativeUi && VyNative.nativeUi.can) {
       VyNative.nativeUi.onNavigate(h => { routeTo(h).catch(e => toast(e.message)); });
+      // v7.61: a tela nativa pediu para entrar numa sala de voz ou ligar (a conexão é feita aqui, escondida por baixo)
+      if (VyNative.media && VyNative.media.can) VyNative.media.onCommand(async d => {
+        try {
+          if (d.action === "join") await joinFromAlert(+d.serverId, +d.channelId);
+          else if (d.action === "call") {
+            let dm = S.dms.find(x => x.id === +d.convId); if (!dm) { await loadDms(); dm = S.dms.find(x => x.id === +d.convId); }
+            if (!dm) { toast("Conversa não encontrada."); return; }
+            if (window.VyCall) await window.VyCall.start(dm, !!d.video);
+          }
+        } catch (e) { toast(e.message); }
+        VyNative.media.tick();
+      });
       setTimeout(() => { if (VyNative.nativeUi.crashedOff) toast("⚠️ O app fechou nas telas nativas e voltou para estas telas. Dá para ligar de novo em Configurações › Notificações e som."); }, 2500);
     }
     if (wantSteam) { openSettings(S.limits.steam ? "steam" : "account"); }   // v7.15: volta do "Entrar com a Steam"

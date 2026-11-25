@@ -1,0 +1,20 @@
+VYRON 7.61 — telas nativas no Android, 3ª etapa: salas de voz e chamadas
+
+• Tocar numa sala de voz (na gaveta) entra nela pela tela nativa da sala: quem está, quem está falando (contorno verde),
+  quem está no mudo, câmera/tela ligada, e os botões Microfone, Som (surdo), Câmera, Virar câmera, Saída do som (alto-falante,
+  fone, Bluetooth) e Sair. ⌄ (ou Voltar) minimiza: continua na sala e aparece uma faixa em cima do chat com mudo e sair.
+• Chamadas: 📞 e 🎥 da conversa direta ligam pela tela nativa (Chamando…, quem está, mudo, câmera, desligar). Atender pelo aviso
+  do Android também abre a tela nativa da chamada. Chamada em grupo do mesmo jeito.
+• Com a voz nativa ligada (Configurações › Notificações e som), as câmeras e telas aparecem na própria tela nativa, desenhadas
+  pelo SDK do LiveKit do app; nesse caso a página para de baixar as mesmas câmeras (não gasta internet em dobro) e só baixa o
+  vídeo de quem está na tela. Sem a voz nativa, aparece "Tem câmera ou tela ligada — tocar para ver" (abre a versão completa).
+• Os avisos da página (erro ao entrar, "você já está numa chamada"...) aparecem nas telas nativas quando a página está por baixo.
+• "Versão completa" na tela da sala/chamada abre a sala ou a chamada da página (transmitir a tela, volume de cada pessoa,
+  adicionar pessoa à chamada, opções de quem está na sala).
+• A conexão continua sendo feita pela página (servidor, LiveKit, Tencent, chamada direta): nada mudou para quem está do outro lado.
+• A tela não apaga enquanto a tela da sala/chamada está aberta.
+
+Ainda pela página (próximas etapas): transmitir a tela, volume de cada pessoa, configurações, perfil, loja, jogos, busca, fixadas,
+membros e tópicos.
+
+Para publicar: -Version 7.61.0 (servidor, Windows e Android 7.61.0)

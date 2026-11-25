@@ -290,7 +290,7 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
     c.close()
 
     # v7.59: telas nativas — a página entra sozinha com a sessão do app (cookie), abre a tela que a parte nativa pede e tem o liga/desliga
-    NAT = OLD + ["haptic", "isForeground", "nativeUi", "nativeUiSet", "openNative"]
+    NAT = OLD + ["haptic", "isForeground", "nativeUi", "nativeUiSet", "openNative", "mediaState", "nativeToast"]
     c = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, user_agent="Mozilla/5.0 (Linux; Android 14) VYRON-Android/7.59")
     c.add_init_script("localStorage.setItem('vyron.consent', JSON.stringify({v:1,c:'all'}))")   # sem vyron.session: entrou pela tela nativa
     c.add_init_script(fake(NAT).replace("m === 'addListener' ? (() => Promise.resolve({ remove(){} }))", "m === 'addListener' ? ((ev, fn) => { (window.__ls = window.__ls || {})[ev] = fn; return Promise.resolve({ remove(){} }); })")
@@ -307,6 +307,15 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
     q.click("#nuOn"); q.wait_for_timeout(300)
     check("VyronNative.nativeUiSet" in q.evaluate("__calls"), "telas nativas: desligar avisa o app")
     q.screenshot(path=os.path.join(OUT, "9-telas-nativas-opcao.png"))
+    # v7.61: sala de voz/chamada — a página manda o estado para a tela nativa (só quando muda) e obedece os comandos dela
+    q.evaluate("""() => { window.__cmds = []; VyVoice.nativeState = () => ({ kind: 'voice', serverId: 5, channelId: 12, title: 'Sala 1', people: [{ id: 'u1_charles', name: 'Charles', me: true }] });
+      VyVoice.nativeCmd = a => { __cmds.push(a); }; Object.defineProperty(VyVoice, 'channelId', { get: () => 12 }); }""")
+    q.wait_for_timeout(1500)
+    n1 = q.evaluate("__calls.filter(c => c === 'VyronNative.mediaState').length"); q.wait_for_timeout(1300)
+    n2 = q.evaluate("__calls.filter(c => c === 'VyronNative.mediaState').length")
+    check(n1 >= 1 and n2 == n1, f"sala nativa: estado vai para o app e não repete sem mudança ({n1} → {n2})")
+    q.evaluate("__ls.mediaCmd({ action: 'mute' }); __ls.mediaCmd({ action: 'leave' })"); q.wait_for_timeout(300)
+    check(q.evaluate("__cmds.join(',')") == "mute,leave", "sala nativa: mudo e sair da tela nativa chegam na sala (" + q.evaluate("__cmds.join(',')") + ")")
     check(not errs, "telas nativas: sem erros de JavaScript " + " | ".join(errs[:2]))
     c.close()
 

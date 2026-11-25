@@ -214,6 +214,40 @@ object NativeVoice {
         try { (r.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack)?.switchCamera(position = pos) } catch (_: Throwable) { }
     }
 
+    // ── v7.61: vídeo nas telas nativas (câmeras e telas da sala/chamada desenhadas pelo próprio app) ──
+
+    /** câmera (ou tela) de alguém; assina o vídeo na hora se ainda não assinou. null = ainda não chegou. */
+    fun videoFor(identity: String, screen: Boolean): io.livekit.android.room.track.VideoTrack? {
+        val r = room ?: return null
+        val src = if (screen) Track.Source.SCREEN_SHARE else Track.Source.CAMERA
+        if (identity == r.localParticipant.identity?.value) return r.localParticipant.getTrackPublication(src)?.track as? io.livekit.android.room.track.VideoTrack
+        val ids = if (screen) listOf("$identity.tela", identity) else listOf(identity)
+        for (id in ids) {
+            val p = r.remoteParticipants.values.firstOrNull { it.identity?.value == id } ?: continue
+            val pub = p.getTrackPublication(src) as? RemoteTrackPublication ?: continue
+            val t = pub.track as? io.livekit.android.room.track.VideoTrack
+            if (t != null) return t
+            try { pub.setSubscribed(true) } catch (_: Throwable) { }
+        }
+        return null
+    }
+
+    /** a tela nativa não mostra mais esse vídeo: para de baixar (economiza internet) */
+    fun releaseVideo(identity: String, screen: Boolean) {
+        val r = room ?: return
+        if (identity == r.localParticipant.identity?.value) return
+        val src = if (screen) Track.Source.SCREEN_SHARE else Track.Source.CAMERA
+        for (id in listOf("$identity.tela", identity)) {
+            val p = r.remoteParticipants.values.firstOrNull { it.identity?.value == id } ?: continue
+            try { (p.getTrackPublication(src) as? RemoteTrackPublication)?.setSubscribed(false) } catch (_: Throwable) { }
+        }
+    }
+
+    fun initRenderer(v: io.livekit.android.renderer.TextureViewRenderer): Boolean {
+        val r = room ?: return false
+        return try { r.initVideoRenderer(v); true } catch (_: Throwable) { false }
+    }
+
     @JvmStatic
     fun stop(ctx: Context) {
         val r = room ?: return

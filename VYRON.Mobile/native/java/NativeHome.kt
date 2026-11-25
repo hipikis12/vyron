@@ -171,6 +171,12 @@ private fun HomeRoot(vm: NativeVm, openWeb: (String) -> Unit, leave: () -> Unit)
             is NAuth.Offline -> OfflineScreen(a.error, { vm.check() }, { openWeb("#/inicio") })
             is NAuth.In -> MainScreen(vm, a.me, openWeb, leave)
         }
+        // v7.61: tela da sala de voz / chamada por cima de tudo (Voltar ou ⌄ minimiza; continua na sala)
+        val media by NativeMedia.state.collectAsState()
+        if (vm.auth is NAuth.In && vm.roomOpen) {
+            BackHandler { vm.roomOpen = false }
+            RoomScreen(media, vm.roomPending, close = { vm.roomOpen = false }, openWeb = openWeb)
+        }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 72.dp))
     }
 }
@@ -258,7 +264,10 @@ private fun MainScreen(vm: NativeVm, me: NMe, openWeb: (String) -> Unit, leave: 
             contentWindowInsets = WindowInsets(0, 0, 0, 0),   // a barra de cima cuida do topo; o campo cuida do teclado e da barra de baixo
             topBar = { ChatTopBar(vm, openWeb, leave, onMenu = { scope.launch { drawer.open() } }) }
         ) { pad ->
-            Box(Modifier.padding(pad).fillMaxSize()) {
+            Column(Modifier.padding(pad).fillMaxSize()) {
+                val media by NativeMedia.state.collectAsState()
+                media?.let { st -> if (!vm.roomOpen) RoomBar(st) { vm.roomOpen = true } }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     vm.view == "friends" -> FriendsScreen(vm)
                     vm.view == "dm" && vm.dmId > 0 -> ChatScreen(vm, me, openWeb)
@@ -269,6 +278,7 @@ private fun MainScreen(vm: NativeVm, me: NMe, openWeb: (String) -> Unit, leave: 
                         if (vm.servers.isEmpty()) Button(onClick = { openWeb("#/inicio") }) { Text("Entrar ou criar um servidor") }
                         else Button(onClick = { scope.launch { drawer.open() } }) { Text("Abrir a lista") }
                     }
+                }
                 }
             }
         }
@@ -304,8 +314,8 @@ private fun ChatTopBar(vm: NativeVm, openWeb: (String) -> Unit, leave: () -> Uni
         },
         actions = {
             if (dm != null) {   // v7.60: ligar e chamada de vídeo (a chamada é a da página, com a voz nativa por baixo)
-                IconButton(onClick = { openWeb("#/dm/${dm.id}/ligar") }) { Icon(Icons.Default.Call, "Ligar") }
-                IconButton(onClick = { openWeb("#/dm/${dm.id}/video") }) { Text("🎥", fontSize = 20.sp) }
+                IconButton(onClick = { vm.call(dm.id, false) }) { Icon(Icons.Default.Call, "Ligar") }   // v7.61: tela da chamada nativa
+                IconButton(onClick = { vm.call(dm.id, true) }) { Text("🎥", fontSize = 20.sp) }
             }
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Mais opções") }
             DropdownMenu(menu, { menu = false }) {

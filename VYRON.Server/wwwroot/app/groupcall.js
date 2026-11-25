@@ -79,7 +79,7 @@
         const el = G.audios.get(p.identity); if (el) { el.remove(); G.audios.delete(p.identity); }
         G.cams.delete(p.identity); G.screens.delete(p.identity); render();
       })
-      .on(E.TrackPublished, pub => { if (G.nv) { try { pub.setSubscribed(pub.kind === "video"); } catch (e) {} } })   // v7.44: a voz toca no app
+      .on(E.TrackPublished, pub => { if (G.nv) { try { pub.setSubscribed(pub.kind === "video" && !G.noPageVideo); } catch (e) {} } })   // v7.44: a voz toca no app (v7.61: o vídeo, na tela nativa)
       .on(E.TrackSubscribed, (track, pub, p) => {
         if (G.nv && track.kind === "audio") { try { pub.setSubscribed(false); } catch (e) {} return; }
         if (track.kind === "video") { (pub.source === S.ScreenShare ? G.screens : G.cams).set(p.identity, track); render(); return; }
@@ -339,5 +339,43 @@
   /** v7.44: atendeu uma ligação do chip — silencia o microfone */
   function mute() { if (active() && !G.muted) { setMic(false); A().toast("🔇 Microfone silenciado: você atendeu outra ligação."); } }
 
-  window.VyGroupCall = { join, leave, onUpdate, onEnded, pickPeople, mute, get active() { return active(); }, get callId() { return G.callId; } };
+  // ── v7.61: telas nativas do Android ──
+  function nativeState() {
+    if (!G.callId) return null;
+    const room = G.room, my = me(), people = new Map();
+    for (const m of G.members) if (m.state === "joined" || m.state === "ringing") people.set(m.userId, { name: m.name, avatar: m.avatar || "", state: m.state, identity: "" });
+    if (room) {
+      for (const p of room.remoteParticipants.values()) {
+        const id = uidOf(p.identity); if (G.nv && p.identity === G.nv.identity) continue;
+        const cur = people.get(id) || { name: p.name || "Alguém", avatar: "", state: "joined" };
+        cur.identity = p.identity; cur.state = "joined"; cur.micOff = !p.isMicrophoneEnabled; people.set(id, cur);
+      }
+    }
+    const mine = people.get(my.id) || { name: my.displayName || my.username, avatar: my.avatarUrl, state: "joined" };
+    mine.identity = G.nv ? G.nv.identity : room ? room.localParticipant.identity : ""; mine.self = true; mine.micOff = G.muted; people.set(my.id, mine);
+    const others = [...people.entries()].filter(([uid]) => uid !== my.id);
+    return { kind: "call", group: G.members.length > 2, callId: G.callId, title: G.members.length > 2 ? "Chamada em grupo" : (others[0] ? others[0][1].name : "Chamada"),
+      sub: G.members.length > 2 ? others.length + 1 + " pessoas" : "", status: G.status || (others.some(([, x]) => x.state === "ringing") && others.every(([, x]) => x.state !== "joined") ? "Chamando…" : ""),
+      connecting: !room, muted: !!G.muted, deaf: false, cam: !!G.camOn, camOk: true, canFlip: !!G.camOn && M().touch(), native: !!G.nv, me: mine.identity,
+      people: [...people.entries()].map(([uid, x]) => ({ id: x.identity || "u" + uid, uid, name: x.self ? (my.displayName || my.username) : x.name, avatar: x.avatar || "", muted: !!x.micOff,
+        speaking: !!x.identity && G.speaking.has(x.identity), cam: x.self ? !!G.camOn : !!(x.identity && G.cams.get(x.identity)), screen: !!(x.identity && G.screens.get(x.identity)),
+        me: !!x.self, ringing: x.state === "ringing" })) };
+  }
+  function pageVideo(on) {
+    G.noPageVideo = !on;
+    if (!G.room || !G.nv) return;
+    for (const p of G.room.remoteParticipants.values()) for (const pub of p.trackPublications.values()) if (pub.kind === "video") { try { pub.setSubscribed(on); } catch (e) {} }
+  }
+  function nativeCmd(a) {
+    const click = id => { const b = $(id); if (b) b.click(); };
+    if (a === "mute") return click("#gcMic");
+    if (a === "cam") return click("#gcCam");
+    if (a === "flip") return flipCam();
+    if (a === "leave") return leave("botão sair (tela nativa)");
+    if (a === "pageVideoOff") return pageVideo(false);
+    if (a === "pageVideoOn") return pageVideo(true);
+    if (a === "web") { G.mini = false; render(); }
+  }
+
+  window.VyGroupCall = { nativeState, nativeCmd, join, leave, onUpdate, onEnded, pickPeople, mute, get active() { return active(); }, get callId() { return G.callId; } };
 })();

@@ -27,7 +27,7 @@
   const canSink = typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype;
 
   // ── corte de sons de fundo (o mesmo do app: decide a cada ~2,7 ms na thread de áudio) + medidor ──
-  const GATE_URL = "/app/gate-worklet.js?v=7600";   // v7.40: arquivo (sem blob: na regra de segurança)
+  const GATE_URL = "/app/gate-worklet.js?v=7610";   // v7.40: arquivo (sem blob: na regra de segurança)
 
   const S = { ctx: null, raw: null, src: null, ai: null, aiOk: false, aiTried: false, gate: null, gain: null, open: null, dest: null, out: null,
               clones: new Set(), transmit: true, pttOpen: false, pttTimer: 0, meter: { db: -100, limit: -50, open: true }, building: null, noAi48: false };
@@ -98,7 +98,7 @@
       // v7.37: forte (DeepFilterNet) no lugar do RNNoise; se o PC não der conta, volta sozinho para o RNNoise
       if (P.ai && P.strong && !S.dfSlow && S.ctx.sampleRate === 48000 && await deepFilterAvailable()) {
         try {
-          S.ai = await VyDeepFilter.create(S.ctx, "/vendor/deepfilter/", "/app/df-worker.js?v=7600", () => {
+          S.ai = await VyDeepFilter.create(S.ctx, "/vendor/deepfilter/", "/app/df-worker.js?v=7610", () => {
             S.dfSlow = true; emit("notice", "A supressão de ruído forte pesou demais neste aparelho — voltando para a normal.");
             build().catch(() => {});
           });

@@ -488,12 +488,49 @@
       } catch (e) {}
     }
   }
+  // ── v7.61: sala de voz e chamada nas telas nativas — a página manda o estado (quem está, quem fala, mudo, câmera) e
+  //    recebe os comandos (mudo, surdo, câmera, sair...). A conexão (servidor, LiveKit, Tencent, P2P) continua aqui. ──
+  const canMedia = isApp && has("mediaState");
+  let mediaLast = "", mediaWas = false, mediaCb = null;
+  function mediaSnapshot() {
+    for (const m of [window.VyGroupCall, window.VyCall, window.VyVoice]) { try { const st = m && m.nativeState && m.nativeState(); if (st) return st; } catch (e) {} }
+    return null;
+  }
+  function mediaModule() {
+    if (window.VyGroupCall && VyGroupCall.active) return VyGroupCall;
+    if (window.VyCall && VyCall.active) return VyCall;
+    if (window.VyVoice && VyVoice.channelId) return VyVoice;
+    return null;
+  }
+  function mediaTick() {
+    const st = mediaSnapshot(), j = st ? JSON.stringify(st) : "";
+    if (j !== mediaLast) { mediaLast = j; Native.mediaState({ state: st }).catch(() => {}); }
+    // começou uma chamada/sala com a página na frente (ex.: atendeu pelo aviso) → a tela nativa da chamada aparece
+    if (st && !mediaWas && nuOn && foreground && Native.has("openNative")) Native.openNative({ media: true }).catch(() => {});
+    mediaWas = !!st;
+  }
+  if (canMedia) {
+    setInterval(mediaTick, 600);
+    if (Native.addListener) {
+      try {
+        Native.addListener("mediaCmd", d => {
+          const a = String((d && d.action) || "");
+          if (a === "join" || a === "call") { if (mediaCb) mediaCb(d); return; }
+          const m = mediaModule(); if (m && m.nativeCmd) { try { Promise.resolve(m.nativeCmd(a)).finally(() => setTimeout(mediaTick, 150)); } catch (e) {} }
+        });
+      } catch (e) {}
+    }
+  }
+  const media = Object.freeze({ can: canMedia, onCommand: cb => { mediaCb = cb; }, tick: () => { if (canMedia) mediaTick(); } });
+
   const nativeUi = Object.freeze({
     can: canNativeUi,
     get on() { return nuOn; },
     get crashedOff() { const v = nuCrashed; nuCrashed = false; return v; },
     set: on => { nuOn = !!on; return canNativeUi ? Native.nativeUiSet({ on: !!on }).catch(() => {}) : Promise.resolve(); },
     open: (serverId, channelId) => canNativeUi ? Native.openNative({ serverId: serverId || 0, channelId: channelId || 0 }) : Promise.reject(new Error("off")),
+    /** v7.61: aviso da página quando quem está na frente são as telas nativas (a página está escondida por baixo) */
+    toast: text => { if (canNativeUi && nuOn && !foreground && Native.has("nativeToast")) Native.nativeToast({ text: String(text || "").slice(0, 300) }).catch(() => {}); },
     onNavigate: cb => { navCb = cb; if (navWaiting !== null) { const h = navWaiting; navWaiting = null; setTimeout(() => cb(h), 0); } }
   });
 
@@ -503,6 +540,6 @@
     pushAvailable, pushRegister, pushUnregister, onPushAction, clearNotifications, screenStats, alert,
     get foreground() { return foreground; },
     session, onSession, onCallAction, callDismiss, lockScreen, calls,
-    canLiveScreen, liveScreen, canAudioRoute, audio, canNativeVoice, nativeVoice, pip, uploads, shareIn, nativeUi });
+    canLiveScreen, liveScreen, canAudioRoute, audio, canNativeVoice, nativeVoice, pip, uploads, shareIn, nativeUi, media });
   if (isApp) document.documentElement.classList.add("vy-android");
 })();
