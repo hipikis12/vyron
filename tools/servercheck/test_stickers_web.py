@@ -79,6 +79,8 @@ def login_page(b, who):
     ctx.add_init_script("localStorage.setItem('vyron.consent', JSON.stringify({v:1,c:'all'}));")
     pg = ctx.new_page(); errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.on("console", lambda m: print(f"[{who['u'][:3]} console {m.type}] {m.text[:300]}") if m.type in ("error", "warning") else None)
+    pg.on("requestfailed", lambda r: print(f"[{who['u'][:3]} falhou] {r.url[:120]} {r.failure}"))
     pg.goto(BASE + "/app/")
     r = pg.evaluate("""async ([u, p]) => { const r = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Vyron-Version': '7.66.0-web' }, body: JSON.stringify({ username: u, password: p, remember: true }) }); return [r.status, await r.text()]; }""", [who["u"], PW])
     if r[0] != 200: raise SystemExit(f"::error::login web de {who['u']}: {r}")
@@ -102,6 +104,7 @@ with sync_playwright() as p:
         except Exception:
             print(f"::error::{who}: não apareceu {sel} — endereço {pg.url}")
             print("tela:", pg.evaluate("() => document.body.innerText.slice(0, 800)"))
+            print("html:", pg.evaluate("() => document.documentElement.outerHTML.length"), pg.evaluate("() => [...document.scripts].map(s => s.src.split('/').pop()).join(',')"))
             print("composer:", pg.evaluate("() => (document.getElementById('composer') || {}).innerHTML || '(sem #composer)'")[:600])
             raise
     wait_or_dump(pa, "#composer [data-act=sticker]", "quem manda"); wait_or_dump(pb, "#composer", "quem recebe")
