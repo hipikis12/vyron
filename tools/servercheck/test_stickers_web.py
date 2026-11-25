@@ -86,6 +86,7 @@ def login_page(b, who):
     if r[0] != 200: raise SystemExit(f"::error::login web de {who['u']}: {r}")
     j = json.loads(r[1])
     pg.evaluate("s => localStorage.setItem('vyron.session', JSON.stringify(s))", {"cookie": True, "userId": j.get("userId", who["id"]), "username": who["u"], "remember": True})
+    pg.goto("about:blank")   # a próxima abertura carrega a página de novo (só trocar o # não recarrega)
     return ctx, pg, errs
 
 def drawn(pg):
