@@ -1,0 +1,10 @@
+<pt-BR>
+• Reaja a qualquer mensagem pelo toque longo, com todos os emojis
+• Áudios em 1,5× e 2× (a velocidade fica guardada)
+• Busca, mensagens fixadas, membros e tópicos direto no app
+</pt-BR>
+<en-US>
+• React to any message with a long press, with every emoji
+• Voice messages at 1.5× and 2× (your speed is remembered)
+• Search, pinned messages, members and threads right in the app
+</en-US>

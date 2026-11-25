@@ -1,7 +1,7 @@
 {
   "name": "vyron-mobile",
   "private": true,
-  "version": "7.64.0",
+  "version": "7.65.0",
   "description": "VYRON para Android — casca Capacitor que abre a versão web do servidor (VYRON.Server/wwwroot/app)",
   "type": "module",
   "engines": {

@@ -1227,3 +1227,12 @@ body.embed .embed-games,.embed-games .main{height:100vh}
 .vid .vid-name{position:absolute;left:8px;top:8px;right:46px;font-size:12px;color:#fff;text-shadow:0 1px 2px #000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;opacity:0;transition:opacity .2s}
 .vid:hover .vid-name{opacity:.9}
 .vid.failed::after{content:"Não deu para tocar aqui — baixe pelo ⌄";position:absolute;left:0;right:0;bottom:44px;text-align:center;font-size:12px;color:#fff;text-shadow:0 1px 2px #000;pointer-events:none}
+
+/* v7.65: reagir pelo menu da mensagem (celular) e o ☺＋ ao lado das reações */
+.ctx-rx{display:flex;gap:2px;padding:4px 4px 6px;border-bottom:1px solid rgba(255,255,255,.06);margin-bottom:4px}
+.ctx .ctx-rx button{width:38px;height:38px;padding:0;border-radius:50%;font-size:21px;display:flex;align-items:center;justify-content:center;background:var(--input-dark,rgba(255,255,255,.04));font-family:"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif}
+.ctx .ctx-rx button:hover{background:var(--selected);transform:scale(1.08)}
+.ctx .ctx-rx button.more{color:var(--accent);font-size:18px}
+.rx.rx-add{color:var(--muted);font-weight:500;opacity:.75}
+.rx.rx-add:hover{opacity:1;border-color:var(--accent)}
+@media (hover:hover){.rxs .rx-add{opacity:0}.msg:hover .rxs .rx-add{opacity:.75}}

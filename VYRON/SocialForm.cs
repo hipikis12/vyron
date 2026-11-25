@@ -72,6 +72,7 @@ public sealed class SocialForm : Form
         _dms.Click += async (_, __) => await OpenSelectedDm();
         _composer.SendRequested += async t => await Send(t);
         _messages.JoinInviteRequested += code => InviteBus.Request(code);
+        _messages.ReactRequested += async (id, emoji) => { try { await _api.ReactDm(id, emoji); } catch (Exception ex) { ModernDialog.ShowError(this, "Reação", ex.Message); } };   // v7.65
         _messages.ReportRequested += m => { using var d = new ReportDialog(_api, "dm", m.Id, null, m.AuthorName); d.ShowModal(this); };   // v6.3
         _messages.ConcernRequested += m => _ = SupportUi.Concern(this, _api, m.UserId, m.AuthorName);   // v6.3 passo 4
         _messages.QuoteRequested += q => { _composer.Input.AppendText((_composer.Input.TextLength > 0 ? Environment.NewLine : "") + q.Replace("\n", Environment.NewLine)); _composer.Input.Focus(); };
@@ -91,6 +92,7 @@ public sealed class SocialForm : Form
         {
             _hub = new HubConnectionBuilder().WithUrl(ClientSession.ServerUrl.TrimEnd('/') + "/hubs/chat", o => { o.AccessTokenProvider = () => Task.FromResult<string?>(ClientSession.Token); o.Headers["X-Vyron-Version"] = ApiClient.AppVersion; NetFix.UseFor(o); }).WithAutomaticReconnect().Build();
             _hub.On<DirectMessageItem>("DirectMessageCreated", m => BeginInvoke(() => Add(m)));
+            _hub.On<long, long, List<ReactionItem>>("DirectReactionsChanged", (conv, id, list) => BeginInvoke(() => { if (conv == _dmId) _messages.SetReactions(id, list); }));   // v7.65: reações também nesta janela
             _hub.On<long, int, bool>("DirectTyping", (id, uid, on) => BeginInvoke(() => { if (id == _dmId) _messages.SetTyping(on ? $"<b>{MessageView.Html(_dmName)}</b> está digitando..." : ""); }));
             _hub.On<int, string>("PresenceChanged", (_, __) => BeginInvoke(new Action(async () => await LoadFriends())));
             _hub.On<object>("FriendRequestReceived", _ => BeginInvoke(new Action(async () => await LoadFriends())));
@@ -139,7 +141,8 @@ public sealed class SocialForm : Form
     {
         var mine = m.SenderUserId == ClientSession.UserId;
         var name = mine ? ClientSession.Username : _dmName;
-        return new ViewMessage(m.Id, m.SenderUserId, name, name, "", "#F2F3F5", m.Type, m.Content, m.CreatedAt, null);
+        return new ViewMessage(m.Id, m.SenderUserId, name, name, "", "#F2F3F5", m.Type, m.Content, m.CreatedAt, m.Attachment,
+            m.Reply, m.EditedAt != null, m.Reactions, Pinned: m.PinnedAt != null, ExpiresAt: m.ExpiresAt, Sticker: m.Sticker);   // v7.65: reações (e anexo, resposta, figurinha) nesta janela
     }
 
     void Add(DirectMessageItem m)

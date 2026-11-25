@@ -15,6 +15,7 @@ MSGS = [{"id": i, "channelId": 11, "userId": 2 if i % 3 else 1, "type": "Text", 
 # v7.64: uma figurinha com som (da Ana) e um vídeo
 STK = "0123456789abcdef0123456789abcdef"
 MSGS[57].update({"type": "Sticker", "content": "🏷️ Figurinha", "sticker": {"key": STK, "animated": True, "sound": True, "soundMs": 2500}})
+MSGS[55].update({"reactions": [{"emoji": "🔥", "count": 2, "userIds": [2, 3]}]})   # v7.65
 MSGS[56].update({"type": "Video", "content": "clipe.mp4", "attachment": {"id": 501, "originalName": "clipe.mp4", "contentType": "video/mp4", "size": 2048000}})
 API = {
     "/api/auth/me": {"userId": 1, "username": "charles", "email": "c@exemplo.com", "isAdmin": False},
@@ -186,6 +187,21 @@ with sync_playwright() as p:
     check(any("Baixar" in o for o in opts) and any("Velocidade" in o for o in opts) and any("Tela cheia" in o for o in opts) and any("Repetir" in o for o in opts), "menu ⌄ do vídeo: " + " | ".join(opts))
     pg.screenshot(path=os.path.join(OUT, "3b-figurinha-video.png"))
     pg.keyboard.press("Escape"); pg.mouse.click(5, 5)
+
+    # v7.65: reagir pelo menu da mensagem (toque longo no celular) e ☺＋ ao lado das reações
+    pg.evaluate("document.querySelector('.ctx') && document.querySelector('.ctx').remove()")
+    check(pg.evaluate("!!document.querySelector('#msgs .rxs .rx-add')"), "☺＋ ao lado das reações")
+    POSTS.clear()
+    pg.evaluate("(() => { const m = document.querySelector('#msgs .msg[data-id=\"40\"] .body'); m.scrollIntoView(); const r = m.getBoundingClientRect(); m.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + 5 })); })()")
+    pg.wait_for_selector(".ctx .ctx-rx button", timeout=3000)
+    n_rx = pg.evaluate("document.querySelectorAll('.ctx .ctx-rx button').length")
+    check(n_rx == 7, f"menu da mensagem começa com 6 reações + ＋ ({n_rx})")
+    pg.click(".ctx .ctx-rx button >> nth=0")
+    pg.wait_for_timeout(400)
+    check("/api/messages/40/reactions" in POSTS, f"tocar na reação do menu reage ({POSTS})")
+    # v7.65: velocidade dos áudios guardada e mostrada antes de tocar
+    rt = pg.evaluate("(() => { VyAudioMsg.setRate(1.5); const h = VyAudioMsg.html({ id: 9, durationMs: 3000, waveform: '' }, { me: 1 }); return [localStorage.getItem('vyron.voiceRate'), h.includes('1,5×')]; })()")
+    check(rt == ["1.5", True], f"velocidade do áudio guardada e no botão ({rt})")
 
     # 5) aba Notificações (pela gaveta: Voltar → barra → Notificações)
     pg.evaluate("document.getElementById('app').classList.add('show-side')")

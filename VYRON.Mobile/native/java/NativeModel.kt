@@ -36,7 +36,8 @@ data class NMsg(
     val id: Long, val channelId: Int, val userId: Int, val type: String, val content: String, val at: Long,
     val author: String, val username: String, val avatar: String, val reply: NReply?, val edited: Boolean,
     val reactions: List<NReact>, val att: NAtt?, val threadCount: Int, val card: Boolean, val bot: Boolean, val pending: Boolean = false,
-    val sticker: NSticker? = null   // v7.64: figurinha
+    val sticker: NSticker? = null,   // v7.64: figurinha
+    val pinned: Boolean = false, val threadId: Long = 0   // v7.65
 )
 data class NVoice(val channelId: Int, val userId: Int, val name: String, val avatar: String)
 data class NUp(val id: String, val name: String, val state: String, val pct: Int, val error: String, val path: String)
@@ -97,7 +98,8 @@ object NJson {
             edited = !o.isNull("editedAt") && str(o, "editedAt").isNotEmpty(), reactions = reacts,
             att = a?.let { NAtt(it.optLong("id"), str(it, "originalName"), str(it, "contentType"), it.optLong("size"), it.optInt("durationMs"), it.optBoolean("once"), str(it, "deleteMode"), it.optBoolean("gone")) },
             threadCount = o.optInt("threadCount"), card = !o.isNull("card") && o.opt("card") != null, bot = o.optBoolean("bot"),
-            sticker = if (o.isNull("sticker")) null else VyStickers.parse(o.optJSONObject("sticker"))
+            sticker = if (o.isNull("sticker")) null else VyStickers.parse(o.optJSONObject("sticker")),
+            pinned = !o.isNull("pinnedAt") && str(o, "pinnedAt").isNotEmpty(), threadId = if (o.isNull("threadId")) 0 else o.optLong("threadId")
         )
     }
 }
@@ -178,6 +180,14 @@ class NativeVm private constructor(private val ctx: Application) {
     val typing = mutableStateMapOf<Int, Pair<String, Long>>()
     var replyTo by mutableStateOf<NMsg?>(null)
     var editing by mutableStateOf<NMsg?>(null)
+    // v7.65: ir até uma mensagem (busca, fixadas) — a lista fica "solta" do fim até voltar às recentes
+    var jumpTarget by mutableStateOf<Long?>(null)
+    var detached by mutableStateOf(false)
+    private var pendingJump: Long? = null
+    // v7.65: tópico aberto nas telas nativas
+    var threadRoot by mutableStateOf<NMsg?>(null)
+    val threadMsgs = mutableStateListOf<NMsg>()
+    var threadLoading by mutableStateOf(false)
     val uploads = mutableStateListOf<NUp>()
     var rtState by mutableStateOf("disconnected")
     var busy by mutableStateOf(false)
@@ -453,7 +463,7 @@ class NativeVm private constructor(private val ctx: Application) {
     }
 
     private fun resetChat() {
-        messages.clear(); hasMore = true; msgError = ""; replyTo = null; editing = null; typing.clear()
+        messages.clear(); hasMore = true; msgError = ""; replyTo = null; editing = null; typing.clear(); detached = false; jumpTarget = null; threadRoot = null; threadMsgs.clear()
     }
 
     fun openChannel(cid: Int) {
@@ -510,6 +520,7 @@ class NativeVm private constructor(private val ctx: Application) {
 
     private suspend fun loadLatest(merge: Boolean) {
         val key = chatKey(); val base = chatBase() ?: return
+        pendingJump?.let { j -> pendingJump = null; loadAround(j); return }   // v7.65: abriu a conversa para ir até uma mensagem
         if (!merge && messages.isEmpty()) {   // v7.63: as últimas mensagens guardadas aparecem na hora
             NatCache.arr(ctx, "msgs-$key")?.let { a -> try { messages.addAll((0 until a.length()).map { parse(a.getJSONObject(it)) }) } catch (e: Exception) { messages.clear() } }
         }
@@ -545,6 +556,72 @@ class NativeVm private constructor(private val ctx: Application) {
                 messages.addAll(0, list); hasMore = a.length() >= 50
             } catch (e: Exception) { toast(e.message ?: "Não deu para carregar mais.") }
             finally { loadingOlder = false }
+        }
+    }
+
+    /** v7.65: vai até a mensagem (abre o canal/conversa se precisar) e a destaca */
+    fun jumpTo(cid: Int, conv: Long, msgId: Long) {
+        val other = if (cid > 0) !(view == "channel" && channelId == cid) else !(view == "dm" && dmId == conv)
+        if (other) {
+            pendingJump = msgId
+            if (cid > 0) { if (channels.none { it.id == cid }) { pendingJump = null; toast("Esse canal não está aberto aqui."); return }; openChannel(cid) } else openDm(conv)
+            return
+        }
+        if (messages.any { it.id == msgId }) { jumpTarget = msgId; return }
+        viewModelScope.launch { loadAround(msgId) }
+    }
+
+    private suspend fun loadAround(msgId: Long) {
+        val key = chatKey(); val base = chatBase() ?: return
+        loadingMsgs = true
+        try {
+            val a = VyHttp.arr(ctx, "$base/messages?around=$msgId&take=50")
+            if (!same(key)) return
+            val list = (0 until a.length()).map { parse(a.getJSONObject(it)) }
+            messages.clear(); messages.addAll(list); hasMore = true; msgError = ""
+            detached = true; jumpTarget = msgId
+        } catch (e: Exception) { if (same(key)) toast(e.message ?: "Não deu para abrir a mensagem.") }
+        finally { if (same(key)) loadingMsgs = false }
+    }
+
+    /** volta para as mensagens mais recentes depois de ir até uma antiga */
+    fun backToLatest() { detached = false; jumpTarget = null; messages.clear(); hasMore = true; viewModelScope.launch { loadLatest(merge = false) } }
+
+    fun setPinned(m: NMsg, on: Boolean) {
+        val p = msgPath(m.id) + "/pin"
+        viewModelScope.launch {
+            try {
+                VyHttp.post(ctx, p, JSONObject().put("pinned", on))
+                val i = messages.indexOfFirst { it.id == m.id }; if (i >= 0) messages[i] = messages[i].copy(pinned = on)
+                toast(if (on) "Mensagem fixada." else "Mensagem desafixada.")
+            } catch (e: Exception) { toast(e.message ?: "Não deu para fixar.") }
+        }
+    }
+
+    // ── v7.65: tópicos (respostas de uma mensagem do canal) ──
+    fun openThread(root: NMsg) {
+        if (channelId == 0) return
+        threadRoot = root; threadMsgs.clear(); threadLoading = true
+        viewModelScope.launch {
+            try {
+                val o = VyHttp.obj(ctx, "/api/messages/${root.id}/thread?take=100")
+                if (threadRoot?.id != root.id) return@launch
+                o.optJSONObject("root")?.let { threadRoot = parse(it) }
+                val a = o.optJSONArray("messages") ?: JSONArray()
+                threadMsgs.clear(); threadMsgs.addAll((0 until a.length()).map { parse(a.getJSONObject(it)) })
+            } catch (e: Exception) { toast(e.message ?: "Não deu para abrir o tópico."); threadRoot = null }
+            finally { threadLoading = false }
+        }
+    }
+    fun closeThread() { threadRoot = null; threadMsgs.clear() }
+    fun sendThread(text: String, onDone: (Boolean) -> Unit) {
+        val root = threadRoot ?: return onDone(false); val t = text.trim(); if (t.isEmpty()) return onDone(false)
+        viewModelScope.launch {
+            try {
+                val r = VyHttp.post(ctx, "/api/messages/${root.id}/thread", JSONObject().put("content", t).put("type", "Text")) as? JSONObject
+                if (r != null && r.has("id") && threadRoot?.id == root.id && threadMsgs.none { it.id == r.optLong("id") }) threadMsgs.add(parse(r))
+                onDone(true)
+            } catch (e: Exception) { toast(e.message ?: "Resposta não enviada."); onDone(false) }
         }
     }
 
@@ -733,6 +810,7 @@ class NativeVm private constructor(private val ctx: Application) {
 
     // ── tempo real ──
     private fun addMsg(m: NMsg) {
+        if (detached && messages.none { it.id == m.id }) { if (m.userId == me?.id) backToLatest(); return }   // v7.65: olhando mensagens antigas — a nova aparece ao voltar
         val i = messages.indexOfFirst { it.id == m.id }
         if (i >= 0) { messages[i] = m.copy(att = m.att ?: messages[i].att); return }
         messages.add(m)
@@ -762,8 +840,16 @@ class NativeVm private constructor(private val ctx: Application) {
             "reactionschanged", "directreactionschanged" -> {
                 val mine = if (name == "reactionschanged") channelId > 0 && a.optInt(0) == channelId else dmId > 0 && a.optLong(0) == dmId
                 if (!mine) return
-                val i = messages.indexOfFirst { it.id == a.optLong(1) }; if (i < 0) return
-                messages[i] = messages[i].copy(reactions = reacts(a.optJSONArray(2) ?: JSONArray(), myId))
+                val rx = reacts(a.optJSONArray(2) ?: JSONArray(), myId); val mid = a.optLong(1)
+                threadRoot?.let { r -> if (r.id == mid) threadRoot = r.copy(reactions = rx) }   // v7.65: tópico aberto
+                val t = threadMsgs.indexOfFirst { it.id == mid }; if (t >= 0) threadMsgs[t] = threadMsgs[t].copy(reactions = rx)
+                val i = messages.indexOfFirst { it.id == mid }; if (i < 0) return
+                messages[i] = messages[i].copy(reactions = rx)
+            }
+            "threadmessagecreated" -> {   // v7.65: resposta nova no tópico aberto
+                val x = a.optJSONObject(0) ?: return; val o = x.optJSONObject("message") ?: return
+                val root = threadRoot ?: return
+                if (o.optLong("threadId") == root.id && threadMsgs.none { it.id == o.optLong("id") }) threadMsgs.add(parse(o, x.optJSONObject("attachment")))
             }
             "threadupdated" -> {
                 if (channelId == 0 || a.optInt(0) != channelId) return

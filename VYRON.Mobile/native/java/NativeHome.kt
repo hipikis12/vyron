@@ -72,6 +72,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -298,6 +299,7 @@ private fun MainScreen(vm: NativeVm, me: NMe, openWeb: (String) -> Unit, leave: 
 private fun ChatTopBar(vm: NativeVm, openWeb: (String) -> Unit, leave: () -> Unit, onMenu: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var confirmOut by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf("") }   // v7.65: "search" | "pins" | "members"
     val ch = if (vm.view == "channel") vm.channel else null
     val dm = if (vm.view == "dm") vm.dm else null
     val anyUnread = vm.unread.keys.any { it != vm.channelId } || vm.dms.any { it.unread > 0 && it.id != vm.dmId } || vm.pendingIn > 0
@@ -325,10 +327,15 @@ private fun ChatTopBar(vm: NativeVm, openWeb: (String) -> Unit, leave: () -> Uni
                 IconButton(onClick = { vm.call(dm.id, false) }) { Icon(Icons.Default.Call, "Ligar") }   // v7.61: tela da chamada nativa
                 IconButton(onClick = { vm.call(dm.id, true) }) { Text("🎥", fontSize = 20.sp) }
             }
+            if (ch != null || dm != null) IconButton(onClick = { panel = "search" }) { Icon(Icons.Default.Search, "Buscar") }
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Mais opções") }
             DropdownMenu(menu, { menu = false }) {
                 val here = vm.webRoute()
-                if (ch != null || dm != null) DropdownMenuItem(text = { Text(if (dm != null) "Buscar e fixadas" else "Buscar, fixadas e membros") }, onClick = { menu = false; openWeb(here) })
+                if (ch != null || dm != null) {   // v7.65: busca, fixadas e membros nativos
+                    DropdownMenuItem(text = { Text("🔎  Buscar") }, onClick = { menu = false; panel = "search" })
+                    DropdownMenuItem(text = { Text("📌  Mensagens fixadas") }, onClick = { menu = false; panel = "pins" })
+                    if (ch != null) DropdownMenuItem(text = { Text("👥  Membros") }, onClick = { menu = false; panel = "members" })
+                }
                 DropdownMenuItem(text = { Text("Abrir na versão completa") }, onClick = { menu = false; openWeb(here) })
                 DropdownMenuItem(text = { Text("Configurações") }, onClick = { menu = false; vm.settingsOpen = true })
                 HorizontalDivider()
@@ -341,6 +348,11 @@ private fun ChatTopBar(vm: NativeVm, openWeb: (String) -> Unit, leave: () -> Uni
         text = { Text("Você sai do VYRON neste celular (as chamadas e os avisos param até entrar de novo).") },
         confirmButton = { TextButton(onClick = { confirmOut = false; vm.logout() }) { Text("Sair", color = Red) } },
         dismissButton = { TextButton(onClick = { confirmOut = false }) { Text("Cancelar") } })
+    when (panel) {   // v7.65
+        "search" -> SearchScreen(vm) { panel = "" }
+        "pins" -> PinsScreen(vm) { panel = "" }
+        "members" -> MembersScreen(vm) { panel = "" }
+    }
 }
 
 @Composable
@@ -467,8 +479,18 @@ private fun ChatScreen(vm: NativeVm, me: NMe, openWeb: (String) -> Unit) {
     val msgs = vm.messages
     var sheet by remember { mutableStateOf<NMsg?>(null) }
     var viewer by remember { mutableStateOf<NAtt?>(null) }
+    var reactFor by remember { mutableStateOf<NMsg?>(null) }   // v7.65: escolher qualquer emoji para reagir
+    var flash by remember { mutableStateOf<Long?>(null) }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    // v7.65: ir até a mensagem (busca, fixadas) e destacar por um instante
+    val jt = vm.jumpTarget
+    LaunchedEffect(jt, msgs.size) {
+        if (jt == null) return@LaunchedEffect
+        val i = msgs.indexOfFirst { it.id == jt }; if (i < 0) return@LaunchedEffect
+        list.scrollToItem(msgs.size - 1 - i)
+        vm.jumpTarget = null; flash = jt; delay(2200); if (flash == jt) flash = null
+    }
     // nova mensagem com a lista no fim: continua no fim
     val count = msgs.size
     LaunchedEffect(count) { if (list.firstVisibleItemIndex <= 2) list.animateScrollToItem(0) }
@@ -501,10 +523,13 @@ private fun ChatScreen(vm: NativeVm, me: NMe, openWeb: (String) -> Unit) {
                     val compact = !newDay && prev != null && prev.userId == m.userId && m.reply == null && m.at - prev.at < 7 * 60_000 && prev.type == m.type
                     Column {
                         if (newDay) DaySep(m.at)
-                        MessageRow(vm, me, m, compact, onLong = { sheet = m }, onImage = { viewer = it }, onFile = download, openWeb = openWeb)
+                        MessageRow(vm, me, m, compact, onLong = { sheet = m }, onImage = { viewer = it }, onFile = download, openWeb = openWeb, highlight = flash == m.id, onReact = { reactFor = m })
                     }
                 }
                 if (vm.loadingOlder) item { Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) } }
+            }
+            if (vm.detached) Box(Modifier.align(Alignment.BottomCenter).padding(10.dp).clip(RoundedCornerShape(18.dp)).background(Accent).clickable { vm.backToLatest() }.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                Text("↓ Ir para as mensagens recentes", color = Color(0xFF04201E), fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
         }
         val typers = vm.typing.values.map { it.first }
@@ -518,7 +543,8 @@ private fun ChatScreen(vm: NativeVm, me: NMe, openWeb: (String) -> Unit) {
     sheet?.let { m ->
         ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = Panel) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                for (e in listOf("👍", "❤️", "😂", "😮", "😢", "🔥")) Box(Modifier.size(46.dp).clip(CircleShape).background(InputBg).clickable { vm.react(m, e); sheet = null }, contentAlignment = Alignment.Center) { Text(e, fontSize = 22.sp) }
+                for (e in listOf("👍", "❤️", "😂", "😮", "😢", "🔥")) Box(Modifier.size(44.dp).clip(CircleShape).background(InputBg).clickable { vm.react(m, e); sheet = null }, contentAlignment = Alignment.Center) { Text(e, fontSize = 21.sp) }
+                Box(Modifier.size(44.dp).clip(CircleShape).background(InputBg).clickable { sheet = null; reactFor = m }, contentAlignment = Alignment.Center) { Text("＋", fontSize = 21.sp, color = Accent) }   // v7.65: qualquer emoji
             }
             Spacer(Modifier.height(8.dp))
             SheetItem("↩️  Responder") { vm.editing = null; vm.replyTo = m; sheet = null }
@@ -526,13 +552,16 @@ private fun ChatScreen(vm: NativeVm, me: NMe, openWeb: (String) -> Unit) {
                 (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("VYRON", m.content)); sheet = null
             }
             if (m.userId == me.id && m.att == null && m.type == "Text") SheetItem("✏️  Editar") { vm.replyTo = null; vm.editing = m; sheet = null }
-            if (m.threadCount > 0) SheetItem("💬  Ver o tópico (${m.threadCount})") { sheet = null; openWeb(vm.webRoute()) }
+            if (vm.view == "channel" && m.threadId == 0L && !m.pending) SheetItem(if (m.threadCount > 0) "💬  Ver o tópico (${m.threadCount})" else "💬  Criar tópico") { sheet = null; vm.openThread(m) }   // v7.65
+            if (m.threadId == 0L && !m.pending) SheetItem(if (m.pinned) "📌  Desafixar" else "📌  Fixar") { sheet = null; vm.setPinned(m, !m.pinned) }
             SheetItem("🌐  Abrir na versão completa") { sheet = null; openWeb(vm.webRoute()) }
             if (m.userId == me.id) SheetItem("🗑️  Excluir", Red) { sheet = null; vm.delete(m) }
             Spacer(Modifier.navigationBarsPadding().height(12.dp))
         }
     }
     viewer?.let { a -> ImageViewer(a, onClose = { viewer = null }, onDownload = { download(a) }) }
+    reactFor?.let { m -> EmojiPicker(ctx, { reactFor = null }) { e -> reactFor = null; vm.react(m, e) } }
+    vm.threadRoot?.let { ThreadScreen(vm, me, it, openWeb, onFile = download) }
 }
 
 private fun startDownload(ctx: Context, vm: NativeVm, a: NAtt) {
@@ -561,8 +590,9 @@ private fun DaySep(at: Long) {
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-private fun MessageRow(vm: NativeVm, me: NMe, m: NMsg, compact: Boolean, onLong: () -> Unit, onImage: (NAtt) -> Unit, onFile: (NAtt) -> Unit, openWeb: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = onLong).padding(start = 12.dp, end = 12.dp, top = if (compact) 1.dp else 10.dp)) {
+internal fun MessageRow(vm: NativeVm, me: NMe, m: NMsg, compact: Boolean, onLong: () -> Unit, onImage: (NAtt) -> Unit, onFile: (NAtt) -> Unit, openWeb: (String) -> Unit,
+                        highlight: Boolean = false, inThread: Boolean = false, onReact: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().background(if (highlight) Color(0x3322E4D6) else Color.Transparent).combinedClickable(onClick = {}, onLongClick = onLong).padding(start = 12.dp, end = 12.dp, top = if (compact) 1.dp else 10.dp)) {
         Box(Modifier.width(48.dp).clickable(enabled = !compact && m.userId > 0) { vm.profileUid = m.userId }) { if (!compact) Avatar(m.userId, m.author, m.avatar, 40) }
         Column(Modifier.weight(1f)) {
             m.reply?.let { r ->
@@ -575,6 +605,7 @@ private fun MessageRow(vm: NativeVm, me: NMe, m: NMsg, compact: Boolean, onLong:
                 Text(m.author, color = NText.color(m.userId), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).clickable(enabled = m.userId > 0) { vm.profileUid = m.userId })
                 if (m.bot) Text(" BOT", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 Text("  " + whenText(m.at), color = Muted, fontSize = 11.sp)
+                if (m.pinned) Text("  📌", fontSize = 11.sp)
             }
             val att = m.att
             when {
@@ -596,9 +627,10 @@ private fun MessageRow(vm: NativeVm, me: NMe, m: NMsg, compact: Boolean, onLong:
                     .border(1.dp, if (r.mine) Accent else Color.Transparent, RoundedCornerShape(8.dp)).clickable { vm.react(m, r.emoji) }.padding(horizontal = 8.dp, vertical = 3.dp)) {
                     Text(r.emoji, fontSize = 14.sp); Spacer(Modifier.width(4.dp)); Text(r.count.toString(), fontSize = 13.sp, color = if (r.mine) Accent else TextNormal)
                 }
+                if (onReact != null) Box(Modifier.clip(RoundedCornerShape(8.dp)).background(InputBg).clickable(onClick = onReact).padding(horizontal = 9.dp, vertical = 3.dp)) { Text("☺＋", fontSize = 13.sp, color = Muted) }   // v7.65: reagir com qualquer emoji
             }
-            if (m.threadCount > 0) Text("💬 ${m.threadCount} " + (if (m.threadCount == 1) "resposta" else "respostas"), color = Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(top = 4.dp).clickable { openWeb(vm.webRoute()) })
+            if (m.threadCount > 0 && !inThread) Text("💬 ${m.threadCount} " + (if (m.threadCount == 1) "resposta" else "respostas"), color = Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 4.dp).clickable { vm.openThread(m) })   // v7.65: tópico nativo
         }
     }
 }
@@ -633,26 +665,40 @@ private fun FileCard(a: NAtt, onDownload: () -> Unit) {
     }
 }
 
+/** v7.65: velocidade dos áudios (1×, 1,5×, 2×) — vale para todos e fica guardada no celular */
+object VoiceRate {
+    var value by mutableFloatStateOf(0f)
+    fun get(c: Context): Float { if (value == 0f) value = c.getSharedPreferences("vyron_nativo", Context.MODE_PRIVATE).getFloat("voiceRate", 1f).takeIf { it in listOf(1f, 1.5f, 2f) } ?: 1f; return value }
+    fun next(c: Context): Float { val n = when (get(c)) { 1f -> 1.5f; 1.5f -> 2f; else -> 1f }; value = n; c.getSharedPreferences("vyron_nativo", Context.MODE_PRIVATE).edit().putFloat("voiceRate", n).apply(); return n }
+    fun label(r: Float) = if (r == 1.5f) "1,5×" else r.toInt().toString() + "×"
+    fun apply(p: MediaPlayer?, r: Float) { try { if (p != null && p.isPlaying) p.playbackParams = p.playbackParams.setSpeed(r) } catch (e: Exception) { } }
+}
+
 @Composable
 private fun VoiceMsg(vm: NativeVm, a: NAtt) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var playing by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
+    var pos by remember { mutableIntStateOf(0) }
     val player = remember { arrayOfNulls<MediaPlayer>(1) }
+    val rate = VoiceRate.value.takeIf { it > 0f } ?: VoiceRate.get(ctx)
     DisposableEffect(a.id) { onDispose { player[0]?.release(); player[0] = null } }
-    val secs = a.durMs / 1000
+    LaunchedEffect(playing) { while (playing) { pos = try { player[0]?.currentPosition ?: 0 } catch (e: Exception) { 0 }; delay(250) } }
+    LaunchedEffect(rate) { VoiceRate.apply(player[0], rate) }
+    val total = a.durMs
+    val shown = if (playing || pos > 0) pos else total
     Row(Modifier.padding(top = 4.dp).clip(RoundedCornerShape(20.dp)).background(InputBg).padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(enabled = !a.gone && !loading, onClick = {
             val p = player[0]
             if (playing && p != null) { p.pause(); playing = false; return@IconButton }
-            if (p != null) { p.start(); playing = true; return@IconButton }
+            if (p != null) { p.start(); VoiceRate.apply(p, VoiceRate.get(ctx)); playing = true; return@IconButton }
             loading = true
             scope.launch {
                 try {
                     val f = if (a.once) VyDownloads.toCache(ctx, "/api/files/${a.id}/listen", "POST") else VyDownloads.toCache(ctx, "/api/files/${a.id}")
-                    val mp = MediaPlayer().apply { setDataSource(f.absolutePath); prepare(); setOnCompletionListener { playing = false; if (a.once) { release(); player[0] = null } } }
-                    player[0] = mp; mp.start(); playing = true
+                    val mp = MediaPlayer().apply { setDataSource(f.absolutePath); prepare(); setOnCompletionListener { playing = false; pos = 0; if (a.once) { release(); player[0] = null } } }
+                    player[0] = mp; mp.start(); VoiceRate.apply(mp, VoiceRate.get(ctx)); playing = true
                 } catch (e: Exception) { vm.toast(e.message ?: "Não deu para tocar o áudio.") }
                 finally { loading = false }
             }
@@ -660,7 +706,12 @@ private fun VoiceMsg(vm: NativeVm, a: NAtt) {
             if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             else if (playing) Text("❚❚", color = Accent, fontWeight = FontWeight.Bold) else Icon(Icons.Default.PlayArrow, "Ouvir", tint = Accent)
         }
-        Text("🎤 " + (if (a.gone) "áudio já ouvido" else "%d:%02d".format(secs / 60, secs % 60)) + (if (a.once && !a.gone) " • ouvir uma vez" else ""), color = TextNormal, fontSize = 14.sp, modifier = Modifier.padding(end = 12.dp))
+        if (!a.gone && total > 0) LinearProgressIndicator(progress = { if (total > 0) (pos.toFloat() / total).coerceIn(0f, 1f) else 0f },
+            modifier = Modifier.width(70.dp).padding(end = 8.dp), color = Accent, trackColor = Color(0xFF1B3358))
+        val secs = shown / 1000
+        Text("🎤 " + (if (a.gone) "áudio já ouvido" else "%d:%02d".format(secs / 60, secs % 60)) + (if (a.once && !a.gone) " • ouvir uma vez" else ""), color = TextNormal, fontSize = 14.sp, modifier = Modifier.padding(end = 6.dp))
+        if (!a.gone) Box(Modifier.padding(end = 6.dp).clip(RoundedCornerShape(10.dp)).background(if (rate != 1f) Accent else Color(0xFF1B3358)).clickable { VoiceRate.next(ctx) }
+            .padding(horizontal = 8.dp, vertical = 3.dp)) { Text(VoiceRate.label(rate), color = if (rate != 1f) Color(0xFF04201E) else TextNormal, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
     }
 }
 

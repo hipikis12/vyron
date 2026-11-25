@@ -1943,7 +1943,7 @@
       const me = (r.userIds || []).includes(S.me.id);
       const who = (r.userIds || []).slice(0, 5).map(u => u === S.me.id ? "Você" : (memberName(u) || "alguém")).join(", ");
       return '<button class="rx' + (me ? " me" : "") + '" data-act="react" data-emoji="' + esc(r.emoji) + '" title="' + esc(who) + '">' + emojiHtml(r.emoji, m.dm) + " " + r.count + "</button>";
-    }).join("") + "</div>";
+    }).join("") + '<button class="rx rx-add" data-act="pick" title="Adicionar reação" aria-label="Adicionar reação">☺＋</button></div>';   // v7.65
   }
   function msgHtml(m, head, inThread) {
     const d = new Date(m.createdAt);
@@ -2553,6 +2553,7 @@
   // ── seletor de emojis ──────────────────────────────────────
   let picker = null;
   function closePicker() { if (picker) { picker.remove(); picker = null; } }
+  const QUICK_RX = ["👍", "❤️", "😂", "😮", "😢", "🔥"];
   function openPicker(anchor, onPick, dm) {
     closePicker();
     picker = document.createElement("div"); picker.className = "picker";
@@ -2698,6 +2699,13 @@
         h.innerHTML = avatar(it.head.uid, it.head.name, it.head.avatarUrl) + '<div><b>' + esc(it.head.name) + "</b>" + (it.head.sub ? "<small>" + esc(it.head.sub) + "</small>" : "") + "</div>";
         h.onclick = () => { closeCtx(); if (it.onClick) it.onClick(); };
         ctx.appendChild(h); continue;
+      }
+      if (it.emojis) {   // v7.65: fileira de reações rápidas + "＋" (todos os emojis)
+        const w = document.createElement("div"); w.className = "ctx-rx";
+        for (const e of it.emojis) { const b = document.createElement("button"); b.textContent = e; b.title = "Reagir com " + e; b.onclick = () => { closeCtx(); it.onPick(e); }; w.appendChild(b); }
+        const more = document.createElement("button"); more.textContent = "＋"; more.className = "more"; more.title = "Mais emojis";
+        more.onclick = ev => { ev.stopPropagation(); const r = more.getBoundingClientRect(); closeCtx(); const a = document.createElement("span"); a.style.cssText = "position:fixed;left:" + r.left + "px;top:" + r.top + "px;width:" + r.width + "px;height:" + r.height + "px"; document.body.appendChild(a); it.onMore(a); setTimeout(() => a.remove(), 0); };
+        w.appendChild(more); ctx.appendChild(w); last = it; continue;
       }
       if (it.slider) {   // v7.36: barra (volume da pessoa só para você)
         const w = document.createElement("label"); w.className = "ctx-slider";
@@ -3342,6 +3350,7 @@
   function messageMenu(m, x, y, inThread) {
     const mine = m.userId === S.me.id;
     const items = [
+      { emojis: QUICK_RX, onPick: e => react(m, e), onMore: anchor => openPicker(anchor, em => react(m, em), m.dm) },   // v7.65: reagir pelo menu (no celular não há o botão ao passar o mouse)
       { text: "Responder", onClick: () => { if (inThread && S.thread) { S.thread.replyTo = m; renderThread(); } else { S.replyTo = m; renderComposer(); } } },
       { text: "Copiar texto", onClick: () => copyText(m.attachment ? m.attachment.originalName : m.content) },
       { text: "Citar", onClick: () => { const q = String(m.content || "").split("\n").slice(0, 6).map(l => "> " + l).join("\n") + "\n@" + (m.username || "") + " "; insertAtCaret(q); } }
