@@ -97,7 +97,14 @@ with sync_playwright() as p:
     cb, pb, eb = login_page(b, B)
     # 1) conversa direta: os dois com a conversa aberta; A manda pela tela (🏷️ → figurinha)
     pa.goto(BASE + f"/app/#/dm/{dm['id']}"); pb.goto(BASE + f"/app/#/dm/{dm['id']}")
-    pa.wait_for_selector("#composer [data-act=sticker]", timeout=20000); pb.wait_for_selector("#composer", timeout=20000)
+    def wait_or_dump(pg, sel, who):
+        try: pg.wait_for_selector(sel, timeout=20000)
+        except Exception:
+            print(f"::error::{who}: não apareceu {sel} — endereço {pg.url}")
+            print("tela:", pg.evaluate("() => document.body.innerText.slice(0, 800)"))
+            print("composer:", pg.evaluate("() => (document.getElementById('composer') || {}).innerHTML || '(sem #composer)'")[:600])
+            raise
+    wait_or_dump(pa, "#composer [data-act=sticker]", "quem manda"); wait_or_dump(pb, "#composer", "quem recebe")
     pa.wait_for_timeout(1500)
     pa.click("#composer [data-act=sticker]")
     pa.wait_for_selector(".stk-pick .stk-cell", timeout=8000)
