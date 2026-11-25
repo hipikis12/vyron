@@ -79,8 +79,8 @@ object NativeMedia {
 }
 
 private val RBg = Color(0xFF061226)
-private val RTile = Color(0xFF10264A)
-private val RAccent = Color(0xFF22E4D6)
+private val RTile: Color get() = NTheme.p.input   // v7.67: tema
+private val RAccent: Color get() = NTheme.p.accent   // v7.67: tema
 private val RRed = Color(0xFFFF5A5F)
 private val RMuted = Color(0xFF8FA6C4)
 

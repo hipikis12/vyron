@@ -50,10 +50,10 @@ import org.json.JSONObject
  * excluir a conta) abre na versão completa, no lugar certo.
  */
 
-private val SBg = Color(0xFF0B1C33)
-private val SCard = Color(0xFF08162A)
-private val SInput = Color(0xFF10264A)
-private val SAccent = Color(0xFF22E4D6)
+private val SBg: Color get() = NTheme.p.bg   // v7.67: tema
+private val SCard: Color get() = NTheme.p.panel   // v7.67: tema
+private val SInput: Color get() = NTheme.p.input   // v7.67: tema
+private val SAccent: Color get() = NTheme.p.accent   // v7.67: tema
 private val SMuted = Color(0xFF8FA6C4)
 private val SRed = Color(0xFFFF5A5F)
 
@@ -164,13 +164,17 @@ fun SettingsScreen(vm: NativeVm, openWeb: (String) -> Unit, close: () -> Unit) {
     Column(Modifier.fillMaxSize().background(SBg).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { if (page.isNotEmpty()) page = "" else close() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") }
-            Text(when (page) { "profile" -> "Perfil"; "account" -> "Minha conta"; "phone" -> "Este celular"; else -> "Configurações" }, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+            Text(when (page) { "profile" -> "Perfil"; "account" -> "Minha conta"; "phone" -> "Este celular"; "voice" -> "Voz e áudio"; "notify" -> "Notificações e som"; "messages" -> "Mensagens"; "look" -> "Aparência"; else -> "Configurações" }, fontWeight = FontWeight.Bold, fontSize = 19.sp)
         }
         Box(Modifier.weight(1f)) {
             when (page) {
                 "profile" -> ProfilePage(sm, vm)
                 "account" -> AccountPage(sm, vm)
                 "phone" -> PhonePage(vm, openWeb)
+                "voice" -> VoicePage(vm, openWeb)   // v7.67
+                "notify" -> NotifyPage(vm, openWeb)
+                "messages" -> MessagesPage(vm)
+                "look" -> LookPage(vm, openWeb)
                 else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
                     vm.me?.let { me ->
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SCard).clickable { page = "profile" }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -186,11 +190,13 @@ fun SettingsScreen(vm: NativeVm, openWeb: (String) -> Unit, close: () -> Unit) {
                         Item("🔑", "Minha conta", "E-mail, senha, onde a conta está conectada e seus dados") { page = "account" }
                         Item("📱", "Este celular", "Telas nativas e bloqueio com a digital") { page = "phone" }
                     }
+                    Group("App") {   // v7.67: nativas
+                        Item("🔔", "Notificações e som", "Avisos, chamadas com a tela bloqueada, sons e vibração") { page = "notify" }
+                        Item("🎙️", "Voz e áudio", "Voz nativa, barulho, eco e teste do microfone") { page = "voice" }
+                        Item("💬", "Mensagens", "Mensagens temporárias e prévia de links") { page = "messages" }
+                        Item("🌊", "Aparência", "Tema, tamanho do texto e mensagens compactas") { page = "look" }
+                    }
                     Group("Na versão completa") {
-                        Item("🎙️", "Voz e áudio", null) { openWeb("#/config/voice") }
-                        Item("🔔", "Notificações e som", "Avisos, voz nativa, vibração, chamadas com a tela bloqueada") { openWeb("#/config/notify") }
-                        Item("💬", "Mensagens", "Mensagens temporárias") { openWeb("#/config/messages") }
-                        Item("🌊", "Aparência", null) { openWeb("#/config/theme") }
                         Item("💎", "Visual (Premium)", null) { openWeb("#/config/look") }
                         Item("🛍️", "Minhas compras", null) { openWeb("#/config/purchases") }
                         Item("❓", "Ajuda", null) { openWeb("#/config/help") }
@@ -366,8 +372,7 @@ private fun PhonePage(vm: NativeVm, openWeb: (String) -> Unit) {
         }
         SwitchRow("Esconder o conteúdo na lista de apps recentes", if (lockOn) "Sempre escondido com o bloqueio ligado." else null, hide || lockOn, enabled = !lockOn) { hide = it; save() }
         SwitchRow("Não deixar tirar print nem gravar a tela", null, shots) { shots = it; save() }
-        Text("Chamadas com a tela bloqueada, avisos e economia de bateria ficam em Notificações e som (versão completa).", color = SMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 18.dp))
-        TextButton(onClick = { openWeb("#/config/notify") }) { Text("Abrir Notificações e som") }
+        Text("Chamadas com a tela bloqueada, avisos e economia de bateria ficam em Configurações › Notificações e som.", color = SMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 18.dp))
     }
 }
 

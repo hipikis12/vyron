@@ -43,10 +43,10 @@ import java.util.Locale
  * VYRON v7.65 — busca, mensagens fixadas, membros e tópicos nas telas nativas do Android (antes abriam a versão completa).
  * Tocar num resultado ou numa fixada vai até a mensagem na conversa (destacada); "↓ Ir para as mensagens recentes" volta.
  */
-private val XBg = Color(0xFF0B1C33)
-private val XPanel = Color(0xFF08162A)
-private val XInput = Color(0xFF10264A)
-private val XAccent = Color(0xFF22E4D6)
+private val XBg: Color get() = NTheme.p.bg   // v7.67: tema
+private val XPanel: Color get() = NTheme.p.panel   // v7.67: tema
+private val XInput: Color get() = NTheme.p.input   // v7.67: tema
+private val XAccent: Color get() = NTheme.p.accent   // v7.67: tema
 private val XMuted = Color(0xFF8FA6C4)
 private val XText = Color(0xFFC9D6E8)
 private val XGreen = Color(0xFF3DFFA2)

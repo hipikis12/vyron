@@ -144,25 +144,30 @@ class HomeActivity : FragmentActivity() {
     fun leaveNative() { NatPrefs.set(this, false); openWeb("#/inicio") }
 }
 
-private val Accent = Color(0xFF22E4D6)
-private val Bg = Color(0xFF0B1C33)
-private val Panel = Color(0xFF08162A)
-private val Rail = Color(0xFF040A17)
-private val InputBg = Color(0xFF10264A)
+private val Accent: Color get() = NTheme.p.accent   // v7.67: tema
+private val Bg: Color get() = NTheme.p.bg   // v7.67: tema
+private val Panel: Color get() = NTheme.p.panel   // v7.67: tema
+private val Rail: Color get() = NTheme.p.rail   // v7.67: tema
+private val InputBg: Color get() = NTheme.p.input   // v7.67: tema
 private val Muted = Color(0xFF8FA6C4)
 private val TextNormal = Color(0xFFC9D6E8)
 private val Red = Color(0xFFFF5A5F)
 
 @Composable
 fun VyTheme(content: @Composable () -> Unit) {
+    val ctx = LocalContext.current
+    remember { NTheme.load(ctx) }   // v7.67: tema, tamanho do texto e modo compacto escolhidos nas configurações
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * NTheme.fontScale)) {
     MaterialTheme(
         colorScheme = darkColorScheme(
-            primary = Accent, onPrimary = Color(0xFF04201E), secondary = Color(0xFF7C5CF6), background = Bg, onBackground = Color(0xFFE6F1FF),
+            primary = Accent, onPrimary = NTheme.p.onAccent, secondary = NTheme.p.accent2, background = Bg, onBackground = Color(0xFFE6F1FF),
             surface = Panel, onSurface = Color(0xFFE6F1FF), surfaceVariant = InputBg, onSurfaceVariant = Color(0xFFA9BBD3),
-            surfaceContainer = Panel, surfaceContainerHigh = Color(0xFF0E2240), surfaceContainerLow = Panel, outline = Color(0xFF1B3358), error = Red
+            surfaceContainer = Panel, surfaceContainerHigh = InputBg, surfaceContainerLow = Panel, outline = Color(0xFF1B3358), error = Red
         ),
         content = content
     )
+    }
 }
 
 @Composable
@@ -592,8 +597,8 @@ private fun DaySep(at: Long) {
 @Composable
 internal fun MessageRow(vm: NativeVm, me: NMe, m: NMsg, compact: Boolean, onLong: () -> Unit, onImage: (NAtt) -> Unit, onFile: (NAtt) -> Unit, openWeb: (String) -> Unit,
                         highlight: Boolean = false, inThread: Boolean = false, onReact: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().background(if (highlight) Color(0x3322E4D6) else Color.Transparent).combinedClickable(onClick = {}, onLongClick = onLong).padding(start = 12.dp, end = 12.dp, top = if (compact) 1.dp else 10.dp)) {
-        Box(Modifier.width(48.dp).clickable(enabled = !compact && m.userId > 0) { vm.profileUid = m.userId }) { if (!compact) Avatar(m.userId, m.author, m.avatar, 40) }
+    Row(Modifier.fillMaxWidth().background(if (highlight) Color(0x3322E4D6) else Color.Transparent).combinedClickable(onClick = {}, onLongClick = onLong).padding(start = 12.dp, end = 12.dp, top = if (compact) 1.dp else if (NTheme.compact) 4.dp else 10.dp)   /* v7.67: modo compacto */) {
+        Box(Modifier.width(if (NTheme.compact) 40.dp else 48.dp).clickable(enabled = !compact && m.userId > 0) { vm.profileUid = m.userId }) { if (!compact) Avatar(m.userId, m.author, m.avatar, if (NTheme.compact) 32 else 40) }
         Column(Modifier.weight(1f)) {
             m.reply?.let { r ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 2.dp)) {

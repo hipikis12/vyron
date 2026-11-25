@@ -133,7 +133,7 @@ fun EmojiPicker(ctx: Context, close: () -> Unit, pick: (String) -> Unit) {
 fun sendVoice(ctx: Context, path: String, f: File, ms: Int, wave: String, once: Boolean): Boolean {
     if (path.isEmpty()) { f.delete(); return false }
     return try {
-        val fields = JSONObject().put("voiceMs", ms.toString()).put("waveform", wave).put("once", if (once) "true" else "false").put("expiresInMinutes", "")
+        val fields = JSONObject().put("voiceMs", ms.toString()).put("waveform", wave).put("once", if (once) "true" else "false").put("expiresInMinutes", PagePrefs.expire(ctx, path.contains("/dms/")).let { if (it > 0) it.toString() else "" })   // v7.67
         val j = NativeUpload.fromFile(ctx, f, path, "audio.m4a", "audio/mp4", fields, false)
         NativeUpload.go(ctx, j.id)
         f.delete()

@@ -621,6 +621,14 @@ public class VyronNativePlugin extends Plugin {
         } catch (Exception e) { call.reject(String.valueOf(e.getMessage()), "UPLOAD"); }
     }
 
+    // ── v7.67: preferências da página para as configurações nativas (sons, vibração, voz nativa, mensagens temporárias, tema, avisos) ──
+    @PluginMethod
+    public void pagePrefs(PluginCall call) {
+        JSObject o = call.getObject("prefs", null);
+        try { PagePrefs.set(getContext(), o == null ? null : new org.json.JSONObject(o.toString())); } catch (Exception ignored) { }
+        call.resolve();
+    }
+
     // ── v7.64: figurinha do WhatsApp que chegou pelo "Compartilhar" → minhas figurinhas (o Android envia o arquivo direto) ──
     //   shareSticker({ key }) → { key, animated, sound, soundMs } da figurinha criada
     @PluginMethod

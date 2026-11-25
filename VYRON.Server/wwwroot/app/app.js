@@ -401,6 +401,7 @@
     // v7.59: telas nativas do Android pedem uma tela daqui (sala de voz, conversas, configurações...)
     if (window.VyNative && VyNative.nativeUi && VyNative.nativeUi.can) {
       VyNative.nativeUi.onNavigate(h => { routeTo(h).catch(e => toast(e.message)); });
+      if (VyNative.nativeUi.canPrefs) { VyNative.nativeUi.onCmd(d => onPrefsCmd(d).catch(e => toast(e.message))); setTimeout(publishPrefs, 2000); }   // v7.67: configurações nativas
       // v7.61: a tela nativa pediu para entrar numa sala de voz ou ligar (a conexão é feita aqui, escondida por baixo)
       if (VyNative.media && VyNative.media.can) VyNative.media.onCommand(async d => {
         try {
@@ -816,6 +817,38 @@
   }
   // ── v6.82: avisos do app Android (FCM). O identificador do aparelho fica preso à sessão de login no servidor. ──
   const appPushOn = () => { try { return localStorage.getItem("vyron.apppush") === String(S.me && S.me.id); } catch (e) { return false; } };
+  // ── v7.67: configurações nativas do Android — o que fica guardado aqui na página vai para lá, e as mudanças de lá voltam ──
+  async function publishPrefs() {
+    if (!window.VyNative || !VyNative.nativeUi || !VyNative.nativeUi.canPrefs) return;
+    let push = { avail: false, server: false, on: false };
+    try { push.avail = !!(await VyNative.pushAvailable()); } catch (e) {}
+    try { push.server = !!(await Api.get("/api/push/app", { noLogout: true })).enabled; } catch (e) {}
+    push.on = appPushOn();
+    const T = window.VyTheme, nv = VyNative.nativeVoice;
+    VyNative.nativeUi.publish({
+      expireChannel: +prefs.expireChannel || 0, expireDm: +prefs.expireDm || 0, embeds: !prefs.noEmbeds,
+      sound: !!(window.VySound && VySound.enabled), haptics: VyNative.canHaptic ? VyNative.hapticsOn() : null,
+      nativeVoice: VyNative.canNativeVoice ? { chosen: nv.chosen, server: nv.server, crashed: !!(nv.crashedAt && !nv.chosen) } : null,
+      base: T ? T.base() : "abismo", bases: T ? T.BASES.map(b => ({ id: b.id, name: b.name, sub: b.sub, c: b.c })) : [],
+      push, at: Date.now()
+    });
+  }
+  async function onPrefsCmd(d) {
+    const a = String(d.action || ""), v = d.value;
+    if (a === "set") {
+      const k = String(d.key || "");
+      if (k === "expireChannel" || k === "expireDm") { prefs[k] = [0, 60, 1440, 10080].includes(+v) ? +v : 0; savePrefs(); }
+      else if (k === "embeds") { prefs.noEmbeds = !v; savePrefs(); if (S.channelId || S.dmId) renderMessages(true); }
+      else if (k === "sound" && window.VySound) VySound.enabled = !!v;
+      else if (k === "haptics" && VyNative.setHaptics) VyNative.setHaptics(!!v);
+      else if (k === "nativeVoice" && VyNative.nativeVoice) VyNative.nativeVoice.setEnabled(!!v);
+      else if (k === "base" && window.VyTheme) window.VyTheme.setBase(String(v || "abismo"));
+    }
+    else if (a === "pushOn") await appPushEnable(!!d.ask);
+    else if (a === "pushOff") await appPushDisable();
+    await publishPrefs();
+  }
+
   async function appPushEnable(ask) {
     const token = await VyNative.pushRegister(ask);
     if (!token) throw new Error("O Android não devolveu o identificador do aparelho. Tente de novo.");

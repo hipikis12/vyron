@@ -90,7 +90,9 @@ object NativeVoice {
             RoomOptions(
                 adaptiveStream = false,
                 dynacast = true,
-                audioTrackCaptureDefaults = LocalAudioTrackOptions(noiseSuppression = true, echoCancellation = true, autoGainControl = true),
+                // v7.67: ruído, eco, volume automático e filtro de graves escolhidos em Configurações › Voz e áudio
+                audioTrackCaptureDefaults = LocalAudioTrackOptions(noiseSuppression = VoicePrefs.noise(app), echoCancellation = VoicePrefs.echo(app),
+                    autoGainControl = VoicePrefs.agc(app), highPassFilter = VoicePrefs.highPass(app)),
                 audioTrackPublishDefaults = AudioTrackPublishDefaults(audioBitrate = 40_000, dtx = true, red = true),
                 // v7.54: câmera no máximo que ESTE celular aguenta (1080p nos fortes, 720p nos médios, 540p nos simples)
                 videoTrackCaptureDefaults = LocalVideoTrackOptions(position = CameraPosition.FRONT, captureParams = camProfile(app).let { VideoCaptureParameter(it.w, it.h, 30) }),

@@ -66,9 +66,9 @@ import java.nio.ByteBuffer
  */
 data class NSticker(val key: String, val animated: Boolean, val sound: Boolean, val soundMs: Int)
 
-private val SAccent = Color(0xFF22E4D6)
-private val SPanel = Color(0xFF08162A)
-private val SInput = Color(0xFF10264A)
+private val SAccent: Color get() = NTheme.p.accent   // v7.67: tema
+private val SPanel: Color get() = NTheme.p.panel   // v7.67: tema
+private val SInput: Color get() = NTheme.p.input   // v7.67: tema
 private val SMuted = Color(0xFF8FA6C4)
 private val SText = Color(0xFFC9D6E8)
 private val KEY_RX = Regex("^[a-f0-9]{32}$")

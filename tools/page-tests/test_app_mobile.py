@@ -335,13 +335,20 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
     c.close()
 
     # v7.59: telas nativas — a página entra sozinha com a sessão do app (cookie), abre a tela que a parte nativa pede e tem o liga/desliga
-    NAT = OLD + ["haptic", "isForeground", "nativeUi", "nativeUiSet", "openNative", "mediaState", "nativeToast", "downloadFile"]
+    NAT = OLD + ["haptic", "isForeground", "nativeUi", "nativeUiSet", "openNative", "mediaState", "nativeToast", "downloadFile", "pagePrefs"]
     c = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, user_agent="Mozilla/5.0 (Linux; Android 14) VYRON-Android/7.59")
     c.add_init_script("localStorage.setItem('vyron.consent', JSON.stringify({v:1,c:'all'}))")   # sem vyron.session: entrou pela tela nativa
     c.add_init_script(fake(NAT).replace("m === 'addListener' ? (() => Promise.resolve({ remove(){} }))", "m === 'addListener' ? ((ev, fn) => { (window.__ls = window.__ls || {})[ev] = fn; return Promise.resolve({ remove(){} }); })")
-                      .replace("if (m === 'isForeground')", "if (m === 'nativeUi') return { on: true, wanted: true, crashedOff: false }; if (m === 'isForeground')"))
+                      .replace("if (m === 'isForeground')", "if (m === 'pagePrefs') window.__prefs = a && a.prefs; if (m === 'nativeUi') return { on: true, wanted: true, crashedOff: false }; if (m === 'isForeground')"))
     q = c.new_page(); errs = []; q.on("pageerror", lambda e: errs.append(str(e)))
     q.goto(BASE + "/app/"); q.wait_for_timeout(3000)
+    # v7.67: configurações nativas — a página conta as preferências dela e obedece as mudanças feitas lá
+    q.wait_for_timeout(1500)
+    pf = q.evaluate("window.__prefs || null")
+    check(bool(pf) and "expireChannel" in pf and "sound" in pf and "base" in pf and len(pf.get("bases", [])) >= 3, f"configurações nativas: a página conta as preferências ({str(pf)[:120]})")
+    q.evaluate("__ls.pageCmd({ action: 'set', key: 'expireDm', value: 60 }); __ls.pageCmd({ action: 'set', key: 'base', value: 'recife' })"); q.wait_for_timeout(800)
+    pf2 = q.evaluate("[window.__prefs && window.__prefs.expireDm, JSON.parse(localStorage.getItem('vyron.prefs') || '{}').expireDm, localStorage.getItem('vyron.base'), document.documentElement.getAttribute('data-base')]")
+    check(pf2 == [60, 60, "recife", "recife"], f"configurações nativas: mudança feita lá vale aqui ({pf2})")
     check(q.evaluate("!document.querySelector('.auth') && !!document.getElementById('app')"), "telas nativas: a página entra sozinha com a sessão do app (sem pedir login de novo)")
     q.evaluate("__ls.navigate({ hash: '#/s/6/21' })"); q.wait_for_timeout(1500)
     check("dúvidas" in q.inner_text("#main") or q.evaluate("location.hash") == "#/s/6/21", "telas nativas: tocar num canal/sala abre o lugar certo aqui (" + q.evaluate("location.hash") + ")")

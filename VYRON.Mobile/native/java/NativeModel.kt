@@ -655,7 +655,7 @@ class NativeVm private constructor(private val ctx: Application) {
                     val i = messages.indexOfFirst { it.id == ed.id }; if (i >= 0) messages[i] = messages[i].copy(content = t, edited = true)
                     editing = null
                 } else {
-                    val body = JSONObject().put("content", t).put("type", "Text")
+                    val body = JSONObject().put("content", t).put("type", "Text").put("expiresInMinutes", PagePrefs.expire(ctx, dmId > 0))   // v7.67: mensagens temporárias
                     replyTo?.let { body.put("replyToId", it.id) }
                     val r = VyHttp.post(ctx, "$base/messages", body)
                     replyTo = null
@@ -672,7 +672,7 @@ class NativeVm private constructor(private val ctx: Application) {
         val base = chatBase() ?: return; val key = chatKey()
         viewModelScope.launch {
             try {
-                val body = JSONObject().put("content", "").put("sticker", stickerKey)
+                val body = JSONObject().put("content", "").put("sticker", stickerKey).put("expiresInMinutes", PagePrefs.expire(ctx, dmId > 0))
                 replyTo?.let { body.put("replyToId", it.id) }
                 val r = VyHttp.post(ctx, "$base/messages", body)
                 replyTo = null
@@ -720,7 +720,8 @@ class NativeVm private constructor(private val ctx: Application) {
                     }
                     if (size > NativeUpload.MAX_BYTES) { toast("$name: maior que ${NativeUpload.MAX_BYTES / 1048576} MB — envie pela versão completa (manda em partes)."); continue }
                     val mime = ctx.contentResolver.getType(u) ?: "application/octet-stream"
-                    NativeUpload.fromUri(ctx, u, path, name, mime, size, JSONObject().put("expiresInMinutes", ""), NativeUpload.isPhoto(mime))
+                    val exp = PagePrefs.expire(ctx, dmId > 0)   // v7.67
+                    NativeUpload.fromUri(ctx, u, path, name, mime, size, JSONObject().put("expiresInMinutes", if (exp > 0) exp.toString() else ""), NativeUpload.isPhoto(mime))
                 } catch (e: Exception) { toast("$name: ${e.message ?: "não deu para enviar"}") }
             }
         }

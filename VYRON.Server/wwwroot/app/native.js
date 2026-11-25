@@ -390,6 +390,8 @@
   } catch (e) {}
   const nvTried = () => { try { localStorage.removeItem(NV_TRY); } catch (e) {} };
   nvCbs.push(d => { if (d && (d.state === "connected" || d.state === "disconnected")) nvTried(); });
+  let prefsCb = null; const prefsWaiting = [];   // v7.67: pedidos das configurações nativas
+  if (isApp && Native && Native.addListener) { try { Native.addListener("pageCmd", d => { if (prefsCb) prefsCb(d || {}); else prefsWaiting.push(d || {}); }); } catch (e) {} }
   const nativeVoice = Object.freeze({
     /** vale usar agora? (app com a voz nativa + ligada no painel + não desligada neste celular) */
     get enabled() { try { return canNativeVoice && nvServer && localStorage.getItem(NV_KEY) !== "0"; } catch (e) { return false; } },
@@ -559,7 +561,12 @@
     get behind() { return canNativeUi && nuOn && !foreground; },
     onForeground: cb => { if (typeof cb === "function") fgCbs.push(cb); },
     toast: text => { if (canNativeUi && nuOn && !foreground && Native.has("nativeToast")) Native.nativeToast({ text: String(text || "").slice(0, 300) }).catch(() => {}); },
-    onNavigate: cb => { navCb = cb; if (navWaiting !== null) { const h = navWaiting; navWaiting = null; setTimeout(() => cb(h), 0); } }
+    onNavigate: cb => { navCb = cb; if (navWaiting !== null) { const h = navWaiting; navWaiting = null; setTimeout(() => cb(h), 0); } },
+    // v7.67: configurações nativas — a página conta as preferências dela (sons, vibração, voz nativa, mensagens temporárias,
+    // tema, avisos) e recebe as mudanças feitas nas telas nativas
+    canPrefs: canNativeUi && has("pagePrefs"),
+    publish: o => { if (canNativeUi && has("pagePrefs")) Native.pagePrefs({ prefs: o || {} }).catch(() => {}); },
+    onCmd: cb => { prefsCb = cb; if (prefsWaiting.length) { const l = prefsWaiting.splice(0); setTimeout(() => l.forEach(d => cb(d)), 0); } }
   });
 
   window.VyNative = Object.freeze({ isApp, platform: isApp ? "android" : "web", canSave: has("saveStart"), saveBlob, saveStream, canShareScreen, secure, lockStatus, lockSet,
