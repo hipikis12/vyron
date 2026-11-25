@@ -148,7 +148,7 @@ object VyStickers {
                 ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(data))) { d, info, _ ->
                     val big = maxOf(info.size.width, info.size.height)
                     if (big > maxPx) { val s = maxPx.toFloat() / big; d.setTargetSize(maxOf(1, (info.size.width * s).toInt()), maxOf(1, (info.size.height * s).toInt())) }
-                }.also { if (it is AnimatedImageDrawable) it.repeatCount = AnimatedImageDrawable.REPETITION_INFINITE }
+                }.also { if (it is AnimatedImageDrawable) it.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE }
             } else {
                 val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(data, 0, data.size, o)
