@@ -1,0 +1,12 @@
+<pt-BR>
+• Corrigido: chamadas de voz e vídeo e salas de voz voltaram a conectar
+• Mensagem de áudio e emojis no chat
+• App abre muito mais rápido (mostra a última conversa na hora)
+• Fotos e ícones carregam mais rápido
+</pt-BR>
+<en-US>
+• Fixed: voice and video calls and voice rooms connect again
+• Voice messages and emojis in the chat
+• The app opens much faster (shows your last conversation right away)
+• Photos and icons load faster
+</en-US>

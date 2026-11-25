@@ -89,6 +89,8 @@ class HomeActivity : FragmentActivity() {
         const val EXTRA_SERVER = "serverId"
         const val EXTRA_CHANNEL = "channelId"
         const val EXTRA_DM = "dmId"
+        /** prefixo da rota: "entrar/ligar e voltar para a tela nativa da sala depois de conectar" */
+        const val ROOM = "room:"
         /** v7.62: o bloqueio desta tela (as configurações ligam/desligam com a digital) */
         fun lockOf(a: androidx.fragment.app.FragmentActivity?): AppLock? = (a as? HomeActivity)?.lock
         @JvmOverloads fun open(c: Context, serverId: Int = 0, channelId: Int = 0, dmId: Long = 0) {
@@ -132,7 +134,8 @@ class HomeActivity : FragmentActivity() {
 
     /** Abre uma tela da página (rota #/…). A página continua por baixo: Voltar nela traz de volta para cá. */
     fun openWeb(hash: String) {
-        startActivity(Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_NAVIGATE).putExtra("hash", hash)
+        val room = hash.startsWith(ROOM)   // v7.63: entrar na sala/ligar — a página conecta na frente e volta para cá
+        startActivity(Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_NAVIGATE).putExtra("hash", hash.removePrefix(ROOM)).putExtra("room", room)
             .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
     }
 
@@ -698,18 +701,40 @@ private fun UploadRow(u: NUp, retry: () -> Unit, cancel: () -> Unit) {
 
 @Composable
 private fun Composer(vm: NativeVm) {
-    var text by rememberSaveable(vm.channelId) { mutableStateOf("") }
+    var text by rememberSaveable(vm.channelId, vm.dmId) { mutableStateOf("") }
     var attach by remember { mutableStateOf(false) }
+    var emojis by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    // v7.63: mensagem de áudio gravada pelo Android (o botão 🎙 aparece com o campo vazio, como no WhatsApp)
+    val recorder = remember { VoiceRecorder(ctx.applicationContext) }
+    var recording by remember { mutableStateOf(false) }
+    var once by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { recorder.stop(discard = true) } }
+    val startRec = {
+        if (recorder.start()) { once = false; recording = true } else vm.toast("Não deu para usar o microfone agora (está numa chamada?).")
+    }
+    val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) startRec() else vm.toast("Sem acesso ao microfone. Libere em Configurações › Apps › VYRON › Permissões.") }
     val ed = vm.editing
     LaunchedEffect(ed?.id) { if (ed != null) text = ed.content }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { vm.attach(it) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { vm.attach(it) }
-    BackHandler(vm.replyTo != null || ed != null) { vm.replyTo = null; if (ed != null) { vm.editing = null; text = "" } }
+    BackHandler(vm.replyTo != null || ed != null || recording) {
+        if (recording) { recorder.stop(discard = true); recording = false; return@BackHandler }
+        vm.replyTo = null; if (ed != null) { vm.editing = null; text = "" }
+    }
     Column(Modifier.fillMaxWidth().background(Bg).navigationBarsPadding()) {
         val bar = when { ed != null -> "Editando a mensagem"; vm.replyTo != null -> "Respondendo a " + vm.replyTo!!.author; else -> null }
         if (bar != null) Row(Modifier.fillMaxWidth().background(Panel).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(bar, color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
             IconButton(onClick = { vm.replyTo = null; if (ed != null) { vm.editing = null; text = "" } }) { Icon(Icons.Default.Close, "Cancelar", tint = Muted) }
+        }
+        if (recording) {
+            RecordingBar(recorder, once, { once = it }, cancel = { recorder.stop(discard = true); recording = false }, send = {
+                val r = recorder.stop(); recording = false
+                if (r == null) vm.toast("Áudio curto demais (segure pelo menos 1 segundo).")
+                else if (!sendVoice(ctx, vm.filesPath, r.first, r.second, r.third, once)) vm.toast("Não deu para enviar o áudio.")
+            })
+            return@Column
         }
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
             Box {
@@ -723,14 +748,20 @@ private fun Composer(vm: NativeVm) {
                 value = text, onValueChange = { text = it; if (it.isNotBlank()) vm.typingNow() },
                 placeholder = { Text(if (vm.view == "dm") "Conversar com " + (vm.dm?.name ?: "") else "Conversar em #" + (vm.channel?.name ?: ""), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 modifier = Modifier.weight(1f).testTag("campo"), maxLines = 6, shape = RoundedCornerShape(22.dp),
+                trailingIcon = { IconButton(onClick = { emojis = true }) { Text("😊", fontSize = 20.sp) } },
                 colors = TextFieldDefaults.colors(focusedContainerColor = InputBg, unfocusedContainerColor = InputBg, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
                 keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences)
             )
-            IconButton(onClick = { val t = text; if (t.isNotBlank()) { text = ""; vm.send(t) { ok -> if (!ok && text.isEmpty()) text = t } } }, enabled = text.isNotBlank()) {
+            if (text.isBlank() && ed == null) IconButton(onClick = {
+                if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startRec()
+                else micPerm.launch(android.Manifest.permission.RECORD_AUDIO)
+            }) { Text("🎙️", fontSize = 22.sp) }
+            else IconButton(onClick = { val t = text; if (t.isNotBlank()) { text = ""; vm.send(t) { ok -> if (!ok && text.isEmpty()) text = t } } }, enabled = text.isNotBlank()) {
                 Icon(Icons.AutoMirrored.Filled.Send, "Enviar", tint = if (text.isNotBlank()) Accent else Muted)
             }
         }
     }
+    if (emojis) EmojiPicker(ctx, { emojis = false }) { e -> text += e }
 }
 
 

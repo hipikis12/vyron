@@ -227,7 +227,7 @@
   // ── início ────────────────────────────────────────────────
   /** v7.59: abre uma tela pelo endereço (#/s/servidor/canal, #/dm/id, #/inicio, #/friends, #/config/seção...) — usado pelas telas nativas */
   async function routeTo(h) {
-    h = String(h || "");
+    h = String(h || ""); S.lightBoot = false;
     if (!Session.active() || !S.me) { if (h === "#forgot" || h === "#/cadastro") { location.hash = h; location.reload(); } return; }
     document.querySelectorAll(".modal-back").forEach(x => x.remove());
     const app = document.getElementById("app"); if (app) app.classList.remove("show-side");
@@ -236,6 +236,9 @@
       if (!S.servers.some(x => x.id === +m[1])) await loadServers();
       if (!S.servers.some(x => x.id === +m[1])) { toast("Você não está mais nesse servidor."); return; }
       await openServer(+m[1], m[2] ? +m[2] : null);
+      // v7.63: o endereço é de uma sala de voz → entra nela (antes abria só o canal de texto e não entrava na sala)
+      const vc = m[2] ? S.channels.find(x => x.id === +m[2] && x.type === "Voice") : null;
+      if (vc && window.VyVoice) await window.VyVoice.open(vc);
       if (!m[2] && app) app.classList.add("show-side");
     }
     else if ((m = /^#\/dm\/(\d+)(?:\/(ligar|video))?$/.exec(h))) {
@@ -350,6 +353,12 @@
     else if (/^#\/?arsenal/.test(location.hash)) openArsenal();   // v7.04 (também a volta do Mercado Pago: #arsenal-ok)
     else if (location.hash === "#/jogos") openGames();   // v7.43
     else if (location.hash === "#/friends") openFriends();   // v6.97: Amigos tem endereço próprio
+    // v7.63: atrás das telas nativas do Android a página não abre canal nem baixa mensagens (deixa a internet e o
+    // processador para as telas nativas); abre quando aparecer de verdade (Voltar, versão completa, chamada)
+    else if (window.VyNative && VyNative.nativeUi && VyNative.nativeUi.behind) {
+      S.lightBoot = true;
+      VyNative.nativeUi.onForeground(() => { if (S.lightBoot) { S.lightBoot = false; if (S.serverId === null && S.view !== "home" && !S.dmId) openLastServer().catch(() => {}); } });
+    }
     else if (location.hash === "#/inicio" || !S.servers.length) openHome();   // v7.26: o Início só quando pedido (ou sem servidor)
     else await openLastServer();   // v7.26: logado → direto para os servidores (o último que você abriu)
     if (/^#\/config/.test(location.hash)) openSettings((location.hash.split("/")[2]) || undefined);   // v7.59

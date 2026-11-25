@@ -199,7 +199,7 @@ public class MainActivity extends BridgeActivity {
             return;
         }
         if (ACTION_NAVIGATE.equals(a)) {   // v7.59: a tela nativa pediu uma tela da página (conversas, sala de voz, configurações...)
-            JSObject d = new JSObject(); d.put("hash", String.valueOf(i.getStringExtra("hash")));
+            JSObject d = new JSObject(); d.put("hash", String.valueOf(i.getStringExtra("hash"))); d.put("room", i.getBooleanExtra("room", false));   // v7.63: entrar na sala/ligar (volta para a tela nativa depois de conectar)
             whenUnlocked(() -> VyronNativePlugin.emit("navigate", d, true));
             setIntent(new Intent(this, MainActivity.class));
             return;

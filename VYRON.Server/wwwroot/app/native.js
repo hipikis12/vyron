@@ -169,9 +169,10 @@
   // O WebView não fica "escondido" para a página quando o app vai para trás (o Capacitor não pausa), então quem diz se
   // o VYRON está na tela é o Android (appState).
   let foreground = true;
+  const fgCbs = [];   // v7.63: quem quer saber quando a página voltou para a frente
   if (Native && Native.addListener) {
     try {
-      Native.addListener("appState", d => { foreground = !!(d && d.foreground); });
+      Native.addListener("appState", d => { foreground = !!(d && d.foreground); if (foreground) for (const f of fgCbs) { try { f(); } catch (e) {} } });   // v7.63: avisa quem espera a página aparecer
       Native.addListener("notifAction", d => { const x = d || {}; if (actionCb) actionCb(x); else pendingActions.push(x); });   // tocar abre igual ao aviso do Firebase
       if (has("isForeground")) Native.isForeground().then(r => { foreground = !!(r && r.foreground); }).catch(() => {});
     } catch (e) {}
@@ -483,7 +484,11 @@
     Native.nativeUi().then(r => { nuOn = !!(r && r.on); nuCrashed = !!(r && r.crashedOff); }, () => {});
     if (Native.addListener) {
       try {
-        Native.addListener("navigate", d => { const h = String((d && d.hash) || ""); if (navCb) navCb(h); else navWaiting = h; });
+        Native.addListener("navigate", d => {
+          const h = String((d && d.hash) || "");
+          if (d && d.room) backToNative = Date.now();   // v7.63: entrar na sala/ligar — conecta aqui e volta para a tela nativa
+          if (navCb) navCb(h); else navWaiting = h;
+        });
         Native.addListener("nativeSession", () => { location.reload(); });   // entrou/saiu pela tela nativa: a página acompanha
       } catch (e) {}
     }
@@ -502,11 +507,21 @@
     if (window.VyVoice && VyVoice.channelId) return VyVoice;
     return null;
   }
+  // v7.63: a conexão (microfone, som, permissões do WebView) é feita com a página NA FRENTE — escondida atrás das telas
+  // nativas ela não conectava (v7.61/v7.62). Depois de conectada, volta para a tela nativa da sala/chamada.
+  let backToNative = 0, mediaConnected = false;
   function mediaTick() {
     const st = mediaSnapshot(), j = st ? JSON.stringify(st) : "";
     if (j !== mediaLast) { mediaLast = j; Native.mediaState({ state: st }).catch(() => {}); }
-    // começou uma chamada/sala com a página na frente (ex.: atendeu pelo aviso) → a tela nativa da chamada aparece
-    if (st && !mediaWas && nuOn && foreground && Native.has("openNative")) Native.openNative({ media: true }).catch(() => {});
+    const now = Date.now();
+    if (backToNative && now - backToNative > 60000) backToNative = 0;   // não conectou em 1 min: fica na página (ela mostra o erro)
+    const ready = !!st && !st.connecting;
+    // pedido das telas nativas, ou chamada atendida pela página (aviso do Android) que acabou de conectar
+    if (ready && foreground && nuOn && Native.has("openNative") && (backToNative || !mediaConnected)) {
+      backToNative = 0;
+      setTimeout(() => { if (foreground) Native.openNative({ media: true }).catch(() => {}); }, 700);   // deixa o áudio assentar
+    }
+    mediaConnected = ready;
     mediaWas = !!st;
   }
   if (canMedia) {
@@ -534,6 +549,9 @@
     set: on => { nuOn = !!on; return canNativeUi ? Native.nativeUiSet({ on: !!on }).catch(() => {}) : Promise.resolve(); },
     open: (serverId, channelId) => canNativeUi ? Native.openNative({ serverId: serverId || 0, channelId: channelId || 0 }) : Promise.reject(new Error("off")),
     /** v7.61: aviso da página quando quem está na frente são as telas nativas (a página está escondida por baixo) */
+    /** a página está por trás das telas nativas (não precisa abrir canal nem baixar mensagens agora) */
+    get behind() { return canNativeUi && nuOn && !foreground; },
+    onForeground: cb => { if (typeof cb === "function") fgCbs.push(cb); },
     toast: text => { if (canNativeUi && nuOn && !foreground && Native.has("nativeToast")) Native.nativeToast({ text: String(text || "").slice(0, 300) }).catch(() => {}); },
     onNavigate: cb => { navCb = cb; if (navWaiting !== null) { const h = navWaiting; navWaiting = null; setTimeout(() => cb(h), 0); } }
   });

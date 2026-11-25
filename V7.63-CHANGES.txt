@@ -1,0 +1,27 @@
+VYRON 7.63 — correções do app Android: chamadas e salas voltam a conectar, áudio e emoji no chat nativo, abertura mais rápida
+
+Chamadas e salas de voz (não conectavam desde a 7.61)
+• Causa: nas telas nativas, o pedido de entrar na sala/ligar era feito pela página ESCONDIDA atrás delas; escondida, a parte
+  de microfone/som/permissões do WebView não completava a conexão. Agora a página aparece por um instante, conecta (como
+  antes da 7.61) e, assim que conectou, volta sozinha para a tela nativa da sala/chamada.
+• Corrigido também: pelo endereço de uma sala de voz (#/s/servidor/sala) a página abria só o canal de texto e não entrava na
+  sala — tocar na sala pelas telas nativas (7.59/7.60) e "Versão completa" da sala caíam nisso.
+• Chamada atendida pelo aviso do Android: a tela nativa da chamada aparece só depois de conectar (não atrapalha a conexão).
+• Se não conectar em 1 minuto, a página continua na frente mostrando o motivo.
+
+Chat nativo
+• 🎙️ Mensagem de áudio: com o campo vazio aparece o microfone; tocar grava (tempo, volume ao vivo, "1×" = ouvir uma vez,
+  🗑️ descartar, ➤ enviar). Gravado pelo Android em AAC (.m4a, leve; toca na web, no PC e no celular), com as ondas do
+  volume, e enviado pela fila de envios do Android (segundo plano, nova tentativa). Mínimo 1 s, máximo 15 min.
+• 😊 Emojis: seletor no campo de mensagem, com os seus mais usados primeiro.
+
+Abertura mais rápida
+• O app guarda no celular o último estado (servidores, canais, conversas e as últimas 50 mensagens de cada conversa aberta) e
+  abre na hora mostrando isso, atualizando por trás (pasta privada do app; apagado ao sair da conta).
+• Entrar: conta, perfil, servidores, não lidas, conversas e pedidos de amizade são buscados ao mesmo tempo (antes, um depois
+  do outro: ~8 idas ao servidor em fila).
+• Fotos, ícones e miniaturas ficam guardados (cache de 60 MB) e não são baixados de novo; downloads grandes não passam pelo cache.
+• A página por trás das telas nativas carrega só o necessário (conta, servidores, conversas e o tempo real para as chamadas):
+  não abre canal nem baixa mensagens até aparecer de verdade — sobra internet e processador para as telas nativas.
+
+Para publicar: -Version 7.63.0 (servidor, Windows e Android 7.63.0)

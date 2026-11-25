@@ -122,23 +122,27 @@ class NativeVm private constructor(private val ctx: Application) {
     var roomPending by mutableStateOf("")
     private var pendingJob: Job? = null
 
+    /**
+     * v7.63: entrar na sala / ligar com a página NA FRENTE (é ela que conecta: microfone, som, permissões do WebView).
+     * Escondida atrás das telas nativas ela não conectava (v7.61/v7.62). Conectou → volta sozinha para a tela nativa da sala.
+     */
     fun joinVoice(ch: NChan) {
         val st = NativeMedia.state.value
         if (st != null && st.kind == "voice" && st.channelId == ch.id) { roomOpen = true; return }
-        NativeMedia.cmd("join", mapOf("serverId" to ch.serverId, "channelId" to ch.id))
         waitRoom(ch.name)
+        openWeb.tryEmit(HomeActivity.ROOM + "#/s/${ch.serverId}/${ch.id}")
     }
     fun call(conv: Long, video: Boolean) {
         val st = NativeMedia.state.value
         if (st != null && st.kind == "call") { roomOpen = true; return }
-        NativeMedia.cmd("call", mapOf("convId" to conv, "video" to video))
         waitRoom("Ligando para " + (dms.firstOrNull { it.id == conv }?.name ?: "…"))
+        openWeb.tryEmit(HomeActivity.ROOM + "#/dm/$conv/" + if (video) "video" else "ligar")
     }
     private fun waitRoom(label: String) {
         roomPending = label; roomOpen = true
         pendingJob?.cancel()
         pendingJob = viewModelScope.launch {
-            delay(25_000)
+            delay(70_000)
             if (roomPending.isNotEmpty() && NativeMedia.state.value == null) { roomPending = ""; roomOpen = false; toast("Não deu para conectar agora. Tente de novo.") }
         }
     }
@@ -204,6 +208,12 @@ class NativeVm private constructor(private val ctx: Application) {
         viewModelScope.launch { NativeMedia.toasts.collect { toast(it) } }
         if (takeRoomOnShow()) roomOpen = true
         rt.onReconnected = { viewModelScope.launch { refreshAfterGap() } }
+        rt.onConnected = {   // v7.63: entra de novo no canal/conversa aberto (a 1ª conexão chega depois de abrir pelo que estava guardado)
+            viewModelScope.launch {
+                if (joined > 0) try { rt.invoke("JoinChannel", joined) } catch (e: Exception) { }
+                if (joinedDm > 0) try { rt.invoke("JoinDirect", joinedDm) } catch (e: Exception) { }
+            }
+        }
         viewModelScope.launch {   // "digitando" some sozinho depois de 8 s sem novidade
             while (true) { delay(2000); val now = System.currentTimeMillis(); typing.keys.filter { (typing[it]?.second ?: 0) < now }.forEach { typing.remove(it) } }
         }
@@ -217,17 +227,45 @@ class NativeVm private constructor(private val ctx: Application) {
     // ── sessão ──
     fun check() {
         if (!VyHttp.hasSession(ctx)) { auth = NAuth.LoggedOut; return }
-        auth = NAuth.Checking
+        // v7.63: abre na hora com o que ficou guardado da última vez (servidores, canais, conversas, mensagens) e atualiza por trás
+        val cachedMe = NatCache.json(ctx, "me")
+        if (cachedMe != null && auth !is NAuth.In) {
+            auth = NAuth.In(NMe(cachedMe.optInt("id"), cachedMe.optString("username"), cachedMe.optString("name"), cachedMe.optString("avatar")))
+            restoreFromCache()
+        } else if (auth !is NAuth.In) auth = NAuth.Checking
         viewModelScope.launch {
             try { loadMe(); afterLogin() }
-            catch (e: ApiError) { auth = if (e.status == 401 || e.status == 403) NAuth.LoggedOut.also { VyHttp.clearSession(ctx) } else NAuth.Offline(e.message ?: "") }
+            catch (e: ApiError) {
+                if (e.status == 401 || e.status == 403) { VyHttp.clearSession(ctx); NatCache.clear(ctx); auth = NAuth.LoggedOut }
+                else if (cachedMe == null) auth = NAuth.Offline(e.message ?: "")
+                else toast("Sem conexão com o servidor. Mostrando o que já estava no celular.")
+            }
         }
     }
 
-    private suspend fun loadMe() {
-        val acc = VyHttp.obj(ctx, "/api/auth/me")
-        val prof = try { VyHttp.obj(ctx, "/api/social/me") } catch (e: Exception) { JSONObject() }
-        auth = NAuth.In(NMe(acc.optInt("userId"), acc.optString("username"), NJson.str(prof, "displayName").ifEmpty { acc.optString("username") }, NJson.str(prof, "avatarUrl")))
+    /** mostra o último estado guardado no celular (antes de a internet responder) */
+    private fun restoreFromCache() {
+        try {
+            NatCache.arr(ctx, "servers")?.let { applyServers(it) }
+            NatCache.arr(ctx, "dms")?.let { applyDms(it) }
+            val sid = NatPrefs.lastServer(ctx)
+            if (sid > 0 && servers.any { it.id == sid }) {
+                serverId = sid
+                NatCache.arr(ctx, "ch-$sid")?.let { a -> applyChannels(sid, a, NatCache.arr(ctx, "cat-$sid") ?: JSONArray()) }
+            }
+            val lastDm = NatPrefs.lastDm(ctx)
+            if (NatPrefs.home(ctx) && lastDm > 0 && dms.any { it.id == lastDm }) openDm(lastDm)
+            else { val cid = NatPrefs.lastChannel(ctx, sid); if (cid > 0 && channels.any { it.id == cid && it.type == "Text" }) openChannel(cid) }
+        } catch (e: Exception) { }
+    }
+
+    private suspend fun loadMe() = kotlinx.coroutines.coroutineScope {
+        val accA = async { VyHttp.obj(ctx, "/api/auth/me") }
+        val profA = async { try { VyHttp.obj(ctx, "/api/social/me") } catch (e: Exception) { JSONObject() } }
+        val acc = accA.await(); val prof = profA.await()
+        val me = NMe(acc.optInt("userId"), acc.optString("username"), NJson.str(prof, "displayName").ifEmpty { acc.optString("username") }, NJson.str(prof, "avatarUrl"))
+        if ((auth as? NAuth.In)?.me != me) auth = NAuth.In(me)
+        NatCache.put(ctx, "me", JSONObject().put("id", me.id).put("username", me.username).put("name", me.name).put("avatar", me.avatar).toString())
     }
 
     fun login(user: String, pass: String, onError: (String) -> Unit) {
@@ -247,7 +285,7 @@ class NativeVm private constructor(private val ctx: Application) {
     fun logout() {
         viewModelScope.launch {
             try { VyHttp.post(ctx, "/api/auth/logout") } catch (e: Exception) { }
-            VyHttp.clearSession(ctx)
+            VyHttp.clearSession(ctx); NatCache.clear(ctx)
             rt.stop(); started = false
             servers.clear(); channels.clear(); messages.clear(); unread.clear(); dms.clear(); friends.clear(); pending.clear()
             serverId = 0; channelId = 0; dmId = 0; joined = 0; joinedDm = 0; view = "channel"; railHome = false
@@ -256,17 +294,20 @@ class NativeVm private constructor(private val ctx: Application) {
         }
     }
 
-    private suspend fun afterLogin() {
+    private suspend fun afterLogin() = kotlinx.coroutines.coroutineScope {
         start()
-        loadServers()
-        loadUnread()
-        try { loadPending() } catch (e: Exception) { }
+        // v7.63: tudo junto (antes era um depois do outro: ~8 idas ao servidor em fila)
+        val a1 = async { loadServers() }
+        val a2 = async { try { loadUnread() } catch (e: Exception) { } }
+        val a3 = async { try { loadPending() } catch (e: Exception) { } }
+        a1.await(); a2.await(); a3.await()
+        if (channelId > 0 || dmId > 0) { if (serverId > 0) loadServerOnly(serverId); return@coroutineScope }   // já aberto pelo que estava guardado: atualizado pelo resume/loadLatest
         val lastDm = NatPrefs.lastDm(ctx)
         if (NatPrefs.home(ctx) && lastDm > 0 && dms.any { it.id == lastDm } && channelId == 0 && dmId == 0L) {   // estava numa conversa direta
             val w = NatPrefs.lastServer(ctx)
             if (servers.any { it.id == w }) { serverId = w; loadServerOnly(w) }   // os canais já ficam prontos na gaveta
             openDm(lastDm)
-            return
+            return@coroutineScope
         }
         val want = NatPrefs.lastServer(ctx).takeIf { s -> servers.any { it.id == s } } ?: servers.firstOrNull()?.id ?: 0
         if (serverId == 0 && want > 0) openServer(want)
@@ -315,8 +356,11 @@ class NativeVm private constructor(private val ctx: Application) {
     // ── servidores e canais ──
     suspend fun loadServers() {
         val a = VyHttp.arr(ctx, "/api/servers")
-        servers.clear()
-        for (i in 0 until a.length()) { val o = a.getJSONObject(i); servers.add(NSrv(o.optInt("id"), o.optString("name"), NJson.str(o, "iconUrl"))) }
+        applyServers(a); NatCache.put(ctx, "servers", a.toString())
+    }
+    private fun applyServers(a: JSONArray) {
+        val list = (0 until a.length()).map { val o = a.getJSONObject(it); NSrv(o.optInt("id"), o.optString("name"), NJson.str(o, "iconUrl")) }
+        if (list != servers.toList()) { servers.clear(); servers.addAll(list) }
     }
 
     suspend fun loadUnread() {
@@ -349,17 +393,26 @@ class NativeVm private constructor(private val ctx: Application) {
     }
 
     /** canais e salas do servidor; open = abre o último canal (ou o pedido) */
+    private fun applyChannels(sid: Int, a: JSONArray, c: JSONArray) {
+        val chs = (0 until a.length()).map { val o = a.getJSONObject(it); serverOf[o.optInt("id")] = sid
+            NChan(o.optInt("id"), sid, o.optString("name"), o.optString("type", "Text"), o.optInt("position"), if (o.isNull("categoryId")) null else o.optInt("categoryId"), o.optBoolean("isPrivate")) }
+        val cats = (0 until c.length()).map { val o = c.getJSONObject(it); NCat(o.optInt("id"), o.optString("name"), o.optInt("position")) }
+        if (chs != channels.toList()) { channels.clear(); channels.addAll(chs) }
+        if (cats != categories.toList()) { categories.clear(); categories.addAll(cats) }
+    }
+
     private fun loadServerOnly(sid: Int, wantChannel: Int = 0, open: Boolean = false) {
+        // v7.63: o que estava guardado aparece na hora (a lista de canais não fica vazia enquanto carrega)
+        if (channels.none { it.serverId == sid }) NatCache.arr(ctx, "ch-$sid")?.let { a -> applyChannels(sid, a, NatCache.arr(ctx, "cat-$sid") ?: JSONArray()) }
         viewModelScope.launch {
             try {
                 val chs = async { VyHttp.arr(ctx, "/api/servers/$sid/channels") }
                 val cats = async { try { VyHttp.arr(ctx, "/api/servers/$sid/categories") } catch (e: Exception) { JSONArray() } }
                 val a = chs.await(); val c = cats.await()
                 if (serverId != sid) return@launch
-                channels.clear(); categories.clear()
-                for (i in 0 until a.length()) { val o = a.getJSONObject(i); channels.add(NChan(o.optInt("id"), sid, o.optString("name"), o.optString("type", "Text"), o.optInt("position"), if (o.isNull("categoryId")) null else o.optInt("categoryId"), o.optBoolean("isPrivate"))); serverOf[o.optInt("id")] = sid }
-                for (i in 0 until c.length()) { val o = c.getJSONObject(i); categories.add(NCat(o.optInt("id"), o.optString("name"), o.optInt("position"))) }
-                try { loadVoice(sid) } catch (e: Exception) { }
+                applyChannels(sid, a, c)
+                NatCache.put(ctx, "ch-$sid", a.toString()); NatCache.put(ctx, "cat-$sid", c.toString())
+                launch { try { loadVoice(sid) } catch (e: Exception) { } }
                 val text = channels.filter { it.type == "Text" }.sortedWith(compareBy({ it.cat?.let { c2 -> categories.firstOrNull { it.id == c2 }?.pos } ?: -1 }, { it.pos }))
                 val target = listOf(wantChannel, NatPrefs.lastChannel(ctx, sid)).firstOrNull { w -> w > 0 && text.any { it.id == w } } ?: text.firstOrNull()?.id ?: 0
                 if (!open) return@launch
@@ -455,10 +508,14 @@ class NativeVm private constructor(private val ctx: Application) {
 
     private suspend fun loadLatest(merge: Boolean) {
         val key = chatKey(); val base = chatBase() ?: return
-        if (!merge) loadingMsgs = true
+        if (!merge && messages.isEmpty()) {   // v7.63: as últimas mensagens guardadas aparecem na hora
+            NatCache.arr(ctx, "msgs-$key")?.let { a -> try { messages.addAll((0 until a.length()).map { parse(a.getJSONObject(it)) }) } catch (e: Exception) { messages.clear() } }
+        }
+        if (!merge && messages.isEmpty()) loadingMsgs = true
         try {
             val a = VyHttp.arr(ctx, "$base/messages?take=50")
             if (!same(key)) return
+            NatCache.put(ctx, "msgs-$key", a.toString())
             val list = (0 until a.length()).map { parse(a.getJSONObject(it)) }
             if (!merge || messages.isEmpty()) { messages.clear(); messages.addAll(list); hasMore = list.size >= 50 }
             else {
@@ -589,12 +646,15 @@ class NativeVm private constructor(private val ctx: Application) {
     // ── conversas diretas e amigos ──
     suspend fun loadDms() {
         val d = VyHttp.arr(ctx, "/api/social/dms")
+        applyDms(d); NatCache.put(ctx, "dms", d.toString())
+        pushShareTargets(d)
+    }
+    private fun applyDms(d: JSONArray) {
         val list = (0 until d.length()).map { val o = d.getJSONObject(it)
             NDm(o.optLong("id"), o.optInt("otherUserId"), NJson.str(o, "username"), NJson.str(o, "displayName").ifEmpty { NJson.str(o, "username") }, NJson.str(o, "avatarUrl"),
                 NJson.str(o, "status").ifEmpty { "Offline" }, NJson.str(o, "lastMessage"), NJson.time(NJson.str(o, "lastAt")),
                 if (o.optLong("id") == dmId && foreground && view == "dm") 0 else o.optInt("unread")) }
-        dms.clear(); dms.addAll(list)
-        pushShareTargets(d)
+        if (list != dms.toList()) { dms.clear(); dms.addAll(list) }
     }
     private var dmsJob: Job? = null
     private fun loadDmsSoon() { dmsJob?.cancel(); dmsJob = viewModelScope.launch { delay(400); try { loadDms() } catch (e: Exception) { } } }
@@ -733,7 +793,7 @@ class NativeVm private constructor(private val ctx: Application) {
             }
             "friendrequestreceived" -> { toast("Você recebeu um pedido de amizade."); viewModelScope.launch { try { loadPending() } catch (e: Exception) { } } }
             "friendshipchanged" -> viewModelScope.launch { try { loadFriends() } catch (e: Exception) { } }
-            "sessionrevoked" -> { VyHttp.clearSession(ctx); rt.stop(); auth = NAuth.LoggedOut }
+            "sessionrevoked" -> { VyHttp.clearSession(ctx); NatCache.clear(ctx); rt.stop(); auth = NAuth.LoggedOut }
         }
     }
 }

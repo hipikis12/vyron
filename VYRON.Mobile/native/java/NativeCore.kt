@@ -102,6 +102,23 @@ object NatPrefs {
 
 class ApiError(val status: Int, message: String) : IOException(message)
 
+/**
+ * v7.63: o último estado das telas nativas guardado no celular (servidores, canais, conversas e as últimas 50 mensagens de
+ * cada conversa aberta) — o app abre na hora mostrando isso e atualiza por trás. Fica na pasta privada do app (ninguém
+ * mais lê) e é apagado ao sair da conta.
+ */
+object NatCache {
+    private fun dir(c: Context) = File(c.applicationContext.filesDir, "vynat")
+    private fun file(c: Context, key: String) = File(dir(c), key.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".json")
+    fun put(c: Context, key: String, text: String) {
+        try { dir(c).mkdirs(); val f = file(c, key); val tmp = File(f.path + ".tmp"); tmp.writeText(text); if (!tmp.renameTo(f)) { f.writeText(text); tmp.delete() } } catch (e: Exception) { }
+    }
+    fun get(c: Context, key: String): String? = try { file(c, key).takeIf { it.exists() }?.readText() } catch (e: Exception) { null }
+    fun arr(c: Context, key: String): JSONArray? = get(c, key)?.let { try { JSONArray(it) } catch (e: Exception) { null } }
+    fun json(c: Context, key: String): JSONObject? = get(c, key)?.let { try { JSONObject(it) } catch (e: Exception) { null } }
+    fun clear(c: Context) { try { dir(c).listFiles()?.forEach { it.delete() } } catch (e: Exception) { } }
+}
+
 /** O cookie da sessão é o do WebView: lê de lá; o que o servidor manda (Set-Cookie cru, com SameSite) volta para lá. */
 private object WebCookies : CookieJar {
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) { /* gravado cru pelo interceptor (mantém SameSite=Strict) */ }
@@ -112,12 +129,14 @@ private object WebCookies : CookieJar {
 }
 
 object VyHttp {
-    const val VERSION = "7.62.0-web"          // o servidor trata como a página (sessão por cookie, anti-CSRF por cabeçalho)
-    const val AGENT = "VYRON-Android/7.62 nativo"
+    const val VERSION = "7.63.0-web"          // o servidor trata como a página (sessão por cookie, anti-CSRF por cabeçalho)
+    const val AGENT = "VYRON-Android/7.63 nativo"
     private val JSON = "application/json; charset=utf-8".toMediaType()
     @Volatile private var base: String? = null
 
+    @Volatile private var cacheDir: File? = null
     fun origin(c: Context): String? {
+        if (cacheDir == null) cacheDir = File(c.applicationContext.cacheDir, "vyhttp")
         base?.let { return it }
         val o = CallServer.origin(CapConfig.loadDefault(c.applicationContext).serverUrl)
         base = o; return o
@@ -126,6 +145,7 @@ object VyHttp {
     /** Cliente do próprio servidor: cookie da sessão, Origin e versão (só para o próprio endereço). Não segue redirecionamento. */
     val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .apply { cacheDir?.let { cache(okhttp3.Cache(it, 60L * 1024 * 1024)) } }   // v7.63: fotos, ícones e miniaturas não baixam de novo
             .cookieJar(WebCookies)
             .followRedirects(false).followSslRedirects(false)
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS)
@@ -197,16 +217,17 @@ object VyHttp {
      * Abre um arquivo do servidor (anexo, miniatura, imagem). Redirecionamento para fora (R2) é seguido SEM o cookie.
      * Quem chama fecha a resposta.
      */
-    fun open(c: Context, pathOrUrl: String): Response {
+    fun open(c: Context, pathOrUrl: String, store: Boolean = true): Response {
         val u = if (pathOrUrl.startsWith("/")) url(c, pathOrUrl) else pathOrUrl
         val own = origin(c)?.let { u.startsWith("$it/") } == true
-        val r = (if (own) client else plain).newCall(Request.Builder().url(u).build()).execute()
+        val nostore = okhttp3.CacheControl.Builder().noStore().build()
+        val r = (if (own) client else plain).newCall(Request.Builder().url(u).apply { if (!store) cacheControl(nostore) }.build()).execute()
         if (r.code in 300..399) {
             val loc = r.header("Location"); r.close()
             if (loc.isNullOrEmpty()) throw ApiError(r.code, "Arquivo indisponível.")
             val next = r.request.url.resolve(loc)?.toString() ?: throw ApiError(0, "Endereço inválido.")
             val nextOwn = origin(c)?.let { next.startsWith("$it/") } == true
-            val r2 = (if (nextOwn) client else plain).newCall(Request.Builder().url(next).build()).execute()
+            val r2 = (if (nextOwn) client else plain).newCall(Request.Builder().url(next).apply { if (!store) cacheControl(nostore) }.build()).execute()
             if (!r2.isSuccessful) { val code = r2.code; r2.close(); throw ApiError(code, message(code, "")) }
             return r2
         }
@@ -238,6 +259,8 @@ class VyRealtime(private val ctx: Context, private val scope: CoroutineScope) {
     val events = MutableSharedFlow<Pair<String, JSONArray>>(extraBufferCapacity = 512)
     val state = MutableStateFlow("disconnected")    // disconnected | connecting | connected
     var onReconnected: (() -> Unit)? = null
+    /** v7.63: toda conexão (a primeira também) — para entrar de novo nos grupos do canal/conversa aberto */
+    var onConnected: (() -> Unit)? = null
     private var ws: WebSocket? = null
     @Volatile private var stopped = true
     private var attempt = 0
@@ -261,7 +284,7 @@ class VyRealtime(private val ctx: Context, private val scope: CoroutineScope) {
     private fun connect() {
         val o = VyHttp.origin(ctx) ?: return
         state.value = "connecting"
-        val url = o.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/hubs/chat?client=android&v=7.62.0"
+        val url = o.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/hubs/chat?client=android&v=7.63.0"
         var handshake = false
         val buf = StringBuilder()
         val socket = VyHttp.client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
@@ -279,6 +302,7 @@ class VyRealtime(private val ctx: Context, private val scope: CoroutineScope) {
                         if (msg.has("error")) { webSocket.close(1000, null); return }
                         val wasRetry = everConnected
                         attempt = 0; everConnected = true; state.value = "connected"; startTimers(webSocket)
+                        scope.launch { onConnected?.invoke() }
                         if (wasRetry) scope.launch { onReconnected?.invoke() }
                         continue
                     }
@@ -427,7 +451,7 @@ object VyDownloads {
             .setContentTitle("Baixando $clean").setOnlyAlertOnce(true).setOngoing(true).setSilent(true)
         notify(c, nid, base.setProgress(100, 0, true))
         try {
-            val uri = VyHttp.open(c, path).use { r ->
+            val uri = VyHttp.open(c, path, store = false).use { r ->   // arquivo grande: direto para Downloads, sem passar pelo cache
                 val total = r.body?.contentLength() ?: -1
                 val type = (r.header("Content-Type") ?: mime).substringBefore(';').ifBlank { "application/octet-stream" }
                 val input = r.body?.byteStream() ?: throw ApiError(0, "Arquivo vazio.")

@@ -64,7 +64,7 @@ final class NativeUpload {
 
     static final String CHANNEL = "envios";
     private static final Pattern PATH_OK = Pattern.compile("^/api/(channels/\\d{1,10}|social/dms/\\d{1,19})/files$");
-    private static final Pattern FIELD_OK = Pattern.compile("^(expiresInMinutes|deleteAfter|comment)$");
+    private static final Pattern FIELD_OK = Pattern.compile("^(expiresInMinutes|deleteAfter|comment|voiceMs|waveform|once)$");   // v7.63: mensagem de áudio gravada nas telas nativas
     private static final Pattern MIME_OK = Pattern.compile("^[A-Za-z0-9.+-]+/[A-Za-z0-9.+-]+$");
     static final long MAX_BYTES = 95L * 1024 * 1024;   // um pedido só (a Cloudflare recusa acima de 100 MB); maiores vão pela página em partes
     private static final int MAX_SIDE = 2560, TRIES = 5;
