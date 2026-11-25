@@ -423,6 +423,7 @@ jobs:
           python3 "$GITHUB_WORKSPACE/tools/servercheck/test_items.py" http://127.0.0.1:5199 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; grep -iE "exception|unhandled" "$W/server.log" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
           # v7.39: central de chamadas (vários aparelhos da mesma conta, atender em um só, grupo, chamada perdida, app antigo)
           python3 "$GITHUB_WORKSPACE/tools/servercheck/test_calls.py" http://127.0.0.1:5199 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; grep -iE "exception|unhandled" "$W/server.log" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_stickers.py" http://127.0.0.1:5199 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; grep -iE "exception|unhandled" "$W/server.log" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
           kill $PID
           # v6.98: nenhuma rota nova SEM login sem estar na lista conferida (tools/security/anonymous-routes.txt)
           test -s "$W/Data/routes.txt" || { echo "::error::o servidor não gravou a lista de rotas"; exit 1; }

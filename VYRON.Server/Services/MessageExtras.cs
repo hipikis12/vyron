@@ -62,10 +62,12 @@ public sealed class MessageExtras(AppDbContext db, IConfiguration cfg, SiteConfi
         var reactions = await Reactions("d", rows.Select(r => r.Id));
         var replies = await DirectReplies(rows.Select(r => r.ReplyToId));
         var atts = await AttachmentsOf("d", rows.Select(r => r.Id));
+        var stks = await Vyron.Server.Controllers.StickersController.Of(db, rows.Select(r => r.StickerId));   // v7.64
         return rows.Select(m => new DirectMessageDto(m.Id, m.ConversationId, m.SenderUserId, m.Type, m.Content, m.CreatedAt, m.ReplyToId,
             m.ReplyToId is long rid && replies.TryGetValue(rid, out var rp) ? rp : null, m.EditedAt,
             reactions.TryGetValue(m.Id, out var rs) ? rs : new(),
-            atts.TryGetValue(m.Id, out var a) ? a : null, m.PinnedAt, m.ExpiresAt)).ToList();
+            atts.TryGetValue(m.Id, out var a) ? a : null, m.PinnedAt, m.ExpiresAt,
+            m.StickerId is long sk && stks.TryGetValue(sk, out var sd) ? sd : null)).ToList();
     }
 
     // ── v3.3: anexos (canal "c" e DM "d") ──────────────────────

@@ -313,6 +313,14 @@ public static class SchemaUpgrade
    "CREATE INDEX IF NOT EXISTS IX_MessageMentions_MessageId ON MessageMentions (MessageId)",
    "CREATE INDEX IF NOT EXISTS IX_MessageMentions_At ON MessageMentions (At)"})
    await db.Database.ExecuteSqlRawAsync(sql10);
+  foreach(var sql12 in new[]{   // v7.64: figurinhas
+   "CREATE TABLE IF NOT EXISTS Stickers (Id INTEGER NOT NULL CONSTRAINT PK_Stickers PRIMARY KEY AUTOINCREMENT, Key TEXT NOT NULL DEFAULT '', ImageStored TEXT NOT NULL DEFAULT '', ImageType TEXT NOT NULL DEFAULT 'image/webp', Animated INTEGER NOT NULL DEFAULT 0, SoundStored TEXT NOT NULL DEFAULT '', SoundType TEXT NOT NULL DEFAULT '', SoundMs INTEGER NOT NULL DEFAULT 0, CreatedByUserId INTEGER NOT NULL DEFAULT 0, CreatedAt TEXT NOT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_Stickers_Key ON Stickers (Key)",
+   "CREATE TABLE IF NOT EXISTS UserStickers (Id INTEGER NOT NULL CONSTRAINT PK_UserStickers PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, StickerId INTEGER NOT NULL, CreatedAt TEXT NOT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_UserStickers_UserId_StickerId ON UserStickers (UserId, StickerId)"})
+   await db.Database.ExecuteSqlRawAsync(sql12);
+  foreach(var alter in new[]{"ALTER TABLE Messages ADD COLUMN StickerId INTEGER NULL","ALTER TABLE DirectMessages ADD COLUMN StickerId INTEGER NULL"})
+  { try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ } }
   // v7.01: índices das buscas "por pessoa"
   foreach(var ix in new[]{"CREATE INDEX IF NOT EXISTS IX_ServerMembers_UserId ON ServerMembers (UserId)","CREATE INDEX IF NOT EXISTS IX_Channels_ServerId ON Channels (ServerId)",
    "CREATE INDEX IF NOT EXISTS IX_Friendships_AddresseeUserId ON Friendships (AddresseeUserId)","CREATE INDEX IF NOT EXISTS IX_UserBlocks_BlockedUserId ON UserBlocks (BlockedUserId)",
