@@ -1,0 +1,42 @@
+VYRON 7.64 — figurinhas com som, vídeos com o menu ⌄ e transmissão melhor nas salas do app Android
+
+Figurinhas (web, app Android e app do Windows)
+• Figurinhas animadas (WEBP como as do WhatsApp, GIF, PNG animado) ou paradas (PNG/JPG), até 1 MB, com SOM opcional
+  (até 15 s): tocar na figurinha toca o som (🔊 no canto). O som vem de um arquivo (M4A, MP3, OGG, WEBM, WAV) ou é gravado na hora.
+• Botão 🏷️ no campo de mensagem: "Minhas figurinhas" (até 300 por conta). Tocar manda; botão direito/segurar tira da coleção;
+  "＋ Nova" cria (imagem + som). Funciona em canais e em conversas diretas.
+• Figurinha de outra pessoa: ＋ no canto salva nas suas figurinhas.
+• Importar do WhatsApp: no WhatsApp, tocar na figurinha › Compartilhar › VYRON — o "Enviar para…" já vem com "Enviar como
+  figurinha" marcado (fica também nas suas figurinhas). Na web: arrastar, colar ou escolher o .webp pergunta se é figurinha;
+  "Com som…" abre a criação para pôr um som nela.
+• Servidor: a mesma figurinha enviada por várias pessoas é guardada uma vez só (chave = SHA-256 da imagem+som). Tipo
+  conferido pelos primeiros bytes (não pelo nome), arquivos fora da pasta que vai para o R2, entregues só para quem está logado
+  e com cache longo. Só manda figurinha quem a tem na coleção; figurinha não se edita. App antigo mostra "🏷️ Figurinha".
+• App do Windows: mostra a figurinha (animada) e toca o som; enviar figurinha pelo Windows vem depois.
+
+Vídeos nas conversas
+• Web e app do Windows: o vídeo toca enquanto baixa (antes a web baixava o arquivo inteiro antes de começar) e tem o ⌄ no
+  canto: Baixar, Velocidade (0,5× a 2×), Tela cheia, Janelinha (continua vendo em cima de tudo), Repetir e Sem som.
+• Arquivo no R2: o vídeo toca direto do armazenamento pelo link assinado (a regra de segurança da página libera só o endereço
+  do R2 para vídeo/áudio); a sessão não vai junto.
+• App Android (telas nativas): o vídeo aparece como vídeo (não mais como arquivo) com ▶ e ⌄. Abre num tocador do próprio
+  Android que toca enquanto baixa — do servidor com a sessão, ou do R2 pelo link assinado SEM a sessão — com ⌄: Baixar,
+  Velocidade, Repetir, Sem som e Deitar a tela.
+
+Transmissão nas salas (app Android, telas nativas)
+• Quando alguém transmite a tela, a transmissão fica GRANDE em cima e as pessoas numa fileira embaixo.
+• Tocar na transmissão abre em tela cheia: dois dedos aproximam (até 5×), arrastar move, dois toques voltam; "Deitar" vira a tela.
+• Botão 🖥️ Transmitir na própria tela da sala (antes só pela versão completa): escolhe "Texto e apps" (nítido) ou "Jogo e
+  vídeo" (fluido), o Android pergunta e a transmissão começa (H.264 pelo chip, qualidade automática). O mesmo botão para.
+• A sua própria tela não aparece no seu quadro (era um espelho infinito) — mostra "Você está transmitindo".
+• A mesma câmera/tela em dois lugares (quadro e tela cheia) não é mais desligada quando um deles fecha.
+
+Testes
+• tools/servercheck/test_stickers.py (servidor de verdade): criar com som, sem duplicar, formatos recusados, coleção, arquivos
+  com login e cache, enviar no canal e na DM, salvar a de outra pessoa, tirar da coleção, não editar.
+• tools/page-tests/test_app_mobile.py: figurinha com som na conversa, ＋ salvar, 🏷️ manda, vídeo direto com o ⌄ e as opções.
+
+Próximas etapas (na ordem combinada): busca/fixadas/membros/tópicos nativos → resto das configurações (voz, notificações,
+aparência) → gerenciar servidor → loja/Arsenal/jogos/Steam.
+
+Para publicar: -Version 7.64.0 (servidor, Windows e Android 7.64.0)
