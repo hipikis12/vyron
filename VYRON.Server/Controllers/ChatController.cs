@@ -185,6 +185,7 @@ namespace Vyron.Server.Controllers;
  {
   if(R2Store.Instance is not {} r2)return NotFound();
   var url=r2.PresignGet(a.StoredName,a.OriginalName,SecurityPolicy.SafeContentType(a.ContentType));
+  if(Request.Query.ContainsKey("link")){Response.Headers.CacheControl="no-store";return Ok(new{url});}   // v7.58.1: o app (fetch) baixa direto do R2, sem redirecionamento
   Response.Headers.CacheControl="private, max-age="+Math.Max(30,r2.LinkSeconds/2);   // o link vence; o navegador não reaproveita um vencido
   return Redirect(url);
  }

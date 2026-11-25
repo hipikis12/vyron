@@ -100,6 +100,8 @@
     if (body instanceof FormData) payload = body;
     else if (body !== undefined && body !== null) { headers["Content-Type"] = "application/json"; payload = JSON.stringify(body); }
     let r;
+    // v7.58.1: arquivo no R2 → o servidor devolve {url} (em vez de redirecionar) e o app baixa direto, sem cabeçalhos extras (sem preflight/CORS)
+    if (opts.blob && method === "GET" && path.startsWith("/api/files/")) path += (path.includes("?") ? "&" : "?") + "link=1";
     try { r = await fetch(path, { method, headers, body: payload, cache: "no-store", credentials: "same-origin" }); }
     catch (e) { throw new ApiError(0, "Sem conexão com o servidor. Confira sua internet."); }
     if (r.status === 401 && Session.active() && !opts.noLogout && onUnauthorized) onUnauthorized();
@@ -109,7 +111,18 @@
       if (r.status === 503 && r.headers.get("X-Vyron-Maintenance") && onMaintenance) onMaintenance(err.message);   // v6.3: VYRON em manutenção
       throw err;
     }
-    if (opts.blob) return await r.blob();
+    if (opts.blob) {
+      if ((r.headers.get("content-type") || "").includes("json")) {
+        let j = null; try { j = await r.json(); } catch (e) { }
+        if (j && j.url) {
+          let r2; try { r2 = await fetch(j.url, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" }); }
+          catch (e) { throw new ApiError(0, "Sem conexão com o servidor de arquivos. Confira sua internet."); }
+          if (!r2.ok) throw new ApiError(r2.status, "Arquivo indisponível (" + r2.status + ").");
+          return await r2.blob();
+        }
+      }
+      return await r.blob();
+    }
     if (r.status === 204) return null;
     const ct = r.headers.get("content-type") || "";
     return ct.includes("json") ? await r.json() : await r.text();
