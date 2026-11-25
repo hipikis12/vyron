@@ -37,7 +37,7 @@ import java.util.List;
  *  • Também: esconder o conteúdo na lista de apps recentes e bloquear prints (FLAG_SECURE) — sempre ou só nas telas
  *    sensíveis que a página pede (login, senha, pagamento).
  */
-final class AppLock {
+public final class AppLock {
     static final int AUTH = BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL;
     private static final String PREFS = "vyron_lock";
 
@@ -130,7 +130,7 @@ final class AppLock {
         catch (Exception e) { authenticating = false; onDone.done(false, e.getMessage()); }
     }
 
-    interface AuthResult { void done(boolean ok, String error); }
+    public interface AuthResult { void done(boolean ok, String error); }
 
     private void prompt() {
         authenticate("Desbloquear o VYRON", "Use a digital ou a senha do celular", (ok, err) -> { if (ok) unlockedNow(); });
