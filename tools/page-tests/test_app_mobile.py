@@ -396,6 +396,16 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
     check(ok and body.get("website") == "", f"cadastro: manda o desafio resolvido ({pw}) e o campo-isca vazio")
     c.close()
 
+    # v7.66: versão nova no servidor → a página avisa e se atualiza sozinha (antes a figurinha ficava como texto até sair e voltar)
+    API["/api/version"] = {"web": "9999"}
+    c = b.new_context(viewport={"width": 412, "height": 860})
+    c.add_init_script("localStorage.setItem('vyron.consent', JSON.stringify({v:1,c:'all'})); localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")
+    q = c.new_page(); q.goto(BASE + "/app/#/s/5/11"); q.wait_for_selector("#msgs .msg", timeout=15000)
+    try: q.wait_for_selector(".upd-bar", timeout=20000); upd = True
+    except Exception: upd = False
+    check(upd, "versão nova no servidor: a página avisa e atualiza sozinha")
+    c.close(); del API["/api/version"]
+
     # v6.95: a CSP mais rígida (sem <style> embutido) não quebra nada nas páginas daqui
     c = b.new_context(viewport={"width": 390, "height": 844}, extra_http_headers={"X-Test-Csp": "1"})
     c.add_init_script("localStorage.setItem('vyron.consent', JSON.stringify({v:1,c:'all'})); localStorage.setItem('vyron.session', JSON.stringify({cookie:true,userId:1,username:'charles',remember:true}))")

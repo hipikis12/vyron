@@ -1,5 +1,45 @@
-VYRON 7.66 — figurinhas revisadas (segurança e atualização), tela do celular nas chamadas sem travar, salas mais leves
+VYRON 7.66 — figurinhas revisadas (atualização, nome certo, segurança), tela do celular nas chamadas sem travar, salas mais leves
 
-(em andamento — detalhes completos no fim desta versão)
+Figurinha aparecendo como "🏷️ Figurinha" até sair e voltar
+• Causa: a página do app (que fica aberta por trás das telas nativas por horas) continuava com a versão antiga depois que o
+  servidor foi atualizado — a versão antiga não conhecia figurinhas e mostrava só o texto.
+• Agora a página pergunta a versão ao servidor (/api/version: ao abrir, a cada 5 min, ao voltar para o app e quando o tempo real
+  reconecta) e, se mudou, se atualiza sozinha num momento seguro: na hora se estiver escondida (por trás das telas nativas
+  ou em segundo plano); se estiver na frente, avisa "Nova versão — atualizando…" e atualiza em 20 s. Nunca no meio de chamada,
+  sala de voz, envio de arquivo, texto digitado, gravação de áudio ou janela aberta.
+• As telas nativas mostram figurinhas a partir do APK 7.64 — o APK precisa estar atualizado no celular.
+
+Nome da pessoa trocado
+• Telas nativas: ao abrir uma conversa antes de a lista de conversas chegar (aviso, atalho, abertura rápida), as mensagens
+  eram lidas sem saber quem era a outra pessoa e ficavam com o nome errado ("Usuário") ou trocado. Agora, assim que a lista
+  chega (e depois de carregar as mensagens), nome e foto de cada mensagem são acertados.
+• Web/página: o nome da outra pessoa vem da conversa da própria mensagem (antes, da conversa que estivesse aberta).
+• Teste NOVO com o servidor de verdade e a página de verdade, duas pessoas em dois navegadores (tools/servercheck/
+  test_stickers_web.py): a figurinha chega ao vivo, com o nome de quem mandou nas duas telas, a imagem carrega e o som toca —
+  na conversa direta e no canal.
+
+Segurança das figurinhas (revisão)
+• Já era assim: tipo conferido pelos primeiros bytes (não pelo nome), só imagens/áudios comuns (nada de SVG/HTML), entregues
+  com o tipo certo e "nosniff", só para quem está logado, chave de 128 bits, arquivo fora da pasta que vai para o R2, só manda
+  quem tem na coleção, não se edita, limite de envio do servidor.
+• NOVO: imagem maior que 1024×1024 é recusada (arquivo pequeno dizendo ser enorme — "bomba" — travava quem abria); o app Android
+  também reduz ao desenhar.
+• NOVO: no máximo 60 figurinhas NOVAS por pessoa por dia (antes dava para encher o disco do servidor criando e tirando).
+• NOVO: figurinha tirada da coleção que ninguém mais tem e nenhuma mensagem usa é apagada (arquivos também).
+• NOVO: o som da figurinha toca no máximo 15 s em todos os apps (mesmo se alguém mandar um arquivo mais longo).
+
+Celular travando ao transmitir a tela numa chamada
+• Causa: na chamada, a tela do celular era pedida a 1080p e 30 quadros; no app cada quadro vira uma foto no Android, é aberto
+  e codificado de novo na página — o processador ficava no limite e o celular inteiro travava (até outros apps).
+• Agora: na chamada pelo app, 720p e até 12 quadros, com teto de envio (1,2 Mbps); celular simples (até 4 núcleos ou 3 GB) vai a
+  960 px e 10 quadros; o Android nunca passa de 15 quadros e manda MENOS quadros quando cada foto demora (em vez de travar);
+  qualidade da foto menor (65, ou 55 no celular simples). Nas salas de voz o "Transmitir" da tela nativa continua pelo chip
+  de vídeo (H.264), que é o caminho leve.
+
+Salas mais leves (app Android)
+• A página por trás não baixa mais a transmissão de tela que a tela nativa já mostra (era decodificada duas vezes).
+• Cada quadro baixa a camada certa: 1 pessoa = melhor qualidade; 2 colunas = média; muitas pessoas e a fileira de baixo = leve;
+  transmissão em destaque e tela cheia = a melhor. Menos internet e menos processador.
+• O som da tela transmitida toca pelo próprio app enquanto ela aparece na tela nativa (antes dependia da página).
 
 Para publicar: -Version 7.66.0 (servidor, Windows e Android 7.66.0)

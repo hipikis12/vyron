@@ -76,7 +76,7 @@ key = st["key"]
 
 def login_page(b, who):
     ctx = b.new_context(viewport={"width": 1200, "height": 850})
-    ctx.add_init_script("localStorage.setItem('vyron.consent', JSON.stringify({v:1,c:'all'}));")
+    ctx.add_init_script("try { localStorage.setItem('vyron.consent', JSON.stringify({v:1,c:'all'})); } catch (e) {}")
     pg = ctx.new_page(); errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
     pg.on("console", lambda m: print(f"[{who['u'][:3]} console {m.type}] {m.text[:300]}") if m.type in ("error", "warning") else None)

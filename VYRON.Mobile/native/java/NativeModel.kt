@@ -539,6 +539,7 @@ class NativeVm private constructor(private val ctx: Application) {
                 if (list.isEmpty()) hasMore = false
             }
             msgError = ""
+            fixDmNames()   // v7.66
             markRead()
         } catch (e: Exception) { if (same(key)) msgError = e.message ?: "Não deu para carregar as mensagens." }
         finally { if (same(key)) loadingMsgs = false }
@@ -748,6 +749,18 @@ class NativeVm private constructor(private val ctx: Application) {
                 NJson.str(o, "status").ifEmpty { "Offline" }, NJson.str(o, "lastMessage"), NJson.time(NJson.str(o, "lastAt")),
                 if (o.optLong("id") == dmId && foreground && view == "dm") 0 else o.optInt("unread")) }
         if (list != dms.toList()) { dms.clear(); dms.addAll(list) }
+        fixDmNames()
+    }
+    /** v7.66: mensagens da conversa aberta lidas antes da lista de conversas chegar ficavam como "Usuário" (o nome trocado):
+     *  agora pegam o nome e a foto certos assim que a lista chega */
+    private fun fixDmNames() {
+        if (view != "dm" || dmId == 0L) return
+        val peer = dm ?: return; val mine = me ?: return
+        for (i in messages.indices) {
+            val m = messages[i]
+            val (n, u, av) = if (m.userId == mine.id) Triple(mine.name, mine.username, mine.avatar) else Triple(peer.name, peer.username, peer.avatar)
+            if (m.author != n || m.avatar != av) messages[i] = m.copy(author = n, username = u, avatar = av)
+        }
     }
     private var dmsJob: Job? = null
     private fun loadDmsSoon() { dmsJob?.cancel(); dmsJob = viewModelScope.launch { delay(400); try { loadDms() } catch (e: Exception) { } } }

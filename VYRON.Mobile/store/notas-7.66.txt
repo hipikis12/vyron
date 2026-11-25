@@ -1,0 +1,12 @@
+<pt-BR>
+• Corrigido: figurinha aparecendo só como texto e nome trocado na conversa
+• Corrigido: celular travando ao transmitir a tela numa chamada
+• Salas de voz mais leves (menos internet e bateria)
+• O app se atualiza sozinho quando sai versão nova
+</pt-BR>
+<en-US>
+• Fixed: stickers showing only as text and wrong name in conversations
+• Fixed: phone freezing while sharing the screen in a call
+• Lighter voice rooms (less data and battery)
+• The app updates itself when a new version is out
+</en-US>

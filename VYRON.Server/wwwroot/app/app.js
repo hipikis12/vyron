@@ -1744,7 +1744,7 @@
   }
   function normDm(m) {
     const mine = m.senderUserId === S.me.id;
-    const peer = S.dm || {};
+    const peer = (S.dm && (!m.conversationId || S.dm.id === m.conversationId) ? S.dm : (S.dms || []).find(d => d.id === m.conversationId)) || S.dm || {};   // v7.66: a conversa certa (nome da pessoa certa)
     return {
       id: m.id, channelId: 0, userId: m.senderUserId, type: m.type || "Text", content: m.content || "", createdAt: m.createdAt,
       authorName: mine ? S.me.displayName : (peer.displayName || peer.username || "Usuário"), username: mine ? S.me.username : (peer.username || ""),
