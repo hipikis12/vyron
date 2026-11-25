@@ -757,6 +757,7 @@
   }
   /** true = resolvido aqui (transmitindo, cancelado ou recusado com motivo); false = usar o caminho antigo */
   function liveShareDialog() {
+    if (V.skipShareAsk) return Promise.resolve(true);   // v7.64: a tela nativa da sala já perguntou (tipo de transmissão e o aviso)
     return new Promise(res => {
       const html = '<p class="muted">O Android pergunta em seguida. Todos na sala veem o que aparecer no celular — inclusive avisos e mensagens. A qualidade é automática.</p>' +
         '<div class="smode"><label><input type="radio" name="smode" value="text"' + (V.mode !== "game" ? " checked" : "") + '><span><b>Texto e apps</b><small>imagem sempre nítida</small></span></label>' +
@@ -1700,6 +1701,7 @@
     return { kind: "voice", serverId: V.serverId, channelId: V.channel.id, title: V.channel.name, sub: srv ? srv.name : "", status: V.joining ? "Conectando…" : "",
       connecting: !!V.joining || (!V.room && !V.trtc), muted: !!(V.muted || V.deaf), deaf: !!V.deaf, cam: !!V.camPub, camOk: !!(V.video || V.nv), canFlip: !!V.camPub && VyMedia.touch(),
       native: !!V.nv, me: myId(),
+      screenOk: !!(V.room && !V.trtc && window.VyNative && VyNative.canLiveScreen && !V.liveScreenOff), sharing: !!V.screenPub, screenStarting: !!(V.screenPub && V.screenPub.starting),   // v7.64
       people: list.map(p => ({ id: p.id, uid: p.uid || 0, name: String(p.name || "").replace(/ \(você\)$/, ""), avatar: p.avatar || "", muted: !!p.muted, speaking: V.speaking.has(p.id),
         cam: p.local ? !!V.camPub : !!V.cams.get(p.id), screen: p.local ? !!V.screenPub : V.screens.has(p.id), me: !!p.local })) };
   }
@@ -1713,7 +1715,17 @@
       if (on) onRemotePub(pub, p); else { try { pub.setSubscribed(false); } catch (e) {} }
     }
   }
-  function nativeCmd(a) {
+  /** v7.64: "Transmitir tela" da tela nativa da sala (o tipo — texto ou jogo — vem de lá) */
+  async function nativeScreen(mode) {
+    if (V.screenPub) return stopScreen();
+    if (!(V.room && !V.trtc && window.VyNative && VyNative.canLiveScreen && !V.liveScreenOff)) { A().toast("Para transmitir a tela nesta sala, use a Versão completa."); return; }
+    if (mode === "game" || mode === "text") { V.mode = mode; savePrefs(); }
+    V.skipShareAsk = true;
+    try { if (!(await startLiveScreen())) A().toast("A transmissão nativa não começou — tente pela Versão completa."); }
+    finally { V.skipShareAsk = false; }
+  }
+  function nativeCmd(a, d) {
+    if (a === "screen") return nativeScreen(d && d.mode);   // v7.64
     if (a === "mute") return toggleMute();
     if (a === "deaf") return toggleDeaf();
     if (a === "cam") return toggleCamera();

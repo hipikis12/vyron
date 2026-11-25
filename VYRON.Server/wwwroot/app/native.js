@@ -532,7 +532,7 @@
         Native.addListener("mediaCmd", d => {
           const a = String((d && d.action) || "");
           if (a === "join" || a === "call") { if (mediaCb) mediaCb(d); return; }
-          const m = mediaModule(); if (m && m.nativeCmd) { try { Promise.resolve(m.nativeCmd(a)).finally(() => setTimeout(mediaTick, 150)); } catch (e) {} }
+          const m = mediaModule(); if (m && m.nativeCmd) { try { Promise.resolve(m.nativeCmd(a, d || {})).finally(() => setTimeout(mediaTick, 150)); } catch (e) {} }
         });
       } catch (e) {}
     }

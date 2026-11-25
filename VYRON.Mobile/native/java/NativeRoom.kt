@@ -17,6 +17,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -44,7 +48,8 @@ data class RPerson(val id: String, val uid: Int, val name: String, val avatar: S
                    val cam: Boolean, val screen: Boolean, val me: Boolean, val ringing: Boolean)
 data class RState(val kind: String, val serverId: Int, val channelId: Int, val conv: Long, val title: String, val sub: String, val status: String,
                   val connecting: Boolean, val muted: Boolean, val deaf: Boolean, val cam: Boolean, val camOk: Boolean, val canFlip: Boolean,
-                  val native: Boolean, val me: String, val group: Boolean, val people: List<RPerson>)
+                  val native: Boolean, val me: String, val group: Boolean, val people: List<RPerson>,
+                  val screenOk: Boolean = false, val sharing: Boolean = false, val screenStarting: Boolean = false)   // v7.64: transmitir a tela daqui
 
 object NativeMedia {
     val state = MutableStateFlow<RState?>(null)
@@ -59,7 +64,7 @@ object NativeMedia {
                 (0 until (ps?.length() ?: 0)).mapNotNull { i -> ps!!.optJSONObject(i)?.let { p ->
                     RPerson(p.optString("id"), p.optInt("uid"), p.optString("name"), if (p.isNull("avatar")) "" else p.optString("avatar"), p.optBoolean("muted"),
                         p.optBoolean("speaking"), p.optBoolean("cam"), p.optBoolean("screen"), p.optBoolean("me"), p.optBoolean("ringing"))
-                } })
+                } }, s.optBoolean("screenOk"), s.optBoolean("sharing"), s.optBoolean("screenStarting"))
         }
     }
 
@@ -114,6 +119,8 @@ fun RoomScreen(st: RState?, pending: String, close: () -> Unit, openWeb: (String
     val view = LocalView.current
     DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
     var outputs by remember { mutableStateOf(false) }
+    var shareAsk by remember { mutableStateOf(false) }   // v7.64
+    var full by remember { mutableStateOf<RPerson?>(null) }   // v7.64: transmissão em tela cheia (zoom com dois dedos)
     // com o vídeo aparecendo aqui, a página para de baixar as câmeras
     val nativeVideo = st?.native == true
     DisposableEffect(nativeVideo) {
@@ -142,9 +149,25 @@ fun RoomScreen(st: RState?, pending: String, close: () -> Unit, openWeb: (String
             if (st == null) CircularProgressIndicator(Modifier.align(Alignment.Center), color = RAccent)
             else {
                 val people = st.people.sortedWith(compareBy({ !(it.screen) }, { !it.cam }, { it.me }))
-                val cols = if (people.size <= 1) 1 else 2
-                LazyVerticalGrid(GridCells.Fixed(cols), Modifier.fillMaxSize().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(people, key = { it.id + if (it.screen) ":s" else "" }) { p -> PersonTile(st, p, cols) }
+                // v7.64: alguém transmitindo a tela → a transmissão fica grande em cima (tocar = tela cheia) e as pessoas numa fileira embaixo
+                val stage = if (st.native) people.firstOrNull { it.screen && !it.me } else null
+                if (stage != null) Column(Modifier.fillMaxSize().padding(8.dp)) {
+                    Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.Black).clickable { full = stage }) {
+                        NativeVideoView(stage.id, true, mirror = false, Modifier.fillMaxSize())
+                        Row(Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x99000000)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                            Text("🖥️ " + stage.name + " • tocar para tela cheia", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    val rest = people.filter { it !== stage }
+                    if (rest.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(rest.size) { i -> Box(Modifier.width(110.dp)) { PersonTile(st, rest[i], 3) } }
+                    }
+                } else {
+                    val cols = if (people.size <= 1) 1 else 2
+                    LazyVerticalGrid(GridCells.Fixed(cols), Modifier.fillMaxSize().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(people, key = { it.id + if (it.screen) ":s" else "" }) { p -> PersonTile(st, p, cols) }
+                    }
                 }
                 if (!st.native && st.people.any { (it.cam || it.screen) && !it.me })
                     Row(Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xE6183459))
@@ -159,11 +182,65 @@ fun RoomScreen(st: RState?, pending: String, close: () -> Unit, openWeb: (String
             if (st.kind == "voice") CtlBtn(if (st.deaf) "🙉" else "🎧", st.deaf, label = if (st.deaf) "Surdo" else "Som") { NativeMedia.cmd("deaf") }
             if (st.camOk) CtlBtn(if (st.cam) "📷" else "📷", st.cam, label = if (st.cam) "Desligar" else "Câmera") { NativeMedia.cmd("cam") }
             if (st.cam && st.canFlip) CtlBtn("🔄", false, label = "Virar") { NativeMedia.cmd("flip") }
+            if (st.kind == "voice" && (st.screenOk || st.sharing)) CtlBtn("🖥️", st.sharing, label = when { st.screenStarting -> "Iniciando…"; st.sharing -> "Parar tela"; else -> "Transmitir" }) {   // v7.64
+                if (st.sharing) NativeMedia.cmd("screen") else shareAsk = true
+            }
             CtlBtn("🔈", false, label = "Saída") { outputs = true }
             CtlBtn("📞", true, red = true, label = if (st.kind == "voice") "Sair" else "Desligar") { NativeMedia.cmd("leave") }
         }
     }
     if (outputs) OutputDialog { outputs = false }
+    if (shareAsk) ShareScreenDialog({ shareAsk = false }) { mode -> shareAsk = false; NativeMedia.cmd("screen", mapOf("mode" to mode)) }
+    full?.let { p ->
+        val still = st?.people?.any { it.id == p.id && it.screen } == true
+        if (!still) full = null else ScreenFull(p) { full = null }
+    }
+}
+
+/** v7.64: antes de transmitir a tela do celular — o tipo (nitidez ou fluidez) e o aviso de que todos veem tudo */
+@Composable
+private fun ShareScreenDialog(close: () -> Unit, start: (String) -> Unit) {
+    var mode by remember { mutableStateOf("text") }
+    AlertDialog(onDismissRequest = close, title = { Text("Transmitir a tela do celular") },
+        text = {
+            Column {
+                Text("O Android pergunta em seguida. Todos na sala veem o que aparecer no celular — inclusive avisos e mensagens. A qualidade se ajusta sozinha ao aparelho e à internet.", fontSize = 13.sp, color = RMuted)
+                Spacer(Modifier.height(10.dp))
+                for ((k, t, d) in listOf(Triple("text", "Texto e apps", "imagem sempre nítida"), Triple("game", "Jogo e vídeo", "movimento mais fluido")))
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { mode = k }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = mode == k, onClick = { mode = k })
+                        Column { Text(t, fontWeight = FontWeight.SemiBold); Text(d, fontSize = 12.sp, color = RMuted) }
+                    }
+            }
+        },
+        confirmButton = { Button(onClick = { start(mode) }) { Text("Transmitir") } },
+        dismissButton = { TextButton(onClick = close) { Text("Cancelar") } })
+}
+
+/** v7.64: transmissão em tela cheia — dois dedos aproximam/afastam, arrastar move, dois toques voltam; dá para deitar a tela */
+@Composable
+private fun ScreenFull(p: RPerson, close: () -> Unit) {
+    val ctx = LocalContext.current
+    val act = remember { var c: android.content.Context? = ctx; while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext; c as? android.app.Activity }
+    val before = remember { act?.requestedOrientation ?: android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    var land by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { act?.requestedOrientation = before } }
+    var scale by remember { mutableFloatStateOf(1f) }
+    var off by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = close, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { scale = 1f; off = androidx.compose.ui.geometry.Offset.Zero }) }
+            .pointerInput(Unit) { detectTransformGestures { _, pan, zoom, _ -> scale = (scale * zoom).coerceIn(1f, 5f); off = if (scale == 1f) androidx.compose.ui.geometry.Offset.Zero else off + pan } }) {
+            NativeVideoView(p.id, true, mirror = false, Modifier.fillMaxSize().graphicsLayer(scaleX = scale, scaleY = scale, translationX = off.x, translationY = off.y))
+            Row(Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color(0x66000000)).statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("🖥️ " + p.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                TextButton(onClick = { land = !land; act?.requestedOrientation = if (land) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else before }) {
+                    Text(if (land) "📱 Em pé" else "🔄 Deitar", color = Color.White)
+                }
+                TextButton(onClick = close) { Text("✕", color = Color.White, fontSize = 18.sp) }
+            }
+        }
+    }
 }
 
 @Composable
@@ -171,7 +248,11 @@ private fun PersonTile(st: RState, p: RPerson, cols: Int) {
     val video = st.native && (p.cam || p.screen)
     Box(Modifier.fillMaxWidth().aspectRatio(if (cols == 1) 0.75f else 0.85f).clip(RoundedCornerShape(16.dp)).background(RTile)
         .border(if (p.speaking) 3.dp else 0.dp, if (p.speaking) Color(0xFF3DFFA2) else Color.Transparent, RoundedCornerShape(16.dp))) {
-        if (video) NativeVideoView(p.id, p.screen, mirror = p.me && !p.screen, Modifier.fillMaxSize())
+        if (video && p.me && p.screen) Column(Modifier.align(Alignment.Center).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {   // v7.64: a própria tela não aparece aqui (espelho infinito)
+            Text("🖥️", fontSize = if (cols >= 3) 22.sp else 34.sp)
+            Text("Você está transmitindo", color = RMuted, fontSize = 12.sp, textAlign = TextAlign.Center)
+        }
+        else if (video) NativeVideoView(p.id, p.screen, mirror = p.me && !p.screen, Modifier.fillMaxSize())
         else Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
             RoomAvatar(p, if (cols == 1) 120 else 76)
             if (p.ringing) Text("chamando…", color = RMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
@@ -204,7 +285,7 @@ private fun NativeVideoView(identity: String, screen: Boolean, mirror: Boolean, 
     LaunchedEffect(identity, screen) {
         while (true) { val t = NativeVoice.videoFor(identity, screen); if (t !== track) track = t; delay(if (t == null) 500 else 2000) }
     }
-    DisposableEffect(identity, screen) { onDispose { NativeVoice.releaseVideo(identity, screen) } }
+    DisposableEffect(identity, screen) { NativeVoice.holdVideo(identity, screen); onDispose { NativeVoice.releaseVideo(identity, screen) } }
     val t = track
     if (t == null) { Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), color = RAccent, strokeWidth = 2.dp) }; return }
     key(t) {

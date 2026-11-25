@@ -233,7 +233,12 @@ object NativeVoice {
     }
 
     /** a tela nativa não mostra mais esse vídeo: para de baixar (economiza internet) */
+    /** v7.64: a mesma câmera/tela pode estar em dois lugares (quadro e tela cheia) — só para de baixar quando ninguém mais mostra */
+    private val holds = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    fun holdVideo(identity: String, screen: Boolean) { holds.merge("$identity|$screen", 1) { a, b -> a + b } }
+
     fun releaseVideo(identity: String, screen: Boolean) {
+        if (holds.computeIfPresent("$identity|$screen") { _, v -> if (v <= 1) null else v - 1 } != null) return
         val r = room ?: return
         if (identity == r.localParticipant.identity?.value) return
         val src = if (screen) Track.Source.SCREEN_SHARE else Track.Source.CAMERA
