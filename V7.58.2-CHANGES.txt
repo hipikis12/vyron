@@ -1,5 +1,22 @@
-v7.58.2 — Android: arquivos vão direto para Downloads
-- Antes: o app baixava o arquivo inteiro na memória do WebView (blob) e só depois gravava; arquivo grande dava "Failed to fetch".
-- Agora: o download é gravado aos poucos (stream → saveStart/saveChunk), sem juntar tudo na memória. Funciona sem atualizar o APK.
-- APK novo: salva na pasta Downloads principal (antes Downloads/VYRON). Precisa regerar o APK (VyronNativePlugin.java).
-- v7.58.1 (incluída): arquivo no R2 → servidor devolve {url} (?link=1) e o app baixa direto, sem CORS/preflight.
+v7.58.2 (inclui v7.58.1) — arquivos no app Android e no R2
+
+MUDANÇAS
+1. Android: download de anexo em streaming. Antes o app juntava o arquivo inteiro na memória do WebView (blob) antes de gravar;
+   arquivo grande dava "Failed to fetch". Agora cada pedaço é gravado em Downloads assim que chega (native.js saveStream).
+2. Android: arquivos vão direto para a pasta Downloads principal (antes Downloads/VYRON). Só vale com APK novo.
+3. R2: /api/files/{id}?link=1 devolve {"url": ...} quando o arquivo está no R2 e o app/página baixa direto dessa URL, sem
+   redirecionamento e sem cabeçalhos próprios (sem preflight de CORS). Arquivo no disco continua vindo do servidor.
+4. Docs: ANDROID.md e README.md atualizados.
+Arquivos: shared/api.js, app/app.js, app/native.js, ChatController.cs (R2Instead), VyronNativePlugin.java.
+
+COMO INSTALAR
+Servidor (corrige o streaming e o link do R2; o app Android pega sozinho, pois carrega o site):
+  1. Extraia o zip e, na pasta do projeto, rode:  .\deploy-server.ps1 -Server root@177.153.68.22
+     (sem -WithReleases: os instaladores não mudaram). Não precisa mexer em /etc/vyron.env nem no R2.
+  2. Confira:  journalctl -u vyron -n 30 --no-pager
+Android (só para a pasta Downloads principal): gere o APK como em ANDROID.md (VYRON.Mobile) e instale por cima.
+Windows: sem mudança.
+
+TESTE
+No Android, com dados móveis: baixar arquivo grande, baixar arquivo pequeno, tocar vídeo, abrir imagem (arquivos velhos já no R2
+e novos no disco). O aviso "Salvo em Download: nome" aparece ao terminar.

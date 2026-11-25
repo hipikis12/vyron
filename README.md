@@ -52,7 +52,7 @@ avisos fica só no servidor e cada celular fica preso à sessão de login. Como 
 
 # VYRON v6.81 — App para Android
 Casca do Capacitor 8 (pasta `VYRON.Mobile`) que abre a versão web do servidor, com microfone/câmera, anexos salvos em
-Download/VYRON e o botão Voltar do Android. Nenhum segredo no app. Como gerar e assinar: `ANDROID.md`.
+Download e o botão Voltar do Android. Nenhum segredo no app. Como gerar e assinar: `ANDROID.md`.
 Detalhes: `historico/V6.81-CHANGES.txt`.
 
 # VYRON v6.15 — Transmissão na qualidade escolhida

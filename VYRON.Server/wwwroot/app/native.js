@@ -1,6 +1,6 @@
 // VYRON v6.81 — ponte com o app Android (Capacitor, pasta VYRON.Mobile). No navegador comum não faz nada.
 //  • VyNative.isApp — true só dentro do app Android
-//  • VyNative.saveBlob(blob, nome) — salva em Downloads/VYRON (o WebView não baixa blob: sozinho). Os bytes vão em
+//  • VyNative.saveBlob(blob, nome) — salva em Downloads (o WebView não baixa blob: sozinho). Os bytes vão em
 //    pedaços para o app; a sessão (cookie HttpOnly) nunca sai do WebView e o anexo é baixado do servidor uma vez só.
 //  • botão Voltar do Android: fecha a janela aberta, sai da tela cheia, mostra a lista de canais e, por último,
 //    minimiza o app (em vez de fechar no meio de uma sala de voz).
@@ -62,7 +62,7 @@
     return btoa(s);
   }
 
-  /** Salva o blob em Downloads/VYRON. Devolve { name, folder }. onProgress(0–100) opcional. */
+  /** Salva o blob em Downloads. Devolve { name, folder }. onProgress(0–100) opcional. */
   async function saveBlob(blob, name, onProgress) {
     if (!Native) throw new Error("Salvar no aparelho só funciona no app do VYRON.");
     const st = await Native.saveStart({ name: String(name || "arquivo"), mime: blob.type || "application/octet-stream", size: blob.size });

@@ -29,14 +29,14 @@ O app Android é uma casca do **Capacitor 8** (pasta `VYRON.Mobile`) que abre a 
 * Links para outros sites (CVV, links do chat) abrem no navegador do celular, fora do app.
 * Depurar pelo `chrome://inspect` só funciona no APK de teste (debug); na versão de lançamento fica desligado.
 * A ponte nativa só existe nas páginas de `vyronbr.com.br`, e o único recurso nativo próprio é **salvar arquivo em
-  Downloads/VYRON** (com limite de tamanho, nome limpo e sem caminho).
+  Downloads** (v7.58.2; antes Downloads/VYRON) (com limite de tamanho, nome limpo e sem caminho).
 
 ## O que já funciona no app (v6.81)
 
 * Tudo da versão web: chat, DMs, servidores, sala de voz, chamadas de voz e vídeo (câmera da frente/traseira).
 * Permissão de microfone e câmera do Android pedida na hora de usar.
 * Enviar arquivo/foto pelo seletor do Android.
-* **Baixar anexos** e "Baixar meus dados": salvos em `Download/VYRON` (o WebView não baixa `blob:` sozinho; a página
+* **Baixar anexos** e "Baixar meus dados": salvos direto em `Download` (v7.58.2; antes `Download/VYRON`), gravados aos poucos (streaming), sem carregar o arquivo inteiro na memória (o WebView não baixa `blob:` sozinho; a página
   manda os bytes para o app em pedaços — a sessão nunca sai do WebView e o anexo é baixado do servidor uma vez só,
   então "some depois de baixado" continua certo).
 * Botão **Voltar**: fecha a janela aberta → sai da tela cheia → fecha tópico/painel → volta para a lista de canais →
@@ -183,7 +183,7 @@ Versão do app = `version` do `VYRON.Mobile/package.json` (6.81.0 → versionCod
 - [ ] Entrar, sair, "Lembrar de mim" (fechar e abrir o app)
 - [ ] Sala de voz: falar e ouvir; mutar; câmera da frente e traseira
 - [ ] Chamada de DM recebida toca com o app aberto
-- [ ] Mandar foto pela galeria e pela câmera; baixar um anexo (aparece em Download/VYRON)
+- [ ] Mandar foto pela galeria e pela câmera; baixar um anexo (aparece em Download; teste um arquivo grande com dados móveis)
 - [ ] Teclado aberto: o campo de mensagem fica visível
 - [ ] Voltar: fecha janela → lista de canais → minimiza
 - [ ] Modo avião: aparece "Sem conexão" e o "Tentar de novo" volta quando a internet volta

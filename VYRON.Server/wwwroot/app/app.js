@@ -2022,11 +2022,11 @@
       const a = document.createElement("a"); a.href = u; a.download = name || "arquivo"; document.body.appendChild(a); a.click(); a.remove();
     } catch (e) { toast(e.message); }
   }
-  /** v6.81: no app Android o WebView não baixa blob: — o app grava em Downloads/VYRON */
+  /** v6.81: no app Android o WebView não baixa blob: — o app grava em Downloads (v7.58.2: em streaming) */
   async function saveInApp(blob, name) {
     if (blob.size > 2 * 1024 * 1024) toast("Salvando no aparelho...");
     const r = await VyNative.saveBlob(blob, name || "arquivo");
-    toast("Salvo em " + (r && r.folder || "Download/VYRON") + ": " + (r && r.name || name), true);
+    toast("Salvo em " + (r && r.folder || "Download") + ": " + (r && r.name || name), true);
   }
 
   // ── digitando ──────────────────────────────────────────────
