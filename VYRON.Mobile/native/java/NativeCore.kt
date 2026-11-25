@@ -64,8 +64,8 @@ object NatPrefs {
 
     /** Telas nativas visíveis agora (o CrashLog usa para saber se o erro foi nelas). */
     @Volatile @JvmStatic var inNative = false
-    /** Canal aberto nas telas nativas (o aviso de menção desse canal não aparece por cima de quem já está lendo). */
-    @Volatile @JvmStatic var visibleChannel = 0
+    /** Conversa aberta nas telas nativas ("ch-5", "dm-9"): o aviso dela não aparece por cima de quem já está lendo. */
+    @Volatile @JvmStatic var visibleKey = ""
 
     @JvmStatic fun on(c: Context): Boolean = p(c).getBoolean("on", true) && p(c).getInt("crashes", 0) < 2
     @JvmStatic fun wanted(c: Context): Boolean = p(c).getBoolean("on", true)
@@ -87,6 +87,11 @@ object NatPrefs {
     }
 
     fun lastServer(c: Context) = p(c).getInt("server", 0)
+    fun lastDm(c: Context) = p(c).getLong("dm", 0)
+    fun setLastDm(c: Context, id: Long) { p(c).edit().putLong("dm", id).apply() }
+    /** a última coisa aberta foi o Início (conversas/amigos)? */
+    fun home(c: Context) = p(c).getBoolean("home", false)
+    fun setHome(c: Context, on: Boolean) { p(c).edit().putBoolean("home", on).apply() }
     fun lastChannel(c: Context, server: Int) = p(c).getInt("ch:$server", 0)
     fun setLast(c: Context, server: Int, channel: Int) {
         val e = p(c).edit().putInt("server", server)
@@ -107,8 +112,8 @@ private object WebCookies : CookieJar {
 }
 
 object VyHttp {
-    const val VERSION = "7.59.0-web"          // o servidor trata como a página (sessão por cookie, anti-CSRF por cabeçalho)
-    const val AGENT = "VYRON-Android/7.59 nativo"
+    const val VERSION = "7.60.0-web"          // o servidor trata como a página (sessão por cookie, anti-CSRF por cabeçalho)
+    const val AGENT = "VYRON-Android/7.60 nativo"
     private val JSON = "application/json; charset=utf-8".toMediaType()
     @Volatile private var base: String? = null
 
@@ -256,7 +261,7 @@ class VyRealtime(private val ctx: Context, private val scope: CoroutineScope) {
     private fun connect() {
         val o = VyHttp.origin(ctx) ?: return
         state.value = "connecting"
-        val url = o.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/hubs/chat?client=android&v=7.59.0"
+        val url = o.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/hubs/chat?client=android&v=7.60.0"
         var handshake = false
         val buf = StringBuilder()
         val socket = VyHttp.client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {

@@ -237,7 +237,12 @@
       await openServer(+m[1], m[2] ? +m[2] : null);
       if (!m[2] && app) app.classList.add("show-side");
     }
-    else if ((m = /^#\/dm\/(\d+)$/.exec(h))) { let d = S.dms.find(x => x.id === +m[1]); if (!d) { await loadDms(); d = S.dms.find(x => x.id === +m[1]); } if (d) await openDm(d); else openHome(); }
+    else if ((m = /^#\/dm\/(\d+)(?:\/(ligar|video))?$/.exec(h))) {
+      let d = S.dms.find(x => x.id === +m[1]); if (!d) { await loadDms(); d = S.dms.find(x => x.id === +m[1]); }
+      if (!d) { openHome(); return; }
+      await openDm(d);
+      if (m[2] && window.VyCall && S.dm) window.VyCall.start(S.dm, m[2] === "video");   // v7.60: 📞/🎥 da conversa nativa
+    }
     else if ((m = /^#\/config(?:\/(\w+))?$/.exec(h))) openSettings(m[1] || undefined);
     else if (h === "#/friends") openFriends();
     else if (h === "#/atividade") openActivity();
@@ -767,6 +772,8 @@
   async function openFromPush(d) {
     if (!Session.active() || !S.me || !d) return;
     const k = d.kind;
+    // v7.60: com as telas nativas, conversa direta e menção abrem nelas (o app já cuidou disso ao abrir pelo aviso)
+    if (window.VyNative && VyNative.nativeUi && VyNative.nativeUi.on && (k === "dm" || k === "mention")) return;
     if (k === "voice" && d.serverId && d.channelId) { await joinFromAlert(+d.serverId, +d.channelId); return; }
     if ((k === "dm" || k === "call") && d.conversationId) {
       let dm = S.dms.find(x => x.id === +d.conversationId);

@@ -39,6 +39,10 @@ data class NMsg(
 )
 data class NVoice(val channelId: Int, val userId: Int, val name: String, val avatar: String)
 data class NUp(val id: String, val name: String, val state: String, val pct: Int, val error: String, val path: String)
+data class NDm(val id: Long, val otherUserId: Int, val username: String, val name: String, val avatar: String, val status: String, val last: String, val lastAt: Long, val unread: Int)
+data class NFriend(val id: Int, val username: String, val name: String, val avatar: String, val status: String)
+data class NPending(val id: Long, val userId: Int, val username: String, val name: String, val incoming: Boolean)
+data class NFound(val id: Int, val username: String, val name: String, val avatar: String, val relationship: String, val status: String)
 data class NMe(val id: Int, val username: String, val name: String, val avatar: String)
 
 sealed class NAuth {
@@ -65,6 +69,14 @@ object NJson {
         return ms
     }
     fun str(o: JSONObject, k: String) = if (o.isNull(k)) "" else o.optString(k, "")
+
+    /** mensagem direta: o servidor não manda o nome (é sempre você ou a outra pessoa da conversa) */
+    fun dmMsg(o: JSONObject, me: NMe?, peer: NDm?, attOverride: JSONObject? = null): NMsg {
+        val sender = o.optInt("senderUserId"); val mine = me != null && sender == me.id
+        val base = msg(o.put("userId", sender).put("channelId", 0), me?.id ?: 0, attOverride)
+        return base.copy(author = if (mine) me!!.name else peer?.name ?: "Usuário", username = if (mine) me!!.username else peer?.username ?: "",
+            avatar = if (mine) me!!.avatar else peer?.avatar ?: "", threadCount = 0)
+    }
 
     fun msg(o: JSONObject, me: Int, attOverride: JSONObject? = null): NMsg {
         val a = attOverride ?: o.optJSONObject("attachment")
@@ -106,8 +118,18 @@ class NativeVm private constructor(private val ctx: Application) {
     var categories = mutableStateListOf<NCat>()
     var voice = mutableStateListOf<NVoice>()
     val unread = mutableStateMapOf<Int, Int>()          // canal → menções (0 = só não lida)
-    var dmUnread by mutableStateOf(0)
+    val dmUnread: Int get() = dms.sumOf { it.unread }
     var channelId by mutableStateOf(0)
+    var dmId by mutableStateOf(0L)
+    /** o que aparece no meio: "channel" (canal), "dm" (conversa direta) ou "friends" (amigos) */
+    var view by mutableStateOf("channel")
+    /** a gaveta mostra as conversas (Início) em vez dos canais de um servidor */
+    var railHome by mutableStateOf(false)
+    val dms = mutableStateListOf<NDm>()
+    val friends = mutableStateListOf<NFriend>()
+    val pending = mutableStateListOf<NPending>()
+    val found = mutableStateListOf<NFound>()
+    var finding by mutableStateOf(false)
     val messages = mutableStateListOf<NMsg>()
     var hasMore by mutableStateOf(true)
     var loadingMsgs by mutableStateOf(false)
@@ -125,6 +147,7 @@ class NativeVm private constructor(private val ctx: Application) {
 
     private val serverOf = HashMap<Int, Int>()   // canal → servidor (para o ponto de "não lida" na lista de servidores)
     private var joined = 0
+    private var joinedDm = 0L
     private var lastTypingSent = 0L
     private var started = false
     private var resumedAt = 0L
@@ -182,7 +205,8 @@ class NativeVm private constructor(private val ctx: Application) {
             try { VyHttp.post(ctx, "/api/auth/logout") } catch (e: Exception) { }
             VyHttp.clearSession(ctx)
             rt.stop(); started = false
-            servers.clear(); channels.clear(); messages.clear(); unread.clear(); serverId = 0; channelId = 0; joined = 0
+            servers.clear(); channels.clear(); messages.clear(); unread.clear(); dms.clear(); friends.clear(); pending.clear()
+            serverId = 0; channelId = 0; dmId = 0; joined = 0; joinedDm = 0; view = "channel"; railHome = false
             auth = NAuth.LoggedOut
             VyronNativePlugin.emit("nativeSession", JSObject().put("in", false), true)
         }
@@ -192,8 +216,17 @@ class NativeVm private constructor(private val ctx: Application) {
         start()
         loadServers()
         loadUnread()
+        try { loadPending() } catch (e: Exception) { }
+        val lastDm = NatPrefs.lastDm(ctx)
+        if (NatPrefs.home(ctx) && lastDm > 0 && dms.any { it.id == lastDm } && channelId == 0 && dmId == 0L) {   // estava numa conversa direta
+            val w = NatPrefs.lastServer(ctx)
+            if (servers.any { it.id == w }) { serverId = w; loadServerOnly(w) }   // os canais já ficam prontos na gaveta
+            openDm(lastDm)
+            return
+        }
         val want = NatPrefs.lastServer(ctx).takeIf { s -> servers.any { it.id == s } } ?: servers.firstOrNull()?.id ?: 0
         if (serverId == 0 && want > 0) openServer(want)
+        else if (want == 0) railHome = true
     }
 
     fun start() { if (auth is NAuth.In) { rt.start(); started = true } }
@@ -216,7 +249,9 @@ class NativeVm private constructor(private val ctx: Application) {
         if (auth !is NAuth.In) return
         try { loadUnread() } catch (e: Exception) { }
         if (joined > 0) try { rt.invoke("JoinChannel", joined) } catch (e: Exception) { }
-        if (channelId > 0) loadLatest(merge = true)
+        if (joinedDm > 0) try { rt.invoke("JoinDirect", joinedDm) } catch (e: Exception) { }
+        if (channelId > 0 || dmId > 0) loadLatest(merge = true)
+        if (view == "friends") try { loadFriends() } catch (e: Exception) { }
         if (serverId > 0) try { loadVoice(serverId) } catch (e: Exception) { }
     }
 
@@ -231,11 +266,7 @@ class NativeVm private constructor(private val ctx: Application) {
         val a = VyHttp.arr(ctx, "/api/unread")
         unread.clear()
         for (i in 0 until a.length()) { val o = a.getJSONObject(i); val cid = o.optInt("channelId"); serverOf[cid] = o.optInt("serverId"); if (cid != channelId || !foreground) unread[cid] = o.optInt("mentions") }
-        try {
-            val d = VyHttp.arr(ctx, "/api/social/dms")
-            dmUnread = (0 until d.length()).sumOf { d.getJSONObject(it).optInt("unread") }
-            pushShareTargets(d)
-        } catch (e: Exception) { }
+        try { loadDms() } catch (e: Exception) { }
     }
 
     /** As 4 conversas mais recentes no "Compartilhar" do Android (igual à página faz). */
@@ -256,7 +287,12 @@ class NativeVm private constructor(private val ctx: Application) {
     }
 
     fun openServer(sid: Int, wantChannel: Int = 0) {
-        serverId = sid
+        serverId = sid; railHome = false
+        loadServerOnly(sid, wantChannel, open = true)
+    }
+
+    /** canais e salas do servidor; open = abre o último canal (ou o pedido) */
+    private fun loadServerOnly(sid: Int, wantChannel: Int = 0, open: Boolean = false) {
         viewModelScope.launch {
             try {
                 val chs = async { VyHttp.arr(ctx, "/api/servers/$sid/channels") }
@@ -269,8 +305,9 @@ class NativeVm private constructor(private val ctx: Application) {
                 try { loadVoice(sid) } catch (e: Exception) { }
                 val text = channels.filter { it.type == "Text" }.sortedWith(compareBy({ it.cat?.let { c2 -> categories.firstOrNull { it.id == c2 }?.pos } ?: -1 }, { it.pos }))
                 val target = listOf(wantChannel, NatPrefs.lastChannel(ctx, sid)).firstOrNull { w -> w > 0 && text.any { it.id == w } } ?: text.firstOrNull()?.id ?: 0
+                if (!open) return@launch
                 if (target > 0 && (wantChannel > 0 || channelId == 0 || channels.none { it.id == channelId })) openChannel(target)
-                else if (target == 0) { channelId = 0; messages.clear() }
+                else if (target == 0 && view == "channel") { channelId = 0; messages.clear() }
             } catch (e: Exception) { toast(e.message ?: "Não deu para abrir o servidor.") }
         }
     }
@@ -284,53 +321,110 @@ class NativeVm private constructor(private val ctx: Application) {
 
     val channel: NChan? get() = channels.firstOrNull { it.id == channelId }
     val server: NSrv? get() = servers.firstOrNull { it.id == serverId }
+    val dm: NDm? get() = dms.firstOrNull { it.id == dmId }
+
+    /** caminho da conversa aberta (canal ou conversa direta) */
+    private fun chatBase(): String? = when { channelId > 0 -> "/api/channels/$channelId"; dmId > 0 -> "/api/social/dms/$dmId"; else -> null }
+    private fun msgPath(id: Long) = if (dmId > 0) "/api/social/dms/messages/$id" else "/api/messages/$id"
+    private fun parse(o: JSONObject, att: JSONObject? = null): NMsg {
+        val me = me
+        return if (dmId > 0) NJson.dmMsg(o, me, dm, att) else NJson.msg(o, me?.id ?: 0, att)
+    }
+    /** a conversa aberta mudou no meio do caminho? (resposta velha é descartada) */
+    private fun same(key: String) = key == chatKey()
+    private fun chatKey() = if (dmId > 0) "dm-$dmId" else "ch-$channelId"
+
+    private suspend fun leaveCurrent() {
+        if (joined > 0) try { rt.invoke("LeaveChannel", joined) } catch (e: Exception) { }
+        if (joinedDm > 0) try { rt.invoke("LeaveDirect", joinedDm) } catch (e: Exception) { }
+        joined = 0; joinedDm = 0
+    }
+
+    private fun resetChat() {
+        messages.clear(); hasMore = true; msgError = ""; replyTo = null; editing = null; typing.clear()
+    }
 
     fun openChannel(cid: Int) {
         val ch = channels.firstOrNull { it.id == cid } ?: return
         if (ch.type != "Text") { openWeb.tryEmit("#/s/${ch.serverId}/${ch.id}"); return }   // sala de voz: a página entra (voz nativa por baixo)
-        if (channelId == cid && messages.isNotEmpty()) return
-        val prev = joined
-        channelId = cid; NatPrefs.setLast(ctx, ch.serverId, cid); NatPrefs.visibleChannel = cid
-        messages.clear(); hasMore = true; msgError = ""; replyTo = null; editing = null; typing.clear()
-        unread.remove(cid)
+        railHome = false
+        if (view == "channel" && channelId == cid && messages.isNotEmpty()) return
+        view = "channel"; dmId = 0
+        channelId = cid; NatPrefs.setLast(ctx, ch.serverId, cid); NatPrefs.setHome(ctx, false); NatPrefs.visibleKey = "ch-$cid"
+        resetChat(); unread.remove(cid)
         viewModelScope.launch {
-            if (prev > 0 && prev != cid) try { rt.invoke("LeaveChannel", prev) } catch (e: Exception) { }
-            try { rt.invoke("JoinChannel", cid); joined = cid } catch (e: Exception) { joined = cid }
+            leaveCurrent()
+            try { rt.invoke("JoinChannel", cid) } catch (e: Exception) { }
+            joined = cid
         }
         viewModelScope.launch { loadLatest(merge = false) }
     }
 
+    /** Conversa direta aberta nas telas nativas. */
+    fun openDm(convId: Long) {
+        railHome = true
+        if (view == "dm" && dmId == convId && messages.isNotEmpty()) return
+        view = "dm"; channelId = 0
+        dmId = convId; NatPrefs.setLastDm(ctx, convId); NatPrefs.setHome(ctx, true); NatPrefs.visibleKey = "dm-$convId"
+        resetChat()
+        val i = dms.indexOfFirst { it.id == convId }; if (i >= 0 && dms[i].unread > 0) dms[i] = dms[i].copy(unread = 0)
+        viewModelScope.launch {
+            if (dms.none { it.id == convId }) try { loadDms() } catch (e: Exception) { }
+            leaveCurrent()
+            try { rt.invoke("JoinDirect", convId) } catch (e: Exception) { }
+            joinedDm = convId
+        }
+        viewModelScope.launch { loadLatest(merge = false) }
+    }
+
+    /** Abre (ou cria) a conversa com alguém. */
+    fun dmWith(uid: Int) {
+        viewModelScope.launch {
+            try { val c = VyHttp.post(ctx, "/api/social/dms/with/$uid") as? JSONObject ?: return@launch; loadDms(); openDm(c.optLong("id")) }
+            catch (e: Exception) { toast(e.message ?: "Não deu para abrir a conversa.") }
+        }
+    }
+
+    /** a mesma tela na página (o que ainda não é nativo: busca, fixadas, membros, tópicos, loja...) */
+    fun webRoute(): String = when (view) {
+        "dm" -> if (dmId > 0) "#/dm/$dmId" else "#/inicio"
+        "channel" -> channel?.let { "#/s/${it.serverId}/${it.id}" } ?: "#/inicio"
+        else -> "#/friends"
+    }
+
+    fun showFriends() { railHome = true; view = "friends"; NatPrefs.visibleKey = ""; viewModelScope.launch { try { loadFriends() } catch (e: Exception) { toast(e.message ?: "") } } }
+    fun showHome() { railHome = true }
+
     private suspend fun loadLatest(merge: Boolean) {
-        val cid = channelId; val me = me?.id ?: 0
+        val key = chatKey(); val base = chatBase() ?: return
         if (!merge) loadingMsgs = true
         try {
-            val a = VyHttp.arr(ctx, "/api/channels/$cid/messages?take=50")
-            if (cid != channelId) return
-            val list = (0 until a.length()).map { NJson.msg(a.getJSONObject(it), me) }
+            val a = VyHttp.arr(ctx, "$base/messages?take=50")
+            if (!same(key)) return
+            val list = (0 until a.length()).map { parse(a.getJSONObject(it)) }
             if (!merge || messages.isEmpty()) { messages.clear(); messages.addAll(list); hasMore = list.size >= 50 }
             else {
-                val ids = list.map { it.id }.toSet()
                 val oldest = list.firstOrNull()?.id ?: 0
                 // troca o trecho recente pelo que veio do servidor (editadas, apagadas, novas durante a queda)
                 val keep = messages.filter { it.id < oldest && !it.pending }
                 messages.clear(); messages.addAll(keep); messages.addAll(list)
-                if (ids.isEmpty()) hasMore = false
+                if (list.isEmpty()) hasMore = false
             }
             msgError = ""
             markRead()
-        } catch (e: Exception) { if (cid == channelId) msgError = e.message ?: "Não deu para carregar as mensagens." }
-        finally { if (cid == channelId) loadingMsgs = false }
+        } catch (e: Exception) { if (same(key)) msgError = e.message ?: "Não deu para carregar as mensagens." }
+        finally { if (same(key)) loadingMsgs = false }
     }
 
     fun loadOlder() {
         if (loadingOlder || !hasMore || messages.isEmpty()) return
-        val cid = channelId; val before = messages.first().id; val me = me?.id ?: 0
+        val key = chatKey(); val base = chatBase() ?: return; val before = messages.first().id
         loadingOlder = true
         viewModelScope.launch {
             try {
-                val a = VyHttp.arr(ctx, "/api/channels/$cid/messages?take=50&before=$before")
-                if (cid != channelId) return@launch
-                val list = (0 until a.length()).map { NJson.msg(a.getJSONObject(it), me) }.filter { m -> messages.none { it.id == m.id } }
+                val a = VyHttp.arr(ctx, "$base/messages?take=50&before=$before")
+                if (!same(key)) return@launch
+                val list = (0 until a.length()).map { parse(a.getJSONObject(it)) }.filter { m -> messages.none { it.id == m.id } }
                 messages.addAll(0, list); hasMore = a.length() >= 50
             } catch (e: Exception) { toast(e.message ?: "Não deu para carregar mais.") }
             finally { loadingOlder = false }
@@ -341,32 +435,36 @@ class NativeVm private constructor(private val ctx: Application) {
 
     private var readJob: Job? = null
     fun markRead() {
-        val cid = channelId; val last = messages.lastOrNull { !it.pending }?.id ?: return
+        val base = chatBase() ?: return; val last = messages.lastOrNull { !it.pending }?.id ?: return
         if (!foreground) return
+        val dmNow = dmId
         readJob?.cancel()
         readJob = viewModelScope.launch {
             delay(500)
-            try { VyHttp.post(ctx, "/api/channels/$cid/read", JSONObject().put("messageId", last)) } catch (e: Exception) { }
+            try {
+                if (dmNow > 0) { VyHttp.post(ctx, "$base/read"); val i = dms.indexOfFirst { it.id == dmNow }; if (i >= 0 && dms[i].unread > 0) dms[i] = dms[i].copy(unread = 0) }
+                else VyHttp.post(ctx, "$base/read", JSONObject().put("messageId", last))
+            } catch (e: Exception) { }
         }
     }
 
     // ── enviar ──
     fun send(text: String, onDone: (Boolean) -> Unit) {
-        val t = text.trim(); val cid = channelId
-        if (t.isEmpty() || cid == 0) { onDone(false); return }
+        val t = text.trim(); val base = chatBase(); val key = chatKey()
+        if (t.isEmpty() || base == null) { onDone(false); return }
         val ed = editing
         viewModelScope.launch {
             try {
                 if (ed != null) {
-                    VyHttp.call(ctx, "PATCH", "/api/messages/${ed.id}", JSONObject().put("content", t))
+                    VyHttp.call(ctx, "PATCH", msgPath(ed.id), JSONObject().put("content", t))
                     val i = messages.indexOfFirst { it.id == ed.id }; if (i >= 0) messages[i] = messages[i].copy(content = t, edited = true)
                     editing = null
                 } else {
                     val body = JSONObject().put("content", t).put("type", "Text")
                     replyTo?.let { body.put("replyToId", it.id) }
-                    val r = VyHttp.post(ctx, "/api/channels/$cid/messages", body)
+                    val r = VyHttp.post(ctx, "$base/messages", body)
                     replyTo = null
-                    (r as? JSONObject)?.let { o -> if (o.has("id") && cid == channelId) addMsg(NJson.msg(o, me?.id ?: 0)) }
+                    (r as? JSONObject)?.let { o -> if (o.has("id") && same(key)) addMsg(parse(o)) }
                 }
                 lastTypingSent = 0
                 onDone(true)
@@ -376,27 +474,31 @@ class NativeVm private constructor(private val ctx: Application) {
 
     fun typingNow() {
         val now = System.currentTimeMillis()
-        if (channelId == 0 || now - lastTypingSent < 4000) return
+        if (now - lastTypingSent < 4000) return
+        when { channelId > 0 -> rt.send("TypingChannel", channelId, true); dmId > 0 -> rt.send("TypingDirect", dmId, true); else -> return }
         lastTypingSent = now
-        rt.send("TypingChannel", channelId, true)
     }
 
     fun react(m: NMsg, emoji: String) {
-        viewModelScope.launch { try { VyHttp.post(ctx, "/api/messages/${m.id}/reactions", JSONObject().put("emoji", emoji)) } catch (e: Exception) { toast(e.message ?: "Não deu para reagir.") } }
+        val p = msgPath(m.id) + "/reactions"
+        viewModelScope.launch { try { VyHttp.post(ctx, p, JSONObject().put("emoji", emoji)) } catch (e: Exception) { toast(e.message ?: "Não deu para reagir.") } }
     }
 
     fun delete(m: NMsg) {
+        val p = msgPath(m.id)
         viewModelScope.launch {
-            try { VyHttp.call(ctx, "DELETE", "/api/messages/${m.id}"); messages.removeAll { it.id == m.id } }
+            try { VyHttp.call(ctx, "DELETE", p); messages.removeAll { it.id == m.id } }
             catch (e: Exception) { toast(e.message ?: "Não deu para excluir.") }
         }
     }
 
+    /** caminho de envio de arquivos da conversa aberta (a bandeja mostra só os desta conversa) */
+    val filesPath: String get() = chatBase()?.let { "$it/files" } ?: ""
+
     /** Fotos/arquivos escolhidos no seletor do Android: o próprio Android envia (segundo plano, nova tentativa, foto sem GPS). */
     fun attach(uris: List<Uri>) {
-        val cid = channelId; if (cid == 0 || uris.isEmpty()) return
-        val path = "/api/channels/$cid/files"
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        val path = filesPath; if (path.isEmpty() || uris.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
             for (u in uris.take(10)) {
                 var name = "arquivo"; var size = -1L
                 try {
@@ -426,9 +528,77 @@ class NativeVm private constructor(private val ctx: Application) {
     fun retryUpload(u: NUp) { try { NativeUpload.retry(ctx, u.id) } catch (e: Exception) { toast(e.message ?: "Não deu."); uploads.removeAll { it.id == u.id } } }
     fun cancelUpload(u: NUp) { NativeUpload.cancel(ctx, u.id); uploads.removeAll { it.id == u.id } }
 
+    // ── conversas diretas e amigos ──
+    suspend fun loadDms() {
+        val d = VyHttp.arr(ctx, "/api/social/dms")
+        val list = (0 until d.length()).map { val o = d.getJSONObject(it)
+            NDm(o.optLong("id"), o.optInt("otherUserId"), NJson.str(o, "username"), NJson.str(o, "displayName").ifEmpty { NJson.str(o, "username") }, NJson.str(o, "avatarUrl"),
+                NJson.str(o, "status").ifEmpty { "Offline" }, NJson.str(o, "lastMessage"), NJson.time(NJson.str(o, "lastAt")),
+                if (o.optLong("id") == dmId && foreground && view == "dm") 0 else o.optInt("unread")) }
+        dms.clear(); dms.addAll(list)
+        pushShareTargets(d)
+    }
+    private var dmsJob: Job? = null
+    private fun loadDmsSoon() { dmsJob?.cancel(); dmsJob = viewModelScope.launch { delay(400); try { loadDms() } catch (e: Exception) { } } }
+
+    suspend fun loadFriends() {
+        val f = VyHttp.arr(ctx, "/api/social/friends")
+        friends.clear()
+        for (i in 0 until f.length()) { val o = f.getJSONObject(i); friends.add(NFriend(o.optInt("id"), NJson.str(o, "username"), NJson.str(o, "displayName").ifEmpty { NJson.str(o, "username") }, NJson.str(o, "avatarUrl"), NJson.str(o, "status").ifEmpty { "Offline" })) }
+        friends.sortWith(compareBy({ if (it.status == "Offline") 1 else 0 }, { it.name.lowercase() }))
+        loadPending()
+    }
+    suspend fun loadPending() {
+        val p = VyHttp.arr(ctx, "/api/social/friends/pending")
+        pending.clear()
+        for (i in 0 until p.length()) { val o = p.getJSONObject(i); pending.add(NPending(o.optLong("id"), o.optInt("userId"), NJson.str(o, "username"), NJson.str(o, "displayName").ifEmpty { NJson.str(o, "username") }, o.optBoolean("incoming"))) }
+    }
+    val pendingIn: Int get() = pending.count { it.incoming }
+
+    private var findSeq = 0
+    fun search(q0: String) {
+        val q = q0.trim().trimStart('@').trim(); val my = ++findSeq
+        viewModelScope.launch {
+            if (q.length == 1) { found.clear(); return@launch }
+            delay(if (q.isEmpty()) 0 else 350)
+            if (my != findSeq) return@launch
+            finding = true
+            try {
+                val a = VyHttp.arr(ctx, if (q.isEmpty()) "/api/social/users/suggestions" else "/api/social/users/search?q=" + java.net.URLEncoder.encode(q, "UTF-8"))
+                if (my != findSeq) return@launch
+                found.clear()
+                for (i in 0 until a.length()) { val o = a.getJSONObject(i); found.add(NFound(o.optInt("id"), NJson.str(o, "username"), NJson.str(o, "displayName").ifEmpty { NJson.str(o, "username") }, NJson.str(o, "avatarUrl"), NJson.str(o, "relationship").ifEmpty { "None" }, NJson.str(o, "status"))) }
+            } catch (e: Exception) { if (my == findSeq) toast(e.message ?: "Não deu para procurar.") }
+            finally { if (my == findSeq) finding = false }
+        }
+    }
+
+    fun friendRequest(uid: Int) {
+        viewModelScope.launch {
+            try {
+                val r = VyHttp.post(ctx, "/api/social/friends/request", JSONObject().put("userId", uid)) as? JSONObject
+                toast(if (r?.optString("status") == "Accepted") "Agora vocês são amigos!" else "Pedido de amizade enviado.")
+                val i = found.indexOfFirst { it.id == uid }; if (i >= 0) found[i] = found[i].copy(relationship = if (r?.optString("status") == "Accepted") "Friend" else "Outgoing")
+                loadFriends()
+            } catch (e: Exception) { toast(e.message ?: "Não deu para enviar o pedido.") }
+        }
+    }
+    fun answerRequest(p: NPending, accept: Boolean) {
+        viewModelScope.launch {
+            try { VyHttp.post(ctx, "/api/social/friends/${p.id}/action", JSONObject().put("action", if (accept) "accept" else "reject")); if (accept) toast("Agora vocês são amigos!"); loadFriends() }
+            catch (e: Exception) { toast(e.message ?: "Não deu.") }
+        }
+    }
+    /** desfaz a amizade ou cancela o pedido enviado */
+    fun removeFriend(uid: Int) {
+        viewModelScope.launch {
+            try { VyHttp.call(ctx, "DELETE", "/api/social/friends/$uid"); loadFriends() }
+            catch (e: Exception) { toast(e.message ?: "Não deu.") }
+        }
+    }
+
     // ── tempo real ──
     private fun addMsg(m: NMsg) {
-        if (m.channelId != channelId) return
         val i = messages.indexOfFirst { it.id == m.id }
         if (i >= 0) { messages[i] = m.copy(att = m.att ?: messages[i].att); return }
         messages.add(m)
@@ -436,46 +606,61 @@ class NativeVm private constructor(private val ctx: Application) {
         markRead()
     }
 
+    private fun reacts(rs: JSONArray, myId: Int) = (0 until rs.length()).mapNotNull { k ->
+        val x = rs.optJSONObject(k) ?: return@mapNotNull null; val ids = x.optJSONArray("userIds") ?: JSONArray()
+        NReact(x.optString("emoji"), x.optInt("count"), (0 until ids.length()).any { ids.optInt(it) == myId })
+    }
+
     private fun onEvent(name: String, a: JSONArray) {
         val myId = me?.id ?: 0
         when (name) {
-            "messagecreated" -> { val o = a.optJSONObject(0) ?: return; if (o.isNull("threadId") || o.optLong("threadId") == 0L) addMsg(NJson.msg(o, myId)) }
-            "filecreated" -> { val x = a.optJSONObject(0) ?: return; val m = x.optJSONObject("message") ?: return; addMsg(NJson.msg(m, myId, x.optJSONObject("attachment"))) }
-            "messageupdated" -> {
+            "messagecreated" -> { val o = a.optJSONObject(0) ?: return; if (channelId > 0 && o.optInt("channelId") == channelId && (o.isNull("threadId") || o.optLong("threadId") == 0L)) addMsg(parse(o)) }
+            "filecreated" -> { val x = a.optJSONObject(0) ?: return; val m = x.optJSONObject("message") ?: return; if (channelId > 0 && m.optInt("channelId") == channelId) addMsg(parse(m, x.optJSONObject("attachment"))) }
+            "messageupdated", "directmessageupdated" -> {
                 val o = a.optJSONObject(0) ?: return
-                if (o.optInt("channelId") != channelId) return
+                val mine = if (name == "messageupdated") channelId > 0 && o.optInt("channelId") == channelId else dmId > 0 && o.optLong("conversationId") == dmId
+                if (!mine) return
                 val i = messages.indexOfFirst { it.id == o.optLong("id") }; if (i < 0) return
-                val n = NJson.msg(o, myId); messages[i] = n.copy(att = messages[i].att ?: n.att)
+                val n = parse(o); messages[i] = n.copy(att = messages[i].att ?: n.att)
             }
-            "messagedeleted" -> if (a.optInt(0) == channelId) messages.removeAll { it.id == a.optLong(1) }
-            "reactionschanged" -> {
-                if (a.optInt(0) != channelId) return
+            "messagedeleted" -> if (channelId > 0 && a.optInt(0) == channelId) messages.removeAll { it.id == a.optLong(1) }
+            "directmessagedeleted" -> if (dmId > 0 && a.optLong(0) == dmId) messages.removeAll { it.id == a.optLong(1) }
+            "reactionschanged", "directreactionschanged" -> {
+                val mine = if (name == "reactionschanged") channelId > 0 && a.optInt(0) == channelId else dmId > 0 && a.optLong(0) == dmId
+                if (!mine) return
                 val i = messages.indexOfFirst { it.id == a.optLong(1) }; if (i < 0) return
-                val rs = a.optJSONArray(2) ?: JSONArray()
-                messages[i] = messages[i].copy(reactions = (0 until rs.length()).mapNotNull { k ->
-                    val x = rs.optJSONObject(k) ?: return@mapNotNull null; val ids = x.optJSONArray("userIds") ?: JSONArray()
-                    NReact(x.optString("emoji"), x.optInt("count"), (0 until ids.length()).any { ids.optInt(it) == myId })
-                })
+                messages[i] = messages[i].copy(reactions = reacts(a.optJSONArray(2) ?: JSONArray(), myId))
             }
             "threadupdated" -> {
-                if (a.optInt(0) != channelId) return
+                if (channelId == 0 || a.optInt(0) != channelId) return
                 val i = messages.indexOfFirst { it.id == a.optLong(1) }; if (i >= 0) messages[i] = messages[i].copy(threadCount = a.optInt(2))
             }
             "channeltyping" -> {
-                if (a.optInt(0) != channelId || a.optInt(1) == myId) return
+                if (channelId == 0 || a.optInt(0) != channelId || a.optInt(1) == myId) return
                 if (a.optBoolean(3)) typing[a.optInt(1)] = a.optString(2) to (System.currentTimeMillis() + 8000) else typing.remove(a.optInt(1))
             }
+            "directtyping" -> {
+                if (dmId == 0L || a.optLong(0) != dmId || a.optInt(1) == myId) return
+                if (a.optBoolean(2)) typing[a.optInt(1)] = (dm?.name ?: "Alguém") to (System.currentTimeMillis() + 8000) else typing.remove(a.optInt(1))
+            }
+            "directmessagecreated" -> {
+                val o = a.optJSONObject(0) ?: return
+                val conv = o.optLong("conversationId")
+                if (dmId > 0 && conv == dmId) addMsg(parse(o))
+                loadDmsSoon()
+            }
+            "directnotification" -> loadDmsSoon()
             "channelactivity" -> {
                 val sid = a.optInt(0); val cid = a.optInt(1)
                 serverOf[cid] = sid
-                if (cid == channelId && foreground) { markRead(); return }
+                if (cid == channelId && foreground && view == "channel") { markRead(); return }
                 val ment = a.optJSONArray(3); val mentioned = ment != null && (0 until ment.length()).any { ment.optInt(it) == myId }
                 unread[cid] = (unread[cid] ?: 0) + if (mentioned) 1 else 0
             }
             "channelschanged" -> if (a.optInt(0) == serverId) openServer(serverId)
             "serverupdated", "serverdeleted" -> viewModelScope.launch {
                 try { loadServers() } catch (e: Exception) { }
-                if (servers.none { it.id == serverId }) { serverId = 0; channelId = 0; messages.clear(); servers.firstOrNull()?.let { openServer(it.id) } }
+                if (serverId > 0 && servers.none { it.id == serverId }) { serverId = 0; if (channelId > 0) { channelId = 0; messages.clear() }; servers.firstOrNull()?.let { openServer(it.id) } }
             }
             "voicestatechanged" -> {
                 val o = a.optJSONObject(0) ?: return
@@ -483,7 +668,13 @@ class NativeVm private constructor(private val ctx: Application) {
                 voice.removeAll { it.userId == o.optInt("userId") }
                 if (a.optBoolean(1)) voice.add(NVoice(o.optInt("channelId"), o.optInt("userId"), NJson.str(o, "name"), NJson.str(o, "avatarUrl")))
             }
-            "directnotification", "directmessagecreated" -> viewModelScope.launch { try { val d = VyHttp.arr(ctx, "/api/social/dms"); dmUnread = (0 until d.length()).sumOf { d.getJSONObject(it).optInt("unread") } } catch (e: Exception) { } }
+            "presencechanged" -> {
+                val uid = a.optInt(0); val st = a.optString(1, "Offline")
+                val i = friends.indexOfFirst { it.id == uid }; if (i >= 0) friends[i] = friends[i].copy(status = st)
+                val k = dms.indexOfFirst { it.otherUserId == uid }; if (k >= 0) dms[k] = dms[k].copy(status = st)
+            }
+            "friendrequestreceived" -> { toast("Você recebeu um pedido de amizade."); viewModelScope.launch { try { loadPending() } catch (e: Exception) { } } }
+            "friendshipchanged" -> viewModelScope.launch { try { loadFriends() } catch (e: Exception) { } }
             "sessionrevoked" -> { VyHttp.clearSession(ctx); rt.stop(); auth = NAuth.LoggedOut }
         }
     }

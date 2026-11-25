@@ -1,0 +1,12 @@
+<pt-BR>
+• Conversas diretas e amigos agora em telas nativas do Android — mais rápidas
+• Aviso de mensagem abre direto na conversa
+• Lista de amigos com online, pedidos e busca para adicionar
+• Ligar e chamada de vídeo direto da conversa
+</pt-BR>
+<en-US>
+• Direct messages and friends now use native Android screens — faster
+• Message notifications open the conversation directly
+• Friends list with online status, requests and search to add people
+• Call and video call right from the conversation
+</en-US>

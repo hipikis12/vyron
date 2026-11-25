@@ -34,6 +34,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
@@ -85,8 +88,9 @@ class HomeActivity : FragmentActivity() {
     companion object {
         const val EXTRA_SERVER = "serverId"
         const val EXTRA_CHANNEL = "channelId"
-        fun open(c: Context, serverId: Int = 0, channelId: Int = 0) {
-            c.startActivity(Intent(c, HomeActivity::class.java).putExtra(EXTRA_SERVER, serverId).putExtra(EXTRA_CHANNEL, channelId)
+        const val EXTRA_DM = "dmId"
+        @JvmOverloads fun open(c: Context, serverId: Int = 0, channelId: Int = 0, dmId: Long = 0) {
+            c.startActivity(Intent(c, HomeActivity::class.java).putExtra(EXTRA_SERVER, serverId).putExtra(EXTRA_CHANNEL, channelId).putExtra(EXTRA_DM, dmId)
                 .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION or (if (c is android.app.Activity) 0 else Intent.FLAG_ACTIVITY_NEW_TASK)))
         }
     }
@@ -109,16 +113,19 @@ class HomeActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
 
     private fun handle(i: Intent?) {
-        val sid = i?.getIntExtra(EXTRA_SERVER, 0) ?: 0; val cid = i?.getIntExtra(EXTRA_CHANNEL, 0) ?: 0
-        if (sid > 0) {
+        val sid = i?.getIntExtra(EXTRA_SERVER, 0) ?: 0; val cid = i?.getIntExtra(EXTRA_CHANNEL, 0) ?: 0; val dm = i?.getLongExtra(EXTRA_DM, 0L) ?: 0L
+        if (dm > 0) {   // v7.60: aviso de mensagem direta
+            NatPrefs.setLastDm(this, dm); NatPrefs.setHome(this, true)
+            if (vm.auth is NAuth.In) vm.openDm(dm)
+        } else if (sid > 0) {
             NatPrefs.setLast(this, sid, cid)
             if (vm.auth is NAuth.In) vm.openServer(sid, cid)
         }
     }
 
     override fun onStart() { super.onStart(); lock?.onStart(); NatPrefs.inNative = true }
-    override fun onResume() { super.onResume(); lock?.onResume(); vm.resume(); NatPrefs.visibleChannel = vm.channelId }
-    override fun onPause() { vm.pause(); NatPrefs.visibleChannel = 0; super.onPause() }
+    override fun onResume() { super.onResume(); lock?.onResume(); vm.resume(); NatPrefs.visibleKey = when (vm.view) { "channel" -> "ch-${vm.channelId}"; "dm" -> "dm-${vm.dmId}"; else -> "" } }
+    override fun onPause() { vm.pause(); NatPrefs.visibleKey = ""; super.onPause() }
     override fun onStop() { lock?.onStop(); NatPrefs.inNative = false; vm.stop(); super.onStop() }
 
     /** Abre uma tela da página (rota #/…). A página continua por baixo: Voltar nela traz de volta para cá. */
@@ -232,11 +239,12 @@ private fun LoginScreen(vm: NativeVm, openWeb: (String) -> Unit) {
 // ── tela principal: gaveta (servidores + canais) e o chat ──
 @Composable
 private fun MainScreen(vm: NativeVm, me: NMe, openWeb: (String) -> Unit, leave: () -> Unit) {
-    val drawer = rememberDrawerState(if (vm.channelId == 0) DrawerValue.Open else DrawerValue.Closed)
+    val drawer = rememberDrawerState(if (vm.channelId == 0 && vm.dmId == 0L && vm.view != "friends") DrawerValue.Open else DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val act = LocalContext.current as? android.app.Activity
-    BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
-    BackHandler(!drawer.isOpen && vm.replyTo == null && vm.editing == null) { act?.moveTaskToBack(true) }
+    // v7.60: como no Discord — Voltar na conversa mostra a lista (gaveta); Voltar na lista sai do app
+    BackHandler(drawer.isOpen) { act?.moveTaskToBack(true) }
+    BackHandler(!drawer.isOpen && vm.replyTo == null && vm.editing == null) { scope.launch { drawer.open() } }
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
@@ -251,14 +259,17 @@ private fun MainScreen(vm: NativeVm, me: NMe, openWeb: (String) -> Unit, leave: 
             topBar = { ChatTopBar(vm, openWeb, leave, onMenu = { scope.launch { drawer.open() } }) }
         ) { pad ->
             Box(Modifier.padding(pad).fillMaxSize()) {
-                if (vm.channelId == 0) {
-                    Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (vm.servers.isEmpty()) "Você ainda não está em nenhum servidor." else "Escolha um canal na lista.", color = Muted)
+                when {
+                    vm.view == "friends" -> FriendsScreen(vm)
+                    vm.view == "dm" && vm.dmId > 0 -> ChatScreen(vm, me, openWeb)
+                    vm.view == "channel" && vm.channelId > 0 -> ChatScreen(vm, me, openWeb)
+                    else -> Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (vm.servers.isEmpty()) "Você ainda não está em nenhum servidor." else "Escolha um canal ou uma conversa na lista.", color = Muted)
                         Spacer(Modifier.height(12.dp))
                         if (vm.servers.isEmpty()) Button(onClick = { openWeb("#/inicio") }) { Text("Entrar ou criar um servidor") }
                         else Button(onClick = { scope.launch { drawer.open() } }) { Text("Abrir a lista") }
                     }
-                } else ChatScreen(vm, me, openWeb)
+                }
             }
         }
     }
@@ -269,8 +280,9 @@ private fun MainScreen(vm: NativeVm, me: NMe, openWeb: (String) -> Unit, leave: 
 private fun ChatTopBar(vm: NativeVm, openWeb: (String) -> Unit, leave: () -> Unit, onMenu: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var confirmOut by remember { mutableStateOf(false) }
-    val ch = vm.channel
-    val anyUnread = vm.unread.keys.any { it != vm.channelId } || vm.dmUnread > 0
+    val ch = if (vm.view == "channel") vm.channel else null
+    val dm = if (vm.view == "dm") vm.dm else null
+    val anyUnread = vm.unread.keys.any { it != vm.channelId } || vm.dms.any { it.unread > 0 && it.id != vm.dmId } || vm.pendingIn > 0
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(containerColor = Bg),
         navigationIcon = {
@@ -279,19 +291,27 @@ private fun ChatTopBar(vm: NativeVm, openWeb: (String) -> Unit, leave: () -> Uni
             }
         },
         title = {
-            Column {
-                Text(if (ch != null) "# " + ch.name else "VYRON", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                if (vm.rtState == "connecting" && ch != null) Text("reconectando…", fontSize = 11.sp, color = Muted)
-                else vm.server?.let { Text(it.name, fontSize = 11.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (dm != null) { Presence(dm.otherUserId, dm.name, dm.avatar, dm.status, 32); Spacer(Modifier.width(10.dp)) }
+                Column {
+                    Text(when { ch != null -> "# " + ch.name; dm != null -> dm.name; vm.view == "friends" -> "Amigos"; else -> "VYRON" },
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    if (vm.rtState == "connecting" && (ch != null || dm != null)) Text("reconectando…", fontSize = 11.sp, color = Muted)
+                    else if (dm != null) Text(statusText(dm.status), fontSize = 11.sp, color = Muted)
+                    else if (ch != null) vm.server?.let { Text(it.name, fontSize = 11.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
             }
         },
         actions = {
+            if (dm != null) {   // v7.60: ligar e chamada de vídeo (a chamada é a da página, com a voz nativa por baixo)
+                IconButton(onClick = { openWeb("#/dm/${dm.id}/ligar") }) { Icon(Icons.Default.Call, "Ligar") }
+                IconButton(onClick = { openWeb("#/dm/${dm.id}/video") }) { Text("🎥", fontSize = 20.sp) }
+            }
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Mais opções") }
             DropdownMenu(menu, { menu = false }) {
-                val here = if (ch != null) "#/s/${ch.serverId}/${ch.id}" else "#/inicio"
-                DropdownMenuItem(text = { Text("Buscar, fixadas e membros") }, onClick = { menu = false; openWeb(here) })
+                val here = vm.webRoute()
+                if (ch != null || dm != null) DropdownMenuItem(text = { Text(if (dm != null) "Buscar e fixadas" else "Buscar, fixadas e membros") }, onClick = { menu = false; openWeb(here) })
                 DropdownMenuItem(text = { Text("Abrir na versão completa") }, onClick = { menu = false; openWeb(here) })
-                DropdownMenuItem(text = { Text("Conversas e amigos") }, onClick = { menu = false; openWeb("#/inicio") })
                 DropdownMenuItem(text = { Text("Configurações") }, onClick = { menu = false; openWeb("#/config") })
                 HorizontalDivider()
                 DropdownMenuItem(text = { Text("Usar as telas da versão web") }, onClick = { menu = false; leave() })
@@ -333,15 +353,15 @@ private fun DrawerContent(vm: NativeVm, me: NMe, openWeb: (String) -> Unit, clos
         LazyColumn(Modifier.width(76.dp).fillMaxHeight().background(Rail).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally, contentPadding = PaddingValues(vertical = 10.dp)) {
             item {
                 Box(Modifier.padding(bottom = 8.dp)) {
-                    Box(Modifier.size(50.dp).clip(RoundedCornerShape(16.dp)).background(InputBg).clickable { close(); openWeb("#/inicio") }
-                        .semantics { contentDescription = "Conversas e amigos" }, contentAlignment = Alignment.Center) { Icon(Icons.Default.Home, null, tint = Accent) }
+                    Box(Modifier.size(50.dp).clip(RoundedCornerShape(if (vm.railHome) 16.dp else 25.dp)).background(if (vm.railHome) Accent else InputBg).clickable { vm.showHome() }
+                        .semantics { contentDescription = "Conversas e amigos" }, contentAlignment = Alignment.Center) { Icon(Icons.Default.Home, null, tint = if (vm.railHome) Color(0xFF04201E) else Accent) }
                     if (vm.dmUnread > 0) Badge(Modifier.align(Alignment.BottomEnd), containerColor = Red) { Text(if (vm.dmUnread > 99) "99+" else vm.dmUnread.toString()) }
                 }
                 HorizontalDivider(Modifier.width(36.dp).padding(vertical = 6.dp), color = Color(0xFF1B3358))
             }
             items(vm.servers, key = { it.id }) { s ->
                 val (any, men) = vm.serverUnread(s.id)
-                val sel = s.id == vm.serverId
+                val sel = !vm.railHome && s.id == vm.serverId
                 Box(Modifier.padding(vertical = 5.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     if (sel || any) Box(Modifier.align(Alignment.CenterStart).width(4.dp).height(if (sel) 36.dp else 10.dp).clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)).background(Color.White))
                     Box(Modifier.size(50.dp).clip(RoundedCornerShape(if (sel) 16.dp else 25.dp)).background(if (sel) Accent else InputBg)
@@ -358,6 +378,8 @@ private fun DrawerContent(vm: NativeVm, me: NMe, openWeb: (String) -> Unit, clos
                     .semantics { contentDescription = "Entrar ou criar um servidor" }, contentAlignment = Alignment.Center) { Icon(Icons.Default.Add, null, tint = Color(0xFF3DFFA2)) }
             }
         }
+        // v7.60: Início → conversas diretas e amigos
+        if (vm.railHome) { DmPanel(vm, me, openWeb, close); return@Row }
         // canais
         Column(Modifier.weight(1f).fillMaxHeight()) {
             val srv = vm.server
@@ -470,7 +492,7 @@ private fun ChatScreen(vm: NativeVm, me: NMe, openWeb: (String) -> Unit) {
         val typers = vm.typing.values.map { it.first }
         if (typers.isNotEmpty()) Text((if (typers.size == 1) typers[0] + " está digitando…" else typers.take(3).joinToString(", ") + " estão digitando…"),
             color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, bottom = 2.dp))
-        val here = vm.uploads.filter { it.path == "/api/channels/${vm.channelId}/files" }
+        val here = vm.uploads.filter { it.path == vm.filesPath }
         for (u in here) UploadRow(u, { vm.retryUpload(u) }, { vm.cancelUpload(u) })
         Composer(vm)
     }
@@ -486,8 +508,8 @@ private fun ChatScreen(vm: NativeVm, me: NMe, openWeb: (String) -> Unit) {
                 (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("VYRON", m.content)); sheet = null
             }
             if (m.userId == me.id && m.att == null && m.type == "Text") SheetItem("✏️  Editar") { vm.replyTo = null; vm.editing = m; sheet = null }
-            if (m.threadCount > 0) SheetItem("💬  Ver o tópico (${m.threadCount})") { sheet = null; vm.channel?.let { openWeb("#/s/${it.serverId}/${it.id}") } }
-            SheetItem("🌐  Abrir na versão completa") { sheet = null; vm.channel?.let { openWeb("#/s/${it.serverId}/${it.id}") } }
+            if (m.threadCount > 0) SheetItem("💬  Ver o tópico (${m.threadCount})") { sheet = null; openWeb(vm.webRoute()) }
+            SheetItem("🌐  Abrir na versão completa") { sheet = null; openWeb(vm.webRoute()) }
             if (m.userId == me.id) SheetItem("🗑️  Excluir", Red) { sheet = null; vm.delete(m) }
             Spacer(Modifier.navigationBarsPadding().height(12.dp))
         }
@@ -538,7 +560,7 @@ private fun MessageRow(vm: NativeVm, me: NMe, m: NMsg, compact: Boolean, onLong:
             }
             val att = m.att
             when {
-                m.card -> CardStub(m) { vm.channel?.let { openWeb("#/s/${it.serverId}/${it.id}") } }
+                m.card -> CardStub(m) { openWeb(vm.webRoute()) }
                 att != null && m.type.equals("Voice", true) -> VoiceMsg(vm, att)
                 att != null && att.deleteMode.isEmpty() && att.type.startsWith("image/") && !m.type.equals("File", true) -> AttImage(att) { onImage(att) }
                 att != null -> FileCard(att) { onFile(att) }
@@ -556,7 +578,7 @@ private fun MessageRow(vm: NativeVm, me: NMe, m: NMsg, compact: Boolean, onLong:
                 }
             }
             if (m.threadCount > 0) Text("💬 ${m.threadCount} " + (if (m.threadCount == 1) "resposta" else "respostas"), color = Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(top = 4.dp).clickable { vm.channel?.let { openWeb("#/s/${it.serverId}/${it.id}") } })
+                modifier = Modifier.padding(top = 4.dp).clickable { openWeb(vm.webRoute()) })
         }
     }
 }
@@ -684,7 +706,7 @@ private fun Composer(vm: NativeVm) {
             }
             TextField(
                 value = text, onValueChange = { text = it; if (it.isNotBlank()) vm.typingNow() },
-                placeholder = { Text("Conversar em #" + (vm.channel?.name ?: ""), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                placeholder = { Text(if (vm.view == "dm") "Conversar com " + (vm.dm?.name ?: "") else "Conversar em #" + (vm.channel?.name ?: ""), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 modifier = Modifier.weight(1f).testTag("campo"), maxLines = 6, shape = RoundedCornerShape(22.dp),
                 colors = TextFieldDefaults.colors(focusedContainerColor = InputBg, unfocusedContainerColor = InputBg, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
                 keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences)
@@ -693,5 +715,140 @@ private fun Composer(vm: NativeVm) {
                 Icon(Icons.AutoMirrored.Filled.Send, "Enviar", tint = if (text.isNotBlank()) Accent else Muted)
             }
         }
+    }
+}
+
+
+// ── v7.60: conversas diretas e amigos ──
+private val Green = Color(0xFF3DFFA2)
+private fun statusColor(st: String) = when (st.lowercase()) { "online" -> Green; "idle", "ausente", "away" -> Color(0xFFFFC857); "dnd", "ocupado", "busy" -> Red; else -> Color(0xFF6B7F99) }
+private fun statusText(st: String) = when (st.lowercase()) { "online" -> "Online"; "idle", "ausente", "away" -> "Ausente"; "dnd", "ocupado", "busy" -> "Não perturbe"; else -> "Offline" }
+
+@Composable
+private fun Presence(id: Int, name: String, url: String, status: String, size: Int = 40) {
+    Box {
+        Avatar(id, name, url, size)
+        Box(Modifier.align(Alignment.BottomEnd).size((size / 3.2).dp).clip(CircleShape).background(Panel).padding(2.dp).clip(CircleShape).background(statusColor(status)))
+    }
+}
+
+@Composable
+private fun DmPanel(vm: NativeVm, me: NMe, openWeb: (String) -> Unit, close: () -> Unit) {
+    Column(Modifier.fillMaxHeight().fillMaxWidth()) {
+        Text("Conversas", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.padding(16.dp))
+        HorizontalDivider(color = Color(0xFF030812))
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
+            item(key = "amigos") {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp).clip(RoundedCornerShape(8.dp))
+                    .background(if (vm.view == "friends") Color(0xFF183459) else Color.Transparent)
+                    .clickable { vm.showFriends(); close() }.padding(horizontal = 10.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("👥", fontSize = 18.sp, modifier = Modifier.width(34.dp))
+                    Text("Amigos", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    if (vm.pendingIn > 0) Badge(containerColor = Red) { Text(vm.pendingIn.toString()) }
+                }
+                Text("MENSAGENS DIRETAS", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp))
+                if (vm.dms.isEmpty()) Text("Nenhuma conversa ainda. Abra pela lista de amigos.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+            }
+            items(vm.dms, key = { "dm${it.id}" }) { d ->
+                val sel = vm.view == "dm" && d.id == vm.dmId
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp).clip(RoundedCornerShape(8.dp))
+                    .background(if (sel) Color(0xFF183459) else Color.Transparent)
+                    .clickable { vm.openDm(d.id); close() }.padding(horizontal = 8.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Presence(d.otherUserId, d.name, d.avatar, d.status, 38)
+                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                        Text(d.name, color = if (sel || d.unread > 0) Color.White else TextNormal, fontWeight = if (d.unread > 0) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (d.last.isNotEmpty()) Text(d.last.replace('\n', ' '), color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (d.unread > 0) Badge(containerColor = Red) { Text(if (d.unread > 99) "99+" else d.unread.toString()) }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().background(Color(0xFF061226)).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(me.id, me.name, me.avatar, 36)
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                Text(me.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("@" + me.username, color = Muted, fontSize = 12.sp, maxLines = 1)
+            }
+            IconButton(onClick = { close(); openWeb("#/config") }) { Icon(Icons.Default.Settings, "Configurações", tint = Muted) }
+        }
+    }
+}
+
+@Composable
+private fun FriendsScreen(vm: NativeVm) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var q by rememberSaveable { mutableStateOf("") }
+    var remove by remember { mutableStateOf<NFriend?>(null) }
+    LaunchedEffect(tab) { if (tab == 3) vm.search(q) }
+    Column(Modifier.fillMaxSize()) {
+        val tabs = listOf("Online", "Todos", "Pendentes" + if (vm.pending.isNotEmpty()) " (${vm.pending.size})" else "", "Adicionar")
+        ScrollableTabRow(selectedTabIndex = tab, containerColor = Bg, edgePadding = 8.dp) {
+            tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, maxLines = 1) }) }
+        }
+        when (tab) {
+            0, 1 -> {
+                val list = if (tab == 0) vm.friends.filter { it.status != "Offline" } else vm.friends.toList()
+                LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(vertical = 8.dp)) {
+                    item { Text((if (tab == 0) "ONLINE" else "TODOS OS AMIGOS") + " — " + list.size, color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 8.dp)) }
+                    if (list.isEmpty()) item { Text(if (tab == 0) "Nenhum amigo online agora." else "Você ainda não adicionou amigos. Toque em \"Adicionar\".", color = Muted, modifier = Modifier.padding(16.dp)) }
+                    items(list, key = { "f${it.id}" }) { f ->
+                        PersonRow(f.id, f.name, "@" + f.username + " • " + statusText(f.status), f.avatar, f.status) {
+                            IconButton(onClick = { vm.dmWith(f.id) }) { Text("💬", fontSize = 18.sp) }
+                            IconButton(onClick = { remove = f }) { Icon(Icons.Default.Close, "Desfazer amizade", tint = Muted) }
+                        }
+                    }
+                }
+            }
+            2 -> LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(vertical = 8.dp)) {
+                if (vm.pending.isEmpty()) item { Text("Nenhum pedido de amizade.", color = Muted, modifier = Modifier.padding(16.dp)) }
+                items(vm.pending, key = { "p${it.id}" }) { p ->
+                    PersonRow(p.userId, p.name, "@" + p.username + if (p.incoming) " • quer ser seu amigo" else " • pedido enviado", "", "") {
+                        if (p.incoming) {
+                            IconButton(onClick = { vm.answerRequest(p, true) }) { Icon(Icons.Default.Check, "Aceitar", tint = Green) }
+                            IconButton(onClick = { vm.answerRequest(p, false) }) { Icon(Icons.Default.Close, "Recusar", tint = Red) }
+                        } else TextButton(onClick = { vm.removeFriend(p.userId) }) { Text("Cancelar", color = Muted) }
+                    }
+                }
+            }
+            else -> Column(Modifier.fillMaxSize()) {
+                OutlinedTextField(q, { q = it; vm.search(it) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    placeholder = { Text("Nome de usuário (ex.: @maria_23)") }, leadingIcon = { Icon(Icons.Default.Search, null) },
+                    trailingIcon = { if (vm.finding) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) })
+                Text(if (q.isBlank()) "PESSOAS QUE VOCÊ TALVEZ CONHEÇA" else "RESULTADOS", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp))
+                LazyColumn(Modifier.fillMaxSize().imePadding().navigationBarsPadding(), contentPadding = PaddingValues(vertical = 8.dp)) {
+                    if (vm.found.isEmpty() && !vm.finding) item {
+                        Text(if (q.trim().length == 1) "Digite pelo menos 2 letras." else if (q.isBlank()) "Entre em servidores e faça amigos: quem estiver com você por lá aparece aqui." else "Ninguém encontrado. Confira o nome de usuário.", color = Muted, modifier = Modifier.padding(16.dp))
+                    }
+                    items(vm.found, key = { "u${it.id}" }) { u ->
+                        PersonRow(u.id, u.name, "@" + u.username, u.avatar, if (u.relationship == "Friend") u.status else "") {
+                            when (u.relationship) {
+                                "Friend" -> IconButton(onClick = { vm.dmWith(u.id) }) { Text("💬", fontSize = 18.sp) }
+                                "Outgoing", "Pending" -> Text("Pedido enviado", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp))
+                                "Blocked" -> Text("Bloqueado", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp))
+                                "Incoming" -> Button(onClick = { vm.friendRequest(u.id) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Aceitar") }
+                                else -> Button(onClick = { vm.friendRequest(u.id) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Adicionar") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    remove?.let { f ->
+        AlertDialog(onDismissRequest = { remove = null }, title = { Text("Desfazer amizade?") }, text = { Text("${f.name} sai da sua lista de amigos. A conversa continua.") },
+            confirmButton = { TextButton(onClick = { remove = null; vm.removeFriend(f.id) }) { Text("Desfazer", color = Red) } },
+            dismissButton = { TextButton(onClick = { remove = null }) { Text("Cancelar") } })
+    }
+}
+
+@Composable
+private fun PersonRow(id: Int, name: String, sub: String, avatar: String, status: String, actions: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (status.isNotEmpty()) Presence(id, name, avatar, status, 42) else Avatar(id, name, avatar, 42)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        actions()
     }
 }

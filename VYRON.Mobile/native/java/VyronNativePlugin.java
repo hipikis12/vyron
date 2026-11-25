@@ -636,7 +636,7 @@ public class VyronNativePlugin extends Plugin {
     public void openNative(PluginCall call) {
         if (!NatPrefs.on(getContext())) { call.reject("Telas nativas desligadas.", "OFF"); return; }
         Activity a = getActivity();
-        try { HomeActivity.Companion.open(a != null ? a : getContext(), call.getInt("serverId", 0), call.getInt("channelId", 0)); call.resolve(); }
+        try { HomeActivity.Companion.open(a != null ? a : getContext(), call.getInt("serverId", 0), call.getInt("channelId", 0), call.getLong("dmId", 0L)); call.resolve(); }
         catch (Exception e) { call.reject(String.valueOf(e.getMessage()), "OPEN"); }
     }
 

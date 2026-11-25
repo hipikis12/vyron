@@ -22,8 +22,8 @@ final class AppAlerts {
     private AppAlerts() { }
 
     static boolean show(Context ctx, String channel, String tag, String title, String body, String dataJson) {
-        // v7.59: menção no canal que já está aberto nas telas nativas — a pessoa já está vendo
-        if (NatPrefs.getInNative() && tag != null && tag.equals("ch-" + NatPrefs.getVisibleChannel())) return true;
+        // v7.59/v7.60: menção no canal (ou mensagem da conversa direta) que já está aberto nas telas nativas — a pessoa já está vendo
+        if (NatPrefs.getInNative() && tag != null && !NatPrefs.getVisibleKey().isEmpty() && tag.equals(NatPrefs.getVisibleKey())) return true;
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false;
         CallNotifier.ensureChannels(ctx);
         Intent open = new Intent(ctx, MainActivity.class).setAction(ACTION_OPEN)

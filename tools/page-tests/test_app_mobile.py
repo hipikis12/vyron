@@ -300,6 +300,8 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
     check(q.evaluate("!document.querySelector('.auth') && !!document.getElementById('app')"), "telas nativas: a página entra sozinha com a sessão do app (sem pedir login de novo)")
     q.evaluate("__ls.navigate({ hash: '#/s/6/21' })"); q.wait_for_timeout(1500)
     check("dúvidas" in q.inner_text("#main") or q.evaluate("location.hash") == "#/s/6/21", "telas nativas: tocar num canal/sala abre o lugar certo aqui (" + q.evaluate("location.hash") + ")")
+    q.evaluate("__ls.navigate({ hash: '#/dm/9' })"); q.wait_for_timeout(1200)
+    check(q.evaluate("location.hash") == "#/dm/9" or "Ana" in q.inner_text("#main"), "telas nativas: \"versão completa\" de uma conversa direta abre a conversa (" + q.evaluate("location.hash") + ")")
     q.evaluate("__ls.navigate({ hash: '#/config/notify' })"); q.wait_for_selector("#nuOn", timeout=6000)
     check(q.is_checked("#nuOn"), "telas nativas: opção aparece ligada em Notificações e som")
     q.click("#nuOn"); q.wait_for_timeout(300)

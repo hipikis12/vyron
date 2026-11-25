@@ -95,8 +95,9 @@ public class MainActivity extends BridgeActivity {
         // v7.59: telas nativas (login, servidores, canais e chat) por cima da página, que continua viva por baixo.
         // Chamada, "Compartilhar", aviso de conversa e pedido da própria tela nativa abrem a página (não as telas nativas).
         String fa = first == null ? null : first.getAction();
-        boolean opensWeb = callIntent || ShareActivity.isShare(first) || ACTION_NAVIGATE.equals(fa) || (AppAlerts.ACTION_OPEN.equals(fa) && !mentionAlert(first));
-        if (!opensWeb && savedInstanceState == null && NatPrefs.on(this) && !AppAlerts.ACTION_OPEN.equals(fa)) {
+        boolean opensWeb = callIntent || ShareActivity.isShare(first) || ACTION_NAVIGATE.equals(fa) || (AppAlerts.ACTION_OPEN.equals(fa) && nativeTarget(first) == null)
+            || pushKind(first, "voice", "call");   // v7.60: tocou no aviso (Firebase) de sala de voz/chamada → a página
+        if (!opensWeb && savedInstanceState == null && NatPrefs.on(this) && !AppAlerts.ACTION_OPEN.equals(fa) && nativeTarget(first) == null) {
             try { HomeActivity.Companion.open(this, 0, 0); } catch (Exception ignored) { }
         }
         handleCallIntent(getIntent());
@@ -203,13 +204,10 @@ public class MainActivity extends BridgeActivity {
             setIntent(new Intent(this, MainActivity.class));
             return;
         }
-        if (AppAlerts.ACTION_OPEN.equals(a) && mentionAlert(i) && NatPrefs.on(this)) {   // v7.59: menção num canal → abre no chat nativo
-            try {
-                JSObject d = new JSObject(i.getStringExtra("data"));
-                HomeActivity.Companion.open(this, Integer.parseInt(d.optString("serverId", "0")), Integer.parseInt(d.optString("channelId", "0")));
-            } catch (Exception ignored) { }
-            setIntent(new Intent(this, MainActivity.class));
-            return;
+        long[] nt = nativeTarget(i);
+        if (nt != null && NatPrefs.on(this)) {   // v7.59/v7.60: menção num canal ou mensagem direta → abre nas telas nativas
+            try { HomeActivity.Companion.open(this, (int) nt[0], (int) nt[1], nt[2]); } catch (Exception ignored) { }
+            if (AppAlerts.ACTION_OPEN.equals(a)) { setIntent(new Intent(this, MainActivity.class)); return; }
         }
         if (AppAlerts.ACTION_OPEN.equals(a)) {   // v6.86: tocou num aviso do próprio app → a página abre o lugar certo
             try {
@@ -237,13 +235,36 @@ public class MainActivity extends BridgeActivity {
 
     static final String ACTION_NAVIGATE = "br.com.vyronbr.app.NAVIGATE";
 
-    /** v7.59: aviso de menção num canal (abre no chat nativo); conversa direta, sala e o resto abrem na página. */
-    private static boolean mentionAlert(Intent i) {
-        if (i == null || !AppAlerts.ACTION_OPEN.equals(i.getAction())) return false;
+    /**
+     * v7.59/v7.60: o aviso abre nas telas nativas? Menção num canal → { servidor, canal, 0 }; conversa direta → { 0, 0, conversa }.
+     * Vale para o aviso do próprio app (OPEN_ALERT, com "data") e para o aviso do Firebase (os dados vêm soltos no Intent).
+     * Sala de voz, chamada e o resto → null (abrem na página).
+     */
+    private static long[] nativeTarget(Intent i) {
+        if (i == null) return null;
         try {
-            JSObject d = new JSObject(i.getStringExtra("data") == null ? "{}" : i.getStringExtra("data"));
-            return "mention".equals(d.optString("kind")) && Integer.parseInt(d.optString("channelId", "0")) > 0;
-        } catch (Exception e) { return false; }
+            JSObject d;
+            if (AppAlerts.ACTION_OPEN.equals(i.getAction())) d = new JSObject(i.getStringExtra("data") == null ? "{}" : i.getStringExtra("data"));
+            else if (i.getExtras() != null && i.getStringExtra("kind") != null) {
+                d = new JSObject();
+                for (String k : new String[] { "kind", "serverId", "channelId", "conversationId" }) if (i.getStringExtra(k) != null) d.put(k, i.getStringExtra(k));
+            } else return null;
+            String kind = d.optString("kind");
+            long sid = Long.parseLong(d.optString("serverId", "0").isEmpty() ? "0" : d.optString("serverId", "0"));
+            long cid = Long.parseLong(d.optString("channelId", "0").isEmpty() ? "0" : d.optString("channelId", "0"));
+            long conv = Long.parseLong(d.optString("conversationId", "0").isEmpty() ? "0" : d.optString("conversationId", "0"));
+            if ("mention".equals(kind) && sid > 0 && cid > 0) return new long[] { sid, cid, 0 };
+            if ("dm".equals(kind) && conv > 0) return new long[] { 0, 0, conv };
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    /** v7.60: o Intent veio de um aviso do Firebase deste tipo? */
+    private static boolean pushKind(Intent i, String... kinds) {
+        String k = i == null ? null : i.getStringExtra("kind");
+        if (k == null || AppAlerts.ACTION_OPEN.equals(i.getAction())) return false;
+        for (String x : kinds) if (x.equals(k)) return true;
+        return false;
     }
 
     /** Aparecer por cima da tela bloqueada só durante a chamada (a página desliga no fim). */
