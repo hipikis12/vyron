@@ -377,6 +377,22 @@ html[data-cosmic] blockquote{border-left-color:var(--accent)}
 html[data-cosmic] pre,html[data-cosmic] .content code{border-radius:8px}
 /* v7.17: economia — animações paradas com o VYRON atrás de um jogo */
 .vy-eco *,.vy-eco *::before,.vy-eco *::after{animation-play-state:paused!important}
+/* v7.64: figurinhas e vídeo com menu ⌄ */
+.stk{position:relative;display:inline-block;margin:2px 0;line-height:0;user-select:none}
+.stk img{width:160px;height:160px;object-fit:contain;display:block}
+.stk.has-snd{cursor:pointer}
+.stk .stk-snd{position:absolute;left:4px;bottom:4px;font-size:13px;line-height:1;background:rgba(0,0,0,.55);border-radius:10px;padding:3px 5px}
+.stk.playing .stk-snd{background:#22e4d6}
+.stk.playing img{transform:scale(1.04);transition:transform .2s}
+.vid{position:relative;display:inline-block;max-width:min(480px,100%);border-radius:8px;overflow:hidden;background:#000;margin-top:4px}
+.vid video.media{display:block;margin:0;max-width:100%;width:100%}
+.vid .vid-more{position:absolute;right:6px;top:6px;width:30px;height:30px;border:0;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;font-size:18px;line-height:26px;cursor:pointer;z-index:2}
+.vid .vid-more:hover{background:rgba(0,0,0,.85)}
+.vid .vid-name{position:absolute;left:8px;top:8px;right:44px;font-size:12px;color:#fff;text-shadow:0 1px 2px #000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;opacity:0;transition:opacity .2s}
+.vid:hover .vid-name{opacity:.9}
+#vidmenu{position:fixed;z-index:100;min-width:190px;background:#111214;border-radius:8px;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+#vidmenu button{display:block;width:100%;text-align:left;background:none;border:0;color:#dbdee1;padding:7px 10px;border-radius:4px;font:inherit;cursor:pointer;white-space:pre}
+#vidmenu button:hover{background:#5865f2;color:#fff}
 </style>
 </head>
 <body>
@@ -565,7 +581,8 @@ function attachmentHtml(m) {
     // v6.11: miniatura leve na conversa (a original abre ao clicar); servidor antigo sem miniatura → a original
     return '<img class="media" data-act="image" data-att="' + a.id + '" src="' + MEDIA + "/thumb/" + a.id + '" onerror="if(!this.dataset.f){this.dataset.f=1;this.src=\'' + url + '\'}" alt="' + esc(a.name) + '" loading="lazy">';
   if (ct.startsWith("video/"))
-    return '<video class="media" controls preload="metadata" src="' + url + '"></video>' + fileCard(a);
+    return '<div class="vid"><video class="media" controls playsinline preload="metadata" controlslist="nodownload" src="' + url + '"></video>' +   // v7.64: menu ⌄ no canto
+      '<button class="vid-more" data-act="vidmenu" data-att="' + a.id + '" title="Opções do vídeo">⌄</button><div class="vid-name">' + esc(a.name) + " · " + fmtBytes(a.size) + "</div></div>";
   if (a.isCode) {
     if (!S.codes.has(a.id)) { S.codes.set(a.id, null); post({ type: "codePreview", attachmentId: a.id }); }
     const pv = S.codes.get(a.id);
@@ -677,7 +694,44 @@ function cardHtml(m) {
   return h + "</div>";
 }
 
+/* v7.64: figurinha (animada; com som, tocar nela toca o som) */
+function stickerHtml(m) {
+  const k = m.sticker.key;
+  return '<div class="stk' + (m.sticker.sound ? " has-snd" : "") + '" data-act="stk" data-key="' + k + '" data-snd="' + (m.sticker.sound ? 1 : 0) + '"' + (m.sticker.sound ? ' title="Tocar o som"' : "") + '>' +
+    '<img src="' + MEDIA + "/sticker/" + k + '/img" alt="Figurinha" loading="lazy" draggable="false">' + (m.sticker.sound ? '<span class="stk-snd">🔊</span>' : "") + "</div>";
+}
+let stkAudio = null, stkKey = "";
+function playSticker(el) {
+  const k = el.dataset.key;
+  document.querySelectorAll(".stk.playing").forEach(x => x.classList.remove("playing"));
+  if (stkAudio) { stkAudio.pause(); const same = stkKey === k; stkAudio = null; stkKey = ""; if (same) return; }
+  stkAudio = new Audio(MEDIA + "/sticker/" + k + "/snd"); stkKey = k; el.classList.add("playing");
+  const end = () => { el.classList.remove("playing"); if (stkKey === k) { stkAudio = null; stkKey = ""; } };
+  stkAudio.onended = end; stkAudio.onerror = end; stkAudio.play().catch(end);
+}
+/* v7.64: menu ⌄ do vídeo (baixar, velocidade, tela cheia, janelinha, repetir, som) */
+function vidMenu(btn) {
+  closeVidMenu();
+  const v = btn.closest(".vid").querySelector("video"), att = +btn.dataset.att;
+  const sp = x => (x + "×").replace(".", ",");
+  const items = [["⬇️ Baixar", () => post({ type: "download", attachmentId: att })]]
+    .concat([0.5, 1, 1.25, 1.5, 2].map(x => [(v.playbackRate === x ? "✓ " : "   ") + "Velocidade " + sp(x), () => { v.playbackRate = x; }]))
+    .concat([["⛶ Tela cheia", () => { (v.requestFullscreen ? v.requestFullscreen() : Promise.reject()).catch(() => {}); v.play().catch(() => {}); }]])
+    .concat(document.pictureInPictureEnabled ? [[document.pictureInPictureElement === v ? "🗗 Fechar a janelinha" : "🗗 Janelinha", () => { (document.pictureInPictureElement === v ? document.exitPictureInPicture() : v.requestPictureInPicture()).catch(() => {}); }]] : [])
+    .concat([[(v.loop ? "✓ " : "🔁 ") + "Repetir", () => { v.loop = !v.loop; }], [v.muted ? "🔊 Ligar o som" : "🔇 Sem som", () => { v.muted = !v.muted; }]]);
+  const menu = document.createElement("div"); menu.id = "vidmenu";
+  items.forEach(([t, fn]) => { const b = document.createElement("button"); b.textContent = t; b.onclick = e => { e.stopPropagation(); closeVidMenu(); fn(); }; menu.appendChild(b); });
+  document.body.appendChild(menu);
+  const r = btn.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, r.right - menu.offsetWidth)) + "px";
+  menu.style.top = (r.bottom + 4 + menu.offsetHeight < innerHeight ? r.bottom + 4 : Math.max(8, r.top - menu.offsetHeight - 4)) + "px";
+  setTimeout(() => document.addEventListener("mousedown", vidOutside, true), 0);
+}
+function vidOutside(e) { const m = $("#vidmenu"); if (m && !m.contains(e.target)) closeVidMenu(); }
+function closeVidMenu() { const m = $("#vidmenu"); if (m) m.remove(); document.removeEventListener("mousedown", vidOutside, true); }
+
 function bodyHtml(m) {
+  if (m.sticker && m.sticker.key) return stickerHtml(m);   // v7.64
   if (m.card) return cardHtml(m);   // v7.31
   if ((m.type || "") === "Voice" && m.attachment && window.VyAudioMsg) return VyAudioMsg.html(m.attachment, voiceCtx(m)) + (m._head ? "" : expiryHtml(m));   // v6.21
   if (m.attachment || ["file","image","video"].includes((m.type || "").toLowerCase())) return attachmentHtml(m);
@@ -1401,6 +1455,8 @@ document.addEventListener("click", e => {
     case "page": if (!act.disabled) post({ type: "page", skip: Math.max(0, +act.dataset.skip) }); break;
     case "more": if (m) openMenu(act, m); break;
     case "download": post({ type: "download", attachmentId: +act.dataset.att }); break;
+    case "vidmenu": vidMenu(act); break;   // v7.64
+    case "stk": if (act.dataset.snd === "1") playSticker(act); break;   // v7.64
     case "opencode": post({ type: "openCode", attachmentId: +act.dataset.att }); break;
     case "join": post({ type: "joinInvite", code: act.dataset.code }); break;
     case "copycode": {

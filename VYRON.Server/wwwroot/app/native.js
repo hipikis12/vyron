@@ -471,6 +471,7 @@
     can: canShareIn,
     take: () => canShareIn ? Native.shareTake().then(r => r || {}, () => ({})) : Promise.resolve({}),
     send: (key, path, name, mime, fields, prepare) => Native.shareSend({ key, path, name, mime, fields: fields || {}, prepare: prepare !== false }).then(r => r && r.id),
+    sticker: has("shareSticker") ? (key => Native.shareSticker({ key })) : null,   // v7.64: figurinha do WhatsApp compartilhada → minhas figurinhas
     discard: () => canShareIn ? Native.shareDiscard().catch(() => {}) : Promise.resolve(),
     targets: items => has("shareTargets") ? Native.shareTargets({ items: items || [] }).catch(() => {}) : Promise.resolve(),
     on: cb => { shareCb = cb; if (shareWaiting) { shareWaiting = false; setTimeout(cb, 0); } }

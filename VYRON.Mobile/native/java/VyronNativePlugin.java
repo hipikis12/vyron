@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
@@ -618,6 +619,32 @@ public class VyronNativePlugin extends Plugin {
             NativeUpload.go(getContext(), j.id);
             JSObject r = new JSObject(); r.put("id", j.id); call.resolve(r);
         } catch (Exception e) { call.reject(String.valueOf(e.getMessage()), "UPLOAD"); }
+    }
+
+    // ── v7.64: figurinha do WhatsApp que chegou pelo "Compartilhar" → minhas figurinhas (o Android envia o arquivo direto) ──
+    //   shareSticker({ key }) → { key, animated, sound, soundMs } da figurinha criada
+    @PluginMethod
+    public void shareSticker(PluginCall call) {
+        final String key = call.getString("key");
+        final Context ctx = getContext().getApplicationContext();
+        new Thread(() -> {
+            try {
+                org.json.JSONObject o = VyStickers.createBlocking(ctx, readShare(ctx, key), "figurinha.webp", null, null, 0);
+                call.resolve(new JSObject(o.toString()));
+            } catch (ApiError e) { call.reject(String.valueOf(e.getMessage()), "STICKER"); }
+            catch (Exception e) { call.reject("Não deu para criar a figurinha.", "STICKER"); }
+        }, "vyron-sticker").start();
+    }
+
+    private static byte[] readShare(Context c, String key) throws Exception {
+        File f = ShareActivity.fileOf(c, key);
+        if (f == null) throw new ApiError(404, "Esse arquivo compartilhado não está mais guardado. Compartilhe de novo.");
+        if (f.length() > VyStickers.MAX_BYTES) throw new ApiError(400, "A figurinha pode ter no máximo 1 MB.");
+        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+            byte[] b = new byte[(int) f.length()]; int n = 0, r;
+            while (n < b.length && (r = in.read(b, n, b.length - n)) > 0) n += r;
+            return n == b.length ? b : java.util.Arrays.copyOf(b, n);
+        }
     }
 
     // ── v7.59: telas nativas (HomeActivity) ──

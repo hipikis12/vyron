@@ -578,9 +578,11 @@ private fun MessageRow(vm: NativeVm, me: NMe, m: NMsg, compact: Boolean, onLong:
             }
             val att = m.att
             when {
+                m.sticker != null -> StickerMsg(m.sticker) { vm.toast(it) }   // v7.64: figurinha (anima; tocar toca o som)
                 m.card -> CardStub(m) { openWeb(vm.webRoute()) }
                 att != null && m.type.equals("Voice", true) -> VoiceMsg(vm, att)
                 att != null && att.deleteMode.isEmpty() && att.type.startsWith("image/") && !m.type.equals("File", true) -> AttImage(att) { onImage(att) }
+                att != null && att.deleteMode.isEmpty() && !att.gone && att.type.startsWith("video/") -> VideoCard(att) { onFile(att) }   // v7.64: toca enquanto baixa + menu ⌄
                 att != null -> FileCard(att) { onFile(att) }
                 m.type != "Text" && m.type != "Image" && m.type != "File" && m.type != "Video" ->
                     Text(m.content, color = Muted, fontStyle = FontStyle.Italic, fontSize = 14.sp)
@@ -704,6 +706,7 @@ private fun Composer(vm: NativeVm) {
     var text by rememberSaveable(vm.channelId, vm.dmId) { mutableStateOf("") }
     var attach by remember { mutableStateOf(false) }
     var emojis by remember { mutableStateOf(false) }
+    var stickers by remember { mutableStateOf(false) }   // v7.64
     val ctx = LocalContext.current
     // v7.63: mensagem de áudio gravada pelo Android (o botão 🎙 aparece com o campo vazio, como no WhatsApp)
     val recorder = remember { VoiceRecorder(ctx.applicationContext) }
@@ -748,7 +751,7 @@ private fun Composer(vm: NativeVm) {
                 value = text, onValueChange = { text = it; if (it.isNotBlank()) vm.typingNow() },
                 placeholder = { Text(if (vm.view == "dm") "Conversar com " + (vm.dm?.name ?: "") else "Conversar em #" + (vm.channel?.name ?: ""), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 modifier = Modifier.weight(1f).testTag("campo"), maxLines = 6, shape = RoundedCornerShape(22.dp),
-                trailingIcon = { IconButton(onClick = { emojis = true }) { Text("😊", fontSize = 20.sp) } },
+                trailingIcon = { Row { if (ed == null) IconButton(onClick = { stickers = true }) { Text("🏷️", fontSize = 19.sp) }; IconButton(onClick = { emojis = true }) { Text("😊", fontSize = 20.sp) } } },
                 colors = TextFieldDefaults.colors(focusedContainerColor = InputBg, unfocusedContainerColor = InputBg, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
                 keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences)
             )
@@ -762,6 +765,7 @@ private fun Composer(vm: NativeVm) {
         }
     }
     if (emojis) EmojiPicker(ctx, { emojis = false }) { e -> text += e }
+    if (stickers) StickerPicker({ stickers = false }, { k -> vm.sendSticker(k) }) { vm.toast(it) }
 }
 
 

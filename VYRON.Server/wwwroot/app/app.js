@@ -2426,16 +2426,18 @@
     const kinds = sh.items.reduce((a, x) => { const k = /^image\//.test(x.mime || "") ? "foto" : /^video\//.test(x.mime || "") ? "vídeo" : "arquivo"; a[k] = (a[k] || 0) + 1; return a; }, {});
     const what = Object.entries(kinds).map(([k, n]) => n + " " + (n > 1 ? (k === "foto" ? "fotos" : k === "vídeo" ? "vídeos" : "arquivos") : k)).join(", ");
     const photos = sh.items.filter(x => /^image\/(jpeg|jpg|png|webp|heic|heif)$/i.test(x.mime || "")).length;
+    const stks = sh.items.filter(isStickerItem).length;   // v7.64: figurinha do WhatsApp (.webp pequeno)
     let all = [], picked = sh.target ? [sh.target] : [], sent = false;
     const back = modal("Enviar para…", (what ? '<p class="muted small" style="margin:0 0 8px">' + esc(what) + ": " + esc(sh.items.slice(0, 3).map(x => x.name).join(", ")) + (sh.items.length > 3 ? "…" : "") + "</p>" : "") +
       '<input class="input" id="shQ" placeholder="Buscar conversa, amigo ou canal" autocomplete="off">' +
       '<div class="share-list" id="shList">' + skel("list", 6) + "</div>" +
       '<div class="field" style="margin-top:8px"><label>Mensagem (opcional)</label><textarea class="input" id="shMsg" rows="2" maxlength="4000"></textarea></div>' +
-      (photos ? '<label class="check small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="shOrig"><span>Fotos no tamanho original (com os dados da foto)</span></label>' : "") +
+      (photos > stks ? '<label class="check small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="shOrig"><span>Fotos no tamanho original (com os dados da foto)</span></label>' : "") +
+      (stks ? '<label class="check small" style="display:flex;gap:8px;align-items:center;margin-top:4px"><input type="checkbox" id="shStk" checked><span>Enviar como figurinha (animada, como no WhatsApp) — fica também nas suas figurinhas</span></label>' : "") +
       '<p class="error-text"></p>',
       [{ text: "Cancelar", cls: "link", onClick: () => {} }, { text: "Enviar", cls: "primary", onClick: async b => {
         if (!picked.length) throw new Error("Escolha pelo menos um destino.");
-        await shareSend(sh, picked.map(id => all.find(x => x.id === id)).filter(Boolean), $("#shMsg", b).value.trim(), !!($("#shOrig", b) && $("#shOrig", b).checked));
+        await shareSend(sh, picked.map(id => all.find(x => x.id === id)).filter(Boolean), $("#shMsg", b).value.trim(), !!($("#shOrig", b) && $("#shOrig", b).checked), !!($("#shStk", b) && $("#shStk", b).checked));
         sent = true;
       } }], { cls: "share-modal" });
     $("#shMsg", back).value = sh.text || "";
@@ -2458,7 +2460,19 @@
     $("#shQ", back).addEventListener("input", paint);
     shareTargetsList().then(l => { all = l; picked = picked.filter(id => all.some(x => x.id === id)); if (back.isConnected) paint(); }, e => { $("#shList", back).innerHTML = '<div class="empty">' + esc(e.message) + "</div>"; });
   }
-  async function shareSend(sh, dests, msg, orig) {
+  /** v7.64: .webp de até 1 MB = figurinha (é assim que o WhatsApp compartilha figurinhas) */
+  const isStickerItem = it => /^image\/webp$/i.test(it.mime || "") && it.size > 0 && it.size <= 1048576;
+  /** v7.64: transforma o item compartilhado em figurinha da coleção (uma vez, vale para todos os destinos) */
+  async function shareSticker(sh, it) {
+    if (it.stk) return it.stk;
+    let r;
+    if (sh.native && VyNative.shareIn.sticker) r = await VyNative.shareIn.sticker(it.key);
+    else if (it.file) { const fd = new FormData(); fd.append("image", it.file, it.name || "figurinha.webp"); r = await Api.upload("/api/stickers", fd, null); }
+    if (!r || !r.key) throw new Error("Não deu para criar a figurinha.");
+    if (window.VyStickers) VyStickers.load(true).catch(() => {});
+    return (it.stk = r.key);
+  }
+  async function shareSend(sh, dests, msg, orig, asSticker) {
     let first = null, fails = 0;
     for (const d of dests) {
       try {
@@ -2472,6 +2486,10 @@
         }
         if (msg) await Api.post(msgPath, { content: msg, type: "Text", expiresInMinutes: exp });
         for (const it of sh.items) {
+          if (asSticker && isStickerItem(it) && (!sh.native || VyNative.shareIn.sticker)) {   // v7.64
+            await Api.post(msgPath, { content: "", sticker: await shareSticker(sh, it), expiresInMinutes: exp });
+            continue;
+          }
           const prepare = !orig && !!(window.VyMedia && VyMedia.isPhoto({ type: it.mime, name: it.name }));
           const fields = { expiresInMinutes: exp || "", deleteAfter: "" };
           if (sh.native && (!it.size || it.size <= VyNative.uploads.max)) {

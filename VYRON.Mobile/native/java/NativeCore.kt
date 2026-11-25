@@ -174,7 +174,7 @@ object VyHttp {
 
     fun url(c: Context, path: String): String = (origin(c) ?: throw ApiError(0, "Servidor não configurado.")) + path
 
-    private fun message(code: Int, body: String): String {
+    fun message(code: Int, body: String): String {
         var t = body.trim()
         try {
             val j = org.json.JSONTokener(t).nextValue()

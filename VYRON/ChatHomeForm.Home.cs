@@ -216,11 +216,11 @@ public sealed partial class ChatHomeForm
         var username = mine ? ClientSession.Username : _dm?.Username ?? "";
         var avatar = mine ? _myAvatar : _dm?.AvatarUrl ?? "";
         string replyAvatar = m.Reply == null ? "" : m.Reply.UserId == ClientSession.UserId ? _myAvatar : _dm?.AvatarUrl ?? "";
-        bool system = m.Type.Equals("Pin", StringComparison.OrdinalIgnoreCase);
+        bool system = m.Type.Equals("Pin", StringComparison.OrdinalIgnoreCase) || m.Type.Equals("Sticker", StringComparison.OrdinalIgnoreCase);
         bool isFile = m.Attachment != null || AttachmentTypes.Contains(m.Type);
         return new ViewMessage(m.Id, m.SenderUserId, name, username, avatar, "#F2F3F5", m.Type, m.Content, m.CreatedAt, m.Attachment,
             m.Reply, m.EditedAt != null, m.Reactions, CanEdit: mine && !isFile && !system, CanDelete: mine, ReplyColor: "#F2F3F5", ReplyAvatar: replyAvatar,
-            Pinned: m.PinnedAt != null, CanPin: !system, ExpiresAt: m.ExpiresAt);
+            Pinned: m.PinnedAt != null, CanPin: !m.Type.Equals("Pin", StringComparison.OrdinalIgnoreCase), ExpiresAt: m.ExpiresAt, Sticker: m.Sticker);
     }
 
     void OnDirectMessage(DirectMessageItem m)

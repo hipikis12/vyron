@@ -35,7 +35,8 @@ data class NReply(val id: Long, val author: String, val content: String)
 data class NMsg(
     val id: Long, val channelId: Int, val userId: Int, val type: String, val content: String, val at: Long,
     val author: String, val username: String, val avatar: String, val reply: NReply?, val edited: Boolean,
-    val reactions: List<NReact>, val att: NAtt?, val threadCount: Int, val card: Boolean, val bot: Boolean, val pending: Boolean = false
+    val reactions: List<NReact>, val att: NAtt?, val threadCount: Int, val card: Boolean, val bot: Boolean, val pending: Boolean = false,
+    val sticker: NSticker? = null   // v7.64: figurinha
 )
 data class NVoice(val channelId: Int, val userId: Int, val name: String, val avatar: String)
 data class NUp(val id: String, val name: String, val state: String, val pct: Int, val error: String, val path: String)
@@ -95,7 +96,8 @@ object NJson {
             reply = r?.let { NReply(it.optLong("id"), str(it, "authorName"), str(it, "content")) },
             edited = !o.isNull("editedAt") && str(o, "editedAt").isNotEmpty(), reactions = reacts,
             att = a?.let { NAtt(it.optLong("id"), str(it, "originalName"), str(it, "contentType"), it.optLong("size"), it.optInt("durationMs"), it.optBoolean("once"), str(it, "deleteMode"), it.optBoolean("gone")) },
-            threadCount = o.optInt("threadCount"), card = !o.isNull("card") && o.opt("card") != null, bot = o.optBoolean("bot")
+            threadCount = o.optInt("threadCount"), card = !o.isNull("card") && o.opt("card") != null, bot = o.optBoolean("bot"),
+            sticker = if (o.isNull("sticker")) null else VyStickers.parse(o.optJSONObject("sticker"))
         )
     }
 }
@@ -584,6 +586,20 @@ class NativeVm private constructor(private val ctx: Application) {
                 lastTypingSent = 0
                 onDone(true)
             } catch (e: Exception) { toast(e.message ?: "Mensagem não enviada."); onDone(false) }
+        }
+    }
+
+    /** v7.64: manda uma figurinha da coleção na conversa aberta */
+    fun sendSticker(stickerKey: String) {
+        val base = chatBase() ?: return; val key = chatKey()
+        viewModelScope.launch {
+            try {
+                val body = JSONObject().put("content", "").put("sticker", stickerKey)
+                replyTo?.let { body.put("replyToId", it.id) }
+                val r = VyHttp.post(ctx, "$base/messages", body)
+                replyTo = null
+                (r as? JSONObject)?.let { o -> if (o.has("id") && same(key)) addMsg(parse(o)) }
+            } catch (e: Exception) { toast(e.message ?: "Figurinha não enviada.") }
         }
     }
 

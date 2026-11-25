@@ -17,7 +17,7 @@ public record UnreadItem(int ServerId,int ChannelId,int Mentions);
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record ChatMessage(long Id,int ChannelId,int UserId,string Type,string Content,DateTime CreatedAt,string Username="",string DisplayName="",string AvatarUrl="",
     long? ReplyToId=null,ReplyItem? Reply=null,DateTime? EditedAt=null,List<ReactionItem>? Reactions=null,DateTime? PinnedAt=null,DateTime? ExpiresAt=null,
-    long? ThreadId=null,int ThreadCount=0,DateTime? ThreadLastAt=null,bool Bot=false,ItemDeco? Deco=null,System.Text.Json.JsonElement? Card=null)   // v5.7: tópicos e bots (v7.04: itens; v7.31: cartão da loja)
+    long? ThreadId=null,int ThreadCount=0,DateTime? ThreadLastAt=null,bool Bot=false,ItemDeco? Deco=null,System.Text.Json.JsonElement? Card=null,StickerItem? Sticker=null)   // v7.64: figurinha • v5.7: tópicos e bots (v7.04: itens; v7.31: cartão da loja)
 {
     public string AuthorName => !string.IsNullOrWhiteSpace(DisplayName) ? DisplayName : !string.IsNullOrWhiteSpace(Username) ? Username : $"Usuário {UserId}";
 }
@@ -50,6 +50,8 @@ public record FileDownloadedEvent(string Scope,long RoomId,long MessageId,long A
 /// <summary>v6.21: alguém ouviu um áudio temporário (Scope "c" canal / "d" DM; RoomId = canal ou conversa).</summary>
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record VoiceHeardEvent(string Scope,long RoomId,long MessageId,long AttachmentId,int UserId,bool Gone);
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record StickerItem(string Key="",bool Animated=false,bool Sound=false,int SoundMs=0);   // v7.64: figurinha (imagem animada + som ao tocar)
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record ItemDeco(string? Frame=null,string? Name=null,string? Badge=null,string? Bubble=null,string? Pet=null,string? Entry=null);   // v7.04: itens equipados (Arsenal Abissal)
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
@@ -87,7 +89,7 @@ public record DmItem(long Id,int OtherUserId,string Username,string LastMessage,
 }
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record DirectMessageItem(long Id,long ConversationId,int SenderUserId,string Type,string Content,DateTime CreatedAt,
-    long? ReplyToId=null,ReplyItem? Reply=null,DateTime? EditedAt=null,List<ReactionItem>? Reactions=null,AttachmentItem? Attachment=null,DateTime? PinnedAt=null,DateTime? ExpiresAt=null);
+    long? ReplyToId=null,ReplyItem? Reply=null,DateTime? EditedAt=null,List<ReactionItem>? Reactions=null,AttachmentItem? Attachment=null,DateTime? PinnedAt=null,DateTime? ExpiresAt=null,StickerItem? Sticker=null);
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record DirectConversationItem(long Id,int User1Id,int User2Id,DateTime CreatedAt);
 // v3.3: busca, notificações

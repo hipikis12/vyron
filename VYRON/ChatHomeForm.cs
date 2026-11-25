@@ -501,12 +501,12 @@ public sealed partial class ChatHomeForm : Form
         var reply = m.Reply != null ? LookOf(m.Reply.UserId) : ("", "");
         bool mine = m.UserId == ClientSession.UserId;
         bool isFile = a != null || AttachmentTypes.Contains(m.Type);
-        bool system = m.Type.Equals("Pin", StringComparison.OrdinalIgnoreCase);
+        bool system = m.Type.Equals("Pin", StringComparison.OrdinalIgnoreCase) || m.Type.Equals("Sticker", StringComparison.OrdinalIgnoreCase);   // v7.64: figurinha não se edita
         bool canPin = !system && Can(Perm.ManageMessages);
         return new ViewMessage(m.Id, m.UserId, m.AuthorName, username, avatar, ColorTranslator.ToHtml(Color.FromArgb(color.R, color.G, color.B)), m.Type, m.Content, m.CreatedAt, a,
             m.Reply, m.EditedAt != null, m.Reactions, CanEdit: mine && !isFile && !system, CanDelete: CanDeleteChannelMessage(m.UserId), ReplyColor: reply.Item1, ReplyAvatar: reply.Item2,
             Pinned: m.PinnedAt != null, CanPin: canPin && m.ThreadId == null, ChannelId: m.ChannelId, ExpiresAt: m.ExpiresAt,
-            ThreadId: m.ThreadId, ThreadCount: m.ThreadCount, ThreadLastAt: m.ThreadLastAt, Bot: m.Bot, Deco: m.Deco, Card: m.Card);   // v7.04; v7.31: cartão
+            ThreadId: m.ThreadId, ThreadCount: m.ThreadCount, ThreadLastAt: m.ThreadLastAt, Bot: m.Bot, Deco: m.Deco, Card: m.Card, Sticker: m.Sticker);   // v7.04; v7.31: cartão; v7.64: figurinha
     }
 
     void AddMessage(ChatMessage m, AttachmentItem? a = null)

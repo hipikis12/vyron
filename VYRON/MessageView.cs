@@ -25,7 +25,9 @@ internal sealed record ViewMessage(long Id, int UserId, string AuthorName, strin
     // v7.04: itens do Arsenal (moldura, efeito no nome, selo, bolha)
     ItemDeco? Deco = null,
     // v7.31: cartão com botões (loja: produto, ticket, avaliação)
-    System.Text.Json.JsonElement? Card = null);
+    System.Text.Json.JsonElement? Card = null,
+    // v7.64: figurinha
+    StickerItem? Sticker = null);
 
 /// <summary>Ajudantes de arquivos de código / tipos de mídia (compartilhados entre canal e DM).</summary>
 internal static class CodeFiles
@@ -388,6 +390,12 @@ internal sealed class MessageView : UserControl
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ClientSession.Token);
                 once = true;
             }
+            else if (System.Text.RegularExpressions.Regex.Match(uri.AbsolutePath, "^/sticker/([a-f0-9]{32})/(img|snd)$") is { Success: true } sm)
+            {
+                // v7.64: figurinha (imagem animada) e o som dela
+                req = new HttpRequestMessage(HttpMethod.Get, ClientSession.ServerUrl.TrimEnd('/') + "/api/stickers/" + sm.Groups[1].Value + "/" + sm.Groups[2].Value);
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ClientSession.Token);
+            }
             else if (uri.AbsolutePath.Equals("/embed", StringComparison.OrdinalIgnoreCase))
             {
                 // v7.01: imagem da prévia de link — regravada e assinada pelo servidor (só serve o que a prévia trouxe)
@@ -710,7 +718,8 @@ internal sealed class MessageView : UserControl
             pinned = m.Pinned, canPin = m.CanPin, channelId = m.ChannelId,
             expiresAt = m.ExpiresAt is DateTime ex ? Utc(ex).ToString("o") : null,
             threadId = m.ThreadId, threadCount = m.ThreadCount, threadLastAt = m.ThreadLastAt is DateTime tl ? Utc(tl).ToString("o") : null, bot = m.Bot,
-            deco = DecoDto(m.Deco), card = m.Card, cardImg = CardImage(m.Card) };   // v7.31: cartão (a imagem com o endereço completo do servidor)
+            deco = DecoDto(m.Deco), card = m.Card, cardImg = CardImage(m.Card),
+            sticker = m.Sticker is StickerItem sk && System.Text.RegularExpressions.Regex.IsMatch(sk.Key ?? "", "^[a-f0-9]{32}$") ? new { key = sk.Key, animated = sk.Animated, sound = sk.Sound, soundMs = sk.SoundMs } : null };   // v7.64   // v7.31: cartão (a imagem com o endereço completo do servidor)
     }
 
     static string CardImage(System.Text.Json.JsonElement? c)
