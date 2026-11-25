@@ -138,6 +138,23 @@ final class NativeUpload {
         return j;
     }
 
+    /** v7.59: envio escolhido nas telas nativas (seletor de fotos/arquivos do Android): copia do outro app e já entra na fila. */
+    static Job fromUri(Context c, android.net.Uri uri, String path, String name, String mime, long size, JSONObject fields, boolean prepare) throws Exception {
+        Job j = create(c, path, name, mime, Math.max(0, size), fields, prepare);
+        long n = 0;
+        try (InputStream in = c.getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IllegalStateException("O arquivo não abriu.");
+            byte[] buf = new byte[256 * 1024]; int r;
+            while ((r = in.read(buf)) > 0) { n += r; if (n > MAX_BYTES) throw new IllegalArgumentException("Arquivo grande demais para este envio."); j.out.write(buf, 0, r); }
+        } catch (Exception e) { cancel(c, j.id); throw e; }
+        j.size = n;
+        go(c, j.id);
+        return j;
+    }
+
+    /** v7.59: as telas nativas também acompanham os envios (a página recebe pelo plugin). */
+    static final java.util.concurrent.CopyOnWriteArrayList<java.util.function.Consumer<JSObject>> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+
     static void chunk(String id, byte[] bytes) throws Exception {
         Job j = jobs.get(id);
         if (j == null || j.out == null) throw new IllegalStateException("Envio não encontrado.");
@@ -433,7 +450,11 @@ final class NativeUpload {
     }
 
     // ── utilidades ──
-    private static void emit(Job j) { VyronNativePlugin.emit("upload", j.event(), false); }
+    private static void emit(Job j) {
+        JSObject ev = j.event();
+        VyronNativePlugin.emit("upload", ev, false);
+        for (java.util.function.Consumer<JSObject> l : listeners) { try { l.accept(ev); } catch (Exception ignored) { } }
+    }
 
     private static void save(Context c, Job j) {
         try (OutputStream o = new FileOutputStream(metaOf(c, j.id))) { o.write(j.json().toString().getBytes(StandardCharsets.UTF_8)); } catch (Exception ignored) { }

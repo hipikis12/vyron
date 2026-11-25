@@ -120,6 +120,8 @@
     for (const b of document.querySelectorAll('[data-act="closeThread"], [data-act="closeSidePanel"]')) {
       if (b.offsetParent !== null) { b.click(); return; }
     }
+    // v7.59: com as telas nativas ligadas, Voltar da página volta para elas (a página fica viva por baixo)
+    if (nuOn && Native.has("openNative")) { Native.openNative({}).catch(() => { if (App && App.minimizeApp) App.minimizeApp().catch(() => {}); }); return; }
     // celular: da conversa volta para a lista de canais (a gaveta da esquerda)
     const app = document.getElementById("app");
     if (app && !app.classList.contains("show-side") && window.matchMedia("(max-width:640px)").matches) { app.classList.add("show-side"); return; }
@@ -473,12 +475,34 @@
     on: cb => { shareCb = cb; if (shareWaiting) { shareWaiting = false; setTimeout(cb, 0); } }
   });
 
+  // ── v7.59: telas nativas (login, servidores, canais e chat em Kotlin/Compose). A página fica viva por baixo: chamadas,
+  //    salas de voz e tudo que ainda não é nativo. A tela nativa pede uma tela daqui pelo evento "navigate" (#/…). ──
+  const canNativeUi = isApp && has("nativeUi");
+  let nuOn = false, nuCrashed = false, navCb = null, navWaiting = null;
+  if (canNativeUi) {
+    Native.nativeUi().then(r => { nuOn = !!(r && r.on); nuCrashed = !!(r && r.crashedOff); }, () => {});
+    if (Native.addListener) {
+      try {
+        Native.addListener("navigate", d => { const h = String((d && d.hash) || ""); if (navCb) navCb(h); else navWaiting = h; });
+        Native.addListener("nativeSession", () => { location.reload(); });   // entrou/saiu pela tela nativa: a página acompanha
+      } catch (e) {}
+    }
+  }
+  const nativeUi = Object.freeze({
+    can: canNativeUi,
+    get on() { return nuOn; },
+    get crashedOff() { const v = nuCrashed; nuCrashed = false; return v; },
+    set: on => { nuOn = !!on; return canNativeUi ? Native.nativeUiSet({ on: !!on }).catch(() => {}) : Promise.resolve(); },
+    open: (serverId, channelId) => canNativeUi ? Native.openNative({ serverId: serverId || 0, channelId: channelId || 0 }) : Promise.reject(new Error("off")),
+    onNavigate: cb => { navCb = cb; if (navWaiting !== null) { const h = navWaiting; navWaiting = null; setTimeout(() => cb(h), 0); } }
+  });
+
   window.VyNative = Object.freeze({ isApp, platform: isApp ? "android" : "web", canSave: has("saveStart"), saveBlob, saveStream, canShareScreen, secure, lockStatus, lockSet,
     has, appVersion, canHaptic: has("haptic"), canLock: has("lockStatus"), canAlert: has("showAlert"),
     haptic, hapticsOn, setHaptics,
     pushAvailable, pushRegister, pushUnregister, onPushAction, clearNotifications, screenStats, alert,
     get foreground() { return foreground; },
     session, onSession, onCallAction, callDismiss, lockScreen, calls,
-    canLiveScreen, liveScreen, canAudioRoute, audio, canNativeVoice, nativeVoice, pip, uploads, shareIn });
+    canLiveScreen, liveScreen, canAudioRoute, audio, canNativeVoice, nativeVoice, pip, uploads, shareIn, nativeUi });
   if (isApp) document.documentElement.classList.add("vy-android");
 })();

@@ -92,12 +92,22 @@ public class MainActivity extends BridgeActivity {
         // v7.44: autorizações do Android (1ª abertura e depois de cada atualização, só se faltar algo) — não na hora de atender
         Intent first = getIntent();
         boolean callIntent = first != null && (CallNotifier.ACTION_ANSWER.equals(first.getAction()) || CallNotifier.ACTION_RING.equals(first.getAction()));
+        // v7.59: telas nativas (login, servidores, canais e chat) por cima da página, que continua viva por baixo.
+        // Chamada, "Compartilhar", aviso de conversa e pedido da própria tela nativa abrem a página (não as telas nativas).
+        String fa = first == null ? null : first.getAction();
+        boolean opensWeb = callIntent || ShareActivity.isShare(first) || ACTION_NAVIGATE.equals(fa) || (AppAlerts.ACTION_OPEN.equals(fa) && !mentionAlert(first));
+        if (!opensWeb && savedInstanceState == null && NatPrefs.on(this) && !AppAlerts.ACTION_OPEN.equals(fa)) {
+            try { HomeActivity.Companion.open(this, 0, 0); } catch (Exception ignored) { }
+        }
         handleCallIntent(getIntent());
         CrashLog.sendPending(this);   // v7.52
         if (!callIntent && savedInstanceState == null && PermissionsActivity.needed(this)) {
             try { startActivity(new Intent(this, PermissionsActivity.class)); } catch (Exception ignored) { }
         }
     }
+
+    @Override
+    public void onStart() { super.onStart(); if (lock != null) lock.onStart(); }
 
     @Override
     public void onStop() { if (lock != null) lock.onStop(); super.onStop(); }
@@ -187,6 +197,20 @@ public class MainActivity extends BridgeActivity {
             setIntent(new Intent(this, MainActivity.class));
             return;
         }
+        if (ACTION_NAVIGATE.equals(a)) {   // v7.59: a tela nativa pediu uma tela da página (conversas, sala de voz, configurações...)
+            JSObject d = new JSObject(); d.put("hash", String.valueOf(i.getStringExtra("hash")));
+            whenUnlocked(() -> VyronNativePlugin.emit("navigate", d, true));
+            setIntent(new Intent(this, MainActivity.class));
+            return;
+        }
+        if (AppAlerts.ACTION_OPEN.equals(a) && mentionAlert(i) && NatPrefs.on(this)) {   // v7.59: menção num canal → abre no chat nativo
+            try {
+                JSObject d = new JSObject(i.getStringExtra("data"));
+                HomeActivity.Companion.open(this, Integer.parseInt(d.optString("serverId", "0")), Integer.parseInt(d.optString("channelId", "0")));
+            } catch (Exception ignored) { }
+            setIntent(new Intent(this, MainActivity.class));
+            return;
+        }
         if (AppAlerts.ACTION_OPEN.equals(a)) {   // v6.86: tocou num aviso do próprio app → a página abre o lugar certo
             try {
                 JSObject d = new JSObject(i.getStringExtra("data") == null ? "{}" : i.getStringExtra("data"));
@@ -209,6 +233,17 @@ public class MainActivity extends BridgeActivity {
         // guarda até a página terminar de abrir; v6.90: com o app bloqueado, só depois do desbloqueio (ninguém atende sem você)
         whenUnlocked(() -> VyronNativePlugin.emit("callAction", d, true));
         setIntent(new Intent(this, MainActivity.class));   // girar a tela não repete a chamada
+    }
+
+    static final String ACTION_NAVIGATE = "br.com.vyronbr.app.NAVIGATE";
+
+    /** v7.59: aviso de menção num canal (abre no chat nativo); conversa direta, sala e o resto abrem na página. */
+    private static boolean mentionAlert(Intent i) {
+        if (i == null || !AppAlerts.ACTION_OPEN.equals(i.getAction())) return false;
+        try {
+            JSObject d = new JSObject(i.getStringExtra("data") == null ? "{}" : i.getStringExtra("data"));
+            return "mention".equals(d.optString("kind")) && Integer.parseInt(d.optString("channelId", "0")) > 0;
+        } catch (Exception e) { return false; }
     }
 
     /** Aparecer por cima da tela bloqueada só durante a chamada (a página desliga no fim). */

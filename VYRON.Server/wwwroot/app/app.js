@@ -224,6 +224,28 @@
   }
 
   // ── início ────────────────────────────────────────────────
+  /** v7.59: abre uma tela pelo endereço (#/s/servidor/canal, #/dm/id, #/inicio, #/friends, #/config/seção...) — usado pelas telas nativas */
+  async function routeTo(h) {
+    h = String(h || "");
+    if (!Session.active() || !S.me) { if (h === "#forgot" || h === "#/cadastro") { location.hash = h; location.reload(); } return; }
+    document.querySelectorAll(".modal-back").forEach(x => x.remove());
+    const app = document.getElementById("app"); if (app) app.classList.remove("show-side");
+    let m;
+    if ((m = /^#\/s\/(\d+)(?:\/(\d+))?$/.exec(h))) {
+      if (!S.servers.some(x => x.id === +m[1])) await loadServers();
+      if (!S.servers.some(x => x.id === +m[1])) { toast("Você não está mais nesse servidor."); return; }
+      await openServer(+m[1], m[2] ? +m[2] : null);
+      if (!m[2] && app) app.classList.add("show-side");
+    }
+    else if ((m = /^#\/dm\/(\d+)$/.exec(h))) { let d = S.dms.find(x => x.id === +m[1]); if (!d) { await loadDms(); d = S.dms.find(x => x.id === +m[1]); } if (d) await openDm(d); else openHome(); }
+    else if ((m = /^#\/config(?:\/(\w+))?$/.exec(h))) openSettings(m[1] || undefined);
+    else if (h === "#/friends") openFriends();
+    else if (h === "#/atividade") openActivity();
+    else if (h === "#/jogos") openGames();
+    else if (h === "#/vyron") openInbox();
+    else { openHome(); if (app) app.classList.add("show-side"); }
+  }
+
   async function boot() {
     const rh = location.hash.match(/^#reset=([A-Za-z0-9_-]{20,100})$/);   // v6.4: link do e-mail
     if (rh) { showReset(rh[1]); return; }
@@ -233,7 +255,12 @@
       try { const r = await Api.post("/api/auth/email/confirm", { token: ch[1] }, { noLogout: true }); setTimeout(() => toast(r.message || "E-mail confirmado!", true), 400); }
       catch (e) { setTimeout(() => toast(e.message), 400); }
     }
+    // v7.59: entrou pela tela nativa do app Android — a sessão (cookie) é a mesma; aqui só falta saber quem é
+    if (!Session.active() && window.VyNative && VyNative.isApp) {
+      try { const me = await Api.get("/api/auth/me", { noLogout: true }); if (me && me.userId) Session.save({ userId: me.userId, username: me.username }, true); } catch (e) {}
+    }
     if (location.hash === "#forgot" && !Session.active()) { showForgot(); return; }
+    if (location.hash === "#/cadastro" && !Session.active()) { history.replaceState(null, "", location.pathname); showAuth("register"); return; }   // v7.59: "Criar conta" da tela nativa
     if (!Session.active()) { showAuth("login"); return; }
     await Session.migrate();   // v6.2: sessão antiga (token no navegador) vira cookie protegido
     if (!Session.active()) { showAuth("login", "Sua sessão terminou. Entre de novo."); return; }
@@ -318,6 +345,12 @@
     else if (location.hash === "#/friends") openFriends();   // v6.97: Amigos tem endereço próprio
     else if (location.hash === "#/inicio" || !S.servers.length) openHome();   // v7.26: o Início só quando pedido (ou sem servidor)
     else await openLastServer();   // v7.26: logado → direto para os servidores (o último que você abriu)
+    if (/^#\/config/.test(location.hash)) openSettings((location.hash.split("/")[2]) || undefined);   // v7.59
+    // v7.59: telas nativas do Android pedem uma tela daqui (sala de voz, conversas, configurações...)
+    if (window.VyNative && VyNative.nativeUi && VyNative.nativeUi.can) {
+      VyNative.nativeUi.onNavigate(h => { routeTo(h).catch(e => toast(e.message)); });
+      setTimeout(() => { if (VyNative.nativeUi.crashedOff) toast("⚠️ O app fechou nas telas nativas e voltou para estas telas. Dá para ligar de novo em Configurações › Notificações e som."); }, 2500);
+    }
     if (wantSteam) { openSettings(S.limits.steam ? "steam" : "account"); }   // v7.15: volta do "Entrar com a Steam"
     else maybeWelcome();   // v7.15: primeira vez na versão web → primeiros passos
     if (window.VyVoice && window.VyVoice.offerResume) window.VyVoice.offerResume();   // v6.14: estava numa sala → oferece voltar
@@ -2972,7 +3005,11 @@
           const nvoice = !VyNative.canNativeVoice ? "" : '<div class="card"><label class="check"><input type="checkbox" id="nvOn"' + (VyNative.nativeVoice.chosen ? " checked" : "") + (VyNative.nativeVoice.server ? "" : " disabled") + "> Voz nativa — o microfone e o som das chamadas e salas pelo Android, não pelo navegador do app</label>" +
             (!VyNative.nativeVoice.server ? '<p class="muted small">Ainda desligada pela equipe do VYRON para todos.</p>' : VyNative.nativeVoice.crashedAt && !VyNative.nativeVoice.chosen ? '<p class="small" style="color:var(--yellow)">Desligada sozinha neste celular porque o app fechou enquanto ela ligava.</p>' : "") +
             '<p class="muted small">Menos bateria e som mais estável com a tela desligada e no Bluetooth. Vale a partir da próxima vez que entrar numa sala. Se algo der errado, desligue aqui.</p></div>';
-          box.innerHTML = '<h3>Notificações e som</h3><div class="card">' + skelBlock(2) + "</div>" + (VyNative.calls && VyNative.calls.can ? '<div class="card" id="callReady">' + skelBlock(2) + "</div>" : "") + sounds + haptics + nvoice;
+          // v7.59: telas nativas (login, servidores, canais e chat feitos para o Android)
+          const nui = !(VyNative.nativeUi && VyNative.nativeUi.can) ? "" : '<div class="card"><label class="check"><input type="checkbox" id="nuOn"' + (VyNative.nativeUi.on ? " checked" : "") + "> Telas nativas (beta) — servidores, canais e chat feitos para o Android, mais rápidos e leves</label>" +
+            '<p class="muted small">Conversas diretas, salas de voz, configurações e o resto continuam por aqui por enquanto (abrem sozinhos quando você toca). Se algo der errado, desligue aqui ou no ⋮ das telas nativas.</p></div>';
+          box.innerHTML = '<h3>Notificações e som</h3><div class="card">' + skelBlock(2) + "</div>" + (VyNative.calls && VyNative.calls.can ? '<div class="card" id="callReady">' + skelBlock(2) + "</div>" : "") + nui + sounds + haptics + nvoice;
+          const nu = $("#nuOn", back); if (nu) nu.onchange = async () => { await VyNative.nativeUi.set(nu.checked); toast(nu.checked ? "Telas nativas ligadas." : "Telas nativas desligadas: o app usa estas telas.", true); if (nu.checked) VyNative.nativeUi.open().catch(() => {}); };
           if (VyNative.calls && VyNative.calls.can) callReadyCard($("#callReady", box), () => show("notify"));   // v7.42
           const nv = $("#nvOn", back); if (nv) nv.onchange = () => { VyNative.nativeVoice.setEnabled(nv.checked); toast(nv.checked ? "Voz nativa ligada: vale ao entrar na próxima sala." : "Voz nativa desligada: vale ao entrar na próxima sala.", true); };
           const so = $("#sndOn", back); if (so) so.onchange = () => { if (window.VySound) { VySound.enabled = so.checked; if (so.checked) VySound.play("notify"); } };

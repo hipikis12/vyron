@@ -620,6 +620,26 @@ public class VyronNativePlugin extends Plugin {
         } catch (Exception e) { call.reject(String.valueOf(e.getMessage()), "UPLOAD"); }
     }
 
+    // ── v7.59: telas nativas (HomeActivity) ──
+    //   nativeUi() → { on, wanted, crashedOff }; nativeUiSet({ on }); openNative({ serverId, channelId }) — Voltar da página
+    @PluginMethod
+    public void nativeUi(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("on", NatPrefs.on(getContext())); r.put("wanted", NatPrefs.wanted(getContext())); r.put("crashedOff", NatPrefs.takeCrashOff(getContext()));
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void nativeUiSet(PluginCall call) { NatPrefs.set(getContext(), Boolean.TRUE.equals(call.getBoolean("on", true))); call.resolve(); }
+
+    @PluginMethod
+    public void openNative(PluginCall call) {
+        if (!NatPrefs.on(getContext())) { call.reject("Telas nativas desligadas.", "OFF"); return; }
+        Activity a = getActivity();
+        try { HomeActivity.Companion.open(a != null ? a : getContext(), call.getInt("serverId", 0), call.getInt("channelId", 0)); call.resolve(); }
+        catch (Exception e) { call.reject(String.valueOf(e.getMessage()), "OPEN"); }
+    }
+
     @PluginMethod
     public void shareDiscard(PluginCall call) { ShareActivity.clear(getContext()); call.resolve(); }
 

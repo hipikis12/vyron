@@ -34,6 +34,7 @@ final class CrashLog {
         final Context app = ctx.getApplicationContext();
         final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            try { if (NatPrefs.getInNative()) NatPrefs.crashed(app); } catch (Throwable ignored) { }   // v7.59: 2 fechamentos nas telas nativas → volta para a página
             try {
                 StringWriter sw = new StringWriter();
                 e.printStackTrace(new PrintWriter(sw));
@@ -44,7 +45,7 @@ final class CrashLog {
                 if (root != e) first = String.valueOf(root);
                 if (first.length() > 400) first = first.substring(0, 400);
                 JSONObject r = new JSONObject();
-                r.put("source", "app"); r.put("kind", "crash"); r.put("area", "android: " + t.getName());
+                r.put("source", "app"); r.put("kind", "crash"); r.put("area", "android: " + t.getName() + (NatPrefs.getInNative() ? " (telas nativas)" : ""));
                 r.put("message", "O app Android fechou: " + first); r.put("stack", stack);
                 r.put("version", "android " + version(app));
                 r.put("os", "Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ") • " + Build.MANUFACTURER + " " + Build.MODEL);

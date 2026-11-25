@@ -191,6 +191,8 @@ const comps = {
   // Tema do próprio Android SEM barra de título (a v7.24–7.27 mostrou o que acontece com barra: a faixa "VYRON" em cima).
   ".IncomingCallActivity": '<activity android:name=".IncomingCallActivity" android:exported="false" android:showWhenLocked="true" android:turnScreenOn="true" android:launchMode="singleTop" android:excludeFromRecents="true" android:taskAffinity="br.com.vyronbr.app.chamada" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />',
   ".PermissionsActivity": '<activity android:name=".PermissionsActivity" android:exported="false" android:launchMode="singleTop" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />',
+  // v7.59: telas nativas (login, servidores, canais e chat) — a página continua viva por baixo (chamadas, salas, o resto)
+  ".HomeActivity": '<activity android:name=".HomeActivity" android:exported="false" android:launchMode="singleTop" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />',
   // v7.54: o VYRON no "Compartilhar" do Android (fotos, vídeos, arquivos, links, texto). Tela invisível: copia e abre o app.
   ".ShareActivity": '<activity android:name=".ShareActivity" android:exported="true" android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="br.com.vyronbr.app.compartilhar" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:label="VYRON">\n' +
     '            <intent-filter>\n                <action android:name="android.intent.action.SEND" />\n                <category android:name="android.intent.category.DEFAULT" />\n                <data android:mimeType="*/*" />\n            </intent-filter>\n' +
@@ -283,6 +285,27 @@ dependencies {
 }
 `;
 }
+// v7.59: telas nativas (login, servidores/canais, chat) em Kotlin + Jetpack Compose; OkHttp para a API e o tempo real
+const COMPOSE_BOM = "2025.08.00", ACTIVITY_COMPOSE = "1.11.0", OKHTTP_VERSION = "4.12.0", NATIVE_MARK = "// VYRON: telas nativas (Compose)";
+if (!gradle.includes(NATIVE_MARK)) {
+  gradle = gradle.replace(/(apply plugin:\s*'kotlin-android'[^\n]*)/, "$1\napply plugin: 'org.jetbrains.kotlin.plugin.compose'   " + NATIVE_MARK);
+  if (!gradle.includes("org.jetbrains.kotlin.plugin.compose")) fail("Não consegui ligar o compilador do Compose no android/app/build.gradle");
+  gradle += `
+${NATIVE_MARK} (NativeHome.kt, NativeCore.kt)
+android {
+    buildFeatures { compose true }
+}
+dependencies {
+    implementation platform("androidx.compose:compose-bom:${COMPOSE_BOM}")
+    implementation "androidx.compose.ui:ui"
+    implementation "androidx.compose.foundation:foundation"
+    implementation "androidx.compose.material3:material3"
+    implementation "androidx.compose.material:material-icons-core"
+    implementation "androidx.activity:activity-compose:${ACTIVITY_COMPOSE}"
+    implementation "com.squareup.okhttp3:okhttp:${OKHTTP_VERSION}"
+}
+`;
+}
 const rootGradlePath = join(android, "build.gradle");
 let rootGradle = readFileSync(rootGradlePath, "utf8");
 if (!rootGradle.includes("kotlin-gradle-plugin")) {
@@ -295,6 +318,10 @@ if (!rootGradle.includes("jitpack.io")) {
   rootGradle = rootGradle.replace(m2[0], m2[0] + `
         // VYRON v6.94: só o audioswitch do LiveKit vem do JitPack (o resto, Google e Maven Central)
         maven { url 'https://jitpack.io'; content { includeGroup 'com.github.davidliu' } }`);
+}
+if (!rootGradle.includes("compose-compiler-gradle-plugin")) {   // v7.59: o compilador do Compose acompanha a versão do Kotlin
+  rootGradle = rootGradle.replace(/(classpath\s+'org\.jetbrains\.kotlin:kotlin-gradle-plugin:[^']+'[^\n]*)/, `$1\n        classpath 'org.jetbrains.kotlin:compose-compiler-gradle-plugin:${KOTLIN_VERSION}'   // VYRON v7.59`);
+  if (!rootGradle.includes("compose-compiler-gradle-plugin")) fail("Não consegui pôr o compilador do Compose em android/build.gradle");
 }
 writeFileSync(rootGradlePath, rootGradle);
 

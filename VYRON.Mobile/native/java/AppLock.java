@@ -44,8 +44,11 @@ final class AppLock {
     private final FragmentActivity act;
     private final SharedPreferences prefs;
     private View cover;
-    private boolean locked, authenticating;
-    private long hiddenAt = 0;          // quando o app foi para segundo plano (0 = acabou de abrir)
+    // v7.59: o bloqueio vale para o app inteiro (a página e as telas nativas): desbloquear numa libera a outra, e o tempo
+    // só conta quando NENHUMA tela do VYRON está aberta (trocar entre a página e as telas nativas não é "sair do app").
+    private static boolean locked, authenticating, unlockedOnce;
+    private static long hiddenAt = 0;   // quando o app foi para segundo plano (0 = acabou de abrir)
+    private static int started = 0;     // telas do VYRON visíveis agora
     private boolean secureByPage;       // a página pediu (tela sensível)
     private final List<Runnable> afterUnlock = new ArrayList<>();
 
@@ -73,12 +76,16 @@ final class AppLock {
     /** onCreate: cobre antes do primeiro quadro (nada da conversa aparece) */
     void onCreate() {
         applyWindowFlags();
-        if (enabled()) { locked = true; showCover(); }
+        if (enabled() && (!unlockedOnce || locked)) { locked = true; showCover(); }
     }
+
+    /** v7.59: uma tela do VYRON apareceu (página ou nativa) */
+    void onStart() { started++; }
 
     /** onStart/onResume: voltou do segundo plano depois do tempo → bloqueia; bloqueado → pede o desbloqueio */
     void onResume() {
         if (!enabled()) { unlockedNow(); return; }
+        if (!locked) hideCover();   // desbloqueado pela outra tela
         if (!locked && hiddenAt > 0 && SystemClock.elapsedRealtime() - hiddenAt >= timeoutSec() * 1000L) { locked = true; showCover(); }
         hiddenAt = 0;
         if (locked && !authenticating) act.getWindow().getDecorView().post(() -> { if (locked && !authenticating) prompt(); });   // depois do resume (janela do sistema)
@@ -86,7 +93,8 @@ final class AppLock {
 
     /** onStop: foi para segundo plano (a própria janela do desbloqueio não conta) */
     void onStop() {
-        if (authenticating) return;
+        if (started > 0) started--;
+        if (authenticating || started > 0) return;   // foi para outra tela do VYRON, não para fora
         hiddenAt = SystemClock.elapsedRealtime();
         if (enabled() && timeoutSec() == 0) { locked = true; showCover(); }   // "imediatamente": cobre já (antes da miniatura)
     }
@@ -129,7 +137,7 @@ final class AppLock {
     }
 
     private void unlockedNow() {
-        locked = false;
+        locked = false; unlockedOnce = true;
         hideCover();
         List<Runnable> run = new ArrayList<>(afterUnlock); afterUnlock.clear();
         for (Runnable r : run) r.run();
