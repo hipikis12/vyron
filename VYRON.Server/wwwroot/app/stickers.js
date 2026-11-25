@@ -39,6 +39,7 @@
     player = new Audio(snd(k)); playing = k; el.classList.add("playing");
     const end = () => { el.classList.remove("playing"); if (playing === k) { player = null; playing = ""; } };
     player.addEventListener("ended", end); player.addEventListener("error", end);
+    const me = player; setTimeout(() => { if (player === me) { me.pause(); end(); } }, 15500);   // v7.66: som de figurinha toca no máximo 15 s (mesmo se o arquivo for mais longo)
     player.play().catch(end);
   }
 

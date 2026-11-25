@@ -310,13 +310,27 @@
     if (C.screen) { [C.screen, C.screenAudio].forEach(t => t && t.stop()); C.screen = C.screenAudio = null; }
     else {
       try {
-        const st = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 }, frameRate: { ideal: 30, max: 30 } }, audio: true });
+        // v7.66: no app Android a tela vai a 720p e até 12 quadros (a 1080p/30 o celular travava inteiro — até outros apps)
+        const phone = !!(window.VyNative && VyNative.isApp);
+        const st = await navigator.mediaDevices.getDisplayMedia(phone
+          ? { video: { width: { ideal: 1280, max: 1280 }, height: { ideal: 720, max: 720 }, frameRate: { ideal: 12, max: 12 } }, audio: false }
+          : { video: { width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 }, frameRate: { ideal: 30, max: 30 } }, audio: true });
         C.screen = st.getVideoTracks()[0]; C.screenAudio = st.getAudioTracks()[0] || null;
         try { C.screen.contentHint = "detail"; } catch (e) {}
         C.screen.onended = () => { if (C.screen) toggleScreen(); };
       } catch (e) { if (e.name !== "NotAllowedError") A().toast("Não foi possível compartilhar a tela: " + e.message); return; }
     }
-    if (C.tS) { try { await C.tS.sender.replaceTrack(C.screen); } catch (e) {} }
+    if (C.tS) {
+      try { await C.tS.sender.replaceTrack(C.screen); } catch (e) {}
+      // v7.66: teto de envio da tela (no celular bem menor: menos trabalho para o processador e para a internet móvel)
+      if (C.screen) try {
+        const phone = !!(window.VyNative && VyNative.isApp), p = C.tS.sender.getParameters();
+        if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+        p.encodings[0].maxBitrate = phone ? 1200000 : 4000000; p.encodings[0].maxFramerate = phone ? 12 : 30;
+        p.degradationPreference = "maintain-resolution";
+        await C.tS.sender.setParameters(p);
+      } catch (e) {}
+    }
     if (C.tSA) { try { await C.tSA.sender.replaceTrack(C.screenAudio); } catch (e) {} }
     sendState(); paint();
   }

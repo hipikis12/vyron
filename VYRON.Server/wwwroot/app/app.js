@@ -256,7 +256,43 @@
     else { openHome(); if (app) app.classList.add("show-side"); }
   }
 
+  // ── v7.66: versão nova no servidor → a página (aberta há horas, ex.: por trás das telas do app) se atualiza sozinha num
+  //    momento seguro: sem chamada/sala, sem envio em andamento, sem texto digitado e sem janela aberta. Antes, figurinha e
+  //    outras novidades apareciam como texto até a pessoa sair e voltar. ──
+  const MY_WEB = (((document.querySelector('script[src*="/app/app.js?v="]') || {}).src || "").split("v=")[1] || "").replace(/[^0-9A-Za-z._-]/g, "");
+  let newWeb = "", updTimer = 0;
+  function busyForUpdate() {
+    if ((window.VyVoice && VyVoice.channelId) || (window.VyCall && VyCall.active) || (window.VyGroupCall && VyGroupCall.active)) return true;
+    if (typeof ups !== "undefined" && ups.some(u => u.state !== "done" && u.state !== "failed")) return true;
+    const ta = document.getElementById("input"); if (ta && ta.value.trim()) return true;
+    if (document.querySelector(".modal-back")) return true;
+    if (window.VyAudioMsg && VyAudioMsg.busy && VyAudioMsg.busy()) return true;
+    return false;
+  }
+  function tryUpdate() {
+    if (!newWeb || busyForUpdate()) return;
+    const hidden = document.visibilityState !== "visible" || (window.VyNative && VyNative.nativeUi && VyNative.nativeUi.behind);
+    if (hidden) { location.reload(); return; }
+    if (!document.querySelector(".upd-bar")) {   // na frente: avisa e atualiza em 20 s (ou já, tocando)
+      const bar = document.createElement("div"); bar.className = "upd-bar";
+      bar.innerHTML = "<span>Nova versão do VYRON — atualizando…</span><button class=\"btn sm primary\">Atualizar agora</button>";
+      bar.querySelector("button").onclick = () => location.reload();
+      document.body.appendChild(bar);
+      setTimeout(() => { if (!busyForUpdate()) location.reload(); else bar.remove(); }, 20000);
+    }
+  }
+  async function checkWeb() {
+    if (!MY_WEB || newWeb) { tryUpdate(); return; }
+    try { const r = await Api.get("/api/version", { noLogout: true }); if (r && r.web && /^\d+$/.test(r.web) && r.web !== MY_WEB) { newWeb = r.web; tryUpdate(); } } catch (e) {}
+  }
+  function watchWeb() {
+    clearInterval(updTimer); updTimer = setInterval(checkWeb, 5 * 60000);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkWeb(); else tryUpdate(); });
+    setTimeout(checkWeb, 15000);
+  }
+
   async function boot() {
+    watchWeb();
     const rh = location.hash.match(/^#reset=([A-Za-z0-9_-]{20,100})$/);   // v6.4: link do e-mail
     if (rh) { showReset(rh[1]); return; }
     const ch = location.hash.match(/^#confirmar=([A-Za-z0-9_-]{20,100})$/);   // v7.16: confirmar o e-mail (com ou sem login)
@@ -557,6 +593,7 @@
     rt = new window.VyronRealtime(() => Session.token || (Session.active() ? "cookie" : ""));   // v6.2: cookie
     rt.onstatechange = st => { S.rtState = st; const c = $("#conn"); if (c) c.classList.toggle("hidden", st === "connected"); if (st === "connected") { loadActivities(); if (window.VyCall) window.VyCall.onConnected(); } };   // v7.38: jogos • v7.39: chamadas tocando/em andamento
     rt.onreconnected = async () => {
+      checkWeb();   // v7.66: o servidor pode ter sido atualizado (a queda costuma ser o reinício dele)
       if (S.channelId) { try { await rt.invoke("JoinChannel", S.channelId); } catch (e) {} await reloadHistory(); }
       if (S.dmId) { try { await rt.invoke("JoinDirect", S.dmId); } catch (e) {} await reloadHistory(); }
       loadUnread(); loadDms();

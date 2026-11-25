@@ -171,6 +171,7 @@ object VyStickers {
             mp.setDataSource(f.absolutePath); mp.prepare()
             mp.setOnCompletionListener { if (player === it) { it.release(); player = null; playing = null } }
             player = mp; mp.start()
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if (player === mp) stop() }, 15500)   // v7.66: no máximo 15 s
         } catch (e: Exception) { if (playing == key) playing = null; throw e }
     }
     fun stop() { try { player?.release() } catch (e: Exception) { }; player = null; playing = null }

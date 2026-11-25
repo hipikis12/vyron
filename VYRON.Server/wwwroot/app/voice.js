@@ -554,10 +554,11 @@
     if (isNativeScreen(p.identity) && V.room && baseOf(p.identity) === myId()) return;   // v6.94: a sua tela nativa (app Android) — você não assiste a si mesmo
     if (pub.source === S.ScreenShare) {
       const sid = baseOf(p.identity); if (!V.screens.has(sid)) V.screens.set(sid, null);
+      if (V.noPageVideo) { try { pub.setSubscribed(false); } catch (e) {} render(); return; }   // v7.66: a tela nativa da sala mostra
       if (isNativeScreen(p.identity)) applyLayer(sid); else { try { pub.setSubscribed(V.watching.has(sid)); } catch (e) {} }   // v6.58: camada normal ou leve
       render();
     }
-    else if (pub.source === S.ScreenShareAudio) { try { pub.setSubscribed(V.watching.has(p.identity)); } catch (e) {} }
+    else if (pub.source === S.ScreenShareAudio) { try { pub.setSubscribed(!V.noPageVideo && V.watching.has(p.identity)); } catch (e) {} }
     else if (V.nv && pub.kind === "audio") { try { pub.setSubscribed(false); } catch (e) {} }   // v6.96: a voz toca no app, não aqui
     else if (V.nv && p.identity === myId() && pub.source === S.Camera) { try { pub.setSubscribed(true); } catch (e) {} }   // v6.96: a sua câmera (do app) aparece aqui
     else if (V.nv && pub.source === S.Camera && !V.video) { try { pub.setSubscribed(false); } catch (e) {} }
@@ -1711,7 +1712,12 @@
     if (!V.room || !V.LK) return;
     const S = V.LK.Track.Source;
     for (const p of V.room.remoteParticipants.values()) for (const pub of p.trackPublications.values()) {
-      if (pub.source !== S.Camera || p.identity === myId()) continue;
+      if (p.identity === myId()) continue;
+      if (pub.source === S.ScreenShare || pub.source === S.ScreenShareAudio) {   // v7.66: a tela nativa mostra a transmissão — a página não baixa a mesma em dobro
+        if (on) onRemotePub(pub, p); else { try { pub.setSubscribed(false); } catch (e) {} }
+        continue;
+      }
+      if (pub.source !== S.Camera) continue;
       if (on) onRemotePub(pub, p); else { try { pub.setSubscribed(false); } catch (e) {} }
     }
   }

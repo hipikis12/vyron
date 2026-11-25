@@ -52,7 +52,8 @@ public class ScreenCaptureService extends Service {
     private ImageReader reader;
     private HandlerThread thread;
     private Handler handler;
-    private int maxLong = 1280, maxShort = 720, fps = 15, quality = 75, w, h, dpi;
+    private int maxLong = 1280, maxShort = 720, fps = 15, quality = 65, w, h, dpi;
+    private volatile long costMs = 0;   // v7.66: quanto cada quadro está custando (copiar + foto)
     private long lastFrame;
     private int contentW, contentH;
     private byte[] lastJpeg;
@@ -84,7 +85,7 @@ public class ScreenCaptureService extends Service {
         if (ACTION_CONFIG.equals(intent.getAction())) {   // v6.85: a sala baixou/subiu a qualidade → captura menor/maior (menos trabalho no celular)
             int a = intent.getIntExtra("maxWidth", 1280), b = intent.getIntExtra("maxHeight", 720), f = intent.getIntExtra("fps", 15);
             if (handler != null) handler.post(() -> {
-                maxLong = clamp(Math.max(a, b), 320, 1280); maxShort = clamp(Math.min(a, b), 240, 720); fps = clamp(f, 1, 30);
+                maxLong = clamp(Math.max(a, b), 320, 1280); maxShort = clamp(Math.min(a, b), 240, 720); fps = clamp(f, 1, 15);
                 if (contentW > 0) resize(contentW, contentH);
             });
             return START_NOT_STICKY;
@@ -95,8 +96,8 @@ public class ScreenCaptureService extends Service {
         int a = intent.getIntExtra("maxWidth", 1280), b = intent.getIntExtra("maxHeight", 720);
         maxLong = clamp(Math.max(a, b), 320, 1280);   // v6.85: celular até 720p (mais que isso pesa e a internet móvel não leva)
         maxShort = clamp(Math.min(a, b), 240, 720);
-        fps = clamp(intent.getIntExtra("fps", 15), 1, 30);
-        quality = clamp(intent.getIntExtra("quality", 75), 40, 90);
+        fps = clamp(intent.getIntExtra("fps", 15), 1, 15);   // v7.66: no máximo 15 (cada quadro vira foto aqui e é refeito na página)
+        quality = clamp(intent.getIntExtra("quality", 65), 40, 75);
         try {
             // Android 14+: o serviço do tipo mediaProjection tem de estar rodando ANTES de pegar a projeção
             ServiceCompat.startForeground(this, NOTIF_ID, notification(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
@@ -183,8 +184,10 @@ public class ScreenCaptureService extends Service {
             img = r.acquireLatestImage();
             if (img == null) return;
             long now = SystemClock.elapsedRealtime();
-            if (now - lastFrame < 1000 / fps || !FrameBridge.ready()) return;   // fora do ritmo ou a página ainda desenhando
+            // v7.66: o ritmo também respeita o tempo que a foto leva (celular mais lento manda menos quadros em vez de travar)
+            if (now - lastFrame < Math.max(1000 / fps, costMs * 3) || !FrameBridge.ready()) return;   // fora do ritmo ou a página ainda desenhando
             lastFrame = now;
+            long t0 = SystemClock.elapsedRealtime();
             Image.Plane p = img.getPlanes()[0];
             ByteBuffer buf = p.getBuffer();
             int iw = img.getWidth(), ih = img.getHeight();
@@ -196,6 +199,7 @@ public class ScreenCaptureService extends Service {
             jpeg.reset();
             out.compress(Bitmap.CompressFormat.JPEG, quality, jpeg);
             if (out != raw) out.recycle();
+            costMs = (costMs * 3 + (SystemClock.elapsedRealtime() - t0)) / 4;   // média do tempo de cada quadro
             byte[] j = jpeg.toByteArray();
             lastJpeg = j;
             FrameBridge.sendFrame(j);

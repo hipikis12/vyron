@@ -23,7 +23,7 @@ public sealed class SiteStatusController(SiteOps ops, VyronInbox inbox) : Contro
     public IActionResult Version()
     {
         Response.Headers.CacheControl = "no-store";
-        var v = typeof(SiteOpsController).Assembly.GetName().Version;
+        var v = typeof(VyronInbox).Assembly.GetName().Version;
         return Ok(new { web = v == null ? "" : $"{v.Major}{v.Minor}{Math.Max(0, v.Build)}" });
     }
 

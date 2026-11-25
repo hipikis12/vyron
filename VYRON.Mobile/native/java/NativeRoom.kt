@@ -166,7 +166,7 @@ fun RoomScreen(st: RState?, pending: String, close: () -> Unit, openWeb: (String
                 } else {
                     val cols = if (people.size <= 1) 1 else 2
                     LazyVerticalGrid(GridCells.Fixed(cols), Modifier.fillMaxSize().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(people, key = { it.id + if (it.screen) ":s" else "" }) { p -> PersonTile(st, p, cols) }
+                        items(people, key = { it.id + if (it.screen) ":s" else "" }) { p -> PersonTile(st, p, if (people.size > 4) 3 else cols) }   // v7.66: muitas pessoas → câmeras na camada leve
                     }
                 }
                 if (!st.native && st.people.any { (it.cam || it.screen) && !it.me })
@@ -252,7 +252,7 @@ private fun PersonTile(st: RState, p: RPerson, cols: Int) {
             Text("🖥️", fontSize = if (cols >= 3) 22.sp else 34.sp)
             Text("Você está transmitindo", color = RMuted, fontSize = 12.sp, textAlign = TextAlign.Center)
         }
-        else if (video) NativeVideoView(p.id, p.screen, mirror = p.me && !p.screen, Modifier.fillMaxSize())
+        else if (video) NativeVideoView(p.id, p.screen, mirror = p.me && !p.screen, Modifier.fillMaxSize(), level = when { cols == 1 -> 2; cols == 2 -> 1; else -> 0 })
         else Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
             RoomAvatar(p, if (cols == 1) 120 else 76)
             if (p.ringing) Text("chamando…", color = RMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
@@ -280,12 +280,13 @@ private fun RoomAvatar(p: RPerson, size: Int) {
 
 /** Câmera/tela desenhada pelo SDK do LiveKit do app (voz nativa ligada). */
 @Composable
-private fun NativeVideoView(identity: String, screen: Boolean, mirror: Boolean, modifier: Modifier) {
+private fun NativeVideoView(identity: String, screen: Boolean, mirror: Boolean, modifier: Modifier, level: Int = 2) {
     var track by remember(identity, screen) { mutableStateOf<io.livekit.android.room.track.VideoTrack?>(null) }
     LaunchedEffect(identity, screen) {
         while (true) { val t = NativeVoice.videoFor(identity, screen); if (t !== track) track = t; delay(if (t == null) 500 else 2000) }
     }
     DisposableEffect(identity, screen) { NativeVoice.holdVideo(identity, screen); onDispose { NativeVoice.releaseVideo(identity, screen) } }
+    LaunchedEffect(identity, screen, level, track) { if (track != null) NativeVoice.quality(identity, screen, level) }   // v7.66
     val t = track
     if (t == null) { Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), color = RAccent, strokeWidth = 2.dp) }; return }
     key(t) {

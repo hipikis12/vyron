@@ -152,6 +152,10 @@ object NativeVoice {
     private fun want(pub: RemoteTrackPublication?, p: Participant) {
         if (pub == null) return
         val id = p.identity?.value ?: return
+        if (pub.source == Track.Source.SCREEN_SHARE_AUDIO) {   // v7.66: som da tela que está aparecendo na tela nativa
+            if (holds.containsKey(id.removeSuffix(".tela") + "|true")) try { pub.setSubscribed(!deaf) } catch (_: Throwable) { }
+            return
+        }
         if (isScreen(id)) return
         if (pub.source == Track.Source.MICROPHONE || (pub.kind == Track.Kind.AUDIO && pub.source == Track.Source.UNKNOWN)) {
             try { pub.setSubscribed(!deaf) } catch (_: Throwable) { }
@@ -235,10 +239,33 @@ object NativeVoice {
     /** a tela nativa não mostra mais esse vídeo: para de baixar (economiza internet) */
     /** v7.64: a mesma câmera/tela pode estar em dois lugares (quadro e tela cheia) — só para de baixar quando ninguém mais mostra */
     private val holds = java.util.concurrent.ConcurrentHashMap<String, Int>()
-    fun holdVideo(identity: String, screen: Boolean) { holds.merge("$identity|$screen", 1) { a, b -> a + b } }
+    fun holdVideo(identity: String, screen: Boolean) { holds.merge("$identity|$screen", 1) { a, b -> a + b }; if (screen) screenAudio(identity, true) }
+
+    /** v7.66: qualidade que o app baixa de cada câmera/tela (quadro pequeno = camada leve; tela cheia = a melhor) — menos internet e menos processador */
+    fun quality(identity: String, screen: Boolean, level: Int) {
+        val r = room ?: return
+        if (identity == r.localParticipant.identity?.value) return
+        val q = when (level) { 2 -> io.livekit.android.room.track.VideoQuality.HIGH; 1 -> io.livekit.android.room.track.VideoQuality.MEDIUM; else -> io.livekit.android.room.track.VideoQuality.LOW }
+        val src = if (screen) Track.Source.SCREEN_SHARE else Track.Source.CAMERA
+        for (id in if (screen) listOf("$identity.tela", identity) else listOf(identity)) {
+            val p = r.remoteParticipants.values.firstOrNull { it.identity?.value == id } ?: continue
+            try { (p.getTrackPublication(src) as? RemoteTrackPublication)?.setVideoQuality(q) } catch (_: Throwable) { }
+        }
+    }
+
+    /** v7.66: o som da tela transmitida toca pelo app enquanto a transmissão aparece na tela nativa (antes ficava com a página) */
+    private fun screenAudio(identity: String, on: Boolean) {
+        val r = room ?: return
+        if (identity == r.localParticipant.identity?.value) return
+        for (id in listOf("$identity.tela", identity)) {
+            val p = r.remoteParticipants.values.firstOrNull { it.identity?.value == id } ?: continue
+            try { (p.getTrackPublication(Track.Source.SCREEN_SHARE_AUDIO) as? RemoteTrackPublication)?.setSubscribed(on && !deaf) } catch (_: Throwable) { }
+        }
+    }
 
     fun releaseVideo(identity: String, screen: Boolean) {
         if (holds.computeIfPresent("$identity|$screen") { _, v -> if (v <= 1) null else v - 1 } != null) return
+        if (screen) screenAudio(identity, false)
         val r = room ?: return
         if (identity == r.localParticipant.identity?.value) return
         val src = if (screen) Track.Source.SCREEN_SHARE else Track.Source.CAMERA

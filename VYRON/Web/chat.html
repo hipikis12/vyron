@@ -708,6 +708,7 @@ function playSticker(el) {
   stkAudio = new Audio(MEDIA + "/sticker/" + k + "/snd"); stkKey = k; el.classList.add("playing");
   const end = () => { el.classList.remove("playing"); if (stkKey === k) { stkAudio = null; stkKey = ""; } };
   stkAudio.onended = end; stkAudio.onerror = end; stkAudio.play().catch(end);
+  const me = stkAudio; setTimeout(() => { if (stkAudio === me) { me.pause(); end(); } }, 15500);   // v7.66: no máximo 15 s
 }
 /* v7.64: menu ⌄ do vídeo (baixar, velocidade, tela cheia, janelinha, repetir, som) */
 function vidMenu(btn) {

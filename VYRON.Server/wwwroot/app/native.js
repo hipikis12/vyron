@@ -248,8 +248,13 @@
     try { if (!(await Native.screenAvailable()).available) throw 0; } catch (e) { throw screenError("Transmitir a tela precisa do Android 10 ou mais novo.", "NotSupportedError"); }
     if (screenLive) throw screenError("A tela já está sendo transmitida.", "InvalidStateError");
     const v = (constraints && constraints.video) || {};
-    const fps = Math.max(1, Math.min(30, Math.round(pick(v.frameRate, 15))));
-    const maxW = Math.round(pick(v.width, 1280)), maxH = Math.round(pick(v.height, 720));
+    // v7.66: celular simples (até 4 núcleos ou até 3 GB) vai a 960 px e 10 quadros; os outros até 1280 px e 15 quadros.
+    // Cada quadro é foto (JPEG) no Android + decodificar + codificar de novo aqui: acima disso o celular inteiro travava.
+    const weak = (navigator.hardwareConcurrency || 4) <= 4 || (navigator.deviceMemory || 4) <= 3;
+    const fps = Math.max(1, Math.min(weak ? 10 : 15, Math.round(pick(v.frameRate, 12))));
+    const cap = weak ? 960 : 1280;
+    let maxW = Math.round(pick(v.width, 1280)), maxH = Math.round(pick(v.height, 720));
+    if (Math.max(maxW, maxH) > cap) { const k = cap / Math.max(maxW, maxH); maxW = Math.round(maxW * k); maxH = Math.round(maxH * k); }
     const Gen = typeof window.MediaStreamTrackGenerator === "function" && typeof window.VideoFrame === "function" ? window.MediaStreamTrackGenerator : null;
     let gen = null, writer = null, canvas = null, ctx = null;
     if (Gen) { try { gen = new Gen({ kind: "video" }); writer = gen.writable.getWriter(); } catch (e) { gen = null; writer = null; } }
@@ -299,7 +304,7 @@
       try { Screen.postMessage("ack"); } catch (e) {}
     };
     try { Screen.postMessage("hello"); } catch (e) {}
-    try { await Native.screenStart({ maxWidth: Math.max(maxW, maxH), maxHeight: Math.min(maxW, maxH), fps, quality: 70 }); }
+    try { await Native.screenStart({ maxWidth: Math.max(maxW, maxH), maxHeight: Math.min(maxW, maxH), fps, quality: weak ? 55 : 65 }); }
     catch (e) { end(true); throw screenError((e && e.message) || "Você não liberou a transmissão.", "NotAllowedError"); }
     const ok = await Promise.race([firstFrame, new Promise(r => setTimeout(() => r(false), 8000))]);
     if (!ok) { end(false); throw screenError("A tela do celular não chegou. Tente de novo.", "AbortError"); }
@@ -309,7 +314,7 @@
     // a escada de qualidade da sala chama applyConstraints: a captura do Android acompanha (menos trabalho no celular)
     track.applyConstraints = async c => {
       c = c || {};
-      const w = Math.round(pick(c.width, maxW)), h = Math.round(pick(c.height, maxH)), f = Math.max(1, Math.min(30, Math.round(pick(c.frameRate, fps))));
+      const w = Math.min(cap, Math.round(pick(c.width, maxW))), h = Math.min(cap, Math.round(pick(c.height, maxH))), f = Math.max(1, Math.min(fps, Math.round(pick(c.frameRate, fps))));   // v7.66: nunca acima do teto
       try { await Native.screenConfig({ maxWidth: Math.max(w, h), maxHeight: Math.min(w, h), fps: f }); } catch (e) {}
     };
     return new MediaStream([track]);
