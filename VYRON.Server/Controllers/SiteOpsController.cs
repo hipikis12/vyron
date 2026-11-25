@@ -18,6 +18,15 @@ public sealed class SiteStatusController(SiteOps ops, VyronInbox inbox) : Contro
     [AllowAnonymous, HttpGet("api/status"), DisableRateLimiting]
     public IActionResult Status() { Response.Headers.CacheControl = "no-store"; return Ok(ops.Public()); }
 
+    /// <summary>v7.66: versão da página no servidor (ex.: "7660"). A página aberta há horas compara com a dela e se atualiza sozinha.</summary>
+    [AllowAnonymous, HttpGet("api/version"), DisableRateLimiting]
+    public IActionResult Version()
+    {
+        Response.Headers.CacheControl = "no-store";
+        var v = typeof(SiteOpsController).Assembly.GetName().Version;
+        return Ok(new { web = v == null ? "" : $"{v.Major}{v.Minor}{Math.Max(0, v.Build)}" });
+    }
+
     [Authorize, HttpGet("api/vyron/inbox")]
     public async Task<IActionResult> Inbox()
     {

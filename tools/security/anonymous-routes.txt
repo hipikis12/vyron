@@ -7,6 +7,7 @@ anon GET /
 anon GET /.well-known/security.txt
 anon GET /api/health
 anon GET /api/status
+anon GET /api/version
 anon GET /api/legal
 anon GET /api/wellbeing/resources
 anon GET /api/download/info

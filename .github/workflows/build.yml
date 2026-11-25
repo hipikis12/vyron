@@ -424,6 +424,9 @@ jobs:
           # v7.39: central de chamadas (vários aparelhos da mesma conta, atender em um só, grupo, chamada perdida, app antigo)
           python3 "$GITHUB_WORKSPACE/tools/servercheck/test_calls.py" http://127.0.0.1:5199 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; grep -iE "exception|unhandled" "$W/server.log" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
           python3 "$GITHUB_WORKSPACE/tools/servercheck/test_stickers.py" http://127.0.0.1:5199 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; grep -iE "exception|unhandled" "$W/server.log" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
+          # v7.66: figurinhas na versão web de verdade (duas pessoas, dois navegadores): chega ao vivo, nome certo, imagem e som
+          python3 -m pip install --quiet playwright==1.47.0 && python3 -m playwright install --with-deps chromium > /dev/null
+          (cd "$W" && python3 "$GITHUB_WORKSPACE/tools/servercheck/test_stickers_web.py" http://127.0.0.1:5199) || { echo "---- log do servidor ----"; tail -n 80 "$W/server.log"; grep -iE "exception|unhandled" "$W/server.log" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
           kill $PID
           # v6.98: nenhuma rota nova SEM login sem estar na lista conferida (tools/security/anonymous-routes.txt)
           test -s "$W/Data/routes.txt" || { echo "::error::o servidor não gravou a lista de rotas"; exit 1; }

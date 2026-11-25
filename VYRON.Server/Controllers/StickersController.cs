@@ -26,6 +26,8 @@ public sealed class StickersController(AppDbContext db, IConfiguration cfg) : Co
     public const long MaxImageBytes = 1024 * 1024;
     public const long MaxSoundBytes = 1024 * 1024;
     public const string Text = "🏷️ Figurinha";
+    public const int MaxSide = 1024;          // v7.66: figurinha maior que 1024×1024 é recusada (imagem "bomba" que trava quem abre)
+    public const int MaxNewPerDay = 60;        // v7.66: figurinhas NOVAS por pessoa por dia (sem isso dava para encher o disco criando e tirando)
     static readonly Regex KeyRx = new("^[a-f0-9]{32}$", RegexOptions.Compiled);
     static readonly Regex StoredRx = new("^[a-f0-9]{32}\\.(webp|png|gif|jpg|m4a|ogg|webm|mp3|wav)$", RegexOptions.Compiled);
     int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -78,6 +80,40 @@ public sealed class StickersController(AppDbContext db, IConfiguration cfg) : Co
         return null;
     }
 
+    /// <summary>v7.66: largura e altura declaradas no arquivo (PNG, GIF, JPEG, WEBP). null = não deu para ler (recusa).</summary>
+    internal static (int W, int H)? Dimensions(byte[] b, string ext)
+    {
+        try
+        {
+            switch (ext)
+            {
+                case "png": if (b.Length >= 24) return (BE32(b, 16), BE32(b, 20)); break;
+                case "gif": if (b.Length >= 10) return (b[6] | b[7] << 8, b[8] | b[9] << 8); break;
+                case "webp":
+                    if (b.Length < 30) break;
+                    var chunk = System.Text.Encoding.ASCII.GetString(b, 12, 4);
+                    if (chunk == "VP8X") return (1 + (b[24] | b[25] << 8 | b[26] << 16), 1 + (b[27] | b[28] << 8 | b[29] << 16));
+                    if (chunk == "VP8 " && b.Length >= 30) return ((b[26] | b[27] << 8) & 0x3FFF, (b[28] | b[29] << 8) & 0x3FFF);
+                    if (chunk == "VP8L" && b.Length >= 25) { int x = b[21] | b[22] << 8 | b[23] << 16 | b[24] << 24; return (1 + (x & 0x3FFF), 1 + ((x >> 14) & 0x3FFF)); }
+                    break;
+                case "jpg":
+                    for (int i = 2; i + 9 < b.Length;)
+                    {
+                        if (b[i] != 0xFF) { i++; continue; }
+                        int m = b[i + 1];
+                        if (m == 0xD8 || m == 0x01 || (m >= 0xD0 && m <= 0xD7) || m == 0xFF) { i++; continue; }
+                        int len = b[i + 2] << 8 | b[i + 3];
+                        if (m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) return (b[i + 7] << 8 | b[i + 8], b[i + 5] << 8 | b[i + 6]);
+                        i += 2 + len;
+                    }
+                    break;
+            }
+        }
+        catch { }
+        return null;
+    }
+    static int BE32(byte[] b, int o) => b[o] << 24 | b[o + 1] << 16 | b[o + 2] << 8 | b[o + 3];
+
     static int IndexOf(byte[] b, ReadOnlySpan<byte> pat, int limit) { var n = Math.Min(b.Length, limit); return b.AsSpan(0, n).IndexOf(pat); }
     static int Count(byte[] b, ReadOnlySpan<byte> pat) => b.AsSpan().IndexOf(pat) >= 0 ? 1 : 0;
 
@@ -100,6 +136,9 @@ public sealed class StickersController(AppDbContext db, IConfiguration cfg) : Co
         var img = await Bytes(image);
         var ii = ImageInfo(img);
         if (ii == null) return BadRequest("Formato não suportado. Use WEBP (como as do WhatsApp), PNG, GIF ou JPG.");
+        var dim = Dimensions(img, ii.Value.Ext);   // v7.66
+        if (dim is not { } d || d.W < 1 || d.H < 1) return BadRequest("Não deu para ler o tamanho da imagem. Use WEBP, PNG, GIF ou JPG.");
+        if (d.W > MaxSide || d.H > MaxSide) return BadRequest($"A figurinha pode ter no máximo {MaxSide}×{MaxSide} pixels (as do WhatsApp têm 512×512).");
         byte[]? snd = null; (string Ext, string Mime)? si = null;
         if (sound != null && sound.Length > 0)
         {
@@ -112,6 +151,9 @@ public sealed class StickersController(AppDbContext db, IConfiguration cfg) : Co
         var s = await db.Stickers.FirstOrDefaultAsync(x => x.Key == key);
         if (s == null)
         {
+            var since = DateTime.UtcNow.AddDays(-1);   // v7.66: limite de figurinhas novas por dia
+            if (await db.Stickers.CountAsync(x => x.CreatedByUserId == Uid && x.CreatedAt > since) >= MaxNewPerDay)
+                return StatusCode(429, $"Você já criou {MaxNewPerDay} figurinhas hoje. Tente de novo amanhã.");
             var dir = Dir();
             var imgName = $"{key}.{ii.Value.Ext}";
             await System.IO.File.WriteAllBytesAsync(Path.Combine(dir, imgName), img);
@@ -147,7 +189,19 @@ public sealed class StickersController(AppDbContext db, IConfiguration cfg) : Co
     {
         if (!ValidKey(key)) return NotFound();
         var s = await db.Stickers.AsNoTracking().FirstOrDefaultAsync(x => x.Key == key);
-        if (s != null) await db.UserStickers.Where(x => x.UserId == Uid && x.StickerId == s.Id).ExecuteDeleteAsync();
+        if (s != null)
+        {
+            await db.UserStickers.Where(x => x.UserId == Uid && x.StickerId == s.Id).ExecuteDeleteAsync();
+            // v7.66: ninguém mais tem e nenhuma mensagem usa → apaga os arquivos (não fica lixo no disco)
+            if (!await db.UserStickers.AnyAsync(x => x.StickerId == s.Id) && !await db.Messages.AnyAsync(x => x.StickerId == s.Id) && !await db.DirectMessages.AnyAsync(x => x.StickerId == s.Id))
+            {
+                var dir = Dir();
+                var sameSound = s.SoundStored.Length > 0 && await db.Stickers.AnyAsync(x => x.Id != s.Id && x.SoundStored == s.SoundStored);
+                await db.Stickers.Where(x => x.Id == s.Id).ExecuteDeleteAsync();
+                foreach (var f in new[] { s.ImageStored, sameSound ? "" : s.SoundStored })
+                    if (StoredRx.IsMatch(f)) try { System.IO.File.Delete(Path.Combine(dir, f)); } catch { }
+            }
+        }
         return NoContent();
     }
 

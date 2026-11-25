@@ -89,7 +89,10 @@ anim = b"ANIM" + (6).to_bytes(4, "little") + bytes(6)
 payload = b"WEBP" + vp8x + anim + uuid.uuid4().bytes
 webp = b"RIFF" + len(payload).to_bytes(4, "little") + payload
 m4a = (24).to_bytes(4, "big") + b"ftypM4A " + bytes(12) + uuid.uuid4().bytes
-png = b"\x89PNG\r\n\x1a\n" + uuid.uuid4().bytes * 4
+png = b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR" + (256).to_bytes(4, "big") + (256).to_bytes(4, "big") + bytes([8, 6, 0, 0, 0]) + uuid.uuid4().bytes * 4
+# v7.66: "bomba" — arquivo pequeno dizendo ter 4000×4000
+big_payload = b"WEBP" + b"VP8X" + (10).to_bytes(4, "little") + bytes([0x12, 0, 0, 0]) + (3999).to_bytes(3, "little") + (3999).to_bytes(3, "little") + uuid.uuid4().bytes
+big = b"RIFF" + len(big_payload).to_bytes(4, "little") + big_payload
 
 code, st = form("/api/stickers", {"image": ("f.webp", "image/webp", webp), "sound": ("s.m4a", "audio/mp4", m4a), "soundMs": (None, None, b"2500")}, A["t"])
 check(code == 200 and isinstance(st, dict) and len(st.get("key", "")) == 32, f"cria figurinha com som ({code} {str(st)[:120]})")
@@ -99,6 +102,8 @@ code, st2 = form("/api/stickers", {"image": ("f.webp", "image/webp", webp), "sou
 check(code == 200 and st2["key"] == key, "a mesma figurinha de novo não duplica")
 code, sp = form("/api/stickers", {"image": ("p.png", "image/png", png)}, A["t"])
 check(code == 200 and sp.get("animated") is False and sp.get("sound") is False, "figurinha PNG parada sem som")
+code, _ = form("/api/stickers", {"image": ("b.webp", "image/webp", big)}, A["t"])
+check(code == 400, f"imagem maior que 1024×1024 é recusada ({code})")
 code, _ = form("/api/stickers", {"image": ("x.webp", "image/webp", b"nao sou imagem" * 10)}, A["t"])
 check(code == 400, f"arquivo que não é imagem é recusado ({code})")
 code, _ = form("/api/stickers", {"image": ("f.webp", "image/webp", webp), "sound": ("s.txt", "audio/mp4", b"texto qualquer, nao e audio")}, A["t"])
@@ -148,6 +153,18 @@ _, dh = call("GET", f"/api/social/dms/{dm['id']}/messages", token=A["t"], expect
 check(any((x.get("sticker") or {}).get("key") == key for x in dh), "a mensagem enviada continua com a figurinha")
 code, _ = call("POST", f"/api/social/dms/{dm['id']}/messages", {"content": "", "sticker": key}, token=B["t"])
 check(code == 400, "depois de tirar, não manda mais")
+
+# v7.66: figurinha que ninguém mais tem e nenhuma mensagem usa some do servidor (arquivo também)
+solo = b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR" + (64).to_bytes(4, "big") + (64).to_bytes(4, "big") + bytes([8, 6, 0, 0, 0]) + uuid.uuid4().bytes * 2
+code, so = form("/api/stickers", {"image": ("s.png", "image/png", solo)}, B["t"])
+check(code == 200, f"cria figurinha avulsa ({code})")
+call("DELETE", f"/api/stickers/{so['key']}", token=B["t"], expect=204)
+code, _, _ = raw(f"/api/stickers/{so['key']}/img", B["t"])
+check(code == 404, f"figurinha sem dono e sem mensagem é apagada ({code})")
+code, _, _ = raw(f"/api/stickers/{key}/img", B["t"])
+check(code == 200, "figurinha usada em mensagem continua disponível")
+_, ver = call("GET", "/api/version", expect=200)
+check(isinstance(ver, dict) and str(ver.get("web", "")).isdigit(), f"/api/version ({ver})")
 
 if fails: raise SystemExit(f"::error::{len(fails)} falha(s) nas figurinhas")
 print("figurinhas: tudo certo")
