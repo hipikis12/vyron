@@ -247,6 +247,7 @@ private fun MainScreen(vm: NativeVm, me: NMe, openWeb: (String) -> Unit, leave: 
     ) {
         Scaffold(
             containerColor = Bg,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),   // a barra de cima cuida do topo; o campo cuida do teclado e da barra de baixo
             topBar = { ChatTopBar(vm, openWeb, leave, onMenu = { scope.launch { drawer.open() } }) }
         ) { pad ->
             Box(Modifier.padding(pad).fillMaxSize()) {
