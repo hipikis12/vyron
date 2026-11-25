@@ -12,6 +12,10 @@ now = datetime.datetime.now(datetime.timezone.utc)
 def iso(min_ago): return (now - datetime.timedelta(minutes=min_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
 MSGS = [{"id": i, "channelId": 11, "userId": 2 if i % 3 else 1, "type": "Text", "content": "Mensagem de teste número %d — tudo certo por aqui?" % i,
          "createdAt": iso(600 - i), "displayName": "Ana" if i % 3 else "Charles", "username": "ana" if i % 3 else "charles", "avatarUrl": "", "reactions": []} for i in range(1, 61)]
+# v7.64: uma figurinha com som (da Ana) e um vídeo
+STK = "0123456789abcdef0123456789abcdef"
+MSGS[57].update({"type": "Sticker", "content": "🏷️ Figurinha", "sticker": {"key": STK, "animated": True, "sound": True, "soundMs": 2500}})
+MSGS[56].update({"type": "Video", "content": "clipe.mp4", "attachment": {"id": 501, "originalName": "clipe.mp4", "contentType": "video/mp4", "size": 2048000}})
 API = {
     "/api/auth/me": {"userId": 1, "username": "charles", "email": "c@exemplo.com", "isAdmin": False},
     "/api/social/me": {"displayName": "Charles", "avatarUrl": "", "status": "Online", "bio": ""},
@@ -33,6 +37,7 @@ API = {
     "/api/servers/5/channels": [{"id": 11, "name": "geral", "type": "Text", "position": 0}, {"id": 12, "name": "Sala 1", "type": "Voice", "position": 1}],
     "/api/servers/6/channels": [{"id": 21, "name": "dúvidas", "type": "Text", "position": 0}],
     "/api/channels/11/messages": MSGS,
+    "/api/stickers": [{"key": "fedcba9876543210fedcba9876543210", "animated": False, "sound": False, "soundMs": 0}],   # v7.64
     "/api/auth/challenge": {"bits": 12, "challenge": "dGVzdGUtZGVzYWZpbw.YXNzaW5hdHVyYQ"},   # v6.98: desafio anti-robô (o servidor de verdade assina)
 }
 
@@ -157,6 +162,30 @@ with sync_playwright() as p:
 
     n = pg.evaluate("window.VyApp.S.messages.length")
     check(n == 60, f"canal abriu com 60 mensagens ({n})")
+
+    # v7.64: figurinha (imagem do servidor, 🔊, ＋ salvar porque não é minha) e vídeo com o menu ⌄
+    st = pg.evaluate("(() => { const e = document.querySelector('#msgs .stk'); if (!e) return null; e.scrollIntoView(); return { src: e.querySelector('img').getAttribute('src'), snd: !!e.querySelector('.stk-snd'), save: !!e.querySelector('.stk-save:not(.hidden)') }; })()")
+    check(st and st["src"] == "/api/stickers/" + STK + "/img" and st["snd"], f"figurinha com som aparece na conversa ({st})")
+    pg.wait_for_timeout(300)
+    st2 = pg.evaluate("!!document.querySelector('#msgs .stk .stk-save:not(.hidden)')")
+    check(st2, "figurinha de outra pessoa tem o ＋ para salvar")
+    check(pg.evaluate("!!document.querySelector('#composer [data-act=sticker]')"), "botão 🏷️ de figurinhas no campo de mensagem")
+    pg.click("#composer [data-act=sticker]")
+    pg.wait_for_selector(".stk-pick .stk-cell", timeout=5000)
+    check(pg.evaluate("document.querySelectorAll('.stk-pick .stk-cell').length") == 1 and pg.evaluate("!!document.querySelector('.stk-pick .stk-new')"), "escolher figurinha: as minhas + “Nova”")
+    POSTS.clear()
+    pg.click(".stk-pick .stk-cell")
+    pg.wait_for_timeout(400)
+    check("/api/channels/11/messages" in POSTS and not pg.evaluate("!!document.querySelector('.stk-pick')"), f"tocar na figurinha manda no canal ({POSTS})")
+    vd = pg.evaluate("(() => { const v = document.querySelector('#msgs .vid video'); return v ? { src: v.getAttribute('src'), pre: v.preload, more: !!document.querySelector('#msgs .vid .vid-more') } : null; })()")
+    check(vd and vd["src"] == "/api/files/501" and vd["pre"] == "metadata" and vd["more"], f"vídeo toca direto do servidor e tem o ⌄ ({vd})")
+    pg.evaluate("document.querySelector('#msgs .vid').scrollIntoView()")
+    pg.click("#msgs .vid .vid-more")
+    pg.wait_for_selector(".ctx button", timeout=3000)
+    opts = pg.eval_on_selector_all(".ctx button", "els => els.map(e => e.textContent)")
+    check(any("Baixar" in o for o in opts) and any("Velocidade" in o for o in opts) and any("Tela cheia" in o for o in opts) and any("Repetir" in o for o in opts), "menu ⌄ do vídeo: " + " | ".join(opts))
+    pg.screenshot(path=os.path.join(OUT, "3b-figurinha-video.png"))
+    pg.keyboard.press("Escape"); pg.mouse.click(5, 5)
 
     # 5) aba Notificações (pela gaveta: Voltar → barra → Notificações)
     pg.evaluate("document.getElementById('app').classList.add('show-side')")

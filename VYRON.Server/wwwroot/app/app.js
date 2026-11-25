@@ -1701,7 +1701,8 @@
       reply: m.reply || null, edited: !!m.editedAt, reactions: m.reactions || [], attachment: att || m.attachment || null,
       threadId: m.threadId || null, threadCount: m.threadCount || 0, threadLastAt: m.threadLastAt || null, bot: !!m.bot, dm: false, expiresAt: m.expiresAt || null,
       pinned: !!m.pinnedAt, deco: m.deco || null,   // v7.04: itens (moldura, nome, selo, bolha)
-      card: m.card || null   // v7.31: cartão com botões (loja)
+      card: m.card || null,   // v7.31: cartão com botões (loja)
+      sticker: m.sticker || null   // v7.64: figurinha
     };
   }
   function normDm(m) {
@@ -1712,7 +1713,8 @@
       authorName: mine ? S.me.displayName : (peer.displayName || peer.username || "Usuário"), username: mine ? S.me.username : (peer.username || ""),
       avatarUrl: mine ? S.me.avatarUrl : (peer.avatarUrl || ""), reply: m.reply || null, edited: !!m.editedAt, reactions: m.reactions || [],
       attachment: m.attachment || null, threadId: null, threadCount: 0, bot: false, dm: true, expiresAt: m.expiresAt || null,
-      pinned: !!m.pinnedAt, deco: m.deco || null   // v7.04: itens (moldura, nome, selo, bolha)
+      pinned: !!m.pinnedAt, deco: m.deco || null,   // v7.04: itens (moldura, nome, selo, bolha)
+      sticker: m.sticker || null   // v7.64
     };
   }
   const isPin = m => (m.type || "").toLowerCase() === "pin" || isCallLog(m);
@@ -1759,6 +1761,7 @@
   }
 
   function bodyHtml(m) {
+    if (m.sticker && window.VyStickers) return VyStickers.html(m);   // v7.64: figurinha (animada, com som ao tocar)
     if (m.card && window.VyShop) return VyShop.cardHtml(m, !m.dm && can(PERM.ManageMessages));   // v7.31: cartão da loja (produto, ticket, avaliação)
     const a = m.attachment;
     if (a && (m.type || "") === "Voice" && window.VyAudioMsg) { voiceMsgs.set(a.id, m); return VyAudioMsg.html(a, voiceCtx(m)); }   // v6.21
@@ -1767,7 +1770,7 @@
     if (isFile && a) {
       const ct = (a.contentType || "").toLowerCase();
       if (ct.startsWith("image/") && (m.type || "").toLowerCase() !== "file") return '<img class="att-img" data-att="' + a.id + '" data-scope="' + (m.dm ? "d" : "c") + '" alt="' + esc(a.originalName) + '">';
-      if (ct.startsWith("video/")) return '<video class="att-img" controls preload="none" data-att="' + a.id + '" data-scope="' + (m.dm ? "d" : "c") + '"></video>' + fileCard(m, a);
+      if (ct.startsWith("video/")) return vidHtml(m, a);   // v7.64: toca direto do servidor (sem baixar tudo antes) + menu ⌄
       if (codeLang(a.originalName)) return codeCard(m, a);   // v7.38: arquivo de código (prévia colorida + "Abrir código")
       return fileCard(m, a);
     }
@@ -2058,6 +2061,14 @@
       img.addEventListener("error", () => brokenImg(img), { once: true });
       if (!img.src) attUrl(img.dataset.att, img.dataset.scope, true).then(u => { img.src = u; }).catch(() => brokenImg(img));
     }
+    for (const v of $$(".vid video:not([data-ready])", rootEl)) {   // v7.64: vídeo direto do servidor; se não der (sessão antiga por token), cai no jeito antigo
+      v.dataset.ready = "1";
+      v.addEventListener("error", () => {
+        if (v.dataset.fb) return; v.dataset.fb = "1";
+        attUrl(v.dataset.att, v.dataset.scope).then(u => { const t = v.currentTime; v.src = u; if (t) v.currentTime = t; }).catch(() => { const b = v.closest(".vid"); if (b) b.classList.add("failed"); });
+      });
+      v.addEventListener("loadedmetadata", () => keepBottom(v), { once: true });
+    }
     for (const v of $$("video.att-img:not([data-ready])", rootEl)) {
       v.dataset.ready = "1";
       v.addEventListener("play", () => { if (!v.src) attUrl(v.dataset.att, v.dataset.scope).then(u => { v.src = u; v.play().catch(() => {}); }).catch(() => toast("Vídeo indisponível.")); }, { once: true });
@@ -2065,6 +2076,31 @@
     }
     hydrateLinks(rootEl);   // v7.01
     hydrateInvites(rootEl); hydrateCode(rootEl);   // v7.38
+  }
+  // ── v7.64: vídeo na conversa — toca enquanto baixa (pedaços, como no YouTube) e o menu ⌄ no canto (baixar, velocidade, tela cheia, janelinha, repetir) ──
+  function vidHtml(m, a) {
+    const sc = m.dm ? "d" : "c";
+    return '<div class="vid" data-att="' + a.id + '" data-scope="' + sc + '"><video controls playsinline preload="metadata" controlslist="nodownload" data-att="' + a.id + '" data-scope="' + sc + '" src="/api/files/' + a.id + '"></video>' +
+      '<button class="vid-more" data-act="vidMenu" title="Opções do vídeo" aria-label="Opções do vídeo">⌄</button>' +
+      '<div class="vid-name">' + esc(a.originalName || "vídeo") + " · " + fmtBytes(a.size || 0) + "</div></div>";
+  }
+  function vidMenu(btn) {
+    const box = btn.closest(".vid"), v = box && $("video", box); if (!v) return;
+    const id = box.dataset.att, sc = box.dataset.scope;
+    const m = S.messages.concat(S.thread && S.thread.messages || []).find(x => x && x.attachment && String(x.attachment.id) === String(id));
+    const name = m && m.attachment ? m.attachment.originalName : "video.mp4";
+    const r = btn.getBoundingClientRect();
+    const speeds = [0.5, 1, 1.25, 1.5, 2];
+    const sp = x => (x + "×").replace(".", ",");
+    const items = [
+      { text: "⬇️ Baixar", onClick: () => download(id, sc, name) },
+      { text: "⏩ Velocidade (" + sp(v.playbackRate) + ")", sub: () => speeds.map(x => ({ text: (x === v.playbackRate ? "✓ " : "") + sp(x) + (x === 1 ? " normal" : ""), onClick: () => { v.playbackRate = x; } })) },
+      { text: "⛶ Tela cheia", onClick: () => { const f = v.requestFullscreen || v.webkitRequestFullscreen || v.webkitEnterFullscreen; try { const p = f && f.call(v); if (p && p.catch) p.catch(() => {}); } catch (e) {} v.play().catch(() => {}); } },
+      ...(document.pictureInPictureEnabled && !v.disablePictureInPicture ? [{ text: (document.pictureInPictureElement === v ? "🗗 Fechar a janelinha" : "🗗 Janelinha (continua vendo)"), onClick: () => { (document.pictureInPictureElement === v ? document.exitPictureInPicture() : v.requestPictureInPicture()).catch(() => toast("Este navegador não abriu a janelinha.")); } }] : []),
+      { text: (v.loop ? "✓ " : "🔁 ") + "Repetir", onClick: () => { v.loop = !v.loop; toast(v.loop ? "O vídeo vai repetir." : "Sem repetir.", true); } },
+      { text: v.muted ? "🔊 Ligar o som" : "🔇 Sem som", onClick: () => { v.muted = !v.muted; } }
+    ];
+    openCtx(r.right - 4, r.bottom + 2, items);
   }
   /** imagem terminou de carregar: se a lista estava no fim, continua no fim (a altura mudou) */
   function keepBottom(el) {
@@ -2125,6 +2161,7 @@
       '<div class="box"><button class="icon-btn" data-act="attach" title="Enviar arquivo">➕</button><textarea id="input" rows="1" maxlength="4000" placeholder="Conversar em ' + esc(target) + '"></textarea>' +
       (window.VyAudioMsg && VyAudioMsg.supported() ? '<button class="icon-btn" data-act="voiceRec" title="Mensagem de áudio (dá para escolher &quot;temporário&quot; antes de enviar)">🎙</button>' : "") +
       '<button class="icon-btn" data-act="emoji" title="Emojis">😊</button>' +
+      (window.VyStickers ? '<button class="icon-btn" data-act="sticker" title="Figurinhas">🏷️</button>' : "") +   // v7.64
       '<button class="icon-btn send-btn" data-act="send" title="Enviar (Ctrl+Enter) — Enter quebra a linha" aria-label="Enviar">' + SEND_ICON + "</button></div>" +   // v7.29
       '<input type="file" id="file" multiple class="hidden">';
     const tray = $("#upTray"); tray.addEventListener("click", onTrayClick); paintUploads();   // v7.54
@@ -2225,6 +2262,17 @@
     } catch (e) { toast(e.message); const t = $("#input"); if (t && !t.value) { t.value = text; fit(t); } }
   }
 
+  /** v7.64: manda uma figurinha da coleção (no canal ou na DM aberta) */
+  async function sendSticker(key) {
+    const replyTo = S.replyTo ? S.replyTo.id : null;
+    if (S.replyTo) { S.replyTo = null; renderComposer(); }
+    try {
+      if (window.VyNative) VyNative.haptic("tap");
+      if (S.channelId) await Api.post("/api/channels/" + S.channelId + "/messages", { content: "", sticker: key, replyToId: replyTo, expiresInMinutes: prefs.expireChannel });
+      else if (S.dmId) await Api.post("/api/social/dms/" + S.dmId + "/messages", { content: "", sticker: key, replyToId: replyTo, expiresInMinutes: prefs.expireDm });
+    } catch (e) { toast(e.message); }
+  }
+
   /** v6.22: antes de enviar, quando o arquivo some (o prazo do servidor também vale). Devolve { exp, del } ou null (cancelou). */
   function uploadOptions(files) {
     return new Promise(res => {
@@ -2248,6 +2296,7 @@
     files = files.slice(0, 10);
     if (!files.length) return;
     const path = curUpPath(); if (!path) return;
+    if (window.VyStickers) { files = await VyStickers.intercept(files, sendSticker); if (!files.length) return; }   // v7.64: figurinha do WhatsApp (.webp)
     const choice = await uploadOptions(files);   // v6.22
     if (!choice) return;
     for (const f of files) {
@@ -3248,6 +3297,7 @@
       case "attach": $("#file").click(); break;
       case "voiceRec": recordVoice(); break;   // v6.21
       case "emoji": if (picker) closePicker(); else openPicker(a, e2 => insertAtCaret(e2), !!S.dmId); break;
+      case "sticker": if (window.VyStickers) VyStickers.open(a, sendSticker); break;   // v7.64
       case "send": { sendMessage(); const ta = $("#input"); if (ta) ta.focus(); break; }   // v7.29
       case "cardBtn": if (window.VyShop) VyShop.cardClick(a); break;
       // v7.38: convite, código e "Copiar" dos blocos de código
@@ -3259,6 +3309,7 @@
       case "cancelThreadReply": if (S.thread) { S.thread.replyTo = null; renderThread(); } break;
       case "closeThread": closeThread(); break;
       case "download": download(a.dataset.att, a.dataset.scope, a.dataset.name); break;
+      case "vidMenu": vidMenu(a); break;   // v7.64
       case "pick": { const m = msgOf(a); if (m) openPicker(a, em => react(m, em), m.dm); break; }
       case "react": { const m = msgOf(a); if (m) react(m, a.dataset.emoji); break; }
       case "reply": { const m = msgOf(a); if (!m) break; if (inThread && S.thread) { S.thread.replyTo = m; renderThread(); setTimeout(() => $("#threadInput") && $("#threadInput").focus(), 0); } else { S.replyTo = m; renderComposer(); } break; }

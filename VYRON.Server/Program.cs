@@ -569,7 +569,7 @@ static string PageCsp(CspKind kind, bool https, string mediaOrigins)
         return "default-src 'self'; script-src 'self'; " + StrictStyles() + "; img-src 'self' data: blob: https://*.steamstatic.com; media-src 'self' blob:; connect-src 'self'; " +
             tail + "; worker-src 'none'; frame-src 'self'" + end;
     bool tencent = TencentPossible();
-    return "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'" + (tencent ? " blob:" : "") + "; " + (tencent ? "style-src 'self' 'unsafe-inline'" : StrictStyles()) + "; img-src 'self' data: blob: https://*.steamstatic.com; media-src 'self' blob:; " +
+    return "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'" + (tencent ? " blob:" : "") + "; " + (tencent ? "style-src 'self' 'unsafe-inline'" : StrictStyles()) + "; img-src 'self' data: blob: https://*.steamstatic.com; media-src 'self' blob:" + (R2Store.Origin is { } r2m ? " " + r2m : "") + "; " +   // v7.64: vídeo toca direto do R2 (link assinado), sem baixar tudo antes
         "connect-src 'self'" + mediaOrigins + (tencent ? TencentOrigins() : "") + "; " + tail + "; worker-src 'self'" + (tencent ? " blob:" : "") +
         "; frame-src 'self' https://www.youtube-nocookie.com" + GameRegistry.FrameOrigins + end;   // v7.43: jogos ligados no painel
 }
