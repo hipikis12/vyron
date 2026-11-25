@@ -112,8 +112,8 @@ private object WebCookies : CookieJar {
 }
 
 object VyHttp {
-    const val VERSION = "7.61.0-web"          // o servidor trata como a página (sessão por cookie, anti-CSRF por cabeçalho)
-    const val AGENT = "VYRON-Android/7.61 nativo"
+    const val VERSION = "7.62.0-web"          // o servidor trata como a página (sessão por cookie, anti-CSRF por cabeçalho)
+    const val AGENT = "VYRON-Android/7.62 nativo"
     private val JSON = "application/json; charset=utf-8".toMediaType()
     @Volatile private var base: String? = null
 
@@ -261,7 +261,7 @@ class VyRealtime(private val ctx: Context, private val scope: CoroutineScope) {
     private fun connect() {
         val o = VyHttp.origin(ctx) ?: return
         state.value = "connecting"
-        val url = o.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/hubs/chat?client=android&v=7.61.0"
+        val url = o.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/hubs/chat?client=android&v=7.62.0"
         var handshake = false
         val buf = StringBuilder()
         val socket = VyHttp.client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
@@ -393,16 +393,41 @@ object VyDownloads {
     }
 
     /** Baixa e devolve o endereço do arquivo salvo (ou erro). Roda fora da tela (Dispatchers.IO). */
-    suspend fun download(ctx: Context, attId: Long, name: String, mime: String): Uri = withContext(Dispatchers.IO) {
+    suspend fun download(ctx: Context, attId: Long, name: String, mime: String): Uri = downloadPath(ctx, "/api/files/$attId", name, mime)
+
+    /** v7.62: só o que dá para baixar pela sessão: anexos e o arquivo "meus dados" (LGPD) */
+    fun pathOk(p: String) = Regex("^/api/files/\\d{1,19}$").matches(p) || p == "/api/auth/my-data"
+
+    private val bg = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
+
+    /**
+     * v7.62: baixar SEM passar pela página — o Android pega do servidor e grava direto na pasta Downloads, aos poucos
+     * (nada fica inteiro na memória). Volta na hora; o andamento e o "Baixado" ficam no aviso.
+     */
+    @JvmStatic fun start(ctx: Context, path: String, name: String, mime: String) {
+        val c = ctx.applicationContext
+        bg.launch {
+            try { downloadPath(c, path, name, mime); NativeMedia.toast("Salvo em Downloads: " + VyronNativePlugin.cleanName(name)) }
+            catch (e: Exception) { NativeMedia.toast("Não deu para baixar: " + (e.message ?: "")); failed(c, name, e.message ?: "") }
+        }
+    }
+
+    private fun failed(c: Context, name: String, why: String) {
+        notify(c, (name.hashCode() and 0xffff) + 70000, NotificationCompat.Builder(c, CH).setSmallIcon(R.drawable.ic_stat_vyron).setColor(0xFFE0242F.toInt())
+            .setContentTitle("Não baixou: " + VyronNativePlugin.cleanName(name)).setContentText(why).setAutoCancel(true))
+    }
+
+    suspend fun downloadPath(ctx: Context, path: String, name: String, mime: String): Uri = withContext(Dispatchers.IO) {
+        if (!pathOk(path)) throw ApiError(400, "Download não permitido.")
         val c = ctx.applicationContext
         channel(c)
-        val nid = (attId % 100000).toInt() + 5000
+        val nid = (path.hashCode() and 0xffff) + 5000
         val clean = VyronNativePlugin.cleanName(name)
         val base = NotificationCompat.Builder(c, CH).setSmallIcon(R.drawable.ic_stat_vyron).setColor(0xFFE0242F.toInt())
             .setContentTitle("Baixando $clean").setOnlyAlertOnce(true).setOngoing(true).setSilent(true)
         notify(c, nid, base.setProgress(100, 0, true))
         try {
-            val uri = VyHttp.open(c, "/api/files/$attId").use { r ->
+            val uri = VyHttp.open(c, path).use { r ->
                 val total = r.body?.contentLength() ?: -1
                 val type = (r.header("Content-Type") ?: mime).substringBefore(';').ifBlank { "application/octet-stream" }
                 val input = r.body?.byteStream() ?: throw ApiError(0, "Arquivo vazio.")

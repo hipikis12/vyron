@@ -521,6 +521,10 @@
       } catch (e) {}
     }
   }
+  // ── v7.62: baixar direto para a pasta Downloads do Android (o app baixa do servidor, sem passar o arquivo pela página) ──
+  const canDirectDownload = isApp && has("downloadFile");
+  const downloadFile = o => Native.downloadFile({ id: o.id ? String(o.id) : "", path: o.path || "", name: String(o.name || "arquivo"), mime: o.mime || "" });
+
   const media = Object.freeze({ can: canMedia, onCommand: cb => { mediaCb = cb; }, tick: () => { if (canMedia) mediaTick(); } });
 
   const nativeUi = Object.freeze({
@@ -540,6 +544,6 @@
     pushAvailable, pushRegister, pushUnregister, onPushAction, clearNotifications, screenStats, alert,
     get foreground() { return foreground; },
     session, onSession, onCallAction, callDismiss, lockScreen, calls,
-    canLiveScreen, liveScreen, canAudioRoute, audio, canNativeVoice, nativeVoice, pip, uploads, shareIn, nativeUi, media });
+    canLiveScreen, liveScreen, canAudioRoute, audio, canNativeVoice, nativeVoice, pip, uploads, shareIn, nativeUi, media, canDirectDownload, downloadFile });
   if (isApp) document.documentElement.classList.add("vy-android");
 })();

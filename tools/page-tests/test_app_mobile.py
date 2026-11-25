@@ -290,7 +290,7 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
     c.close()
 
     # v7.59: telas nativas — a página entra sozinha com a sessão do app (cookie), abre a tela que a parte nativa pede e tem o liga/desliga
-    NAT = OLD + ["haptic", "isForeground", "nativeUi", "nativeUiSet", "openNative", "mediaState", "nativeToast"]
+    NAT = OLD + ["haptic", "isForeground", "nativeUi", "nativeUiSet", "openNative", "mediaState", "nativeToast", "downloadFile"]
     c = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, user_agent="Mozilla/5.0 (Linux; Android 14) VYRON-Android/7.59")
     c.add_init_script("localStorage.setItem('vyron.consent', JSON.stringify({v:1,c:'all'}))")   # sem vyron.session: entrou pela tela nativa
     c.add_init_script(fake(NAT).replace("m === 'addListener' ? (() => Promise.resolve({ remove(){} }))", "m === 'addListener' ? ((ev, fn) => { (window.__ls = window.__ls || {})[ev] = fn; return Promise.resolve({ remove(){} }); })")
@@ -302,6 +302,9 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
     check("dúvidas" in q.inner_text("#main") or q.evaluate("location.hash") == "#/s/6/21", "telas nativas: tocar num canal/sala abre o lugar certo aqui (" + q.evaluate("location.hash") + ")")
     q.evaluate("__ls.navigate({ hash: '#/dm/9' })"); q.wait_for_timeout(1200)
     check(q.evaluate("location.hash") == "#/dm/9" or "Ana" in q.inner_text("#main"), "telas nativas: \"versão completa\" de uma conversa direta abre a conversa (" + q.evaluate("location.hash") + ")")
+    # v7.62: baixar vai direto pelo Android (nada passa pela página)
+    check(q.evaluate("VyNative.canDirectDownload"), "download direto: o app tem o comando")
+    q.evaluate("document.querySelectorAll('.modal-back').forEach(x => x.remove())")
     q.evaluate("__ls.navigate({ hash: '#/config/notify' })"); q.wait_for_selector("#nuOn", timeout=6000)
     check(q.is_checked("#nuOn"), "telas nativas: opção aparece ligada em Notificações e som")
     q.click("#nuOn"); q.wait_for_timeout(300)

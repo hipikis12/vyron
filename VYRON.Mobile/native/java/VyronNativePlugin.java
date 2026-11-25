@@ -632,6 +632,30 @@ public class VyronNativePlugin extends Plugin {
     @PluginMethod
     public void nativeUiSet(PluginCall call) { NatPrefs.set(getContext(), Boolean.TRUE.equals(call.getBoolean("on", true))); call.resolve(); }
 
+    // ── v7.62: baixar direto para a pasta Downloads (o Android baixa do servidor; nada passa pela página) ──
+    //   downloadFile({ id | path, name, mime }) — volta na hora; andamento e "Baixado" no aviso do Android
+    @PluginMethod
+    public void downloadFile(PluginCall call) {
+        if (needsStoragePermission() && getPermissionState("storage") != PermissionState.GRANTED) { requestPermissionForAlias("storage", call, "downloadPerm"); return; }
+        startDownload(call);
+    }
+
+    @PermissionCallback
+    private void downloadPerm(PluginCall call) {
+        if (getPermissionState("storage") == PermissionState.GRANTED) startDownload(call);
+        else call.reject("Sem permissão para salvar arquivos. Libere em Configurações › Apps › VYRON › Permissões.", "DENIED");
+    }
+
+    private void startDownload(PluginCall call) {
+        String path = call.getString("path");
+        if (path == null || path.isEmpty()) { String id = call.getString("id", ""); path = "/api/files/" + (id == null ? "" : id.replaceAll("[^0-9]", "")); }
+        if (!VyDownloads.INSTANCE.pathOk(path)) { call.reject("Download não permitido.", "PATH"); return; }
+        String mime = call.getString("mime", "");
+        if (mime == null || !MIME_OK.matcher(mime).matches()) mime = "application/octet-stream";
+        VyDownloads.start(getContext(), path, cleanName(call.getString("name")), mime);
+        call.resolve();
+    }
+
     // ── v7.61: sala de voz/chamada nas telas nativas ──
     //   mediaState({ state }) (state = null: não está em nenhuma) ; nativeToast({ text }) ; evento "mediaCmd" { action, ... }
     @PluginMethod

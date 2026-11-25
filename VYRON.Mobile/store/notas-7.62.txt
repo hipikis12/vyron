@@ -1,0 +1,12 @@
+<pt-BR>
+• Downloads vão direto para a pasta Downloads, com aviso de andamento
+• Configurações nativas: perfil, foto, status, conta, senha e sessões
+• Bloqueio com digital configurável no próprio app
+• Toque na foto de alguém para ver o perfil
+</pt-BR>
+<en-US>
+• Downloads go straight to the Downloads folder, with a progress notification
+• Native settings: profile, photo, status, account, password and sessions
+• Fingerprint lock configurable in the app
+• Tap someone's photo to see their profile
+</en-US>

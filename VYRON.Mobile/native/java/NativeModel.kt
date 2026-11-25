@@ -273,6 +273,19 @@ class NativeVm private constructor(private val ctx: Application) {
         else if (want == 0) railHome = true
     }
 
+    // ── v7.62: configurações e perfil ──
+    var settingsOpen by mutableStateOf(false)
+    /** cartão de perfil aberto (0 = nenhum) */
+    var profileUid by mutableStateOf(0)
+    fun refreshMe() { viewModelScope.launch { try { loadMe() } catch (e: Exception) { } } }
+    fun setPresence(status: String) { rt.send("SetPresence", status) }
+    fun logoutAll() {
+        viewModelScope.launch {
+            try { VyHttp.post(ctx, "/api/auth/logout-all") } catch (e: Exception) { }
+            logout()
+        }
+    }
+
     fun start() { if (auth is NAuth.In) { rt.start(); started = true } }
     fun stop() { rt.stop() }
 

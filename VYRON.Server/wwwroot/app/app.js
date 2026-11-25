@@ -246,6 +246,7 @@
     }
     else if ((m = /^#\/config(?:\/(\w+))?$/.exec(h))) openSettings(m[1] || undefined);
     else if (h === "#/friends") openFriends();
+    else if ((m = /^#\/perfil\/(\d+)$/.exec(h))) { openHome(); showProfile(+m[1]); }   // v7.62: cartão de perfil (bloquear, denunciar...)
     else if (h === "#/atividade") openActivity();
     else if (h === "#/jogos") openGames();
     else if (h === "#/vyron") openInbox();
@@ -2063,6 +2064,11 @@
   }
   async function download(id, scope, name) {
     try {
+      if (window.VyNative && VyNative.canDirectDownload) {   // v7.62: o Android baixa direto do servidor para a pasta Downloads (aviso com o andamento)
+        await VyNative.downloadFile({ id, name });
+        toast("Baixando para a pasta Downloads… acompanhe pelo aviso.", true);
+        return;
+      }
       if (window.VyNative && VyNative.canSave && VyNative.saveStream) {   // v7.58.2: app Android — grava em Downloads aos poucos, sem carregar o arquivo inteiro na memória
         const r = await Api.fileStream("/api/files/" + id);
         toast("Baixando...");
@@ -2918,6 +2924,7 @@
         sessionsList($("#sessList", back));
         $("#myData", back).onclick = async () => {
           try {
+            if (window.VyNative && VyNative.canDirectDownload) { await VyNative.downloadFile({ path: "/api/auth/my-data", name: "vyron-meus-dados-" + S.me.username + ".json", mime: "application/json" }); toast("Baixando para a pasta Downloads…", true); return; }   // v7.62
             const blob = await Api.blob("/api/auth/my-data");
             if (window.VyNative && VyNative.canSave) { await saveInApp(blob, "vyron-meus-dados-" + S.me.username + ".json"); return; }   // v6.81
             const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "vyron-meus-dados-" + S.me.username + ".json";

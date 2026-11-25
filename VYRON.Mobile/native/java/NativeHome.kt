@@ -89,6 +89,8 @@ class HomeActivity : FragmentActivity() {
         const val EXTRA_SERVER = "serverId"
         const val EXTRA_CHANNEL = "channelId"
         const val EXTRA_DM = "dmId"
+        /** v7.62: o bloqueio desta tela (as configurações ligam/desligam com a digital) */
+        fun lockOf(a: androidx.fragment.app.FragmentActivity?): AppLock? = (a as? HomeActivity)?.lock
         @JvmOverloads fun open(c: Context, serverId: Int = 0, channelId: Int = 0, dmId: Long = 0) {
             c.startActivity(Intent(c, HomeActivity::class.java).putExtra(EXTRA_SERVER, serverId).putExtra(EXTRA_CHANNEL, channelId).putExtra(EXTRA_DM, dmId)
                 .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION or (if (c is android.app.Activity) 0 else Intent.FLAG_ACTIVITY_NEW_TASK)))
@@ -171,6 +173,9 @@ private fun HomeRoot(vm: NativeVm, openWeb: (String) -> Unit, leave: () -> Unit)
             is NAuth.Offline -> OfflineScreen(a.error, { vm.check() }, { openWeb("#/inicio") })
             is NAuth.In -> MainScreen(vm, a.me, openWeb, leave)
         }
+        // v7.62: configurações e cartão de perfil
+        if (vm.auth is NAuth.In && vm.settingsOpen) SettingsScreen(vm, openWeb) { vm.settingsOpen = false }
+        if (vm.auth is NAuth.In && vm.profileUid > 0) ProfileSheet(vm, vm.profileUid) { vm.profileUid = 0 }
         // v7.61: tela da sala de voz / chamada por cima de tudo (Voltar ou ⌄ minimiza; continua na sala)
         val media by NativeMedia.state.collectAsState()
         if (vm.auth is NAuth.In && vm.roomOpen) {
@@ -322,7 +327,7 @@ private fun ChatTopBar(vm: NativeVm, openWeb: (String) -> Unit, leave: () -> Uni
                 val here = vm.webRoute()
                 if (ch != null || dm != null) DropdownMenuItem(text = { Text(if (dm != null) "Buscar e fixadas" else "Buscar, fixadas e membros") }, onClick = { menu = false; openWeb(here) })
                 DropdownMenuItem(text = { Text("Abrir na versão completa") }, onClick = { menu = false; openWeb(here) })
-                DropdownMenuItem(text = { Text("Configurações") }, onClick = { menu = false; openWeb("#/config") })
+                DropdownMenuItem(text = { Text("Configurações") }, onClick = { menu = false; vm.settingsOpen = true })
                 HorizontalDivider()
                 DropdownMenuItem(text = { Text("Usar as telas da versão web") }, onClick = { menu = false; leave() })
                 DropdownMenuItem(text = { Text("Sair da conta", color = Red) }, onClick = { menu = false; confirmOut = true })
@@ -435,7 +440,7 @@ private fun DrawerContent(vm: NativeVm, me: NMe, openWeb: (String) -> Unit, clos
                     Text(me.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("@" + me.username, color = Muted, fontSize = 12.sp, maxLines = 1)
                 }
-                IconButton(onClick = { close(); openWeb("#/config") }) { Icon(Icons.Default.Settings, "Configurações", tint = Muted) }
+                IconButton(onClick = { close(); vm.settingsOpen = true }) { Icon(Icons.Default.Settings, "Configurações", tint = Muted) }
             }
         }
     }
@@ -555,7 +560,7 @@ private fun DaySep(at: Long) {
 @Composable
 private fun MessageRow(vm: NativeVm, me: NMe, m: NMsg, compact: Boolean, onLong: () -> Unit, onImage: (NAtt) -> Unit, onFile: (NAtt) -> Unit, openWeb: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = onLong).padding(start = 12.dp, end = 12.dp, top = if (compact) 1.dp else 10.dp)) {
-        Box(Modifier.width(48.dp)) { if (!compact) Avatar(m.userId, m.author, m.avatar, 40) }
+        Box(Modifier.width(48.dp).clickable(enabled = !compact && m.userId > 0) { vm.profileUid = m.userId }) { if (!compact) Avatar(m.userId, m.author, m.avatar, 40) }
         Column(Modifier.weight(1f)) {
             m.reply?.let { r ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 2.dp)) {
@@ -564,7 +569,7 @@ private fun MessageRow(vm: NativeVm, me: NMe, m: NMsg, compact: Boolean, onLong:
                 }
             }
             if (!compact) Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(m.author, color = NText.color(m.userId), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(m.author, color = NText.color(m.userId), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).clickable(enabled = m.userId > 0) { vm.profileUid = m.userId })
                 if (m.bot) Text(" BOT", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 Text("  " + whenText(m.at), color = Muted, fontSize = 11.sp)
             }
@@ -779,7 +784,7 @@ private fun DmPanel(vm: NativeVm, me: NMe, openWeb: (String) -> Unit, close: () 
                 Text(me.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("@" + me.username, color = Muted, fontSize = 12.sp, maxLines = 1)
             }
-            IconButton(onClick = { close(); openWeb("#/config") }) { Icon(Icons.Default.Settings, "Configurações", tint = Muted) }
+            IconButton(onClick = { close(); vm.settingsOpen = true }) { Icon(Icons.Default.Settings, "Configurações", tint = Muted) }
         }
     }
 }
@@ -853,7 +858,8 @@ private fun FriendsScreen(vm: NativeVm) {
 
 @Composable
 private fun PersonRow(id: Int, name: String, sub: String, avatar: String, status: String, actions: @Composable RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    val vm = NativeVm.get(LocalContext.current.applicationContext as android.app.Application)
+    Row(Modifier.fillMaxWidth().clickable { vm.profileUid = id }.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         if (status.isNotEmpty()) Presence(id, name, avatar, status, 42) else Avatar(id, name, avatar, 42)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
