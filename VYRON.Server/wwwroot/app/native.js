@@ -79,6 +79,29 @@
     }
   }
 
+  /** v7.58.2: salva uma resposta de rede em Downloads aos poucos (sem juntar o arquivo inteiro na memória do WebView) */
+  async function saveStream(resp, name, onProgress) {
+    if (!Native) throw new Error("Salvar no aparelho só funciona no app do VYRON.");
+    const total = +resp.headers.get("content-length") || 0;
+    const st = await Native.saveStart({ name: String(name || "arquivo"), mime: (resp.headers.get("content-type") || "").split(";")[0] || "application/octet-stream", size: total });
+    try {
+      const rd = resp.body.getReader();
+      let buf = new Uint8Array(0), got = 0;
+      const push = async bytes => { await Native.saveChunk({ id: st.id, data: b64(bytes) }); got += bytes.length; if (onProgress && total) onProgress(Math.min(100, Math.round(got * 100 / total))); };
+      for (;;) {
+        const { done, value } = await rd.read();
+        if (value && value.length) { const m = new Uint8Array(buf.length + value.length); m.set(buf); m.set(value, buf.length); buf = m; }
+        while (buf.length >= CHUNK) { await push(buf.subarray(0, CHUNK)); buf = buf.slice(CHUNK); }
+        if (done) break;
+      }
+      if (buf.length) await push(buf);
+      return await Native.saveFinish({ id: st.id });
+    } catch (e) {
+      try { await Native.saveAbort({ id: st.id }); } catch (x) {}
+      throw e;
+    }
+  }
+
   // ── botão Voltar ──
   function back() {
     // v6.86: dentro de uma página das Configurações, Voltar volta para a lista (não fecha tudo)
@@ -450,7 +473,7 @@
     on: cb => { shareCb = cb; if (shareWaiting) { shareWaiting = false; setTimeout(cb, 0); } }
   });
 
-  window.VyNative = Object.freeze({ isApp, platform: isApp ? "android" : "web", canSave: has("saveStart"), saveBlob, canShareScreen, secure, lockStatus, lockSet,
+  window.VyNative = Object.freeze({ isApp, platform: isApp ? "android" : "web", canSave: has("saveStart"), saveBlob, saveStream, canShareScreen, secure, lockStatus, lockSet,
     has, appVersion, canHaptic: has("haptic"), canLock: has("lockStatus"), canAlert: has("showAlert"),
     haptic, hapticsOn, setHaptics,
     pushAvailable, pushRegister, pushUnregister, onPushAction, clearNotifications, screenStats, alert,

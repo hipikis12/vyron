@@ -2010,6 +2010,13 @@
   }
   async function download(id, scope, name) {
     try {
+      if (window.VyNative && VyNative.canSave && VyNative.saveStream) {   // v7.58.2: app Android — grava em Downloads aos poucos, sem carregar o arquivo inteiro na memória
+        const r = await Api.fileStream("/api/files/" + id);
+        toast("Baixando...");
+        const res = await VyNative.saveStream(r, name, null);
+        toast("Salvo em " + (res && res.folder || "Download") + ": " + (res && res.name || name), true);
+        return;
+      }
       const u = await attUrl(id, scope);
       if (window.VyNative && VyNative.canSave) { await saveInApp(await (await fetch(u)).blob(), name); return; }   // v6.81: app Android
       const a = document.createElement("a"); a.href = u; a.download = name || "arquivo"; document.body.appendChild(a); a.click(); a.remove();

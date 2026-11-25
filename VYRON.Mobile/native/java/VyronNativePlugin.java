@@ -73,7 +73,8 @@ import java.util.regex.Pattern;
 public class VyronNativePlugin extends Plugin {
     private static final long MAX_BYTES = 600L * 1024 * 1024;     // o servidor aceita até ~520 MB por envio
     private static final int MAX_PENDING = 4;
-    private static final String FOLDER = "VYRON";
+    private static final String FOLDER = "";   // v7.58.2: direto na pasta Downloads (antes: Downloads/VYRON)
+    private static String dlPath() { return FOLDER.isEmpty() ? Environment.DIRECTORY_DOWNLOADS : Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER; }
     private static final Pattern MIME_OK = Pattern.compile("^[A-Za-z0-9.+-]+/[A-Za-z0-9.+-]+$");
     private static final Pattern NAME_BAD = Pattern.compile("[\\\\/:*?\"<>|\\p{Cntrl}]");
 
@@ -545,7 +546,7 @@ public class VyronNativePlugin extends Plugin {
         try {
             p.out.close();
             String saved = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? publishMediaStore(p) : publishLegacy(p);
-            JSObject r = new JSObject(); r.put("name", saved); r.put("folder", Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER);
+            JSObject r = new JSObject(); r.put("name", saved); r.put("folder", dlPath());
             call.resolve(r);
         } catch (Exception e) {
             call.reject("Não deu para salvar em Downloads: " + e.getMessage(), "IO");
@@ -644,7 +645,7 @@ public class VyronNativePlugin extends Plugin {
         ContentValues v = new ContentValues();
         v.put(MediaStore.MediaColumns.DISPLAY_NAME, p.name);
         v.put(MediaStore.MediaColumns.MIME_TYPE, p.mime);
-        v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER);
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, dlPath());
         v.put(MediaStore.MediaColumns.IS_PENDING, 1);
         Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
         if (uri == null) throw new IllegalStateException("o sistema recusou criar o arquivo");
@@ -664,7 +665,7 @@ public class VyronNativePlugin extends Plugin {
     /** Android 7 a 9: pasta pública Downloads/VYRON (com a permissão de gravação pedida antes). */
     @SuppressWarnings("deprecation")
     private String publishLegacy(Pending p) throws Exception {
-        File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER);
+        File dir = FOLDER.isEmpty() ? Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS) : new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER);
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IllegalStateException("não deu para criar a pasta");
         File target = unique(dir, p.name);
         try (InputStream in = new FileInputStream(p.file); OutputStream out = new FileOutputStream(target)) { copy(in, out); }
