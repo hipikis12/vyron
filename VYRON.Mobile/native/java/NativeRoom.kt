@@ -53,6 +53,9 @@ data class RState(val kind: String, val serverId: Int, val channelId: Int, val c
 
 object NativeMedia {
     val state = MutableStateFlow<RState?>(null)
+    /** v7.71: o que você está assistindo agora (identidade, é tela?) — vai para a janelinha flutuante ao sair do app */
+    var watching by mutableStateOf<Pair<String, Boolean>?>(null)
+    var inPip by mutableStateOf(false)
     val toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
     @JvmStatic fun set(o: JSONObject?) {
@@ -115,7 +118,7 @@ private fun CtlBtn(icon: String, active: Boolean, red: Boolean = false, small: B
  * Tela da sala/chamada. pending = esperando a página entrar (mostra "Conectando…"); close = minimizar (continua na sala).
  */
 @Composable
-fun RoomScreen(st: RState?, pending: String, close: () -> Unit, openWeb: (String) -> Unit) {
+fun RoomScreen(st: RState?, pending: String, close: () -> Unit, openWeb: (String) -> Unit, watchUid: Int = 0, watched: () -> Unit = {}) {
     val view = LocalView.current
     DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
     var outputs by remember { mutableStateOf(false) }
@@ -196,6 +199,18 @@ fun RoomScreen(st: RState?, pending: String, close: () -> Unit, openWeb: (String
     if (more && st != null) MoreSheet(st, tv != null, { more = false }, onOutput = { more = false; outputs = true }, onTv = { more = false; TvCast.openSystemCast(ctxR) }, onWeb = { more = false; fullWeb(st) })
     // v7.68: TV como segunda tela: mostra a transmissão (ou a câmera de quem está sozinho na tela) em tela cheia na TV
     val tvTarget = st?.takeIf { it.native }?.people?.let { ps -> ps.firstOrNull { it.screen && !it.me } ?: full ?: ps.firstOrNull { it.cam && !it.me } }
+    // v7.71: alguém transmitindo quando você entra (ou tocou no "AO VIVO" da lista) → a transmissão já abre em tela cheia
+    val live = st?.takeIf { it.native }?.people?.let { ps -> (if (watchUid > 0) ps.firstOrNull { it.screen && it.uid == watchUid } else null) ?: ps.firstOrNull { it.screen && !it.me } }
+    var autoDone by remember(st?.channelId, st?.conv) { mutableStateOf(false) }
+    LaunchedEffect(live?.id, st?.native) {
+        if (live != null && !autoDone && full == null) { autoDone = true; full = live; watched() }
+    }
+    // v7.71: o que vai para a janelinha flutuante se você sair do app (tela cheia aberta, transmissão em destaque ou a câmera de quem está sozinho)
+    val pipTarget = full ?: tvTarget
+    DisposableEffect(pipTarget?.id, pipTarget?.screen) {
+        NativeMedia.watching = pipTarget?.let { it.id to it.screen }
+        onDispose { NativeMedia.watching = null }
+    }
     if (tv != null && tvTarget != null) TvOut(tv, tvTarget)
     if (outputs) OutputDialog { outputs = false }
     if (shareAsk) ShareScreenDialog({ shareAsk = false }) { mode -> shareAsk = false; NativeMedia.cmd("screen", mapOf("mode" to mode)) }
@@ -336,6 +351,10 @@ private fun NativeVideoView(identity: String, screen: Boolean, mirror: Boolean, 
         )
     }
 }
+
+/** v7.71: só o vídeo, para a janelinha flutuante */
+@Composable
+fun PipVideo(identity: String, screen: Boolean) { NativeVideoView(identity, screen, mirror = false, Modifier.fillMaxSize(), level = if (screen) 2 else 1) }
 
 /** Por onde sai o som: alto-falante, fone, Bluetooth (o mesmo AudioRoute da página). */
 @Composable

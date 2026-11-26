@@ -543,11 +543,14 @@
     // pedido das telas nativas, ou chamada atendida pela página (aviso do Android) que acabou de conectar
     if (ready && foreground && nuOn && Native.has("openNative") && (backToNative || !mediaConnected)) {
       backToNative = 0;
-      setTimeout(() => { if (foreground) Native.openNative({ media: true }).catch(() => {}); setTimeout(() => joinCover(false), 800); }, 700);   // deixa o áudio assentar
+      setTimeout(() => { if (foreground) Native.openNative({ media: true }).catch(() => {}); setTimeout(() => joinCover(false), 800); }, 250);   // v7.71: 250 ms (era 700) — deixa o áudio assentar
     }
     mediaConnected = ready;
     mediaWas = !!st;
+    // v7.71: entrando numa sala pelas telas nativas, confere a cada 200 ms (e não 600) para voltar à tela nativa logo que conectar
+    if (backToNative && !fastTick) fastTick = setTimeout(() => { fastTick = 0; mediaTick(); }, 200);
   }
+  let fastTick = 0;
   if (canMedia) {
     setInterval(mediaTick, 600);
     if (Native.addListener) {

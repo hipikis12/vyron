@@ -72,6 +72,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -111,11 +112,30 @@ class HomeActivity : FragmentActivity() {
         NatPrefs.inNative = true
         setContent { VyTheme { HomeRoot(vm, ::openWeb, ::leaveNative) } }
         lock = AppLock(this).also { it.onCreate() }
+        // v7.71: janelinha flutuante ao sair do app assistindo (Android 12+: entra sozinha no gesto de ir para o início)
+        if (Build.VERSION.SDK_INT >= 26) lifecycleScope.launch {
+            androidx.compose.runtime.snapshotFlow { NativeMedia.watching }.collect { try { setPictureInPictureParams(pipParams()) } catch (e: Exception) { } }
+        }
         if (vm.auth == NAuth.Checking || vm.auth == NAuth.LoggedOut) vm.check()
         handle(intent)
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
+
+    // ── v7.71: janelinha flutuante (picture-in-picture) com a transmissão ou a câmera que você está assistindo ──
+    private fun pipParams(): android.app.PictureInPictureParams {
+        val b = android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16, 9))
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(NativeMedia.watching != null).setSeamlessResizeEnabled(false)
+        return b.build()
+    }
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT in 26..30 && NativeMedia.watching != null && !isInPictureInPictureMode) try { enterPictureInPictureMode(pipParams()) } catch (e: Exception) { }
+    }
+    override fun onPictureInPictureModeChanged(inPip: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(inPip, newConfig)
+        NativeMedia.inPip = inPip
+    }
 
     private fun handle(i: Intent?) {
         val sid = i?.getIntExtra(EXTRA_SERVER, 0) ?: 0; val cid = i?.getIntExtra(EXTRA_CHANNEL, 0) ?: 0; val dm = i?.getLongExtra(EXTRA_DM, 0L) ?: 0L
@@ -175,6 +195,8 @@ private fun HomeRoot(vm: NativeVm, openWeb: (String) -> Unit, leave: () -> Unit)
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.toasts.collect { snack.showSnackbar(it) } }
     LaunchedEffect(Unit) { vm.openWeb.collect { openWeb(it) } }
+    // v7.71: janelinha flutuante (saiu do app assistindo uma transmissão/câmera): só o vídeo, nada de botões
+    if (NativeMedia.inPip) { Box(Modifier.fillMaxSize().background(Color.Black)) { NativeMedia.watching?.let { PipVideo(it.first, it.second) } }; return }
     Box(Modifier.fillMaxSize().background(Bg)) {
         when (val a = vm.auth) {
             NAuth.Checking -> Splash()
@@ -190,7 +212,7 @@ private fun HomeRoot(vm: NativeVm, openWeb: (String) -> Unit, leave: () -> Unit)
         val media by NativeMedia.state.collectAsState()
         if (vm.auth is NAuth.In && vm.roomOpen) {
             BackHandler { vm.roomOpen = false }
-            RoomScreen(media, vm.roomPending, close = { vm.roomOpen = false }, openWeb = openWeb)
+            RoomScreen(media, vm.roomPending, close = { vm.roomOpen = false }, openWeb = openWeb, watchUid = vm.watchUid, watched = { vm.watchUid = 0 })
         }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 72.dp))
     }
@@ -373,11 +395,11 @@ private fun Avatar(id: Int, name: String, url: String, size: Int = 40, square: B
 
 /** Imagem do servidor (só /media/… ou /api/files/…); carrega fora da tela e guarda na memória. */
 @Composable
-private fun netImage(path: String, maxPx: Int): ImageBitmap? {
+private fun netImage(path: String, maxPx: Int, disk: Boolean = false): ImageBitmap? {
     val ok = path.startsWith("/media/") || path.startsWith("/api/files/")
     if (!ok) return null
     val ctx = LocalContext.current
-    val img by produceState(VyImages.cached(path, maxPx), path, maxPx) { if (value == null) value = VyImages.load(ctx, path, maxPx) }
+    val img by produceState(VyImages.cached(path, maxPx), path, maxPx) { if (value == null) value = VyImages.load(ctx, path, maxPx, disk) }
     return img
 }
 
@@ -447,8 +469,9 @@ private fun DrawerContent(vm: NativeVm, me: NMe, openWeb: (String) -> Unit, clos
                             if (men > 0) Badge(containerColor = Red) { Text(men.toString()) }
                         }
                         if (c.type == "Voice") for (v in vm.voice.filter { it.channelId == c.id }) {
-                            Row(Modifier.padding(start = 50.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Avatar(v.userId, v.name, v.avatar, 22); Spacer(Modifier.width(8.dp)); Text(v.name, color = TextNormal, fontSize = 13.sp, maxLines = 1)
+                            Row(Modifier.fillMaxWidth().clickable(enabled = v.streaming) { close(); vm.watchStream(c, v.userId) }.padding(start = 50.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Avatar(v.userId, v.name, v.avatar, 22); Spacer(Modifier.width(8.dp)); Text(v.name, color = TextNormal, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                                if (v.streaming) Text(" AO VIVO ", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(4.dp)).background(Red).padding(horizontal = 3.dp))   // v7.71: tocar = assistir
                             }
                         }
                     }
@@ -652,7 +675,7 @@ private fun CardStub(m: NMsg, open: () -> Unit) {
 
 @Composable
 private fun AttImage(a: NAtt, onClick: () -> Unit) {
-    val img = netImage("/api/files/${a.id}/thumb", 720)
+    val img = netImage("/api/files/${a.id}/thumb", 720, disk = !a.temp)   // v7.71: miniatura guardada (cifrada), menos a temporária
     Box(Modifier.padding(top = 4.dp).widthIn(max = 300.dp).heightIn(min = 80.dp, max = 360.dp).clip(RoundedCornerShape(10.dp)).background(InputBg).clickable(onClick = onClick)) {
         if (img != null) Image(img, a.name, Modifier.widthIn(max = 300.dp).aspectRatio(img.width.toFloat() / maxOf(1, img.height), matchHeightConstraintsFirst = false), contentScale = ContentScale.Fit)
         else Box(Modifier.size(220.dp, 140.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
@@ -703,9 +726,9 @@ private fun VoiceMsg(vm: NativeVm, a: NAtt, temp: Boolean = false) {
             loading = true
             scope.launch {
                 try {
-                    // v7.70: toca da memória; só fica guardado (criptografado) o áudio que não é temporário nem some sozinho
+                    // v7.70: toca da memória; só fica guardado (criptografado) o áudio que não é temporário nem some sozinho • v7.71: o guardado toca em pedaços
                     val b = if (a.once) VyDownloads.audio(ctx, "/api/files/${a.id}/listen", "POST", keep = false) else VyDownloads.audio(ctx, "/api/files/${a.id}", keep = !temp)
-                    val mp = MediaPlayer().apply { setDataSource(BytesSource(b)); prepare(); setOnCompletionListener { playing = false; pos = 0; if (a.once) { release(); player[0] = null } } }
+                    val mp = MediaPlayer().apply { setDataSource(b); prepare(); setOnCompletionListener { playing = false; pos = 0; if (a.once) { release(); player[0] = null } } }
                     player[0] = mp; mp.start(); VoiceRate.apply(mp, VoiceRate.get(ctx)); playing = true
                 } catch (e: Exception) { vm.toast(e.message ?: "Não deu para tocar o áudio.") }
                 finally { loading = false }

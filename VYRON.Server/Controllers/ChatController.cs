@@ -185,13 +185,12 @@ namespace Vyron.Server.Controllers;
  /// <summary>v7.70: arquivo de mensagem que some sozinha não fica guardado no aparelho (nem no cache do navegador/app).</summary>
  async Task<string> TempCache(Attachment a,string normal)
  {
-  bool temp=a.Scope=="d"?await db.DirectMessages.AsNoTracking().AnyAsync(m=>m.Id==a.MessageId&&m.ExpiresAt!=null):await db.Messages.AsNoTracking().AnyAsync(m=>m.Id==a.MessageId&&m.ExpiresAt!=null);
-  return temp?"no-store":normal;
+  return await IsTemp(a)?"no-store":normal;
  }
  IActionResult R2Instead(Attachment a)
  {
   if(R2Store.Instance is not {} r2)return NotFound();
-  bool temp=(a.Scope=="d"?db.DirectMessages.AsNoTracking().Any(m=>m.Id==a.MessageId&&m.ExpiresAt!=null):db.Messages.AsNoTracking().Any(m=>m.Id==a.MessageId&&m.ExpiresAt!=null));   // v7.70
+  bool temp=IsTemp(a).GetAwaiter().GetResult();   // v7.70 • v7.71: já veio junto da conferência de quem pode ver (sem ir ao banco de novo)
   var url=r2.PresignGet(a.StoredName,a.OriginalName,SecurityPolicy.SafeContentType(a.ContentType),noStore:temp);
   if(temp)Response.Headers.CacheControl="no-store";
   if(Request.Query.ContainsKey("link")){Response.Headers.CacheControl="no-store";return Ok(new{url});}   // v7.58.1: o app (fetch) baixa direto do R2, sem redirecionamento
@@ -232,13 +231,26 @@ namespace Vyron.Server.Controllers;
  // v3.3: anexos de DM ("d") só para as duas pessoas da conversa
  async Task<bool> CanReadAttachment(Attachment a)
  {
+  // v7.71: a mesma consulta já traz se a mensagem some sozinha (antes era outra ida ao banco para isso)
   if(a.Scope=="d")
   {
-   var conv=await db.DirectMessages.AsNoTracking().Where(x=>x.Id==a.MessageId).Select(x=>(long?)x.ConversationId).FirstOrDefaultAsync();
-   return conv is long cid&&await db.DirectConversations.AnyAsync(c=>c.Id==cid&&(c.User1Id==Uid||c.User2Id==Uid));
+   var dm=await db.DirectMessages.AsNoTracking().Where(x=>x.Id==a.MessageId).Select(x=>new{x.ConversationId,Temp=x.ExpiresAt!=null}).FirstOrDefaultAsync();
+   if(dm==null)return false;
+   attTemp[a.Id]=dm.Temp;
+   return await db.DirectConversations.AnyAsync(c=>c.Id==dm.ConversationId&&(c.User1Id==Uid||c.User2Id==Uid));
   }
-  var m=await db.Messages.AsNoTracking().FirstOrDefaultAsync(x=>x.Id==a.MessageId);
-  return m!=null&&await ChannelMember(m.ChannelId);
+  var m=await db.Messages.AsNoTracking().Where(x=>x.Id==a.MessageId).Select(x=>new{x.ChannelId,Temp=x.ExpiresAt!=null}).FirstOrDefaultAsync();
+  if(m==null)return false;
+  attTemp[a.Id]=m.Temp;
+  return await ChannelMember(m.ChannelId);
+ }
+ readonly Dictionary<long,bool> attTemp=new();
+ /// <summary>v7.71: a mensagem do anexo some sozinha? (guardado pela conferência de acesso; se não passou por ela, pergunta ao banco)</summary>
+ async Task<bool> IsTemp(Attachment a)
+ {
+  if(attTemp.TryGetValue(a.Id,out var t))return t;
+  t=a.Scope=="d"?await db.DirectMessages.AsNoTracking().AnyAsync(m=>m.Id==a.MessageId&&m.ExpiresAt!=null):await db.Messages.AsNoTracking().AnyAsync(m=>m.Id==a.MessageId&&m.ExpiresAt!=null);
+  attTemp[a.Id]=t;return t;
  }
  async Task<bool> Member(int sid)=>await db.ServerMembers.AnyAsync(x=>x.ServerId==sid&&x.UserId==Uid); async Task<bool> ChannelMember(int cid)=>await perms.CanAccessChannel(cid,Uid);
  // v2.8: toda mensagem carrega o autor (username, nome de exibição e avatar) para o cliente não mostrar "Usuário 12".

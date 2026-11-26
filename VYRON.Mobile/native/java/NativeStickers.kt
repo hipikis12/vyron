@@ -136,7 +136,15 @@ object VyStickers {
         bytes.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
             try {
-                VyHttp.open(c, "/api/stickers/$key/img").use { r -> r.body?.bytes() }?.takeIf { it.size <= MAX_BYTES * 2 }?.also { bytes.put(key, it) }
+                // v7.71: figurinha é pública e se repete muito: fica guardada no celular SEM cifra (abre na hora da próxima vez)
+                val safe = key.filter { it.isLetterOrDigit() }.take(64)
+                val f = File(File(c.applicationContext.cacheDir, "vystk"), "$safe.img")
+                if (f.exists() && f.length() in 1..(MAX_BYTES * 2L)) return@withContext f.readBytes().also { bytes.put(key, it) }
+                VyHttp.open(c, "/api/stickers/$safe/img").use { r -> if (r.isSuccessful) r.body?.bytes() else null }?.takeIf { it.isNotEmpty() && it.size <= MAX_BYTES * 2 }?.also { b ->
+                    bytes.put(key, b)
+                    try { f.parentFile?.mkdirs(); val t = File(f.path + ".tmp"); t.writeBytes(b); if (!t.renameTo(f)) t.delete() } catch (e: Exception) { }
+                    VyStickerDisk.trim(f.parentFile)
+                }
             } catch (e: Exception) { null }
         }
     }
@@ -165,10 +173,10 @@ object VyStickers {
         if (was == key) return
         playing = key
         try {
-            val b = VyDownloads.audio(c, "/api/stickers/$key/snd")
+            val b = VyDownloads.stickerSound(c, key)   // v7.71: sem cifra
             if (playing != key) return
             val mp = MediaPlayer()
-            mp.setDataSource(BytesSource(b)); mp.prepare()
+            mp.setDataSource(b); mp.prepare()
             mp.setOnCompletionListener { if (player === it) { it.release(); player = null; playing = null } }
             player = mp; mp.start()
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if (player === mp) stop() }, 15500)   // v7.66: no máximo 15 s
@@ -458,5 +466,19 @@ fun VideoPlayer(a: NAtt, close: () -> Unit, onDownload: () -> Unit) {
                 TextButton(onClick = close) { Text("✕", color = Color.White, fontSize = 18.sp) }
             }
         }
+    }
+}
+
+/** v7.71: a pasta das figurinhas guardadas não passa de ~40 MB (sai a mais antiga) */
+object VyStickerDisk {
+    @Volatile private var last = 0L
+    fun trim(d: File?) {
+        if (d == null || System.currentTimeMillis() - last < 60_000) return
+        last = System.currentTimeMillis()
+        try {
+            val fs = d.listFiles()?.sortedBy { it.lastModified() } ?: return
+            var total = fs.sumOf { it.length() }
+            for (f in fs) { if (total <= 40L * 1024 * 1024) break; total -= f.length(); f.delete() }
+        } catch (e: Exception) { }
     }
 }

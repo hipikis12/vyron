@@ -108,7 +108,7 @@ class ApiError(val status: Int, message: String) : IOException(message)
  * mais lê) e é apagado ao sair da conta.
  */
 object NatCache {
-    private fun dir(c: Context) = File(c.applicationContext.filesDir, "vynat")
+    private fun dir(c: Context): File { VyCrypt.init(c); return File(c.applicationContext.filesDir, "vynat") }
     private fun name(key: String) = key.replace(Regex("[^A-Za-z0-9_-]"), "_")
     private fun file(c: Context, key: String) = File(dir(c), name(key) + ".v1")   // v7.70: criptografado (VyCrypt)
     private fun old(c: Context, key: String) = File(dir(c), name(key) + ".json")   // até a v7.69: texto aberto
@@ -130,6 +130,8 @@ object NatCache {
     fun clear(c: Context) {
         try { dir(c).listFiles()?.forEach { VyCrypt.wipe(it) } } catch (e: Exception) { }
         VyDownloads.clearAudio(c)   // v7.70: sair da conta também apaga os áudios guardados
+        VyImages.clearDisk(c)       // v7.71: e as miniaturas guardadas
+        VyCrypt.rotate()            // v7.71: e troca a chave de dados
     }
 }
 
@@ -157,23 +159,137 @@ object VyCrypt {
         cached = k; return k
     }
 
+    /*
+     * v7.71 — "envelope": uma chave de dados AES-256 aleatória faz o trabalho pesado DENTRO do app (rápido, sem ir ao chip a
+     * cada arquivo); ela só fica gravada EMBRULHADA pela chave do Keystore (vykey.v1). Sem o Keystore deste celular, o arquivo
+     * da chave não abre — a proteção é a mesma, só que cifrar/decifrar fica várias vezes mais rápido.
+     * Formato novo "VYE2"; os arquivos "VYE1" (v7.70) continuam abrindo. Se o envelope falhar, usa o jeito de antes.
+     */
+    private val MAGIC2 = byteArrayOf(0x56, 0x59, 0x45, 0x32)   // "VYE2"
+    @Volatile private var dir: File? = null
+    @Volatile private var data: java.security.Key? = null
+    @Volatile private var dataFailed = false
+    fun init(c: Context) { if (dir == null) dir = c.applicationContext.filesDir }
+
+    @Synchronized private fun dataKey(): java.security.Key? {
+        data?.let { return it }
+        if (dataFailed) return null
+        val d = dir ?: return null
+        return try {
+            val f = File(d, "vykey.v1")
+            val k: java.security.Key = if (f.exists()) {
+                val b = f.readBytes(); val n = b[0].toInt()
+                val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+                c.init(javax.crypto.Cipher.UNWRAP_MODE, key(), javax.crypto.spec.GCMParameterSpec(128, b.copyOfRange(1, 1 + n)))
+                c.unwrap(b.copyOfRange(1 + n, b.size), "AES", javax.crypto.Cipher.SECRET_KEY)
+            } else {
+                val g = javax.crypto.KeyGenerator.getInstance("AES"); g.init(256, java.security.SecureRandom())
+                val nk = g.generateKey()
+                val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+                c.init(javax.crypto.Cipher.WRAP_MODE, key())
+                val iv = c.iv; val w = c.wrap(nk)
+                val tmp = File(d, "vykey.v1.tmp"); tmp.writeBytes(byteArrayOf(iv.size.toByte()) + iv + w)
+                if (!tmp.renameTo(f)) { f.writeBytes(tmp.readBytes()); tmp.delete() }
+                nk
+            }
+            data = k; k
+        } catch (e: Exception) { dataFailed = true; null }
+    }
+
+    /** sair da conta: a chave de dados é trocada (o que sobrou de antes não abre mais) */
+    @Synchronized fun rotate() { data = null; dataFailed = false; dir?.let { wipe(File(it, "vykey.v1")) } }
+
     fun seal(plain: ByteArray): ByteArray {
+        val dk = dataKey()
         val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(javax.crypto.Cipher.ENCRYPT_MODE, key())
+        c.init(javax.crypto.Cipher.ENCRYPT_MODE, dk ?: key())
         val iv = c.iv; val body = c.doFinal(plain)
-        return MAGIC + byteArrayOf(iv.size.toByte()) + iv + body
+        return (if (dk != null) MAGIC2 else MAGIC) + byteArrayOf(iv.size.toByte()) + iv + body
     }
 
     /** null = não é deste celular/estragado (o arquivo é ignorado) */
     fun open(sealed: ByteArray): ByteArray? = try {
-        if (sealed.size < 6 || !sealed.copyOfRange(0, 4).contentEquals(MAGIC)) null
+        val head = if (sealed.size < 6) null else sealed.copyOfRange(0, 4)
+        val k: java.security.Key? = when {
+            head == null -> null
+            head.contentEquals(MAGIC2) -> dataKey()
+            head.contentEquals(MAGIC) -> key()
+            else -> null
+        }
+        if (k == null) null
         else {
             val n = sealed[4].toInt(); val iv = sealed.copyOfRange(5, 5 + n)
             val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
-            c.init(javax.crypto.Cipher.DECRYPT_MODE, key(), javax.crypto.spec.GCMParameterSpec(128, iv))
+            c.init(javax.crypto.Cipher.DECRYPT_MODE, k, javax.crypto.spec.GCMParameterSpec(128, iv))
             c.doFinal(sealed, 5 + n, sealed.size - 5 - n)
         }
     } catch (e: Exception) { null }
+
+    /*
+     * v7.71 — áudio em PEDAÇOS ("VYC1"): cada pedaço de 64 KB é cifrado à parte (com o número dele amarrado, não dá para trocar
+     * a ordem). Ao tocar de novo, só o pedaço que está tocando é decifrado — o áudio inteiro não vai mais para a memória.
+     */
+    private val MAGICC = byteArrayOf(0x56, 0x59, 0x43, 0x31)   // "VYC1"
+    const val CHUNK = 64 * 1024
+    /** grava enquanto baixa: nada aberto vai para o disco */
+    fun sealStream(input: java.io.InputStream, out: File, maxBytes: Long): Boolean {
+        val k = dataKey() ?: return false
+        val tmp = File(out.path + ".tmp")
+        try {
+            java.io.RandomAccessFile(tmp, "rw").use { raf ->
+                raf.setLength(0)
+                raf.write(MAGICC); raf.writeInt(CHUNK); raf.writeLong(0L)
+                val buf = ByteArray(CHUNK); var idx = 0L; var total = 0L
+                while (true) {
+                    var got = 0
+                    while (got < CHUNK) { val r = input.read(buf, got, CHUNK - got); if (r < 0) break; got += r }
+                    if (got == 0) break
+                    total += got; if (total > maxBytes) throw IOException("grande demais")
+                    val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+                    c.init(javax.crypto.Cipher.ENCRYPT_MODE, k)
+                    c.updateAAD(java.nio.ByteBuffer.allocate(8).putLong(idx).array())
+                    raf.write(c.iv); raf.write(c.doFinal(buf, 0, got))
+                    idx++
+                    if (got < CHUNK) break
+                }
+                raf.seek(8); raf.writeLong(total)
+            }
+            if (!tmp.renameTo(out)) { out.writeBytes(tmp.readBytes()); tmp.delete() }
+            return true
+        } catch (e: Exception) { wipe(tmp); return false }
+    }
+    /** a chave de dados abriu (dá para cifrar em pedaços) */
+    fun ready(): Boolean = dataKey() != null
+    fun isChunked(f: File): Boolean = try { java.io.FileInputStream(f).use { val h = ByteArray(4); it.read(h) == 4 && h.contentEquals(MAGICC) } } catch (e: Exception) { false }
+
+    /** toca o arquivo em pedaços: decifra só o pedaço pedido (guarda o último na memória) */
+    class ChunkSource(f: File) : android.media.MediaDataSource() {
+        private val raf = java.io.RandomAccessFile(f, "r")
+        private val size: Long; private val chunk: Int
+        private val k = dataKey() ?: throw IOException("chave")
+        private var curIdx = -1L; private var cur = ByteArray(0)
+        init { raf.seek(4); chunk = raf.readInt(); size = raf.readLong() }
+        private fun load(i: Long): ByteArray {
+            if (i == curIdx) return cur
+            val plainLen = minOf(chunk.toLong(), size - i * chunk).toInt()
+            raf.seek(16 + i * (12 + chunk + 16))
+            val iv = ByteArray(12); raf.readFully(iv)
+            val ct = ByteArray(plainLen + 16); raf.readFully(ct)
+            val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(javax.crypto.Cipher.DECRYPT_MODE, k, javax.crypto.spec.GCMParameterSpec(128, iv))
+            c.updateAAD(java.nio.ByteBuffer.allocate(8).putLong(i).array())
+            cur = c.doFinal(ct); curIdx = i; return cur
+        }
+        @Synchronized override fun readAt(position: Long, buffer: ByteArray, offset: Int, size0: Int): Int {
+            if (position >= size) return -1
+            return try {
+                val i = position / chunk; val b = load(i); val at = (position - i * chunk).toInt()
+                val n = minOf(size0, b.size - at); System.arraycopy(b, at, buffer, offset, n); n
+            } catch (e: Exception) { -1 }
+        }
+        override fun getSize(): Long = size
+        override fun close() { try { raf.close() } catch (e: Exception) { } }
+    }
 
     /** apaga de vez: escreve zeros por cima antes de apagar (o conteúdo não fica sobrando no armazenamento do app) */
     fun wipe(f: File) {
@@ -203,8 +319,8 @@ private object WebCookies : CookieJar {
 }
 
 object VyHttp {
-    const val VERSION = "7.71.0-web"          // o servidor trata como a página (sessão por cookie, anti-CSRF por cabeçalho)
-    const val AGENT = "VYRON-Android/7.70 nativo"
+    const val VERSION = "7.72.0-web"          // o servidor trata como a página (sessão por cookie, anti-CSRF por cabeçalho)
+    const val AGENT = "VYRON-Android/7.72 nativo"
     private val JSON = "application/json; charset=utf-8".toMediaType()
     @Volatile private var base: String? = null
 
@@ -370,7 +486,7 @@ class VyRealtime(private val ctx: Context, private val scope: CoroutineScope) {
     private fun connect() {
         val o = VyHttp.origin(ctx) ?: return
         state.value = "connecting"
-        val url = o.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/hubs/chat?client=android&v=7.70.0"
+        val url = o.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/hubs/chat?client=android&v=7.72.0"
         var handshake = false
         val buf = StringBuilder()
         val socket = VyHttp.client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
@@ -463,18 +579,41 @@ object VyImages {
 
     fun cached(key: String, maxPx: Int): ImageBitmap? = cache.get("$key@$maxPx")
 
-    suspend fun load(c: Context, key: String, maxPx: Int): ImageBitmap? {
+    /*
+     * v7.71: as miniaturas de fotos das conversas (disk = true) ficam guardadas no celular CRIPTOGRAFADAS (VYE2) — reabrir a
+     * conversa mostra na hora, sem baixar de novo. As de mensagens temporárias nunca vão para o disco. Até ~50 MB.
+     */
+    private fun diskDir(c: Context) = File(c.applicationContext.cacheDir, "vyimg")
+    private fun diskFile(c: Context, key: String) = File(diskDir(c), "i-" + key.hashCode().toUInt() + "-" + key.length + ".v1")
+    fun clearDisk(c: Context) { try { diskDir(c).listFiles()?.forEach { VyCrypt.wipe(it) } } catch (e: Exception) { } }
+    fun forget(c: Context, key: String) { VyCrypt.wipe(diskFile(c, key)) }
+    @Volatile private var lastTrim = 0L
+    private fun trim(c: Context) {
+        if (System.currentTimeMillis() - lastTrim < 60_000) return
+        lastTrim = System.currentTimeMillis()
+        try {
+            val fs = diskDir(c).listFiles()?.sortedBy { it.lastModified() } ?: return
+            var total = fs.sumOf { it.length() }
+            for (f in fs) { if (total <= 50L * 1024 * 1024) break; total -= f.length(); VyCrypt.wipe(f) }
+        } catch (e: Exception) { }
+    }
+
+    suspend fun load(c: Context, key: String, maxPx: Int, disk: Boolean = false): ImageBitmap? {
         val k = "$key@$maxPx"
         cache.get(k)?.let { return it }
         val lock = locks.getOrPut(k) { Mutex() }
         return lock.withLock {
             cache.get(k) ?: withContext(Dispatchers.IO) {
                 try {
-                    val bytes = VyHttp.open(c, key).use { r ->
-                        val len = r.body?.contentLength() ?: -1
-                        if (len > 40L * 1024 * 1024) return@withContext null
-                        r.body?.bytes() ?: return@withContext null
-                    }
+                    VyCrypt.init(c)
+                    val df = if (disk) diskFile(c, key) else null
+                    val bytes = df?.takeIf { it.exists() && it.length() > 0 }?.let { f -> VyCrypt.open(f.readBytes()).also { if (it == null) VyCrypt.wipe(f) else f.setLastModified(System.currentTimeMillis()) } }
+                        ?: VyHttp.open(c, key).use { r ->
+                            if (!r.isSuccessful) return@withContext null
+                            val len = r.body?.contentLength() ?: -1
+                            if (len > 40L * 1024 * 1024) return@withContext null
+                            r.body?.bytes() ?: return@withContext null
+                        }.also { b -> if (df != null && b.size in 1..(4 * 1024 * 1024)) try { diskDir(c).mkdirs(); df.writeBytes(VyCrypt.seal(b)); trim(c) } catch (e: Exception) { } }
                     val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
                     if (o.outWidth <= 0) return@withContext null
@@ -591,20 +730,49 @@ object VyDownloads {
      * o que fica guardado para a próxima vez é CRIPTOGRAFADO; áudio temporário (POST /listen) e o de mensagem que some
      * sozinha (keep = false) não ficam guardados de jeito nenhum.
      */
-    suspend fun audio(ctx: Context, path: String, method: String = "GET", keep: Boolean = true): ByteArray = withContext(Dispatchers.IO) {
-        val c = ctx.applicationContext
+    suspend fun audio(ctx: Context, path: String, method: String = "GET", keep: Boolean = true): android.media.MediaDataSource = withContext(Dispatchers.IO) {
+        val c = ctx.applicationContext; VyCrypt.init(c)
         val f = File(audioDir(c), "a-" + path.hashCode().toUInt() + ".v1")
-        if (method == "GET" && keep && f.exists() && f.length() > 0) VyCrypt.open(f.readBytes())?.let { return@withContext it }
+        val store = method == "GET" && keep
+        if (store && f.exists() && f.length() > 0) {
+            // v7.71: guardado em pedaços → toca decifrando só o pedaço da vez; do jeito da v7.70 → abre inteiro
+            if (VyCrypt.isChunked(f)) try { return@withContext VyCrypt.ChunkSource(f) } catch (e: Exception) { }
+            else VyCrypt.open(f.readBytes())?.let { return@withContext BytesSource(it) }
+            VyCrypt.wipe(f)
+        }
         val resp = if (method == "GET") VyHttp.open(c, path, store = false) else VyHttp.client.newCall(
             Request.Builder().url(VyHttp.url(c, path)).post("{}".toRequestBody("application/json".toMediaType())).build()).execute()
-        val bytes = resp.use { r ->
+        resp.use { r ->
             if (!r.isSuccessful) throw ApiError(r.code, if (r.code == 403) "Esse áudio não está mais disponível." else "Não deu para baixar o áudio.")
             val len = r.body?.contentLength() ?: -1
-            if (len > 30L * 1024 * 1024) throw ApiError(0, "Áudio grande demais para tocar aqui.")
+            if (len > MAX_AUDIO) throw ApiError(0, "Áudio grande demais para tocar aqui.")
+            val body = r.body ?: throw ApiError(0, "Não deu para baixar o áudio.")
+            if (store && VyCrypt.ready()) {
+                audioDir(c).mkdirs()
+                // cifra enquanto baixa (nada aberto no disco) e já toca do arquivo
+                if (body.byteStream().use { VyCrypt.sealStream(it, f, MAX_AUDIO) }) try { return@withContext VyCrypt.ChunkSource(f) } catch (e: Exception) { }
+                throw ApiError(0, "Não deu para baixar o áudio.")
+            }
+            val bytes = body.bytes()
+            if (store && bytes.isNotEmpty()) try { audioDir(c).mkdirs(); f.writeBytes(VyCrypt.seal(bytes)) } catch (e: Exception) { }   // sem a chave de dados: do jeito da v7.70
+            BytesSource(bytes)   // temporário / ouvir uma vez: só na memória
+        }
+    }
+    private const val MAX_AUDIO = 30L * 1024 * 1024
+
+    /** v7.71: som de figurinha — público e reaproveitado por todo mundo: guardado SEM cifra (é só um som de figurinha) */
+    suspend fun stickerSound(ctx: Context, key: String): android.media.MediaDataSource = withContext(Dispatchers.IO) {
+        val c = ctx.applicationContext
+        val safe = key.filter { it.isLetterOrDigit() }.take(64)
+        val d = File(c.cacheDir, "vystk"); val f = File(d, "$safe.snd")
+        if (f.exists() && f.length() > 0) return@withContext BytesSource(f.readBytes())
+        val b = VyHttp.open(c, "/api/stickers/$safe/snd").use { r ->
+            if (!r.isSuccessful) throw ApiError(r.code, "Não deu para tocar o som da figurinha.")
+            if ((r.body?.contentLength() ?: -1) > 4L * 1024 * 1024) throw ApiError(0, "Som grande demais.")
             r.body?.bytes() ?: ByteArray(0)
         }
-        if (method == "GET" && keep && bytes.isNotEmpty()) try { audioDir(c).mkdirs(); f.writeBytes(VyCrypt.seal(bytes)) } catch (e: Exception) { }
-        bytes
+        if (b.isNotEmpty()) try { d.mkdirs(); val t = File(d, "$safe.tmp"); t.writeBytes(b); if (!t.renameTo(f)) t.delete() } catch (e: Exception) { }
+        BytesSource(b)
     }
     private fun audioDir(c: Context) = File(c.cacheDir, "vyaudio")
     /** apaga o áudio guardado deste endereço (mensagem apagada ou que sumiu) */

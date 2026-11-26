@@ -1,0 +1,10 @@
+<pt-BR>
+• Tela flutuante: continue vendo a transmissão da sala ao sair do app
+• Transmissão aberta direto ao entrar e entrada mais rápida na sala
+• Criptografia do celular mais rápida; figurinhas abrem na hora
+</pt-BR>
+<en-US>
+• Floating window: keep watching the room's stream when you leave the app
+• Live streams open right away and joining rooms is faster
+• Faster on-device encryption; stickers load instantly
+</en-US>

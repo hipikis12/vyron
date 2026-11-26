@@ -41,7 +41,7 @@ data class NMsg(
     val pinned: Boolean = false, val threadId: Long = 0,   // v7.65
     val expiresAt: Long = 0   // v7.70: mensagem que some sozinha (0 = não some)
 )
-data class NVoice(val channelId: Int, val userId: Int, val name: String, val avatar: String)
+data class NVoice(val channelId: Int, val userId: Int, val name: String, val avatar: String, val streaming: Boolean = false)   // v7.71: transmitindo a tela
 data class NUp(val id: String, val name: String, val state: String, val pct: Int, val error: String, val path: String)
 data class NDm(val id: Long, val otherUserId: Int, val username: String, val name: String, val avatar: String, val status: String, val last: String, val lastAt: Long, val unread: Int)
 data class NFriend(val id: Int, val username: String, val name: String, val avatar: String, val status: String)
@@ -134,6 +134,10 @@ class NativeVm private constructor(private val ctx: Application) {
      * v7.63: entrar na sala / ligar com a página NA FRENTE (é ela que conecta: microfone, som, permissões do WebView).
      * Escondida atrás das telas nativas ela não conectava (v7.61/v7.62). Conectou → volta sozinha para a tela nativa da sala.
      */
+    /** v7.71: tocou no "AO VIVO" de alguém na lista — entra na sala e a transmissão dessa pessoa já abre */
+    var watchUid by mutableStateOf(0)
+    fun watchStream(ch: NChan, uid: Int) { watchUid = uid; joinVoice(ch) }
+
     fun joinVoice(ch: NChan) {
         val st = NativeMedia.state.value
         if (st != null && st.kind == "voice" && st.channelId == ch.id) { roomOpen = true; return }
@@ -218,7 +222,7 @@ class NativeVm private constructor(private val ctx: Application) {
     private fun dropMessages(pred: (NMsg) -> Boolean) {
         val gone = messages.filter(pred)
         if (gone.isEmpty()) return
-        for (m in gone) m.att?.let { VyDownloads.forgetAudio(ctx, "/api/files/${it.id}") }
+        for (m in gone) m.att?.let { VyDownloads.forgetAudio(ctx, "/api/files/${it.id}"); VyImages.forget(ctx, "/api/files/${it.id}/thumb") }   // v7.71: a miniatura guardada também
         messages.removeAll(pred)
         threadMsgs.removeAll(pred)
     }
@@ -471,7 +475,7 @@ class NativeVm private constructor(private val ctx: Application) {
         val a = VyHttp.arr(ctx, "/api/servers/$sid/voice")
         if (serverId != sid) return
         voice.clear()
-        for (i in 0 until a.length()) { val o = a.getJSONObject(i); voice.add(NVoice(o.optInt("channelId"), o.optInt("userId"), NJson.str(o, "name"), NJson.str(o, "avatarUrl"))) }
+        for (i in 0 until a.length()) { val o = a.getJSONObject(i); voice.add(NVoice(o.optInt("channelId"), o.optInt("userId"), NJson.str(o, "name"), NJson.str(o, "avatarUrl"), o.optBoolean("streaming"))) }
     }
 
     val channel: NChan? get() = channels.firstOrNull { it.id == channelId }
@@ -933,7 +937,7 @@ class NativeVm private constructor(private val ctx: Application) {
                 val o = a.optJSONObject(0) ?: return
                 if (o.optInt("serverId") != serverId) return
                 voice.removeAll { it.userId == o.optInt("userId") }
-                if (a.optBoolean(1)) voice.add(NVoice(o.optInt("channelId"), o.optInt("userId"), NJson.str(o, "name"), NJson.str(o, "avatarUrl")))
+                if (a.optBoolean(1)) voice.add(NVoice(o.optInt("channelId"), o.optInt("userId"), NJson.str(o, "name"), NJson.str(o, "avatarUrl"), o.optBoolean("streaming")))
             }
             "presencechanged" -> {
                 val uid = a.optInt(0); val st = a.optString(1, "Offline")

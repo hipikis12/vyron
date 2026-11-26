@@ -79,18 +79,18 @@
       if (V.afkForced && !V.afk) V.muted = false;
       V.afkForced = false;
       if (V.afk && !V.muted) { V.muted = true; V.afkForced = true; }
-      const wantNv = !!(window.VyNative && VyNative.canNativeVoice && VyNative.nativeVoice.enabled);   // v6.96: voz nativa (teste)
+      const wantNv = !V.noNvOnce && !!(window.VyNative && VyNative.canNativeVoice && VyNative.nativeVoice.enabled);   // v6.96: voz nativa (teste)
+      V.noNvOnce = false;
       // v7.68: sem a voz nativa, mas com as telas nativas: o app assiste (câmeras e telas) por um passe escondido — não pula mais para estas telas
       const wantNw = !wantNv && !!(window.VyNative && VyNative.nativeVoice && VyNative.nativeVoice.canWatch && VyNative.nativeUi && VyNative.nativeUi.on);
       const info = await Api.get("/api/voice/channels/" + c.id + "/connect" + (wantNv ? "?native=true" : wantNw ? "?watch=1" : ""));
       // v6.16: sala no modo vídeo (Tencent) também entra pela web
       if (info.mode === "trtc" && info.trtc) { await joinTrtc(c, info); return; }
       if (!info.url || !info.token) throw new Error("O servidor de voz não respondeu direito. Tente de novo em instantes.");
-      const LK = V.LK = await loadLib();
-      let ice = [];
-      try { ice = (await Api.get("/api/rtc/ice")).iceServers || []; } catch (e) {}
       if (!app.rt) throw new Error("Sem conexão de tempo real. Espere reconectar e tente de novo.");
-      await app.rt.invoke("VoiceJoin", c.id);   // o servidor só deixa ficar na sala de voz quem está registrado nela
+      // v7.71: biblioteca, servidores de conexão (TURN) e o registro na sala ao mesmo tempo (antes, um depois do outro)
+      const [LK0, ice0] = await Promise.all([loadLib(), Api.get("/api/rtc/ice").then(r => (r && r.iceServers) || [], () => []), app.rt.invoke("VoiceJoin", c.id)]);   // o servidor só deixa ficar na sala de voz quem está registrado nela
+      const LK = V.LK = LK0; const ice = ice0;
       V.video = !!info.video;   // v5.10: câmera e tela no servidor próprio
       V.ent = info.ent || { camera: true, screen: true, maxQuality: "1080p30", watchHQ: true };   // v6.0: o que o plano libera
       { const mi = QUALITIES.findIndex(q => q.id === V.ent.maxQuality); if (mi >= 0 && QUALITIES.findIndex(q => q.id === V.quality) > mi) V.quality = QUALITIES[mi].id; }
@@ -162,15 +162,21 @@
           if (!kicked && ch) scheduleRejoin(ch, "A conexão de voz caiu.");
         });
       // v6.96: voz nativa — o app entra com o seu nome (microfone, som, câmera); a página assiste escondida
+      // v7.71: a voz nativa (app) e a página entram AO MESMO TEMPO (antes a página esperava o app terminar)
       V.nv = null;
-      if (wantNv && info.viewer && info.viewer.token) V.nv = await startNativeVoice(info, ice);
+      const nvP = wantNv && info.viewer && info.viewer.token ? startNativeVoice(info, ice).then(r => { if (r && V.room !== room) { VyNative.nativeVoice.stop(); return null; } return r; }) : null;   // saiu antes de terminar: o app sai também
+      if (nvP) V.nv = { identity: info.identity };   // conta que vai dar certo; se não der, entra de novo sem a voz nativa
       const opts = { autoSubscribe: !V.video && !V.nv, peerConnectionTimeout: 20000, websocketTimeout: 20000 };   // v5.10: com vídeo, tela só para quem assiste
       if (ice.length) opts.rtcConfig = { iceServers: ice };
       await room.connect(info.url, V.nv ? info.viewer.token : info.token, opts);
       try { await room.startAudio(); } catch (e) {}
+      if (nvP && !(await nvP)) {   // a voz nativa não entrou: sai quieto e entra do jeito de antes (com o microfone da página)
+        V.leaving = true; try { await room.disconnect(); } catch (e) {} V.leaving = false; V.room = null; V.nv = null; V.noNvOnce = true;
+        return join(c);
+      }
       V.nw = false;
-      if (wantNw && !V.nv && info.viewer && info.viewer.token) {   // v7.68
-        try { await VyNative.nativeVoice.watch({ url: info.url, token: info.viewer.token, ice }); V.nw = true; if (V.deaf) VyNative.nativeVoice.deaf(true); } catch (e) { V.nw = false; }
+      if (wantNw && !V.nv && info.viewer && info.viewer.token) {   // v7.68 • v7.71: sem esperar (o app assiste assim que conseguir)
+        VyNative.nativeVoice.watch({ url: info.url, token: info.viewer.token, ice }).then(() => { if (V.room !== room) { VyNative.nativeVoice.stop(); return; } V.nw = true; if (V.deaf) VyNative.nativeVoice.deaf(true); pushState(); }, () => {});
       }
       if (V.video || V.nv) for (const p of room.remoteParticipants.values()) for (const pub of p.trackPublications.values()) onRemotePub(pub, p);
       if (!V.nv) {
@@ -364,12 +370,16 @@
    */
   async function startNativeVoice(info, ice) {
     let mic = !V.muted && !V.deaf;
-    if (mic) {
-      try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach(t => t.stop()); }
-      catch (e) { mic = false; V.muted = true; A().toast("Não foi possível usar o microfone: " + (e.message || e) + ". Você entrou só ouvindo."); }
-    }
+    // v7.71: o app confere a permissão do microfone sozinho — só pergunta pela página quando ainda não foi liberada (antes perguntava sempre: mais lento)
+    const tryStart = m => VyNative.nativeVoice.start({ url: info.url, token: info.token, ice: ice || [], mic: m });
     try {
-      await VyNative.nativeVoice.start({ url: info.url, token: info.token, ice: ice || [], mic });
+      try { await tryStart(mic); }
+      catch (e) {
+        if (!(mic && e && e.code === "PERMISSION")) throw e;
+        try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach(t => t.stop()); }
+        catch (x) { mic = false; V.muted = true; A().toast("Não foi possível usar o microfone: " + (x.message || x) + ". Você entrou só ouvindo."); }
+        await tryStart(mic);
+      }
       if (V.deaf) VyNative.nativeVoice.deaf(true);
       for (const [id, v] of V.volumes) VyNative.nativeVoice.volume(id, Math.round(Math.min(1, volGain(v)) * 100));   // v7.37
       return { identity: info.identity };
