@@ -163,6 +163,16 @@ code, _, _ = raw(f"/api/stickers/{so['key']}/img", B["t"])
 check(code == 404, f"figurinha sem dono e sem mensagem é apagada ({code})")
 code, _, _ = raw(f"/api/stickers/{key}/img", B["t"])
 check(code == 200, "figurinha usada em mensagem continua disponível")
+# v7.70: arquivo de mensagem temporária não fica guardado no aparelho (sem cache); o normal continua com cache
+def upload(exp):
+    code, r = form(f"/api/channels/{cid}/files", {"file": ("nota.txt", "text/plain", b"conteudo " + uuid.uuid4().bytes.hex().encode()), "expiresInMinutes": (None, None, str(exp).encode())}, A["t"])
+    att = (r.get("attachment") or (r.get("attachments") or [{}])[0] or {}) if isinstance(r, dict) else {}
+    return code, att.get("id")
+c1, tid = upload(60); c2, nid = upload(0)
+check(c1 == 200 and tid and c2 == 200 and nid, f"envia arquivo temporário e normal ({c1} {c2})")
+_, h1, _ = raw(f"/api/files/{tid}", A["t"]); _, h2, _ = raw(f"/api/files/{nid}", A["t"])
+check(h1.get("Cache-Control") == "no-store", f"arquivo temporário: sem cache ({h1.get('Cache-Control')})")
+check("max-age" in (h2.get("Cache-Control") or ""), f"arquivo normal: com cache ({h2.get('Cache-Control')})")
 _, ver = call("GET", "/api/version", expect=200)
 check(isinstance(ver, dict) and str(ver.get("web", "")).isdigit(), f"/api/version ({ver})")
 

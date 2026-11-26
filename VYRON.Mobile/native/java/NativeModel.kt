@@ -29,7 +29,8 @@ import java.util.function.Consumer
 data class NSrv(val id: Int, val name: String, val icon: String)
 data class NCat(val id: Int, val name: String, val pos: Int)
 data class NChan(val id: Int, val serverId: Int, val name: String, val type: String, val pos: Int, val cat: Int?, val private: Boolean)
-data class NAtt(val id: Long, val name: String, val type: String, val size: Long, val durMs: Int, val once: Boolean, val deleteMode: String, val gone: Boolean)
+data class NAtt(val id: Long, val name: String, val type: String, val size: Long, val durMs: Int, val once: Boolean, val deleteMode: String, val gone: Boolean,
+                val temp: Boolean = false)   // v7.70: de mensagem que some sozinha — não pode ser salvo no celular
 data class NReact(val emoji: String, val count: Int, val mine: Boolean)
 data class NReply(val id: Long, val author: String, val content: String)
 data class NMsg(
@@ -37,7 +38,8 @@ data class NMsg(
     val author: String, val username: String, val avatar: String, val reply: NReply?, val edited: Boolean,
     val reactions: List<NReact>, val att: NAtt?, val threadCount: Int, val card: Boolean, val bot: Boolean, val pending: Boolean = false,
     val sticker: NSticker? = null,   // v7.64: figurinha
-    val pinned: Boolean = false, val threadId: Long = 0   // v7.65
+    val pinned: Boolean = false, val threadId: Long = 0,   // v7.65
+    val expiresAt: Long = 0   // v7.70: mensagem que some sozinha (0 = não some)
 )
 data class NVoice(val channelId: Int, val userId: Int, val name: String, val avatar: String)
 data class NUp(val id: String, val name: String, val state: String, val pct: Int, val error: String, val path: String)
@@ -96,10 +98,12 @@ object NJson {
             username = str(o, "username"), avatar = str(o, "avatarUrl"),
             reply = r?.let { NReply(it.optLong("id"), str(it, "authorName"), str(it, "content")) },
             edited = !o.isNull("editedAt") && str(o, "editedAt").isNotEmpty(), reactions = reacts,
-            att = a?.let { NAtt(it.optLong("id"), str(it, "originalName"), str(it, "contentType"), it.optLong("size"), it.optInt("durationMs"), it.optBoolean("once"), str(it, "deleteMode"), it.optBoolean("gone")) },
+            att = a?.let { NAtt(it.optLong("id"), str(it, "originalName"), str(it, "contentType"), it.optLong("size"), it.optInt("durationMs"), it.optBoolean("once"), str(it, "deleteMode"), it.optBoolean("gone"),
+                temp = !o.isNull("expiresAt") && str(o, "expiresAt").isNotEmpty()) },
             threadCount = o.optInt("threadCount"), card = !o.isNull("card") && o.opt("card") != null, bot = o.optBoolean("bot"),
             sticker = if (o.isNull("sticker")) null else VyStickers.parse(o.optJSONObject("sticker")),
-            pinned = !o.isNull("pinnedAt") && str(o, "pinnedAt").isNotEmpty(), threadId = if (o.isNull("threadId")) 0 else o.optLong("threadId")
+            pinned = !o.isNull("pinnedAt") && str(o, "pinnedAt").isNotEmpty(), threadId = if (o.isNull("threadId")) 0 else o.optLong("threadId"),
+            expiresAt = if (o.isNull("expiresAt")) 0 else time(str(o, "expiresAt"))
         )
     }
 }
@@ -205,7 +209,26 @@ class NativeVm private constructor(private val ctx: Application) {
 
     private val upListener = Consumer<JSObject> { ev -> viewModelScope.launch { onUpload(ev) } }
 
+    // ── v7.70: mensagens que somem sozinhas saem da tela na hora certa, e o que era delas (áudio guardado) sai do celular ──
+    private fun withoutTemporary(a: JSONArray): JSONArray {
+        val out = JSONArray()
+        for (i in 0 until a.length()) { val o = a.optJSONObject(i) ?: continue; if (o.isNull("expiresAt") || NJson.str(o, "expiresAt").isEmpty()) out.put(o) }
+        return out
+    }
+    private fun dropMessages(pred: (NMsg) -> Boolean) {
+        val gone = messages.filter(pred)
+        if (gone.isEmpty()) return
+        for (m in gone) m.att?.let { VyDownloads.forgetAudio(ctx, "/api/files/${it.id}") }
+        messages.removeAll(pred)
+        threadMsgs.removeAll(pred)
+    }
+    private fun expireTick() {
+        val now = System.currentTimeMillis()
+        dropMessages { it.expiresAt in 1..now }
+    }
+
     init {
+        viewModelScope.launch { while (true) { delay(10_000); try { expireTick() } catch (e: Exception) { } } }   // v7.70
         NativeUpload.listeners.add(upListener)
         viewModelScope.launch { rt.events.collect { (name, args) -> try { onEvent(name, args) } catch (e: Exception) { } } }
         viewModelScope.launch { rt.state.collect { rtState = it } }
@@ -330,6 +353,16 @@ class NativeVm private constructor(private val ctx: Application) {
     var settingsOpen by mutableStateOf(false)
     /** cartão de perfil aberto (0 = nenhum) */
     var profileUid by mutableStateOf(0)
+    var manageOpen by mutableStateOf(false)   // v7.70: gerenciar servidor (nativo)
+    /** v7.70: recarrega a lista de canais depois de criar/renomear/excluir */
+    /** v7.70: recarrega os servidores (renomeou, saiu); se o aberto sumiu, vai para outro */
+    fun reloadServers() {
+        viewModelScope.launch {
+            try { loadServers() } catch (e: Exception) { }
+            if (serverId > 0 && servers.none { it.id == serverId }) { serverId = 0; if (channelId > 0) { channelId = 0; messages.clear() }; servers.firstOrNull()?.let { openServer(it.id) } ?: showHome() }
+        }
+    }
+    fun reloadChannels() { val sid = serverId; if (sid > 0) loadServerOnly(sid, open = false) }
     fun refreshMe() { viewModelScope.launch { try { loadMe() } catch (e: Exception) { } } }
     fun setPresence(status: String) { rt.send("SetPresence", status) }
     fun logoutAll() {
@@ -528,7 +561,7 @@ class NativeVm private constructor(private val ctx: Application) {
         try {
             val a = VyHttp.arr(ctx, "$base/messages?take=50")
             if (!same(key)) return
-            NatCache.put(ctx, "msgs-$key", a.toString())
+            NatCache.put(ctx, "msgs-$key", withoutTemporary(a).toString())   // v7.70: mensagem que some sozinha não fica guardada no celular
             val list = (0 until a.length()).map { parse(a.getJSONObject(it)) }
             if (!merge || messages.isEmpty()) { messages.clear(); messages.addAll(list); hasMore = list.size >= 50 }
             else {
@@ -696,7 +729,7 @@ class NativeVm private constructor(private val ctx: Application) {
     fun delete(m: NMsg) {
         val p = msgPath(m.id)
         viewModelScope.launch {
-            try { VyHttp.call(ctx, "DELETE", p); messages.removeAll { it.id == m.id } }
+            try { VyHttp.call(ctx, "DELETE", p); dropMessages { it.id == m.id } }
             catch (e: Exception) { toast(e.message ?: "Não deu para excluir.") }
         }
     }
@@ -849,8 +882,8 @@ class NativeVm private constructor(private val ctx: Application) {
                 val i = messages.indexOfFirst { it.id == o.optLong("id") }; if (i < 0) return
                 val n = parse(o); messages[i] = n.copy(att = messages[i].att ?: n.att)
             }
-            "messagedeleted" -> if (channelId > 0 && a.optInt(0) == channelId) messages.removeAll { it.id == a.optLong(1) }
-            "directmessagedeleted" -> if (dmId > 0 && a.optLong(0) == dmId) messages.removeAll { it.id == a.optLong(1) }
+            "messagedeleted" -> if (channelId > 0 && a.optInt(0) == channelId) dropMessages { it.id == a.optLong(1) }
+            "directmessagedeleted" -> if (dmId > 0 && a.optLong(0) == dmId) dropMessages { it.id == a.optLong(1) }
             "reactionschanged", "directreactionschanged" -> {
                 val mine = if (name == "reactionschanged") channelId > 0 && a.optInt(0) == channelId else dmId > 0 && a.optLong(0) == dmId
                 if (!mine) return

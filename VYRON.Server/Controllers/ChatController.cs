@@ -131,10 +131,10 @@ namespace Vyron.Server.Controllers;
  [HttpGet("files/{id:long}/thumb")] public async Task<IActionResult> Thumb(long id,CancellationToken ct)
  {
   var a=await db.Attachments.FindAsync(id);if(a==null)return NotFound();if(!await CanReadAttachment(a))return Forbid();if(a.Once)return OnceOnly();if(a.DeleteMode.Length>0)return StatusCode(403,"Este arquivo some depois de baixado: sem prévia.");
-  var root=Path.GetFullPath(cfg["Storage:Root"]??"Uploads");var orig=Path.Combine(root,a.StoredName);if(!System.IO.File.Exists(orig)){var tp=Thumbs.PathOf(root,a.StoredName);if(System.IO.File.Exists(tp)){Response.Headers.CacheControl="private, max-age=604800";return PhysicalFile(tp,"image/webp");}return R2Instead(a);}   // v7.57: a original já está no R2; a miniatura fica no disco
+  var root=Path.GetFullPath(cfg["Storage:Root"]??"Uploads");var orig=Path.Combine(root,a.StoredName);if(!System.IO.File.Exists(orig)){var tp=Thumbs.PathOf(root,a.StoredName);if(System.IO.File.Exists(tp)){Response.Headers.CacheControl=await TempCache(a,"private, max-age=604800");return PhysicalFile(tp,"image/webp");}return R2Instead(a);}   // v7.57: a original já está no R2; a miniatura fica no disco
   var type=SecurityPolicy.SafeContentType(a.ContentType);
   var t=await Thumbs.GetOrCreate(root,a.StoredName,type,a.Size,ct);
-  Response.Headers.CacheControl="private, max-age=604800";   // o nome do arquivo nunca muda: o navegador guarda por 7 dias
+  Response.Headers.CacheControl=await TempCache(a,"private, max-age=604800");   // o nome do arquivo nunca muda: o navegador guarda por 7 dias (v7.70: temporária não fica guardada)
   return t!=null?PhysicalFile(t,"image/webp"):PhysicalFile(orig,type,enableRangeProcessing:true);
  }
  /// <summary>v6.11: espaço de arquivos usado pelo servidor e o limite (plano do dono).</summary>
@@ -146,7 +146,7 @@ namespace Vyron.Server.Controllers;
   return Ok(new{usedBytes=used,limitBytes=limit==long.MaxValue?(long?)null:limit});
  }
  [HttpGet("files/{id:long}")] public async Task<IActionResult> Download(long id){var a=await db.Attachments.FindAsync(id);if(a==null)return NotFound();if(!await CanReadAttachment(a))return Forbid();if(a.Once)return OnceOnly();if(a.DeleteMode.Length>0&&await DownloadGate(a) is IActionResult gate)return gate;var path=Path.Combine(Path.GetFullPath(cfg["Storage:Root"]??"Uploads"),a.StoredName);if(!System.IO.File.Exists(path))return R2Instead(a);
-  Response.Headers.CacheControl="private, max-age=2592000, immutable";   // v6.18: o arquivo nunca muda — abrir de novo a mesma foto/vídeo não baixa tudo outra vez
+  Response.Headers.CacheControl=await TempCache(a,"private, max-age=2592000, immutable");   // v6.18: o arquivo nunca muda — abrir de novo a mesma foto/vídeo não baixa tudo outra vez (v7.70: temporária não fica guardada)
   return PhysicalFile(path,SecurityPolicy.SafeContentType(a.ContentType),a.OriginalName,enableRangeProcessing:true);}
  /// <summary>
  /// v6.22 — arquivo "apagar depois de baixado": registra quem baixou (quem enviou não conta) e, quando a condição fecha
@@ -182,12 +182,20 @@ namespace Vyron.Server.Controllers;
 
  /// <summary>v6.21: áudio temporário não sai pelo download comum (nem miniatura): só por "ouvir", uma vez.</summary>
  /// <summary>v7.57: o arquivo já foi para o R2 → depois de conferir quem pode ver (feito antes de chamar isto), manda o app para um link assinado de poucos minutos.</summary>
+ /// <summary>v7.70: arquivo de mensagem que some sozinha não fica guardado no aparelho (nem no cache do navegador/app).</summary>
+ async Task<string> TempCache(Attachment a,string normal)
+ {
+  bool temp=a.Scope=="d"?await db.DirectMessages.AsNoTracking().AnyAsync(m=>m.Id==a.MessageId&&m.ExpiresAt!=null):await db.Messages.AsNoTracking().AnyAsync(m=>m.Id==a.MessageId&&m.ExpiresAt!=null);
+  return temp?"no-store":normal;
+ }
  IActionResult R2Instead(Attachment a)
  {
   if(R2Store.Instance is not {} r2)return NotFound();
-  var url=r2.PresignGet(a.StoredName,a.OriginalName,SecurityPolicy.SafeContentType(a.ContentType));
+  bool temp=(a.Scope=="d"?db.DirectMessages.AsNoTracking().Any(m=>m.Id==a.MessageId&&m.ExpiresAt!=null):db.Messages.AsNoTracking().Any(m=>m.Id==a.MessageId&&m.ExpiresAt!=null));   // v7.70
+  var url=r2.PresignGet(a.StoredName,a.OriginalName,SecurityPolicy.SafeContentType(a.ContentType),noStore:temp);
+  if(temp)Response.Headers.CacheControl="no-store";
   if(Request.Query.ContainsKey("link")){Response.Headers.CacheControl="no-store";return Ok(new{url});}   // v7.58.1: o app (fetch) baixa direto do R2, sem redirecionamento
-  Response.Headers.CacheControl="private, max-age="+Math.Max(30,r2.LinkSeconds/2);   // o link vence; o navegador não reaproveita um vencido
+  Response.Headers.CacheControl=temp?"no-store":"private, max-age="+Math.Max(30,r2.LinkSeconds/2);   // o link vence; o navegador não reaproveita um vencido
   return Redirect(url);
  }
  ObjectResult OnceOnly()=>StatusCode(403,"Áudio temporário: só dá para ouvir uma vez, pelo botão de ouvir.");

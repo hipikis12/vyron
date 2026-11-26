@@ -1,0 +1,38 @@
+VYRON 7.70 — dados no celular criptografados, mídia temporária que não se salva e gerenciar servidor nas telas nativas
+
+Criptografia do que fica no celular (app Android)
+• Conversas guardadas para abrir rápido (as últimas mensagens de cada conversa, canais, servidores, conversas diretas): agora
+  CRIPTOGRAFADAS com AES-256-GCM. A chave nasce e fica no Android Keystore (no chip de segurança quando o celular tem): não sai
+  do aparelho, não vai para backup (o backup do app já era desligado) e outro app ou quem copiar a pasta não abre. O que estava
+  aberto das versões antigas é convertido na primeira abertura e o arquivo antigo é apagado (zerado antes).
+• Áudios (mensagens de voz e som das figurinhas): tocam DIRETO DA MEMÓRIA (decifrados só na hora). Os já ouvidos ficam guardados
+  criptografados para tocar de novo sem baixar; áudio temporário (ouvir uma vez) e de mensagem que some sozinha não ficam
+  guardados de jeito nenhum. Os áudios abertos que versões antigas deixaram são apagados ao sair da conta.
+• Cache de internet do app: no disco só fica o que é público (fotos de perfil, ícones, emojis). Fotos, vídeos, arquivos e
+  figurinhas das conversas ficam só na memória enquanto o app está aberto. O cache antigo (que tinha fotos das conversas) é
+  limpo uma vez.
+• Sair da conta apaga tudo (zerando os arquivos antes de apagar).
+
+Mensagens temporárias (que somem sozinhas): o que é delas não pode ser salvo
+• Servidor: foto, vídeo e arquivo de mensagem temporária vão com "Cache-Control: no-store" (navegador, app e o link do R2) —
+  não ficam guardados em lugar nenhum do aparelho.
+• App Android: sem "Baixar" (foto, vídeo e arquivos); a foto e o vídeo abertos não deixam tirar print nem gravar a tela;
+  a mensagem sai da tela na hora em que vence e o áudio dela sai do celular; mensagens temporárias não entram na cópia
+  guardada para abrir rápido.
+• Web e app (página): sem "Baixar" e sem "salvar imagem" na foto temporária; no app Android a foto aberta bloqueia print.
+• App do Windows: sem "Baixar anexo" para mensagem temporária (avisa que dá para ver, não salvar).
+• Quando a mensagem é apagada (por você, por alguém ou porque venceu), o áudio guardado dela é apagado também.
+
+Gerenciar servidor nas telas nativas (tocar no nome do servidor, em cima dos canais)
+• ✉️ Convidar: prazo (1 hora, 1 dia, 7 dias, sempre) e quantas pessoas (sem limite, 1, 5, 25); código grande, link, Compartilhar
+  (WhatsApp etc.) e Copiar link.
+• # Canais e salas: criar (texto ou sala de voz, privado ou não), renomear e excluir.
+• 👥 Membros: procurar, ver perfil, mensagem, cargo base (Membro/Moderador/Admin), silenciar (10 min a 7 dias, com motivo),
+  expulsar e banir (com motivo) — só aparece o que você pode fazer e só com quem tem cargo abaixo do seu (o servidor confere).
+• ✏️ Nome do servidor e "Sair do servidor".
+• Cargos personalizados, emojis, ícone, avisos, filtro, denúncias, auditoria e loja continuam na versão completa (atalho lá).
+
+Testes
+• tools/servercheck/test_stickers.py: arquivo de mensagem temporária sai sem cache ("no-store"); o normal continua com cache.
+
+Para publicar: -Version 7.70.0 (servidor, Windows e Android 7.70.0)

@@ -57,7 +57,7 @@ public sealed class R2Store
     string PathOf(string key) => "/" + _bucket + "/" + key;
 
     /// <summary>Link assinado para baixar (vale LinkSeconds). O nome e o tipo do arquivo vão no próprio link.</summary>
-    public string PresignGet(string key, string fileName, string contentType)
+    public string PresignGet(string key, string fileName, string contentType, bool noStore = false)
     {
         var name = new string(fileName.Where(ch => ch >= ' ' && ch != '"' && ch != '\\' && ch != '\u007f').ToArray()); if (name.Length == 0) name = "arquivo";
         var extra = new Dictionary<string, string>
@@ -65,6 +65,7 @@ public sealed class R2Store
             ["response-content-disposition"] = "attachment; filename*=UTF-8''" + R2Sign.Enc(name),
             ["response-content-type"] = contentType,
         };
+        if (noStore) extra["response-cache-control"] = "no-store";   // v7.70: arquivo de mensagem temporária não fica no cache do aparelho
         return R2Sign.PresignGet(_scheme, _host, PathOf(key), extra, _ak, _sk, "auto", DateTime.UtcNow, LinkSeconds);
     }
 

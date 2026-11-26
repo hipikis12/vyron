@@ -109,14 +109,88 @@ class ApiError(val status: Int, message: String) : IOException(message)
  */
 object NatCache {
     private fun dir(c: Context) = File(c.applicationContext.filesDir, "vynat")
-    private fun file(c: Context, key: String) = File(dir(c), key.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".json")
+    private fun name(key: String) = key.replace(Regex("[^A-Za-z0-9_-]"), "_")
+    private fun file(c: Context, key: String) = File(dir(c), name(key) + ".v1")   // v7.70: criptografado (VyCrypt)
+    private fun old(c: Context, key: String) = File(dir(c), name(key) + ".json")   // até a v7.69: texto aberto
     fun put(c: Context, key: String, text: String) {
-        try { dir(c).mkdirs(); val f = file(c, key); val tmp = File(f.path + ".tmp"); tmp.writeText(text); if (!tmp.renameTo(f)) { f.writeText(text); tmp.delete() } } catch (e: Exception) { }
+        try {
+            dir(c).mkdirs(); val f = file(c, key); val tmp = File(f.path + ".tmp")
+            tmp.writeBytes(VyCrypt.seal(text.toByteArray(Charsets.UTF_8)))
+            if (!tmp.renameTo(f)) { f.writeBytes(tmp.readBytes()); tmp.delete() }
+            old(c, key).let { if (it.exists()) VyCrypt.wipe(it) }
+        } catch (e: Exception) { }
     }
-    fun get(c: Context, key: String): String? = try { file(c, key).takeIf { it.exists() }?.readText() } catch (e: Exception) { null }
+    fun get(c: Context, key: String): String? = try {
+        val f = file(c, key)
+        if (f.exists()) VyCrypt.open(f.readBytes())?.toString(Charsets.UTF_8)
+        else old(c, key).takeIf { it.exists() }?.let { o -> val t = o.readText(); put(c, key, t); t }   // migra o que estava aberto
+    } catch (e: Exception) { null }
     fun arr(c: Context, key: String): JSONArray? = get(c, key)?.let { try { JSONArray(it) } catch (e: Exception) { null } }
     fun json(c: Context, key: String): JSONObject? = get(c, key)?.let { try { JSONObject(it) } catch (e: Exception) { null } }
-    fun clear(c: Context) { try { dir(c).listFiles()?.forEach { it.delete() } } catch (e: Exception) { } }
+    fun clear(c: Context) {
+        try { dir(c).listFiles()?.forEach { VyCrypt.wipe(it) } } catch (e: Exception) { }
+        VyDownloads.clearAudio(c)   // v7.70: sair da conta também apaga os áudios guardados
+    }
+}
+
+/**
+ * v7.70 — o que o app guarda no celular (conversas para abrir rápido, áudios já ouvidos) fica CRIPTOGRAFADO com AES-256-GCM.
+ * A chave nasce e fica dentro do Android Keystore (no chip de segurança quando o celular tem): não sai do aparelho, não vai
+ * para backup e outro app não lê. Copiar a pasta do app não abre nada.
+ */
+object VyCrypt {
+    private const val ALIAS = "vyron_local_v1"
+    private val MAGIC = byteArrayOf(0x56, 0x59, 0x45, 0x31)   // "VYE1"
+    @Volatile private var cached: javax.crypto.SecretKey? = null
+
+    @Synchronized private fun key(): javax.crypto.SecretKey {
+        cached?.let { return it }
+        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val k = (ks.getKey(ALIAS, null) as? javax.crypto.SecretKey) ?: run {
+            val g = javax.crypto.KeyGenerator.getInstance(android.security.keystore.KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            g.init(android.security.keystore.KeyGenParameterSpec.Builder(ALIAS, android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256).build())
+            g.generateKey()
+        }
+        cached = k; return k
+    }
+
+    fun seal(plain: ByteArray): ByteArray {
+        val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(javax.crypto.Cipher.ENCRYPT_MODE, key())
+        val iv = c.iv; val body = c.doFinal(plain)
+        return MAGIC + byteArrayOf(iv.size.toByte()) + iv + body
+    }
+
+    /** null = não é deste celular/estragado (o arquivo é ignorado) */
+    fun open(sealed: ByteArray): ByteArray? = try {
+        if (sealed.size < 6 || !sealed.copyOfRange(0, 4).contentEquals(MAGIC)) null
+        else {
+            val n = sealed[4].toInt(); val iv = sealed.copyOfRange(5, 5 + n)
+            val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(javax.crypto.Cipher.DECRYPT_MODE, key(), javax.crypto.spec.GCMParameterSpec(128, iv))
+            c.doFinal(sealed, 5 + n, sealed.size - 5 - n)
+        }
+    } catch (e: Exception) { null }
+
+    /** apaga de vez: escreve zeros por cima antes de apagar (o conteúdo não fica sobrando no armazenamento do app) */
+    fun wipe(f: File) {
+        try { if (f.isFile && f.length() in 1..(64L * 1024 * 1024)) java.io.RandomAccessFile(f, "rw").use { r -> val z = ByteArray(64 * 1024); var left = r.length(); r.seek(0); while (left > 0) { val n = minOf(left, z.size.toLong()).toInt(); r.write(z, 0, n); left -= n } } } catch (e: Exception) { }
+        try { f.delete() } catch (e: Exception) { }
+    }
+}
+
+/** v7.70: toca áudio direto da memória (decifrado só na hora) — nenhum arquivo aberto no celular */
+class BytesSource(private val b: ByteArray) : android.media.MediaDataSource() {
+    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+        if (position >= b.size) return -1
+        val n = minOf(size.toLong(), b.size - position).toInt()
+        System.arraycopy(b, position.toInt(), buffer, offset, n); return n
+    }
+    override fun getSize(): Long = b.size.toLong()
+    override fun close() { }
 }
 
 /** O cookie da sessão é o do WebView: lê de lá; o que o servidor manda (Set-Cookie cru, com SameSite) volta para lá. */
@@ -129,8 +203,8 @@ private object WebCookies : CookieJar {
 }
 
 object VyHttp {
-    const val VERSION = "7.69.0-web"          // o servidor trata como a página (sessão por cookie, anti-CSRF por cabeçalho)
-    const val AGENT = "VYRON-Android/7.69 nativo"
+    const val VERSION = "7.70.0-web"          // o servidor trata como a página (sessão por cookie, anti-CSRF por cabeçalho)
+    const val AGENT = "VYRON-Android/7.70 nativo"
     private val JSON = "application/json; charset=utf-8".toMediaType()
     @Volatile private var base: String? = null
 
@@ -145,7 +219,19 @@ object VyHttp {
     /** Cliente do próprio servidor: cookie da sessão, Origin e versão (só para o próprio endereço). Não segue redirecionamento. */
     val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .apply { cacheDir?.let { cache(okhttp3.Cache(it, 60L * 1024 * 1024)) } }   // v7.63: fotos, ícones e miniaturas não baixam de novo
+            .apply { cacheDir?.let { d ->
+                val k = okhttp3.Cache(d, 60L * 1024 * 1024)
+                // v7.70: até a v7.69 o cache guardava também fotos e arquivos das conversas (abertos): limpa uma vez
+                val flag = File(d.parentFile, "vyhttp-v2"); if (!flag.exists()) { try { k.evictAll() } catch (e: Exception) { }; try { flag.createNewFile() } catch (e: Exception) { } }
+                cache(k)
+            } }   // v7.63: ícones e fotos de perfil não baixam de novo
+            // v7.70: no disco do celular só fica o que é público (/media/: fotos de perfil, ícones, emojis). Fotos, vídeos, áudios e
+            // figurinhas das conversas ficam só na memória enquanto o app está aberto.
+            .addNetworkInterceptor { chain ->
+                val resp = chain.proceed(chain.request())
+                if (chain.request().url.encodedPath.startsWith("/media/")) resp
+                else resp.newBuilder().header("Cache-Control", "no-store").removeHeader("Expires").removeHeader("ETag").removeHeader("Last-Modified").build()
+            }
             .cookieJar(WebCookies)
             .followRedirects(false).followSslRedirects(false)
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS)
@@ -284,7 +370,7 @@ class VyRealtime(private val ctx: Context, private val scope: CoroutineScope) {
     private fun connect() {
         val o = VyHttp.origin(ctx) ?: return
         state.value = "connecting"
-        val url = o.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/hubs/chat?client=android&v=7.69.0"
+        val url = o.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/hubs/chat?client=android&v=7.70.0"
         var handshake = false
         val buf = StringBuilder()
         val socket = VyHttp.client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
@@ -500,17 +586,31 @@ object VyDownloads {
         return Triple(FileOutputStream(f), uri) { android.media.MediaScannerConnection.scanFile(c, arrayOf(f.absolutePath), arrayOf(mime), null) }
     }
 
-    /** Áudio (mensagem de voz) para tocar: baixa para o cache do app. */
-    suspend fun toCache(ctx: Context, path: String, method: String = "GET"): File = withContext(Dispatchers.IO) {
+    /**
+     * Áudio (mensagem de voz, som de figurinha) para tocar. v7.70: devolve os bytes (para tocar da memória com BytesSource);
+     * o que fica guardado para a próxima vez é CRIPTOGRAFADO; áudio temporário (POST /listen) e o de mensagem que some
+     * sozinha (keep = false) não ficam guardados de jeito nenhum.
+     */
+    suspend fun audio(ctx: Context, path: String, method: String = "GET", keep: Boolean = true): ByteArray = withContext(Dispatchers.IO) {
         val c = ctx.applicationContext
-        val f = File(c.cacheDir, "vyaudio-" + path.hashCode().toUInt() + ".bin")
-        if (method == "GET" && f.exists() && f.length() > 0) return@withContext f
-        val resp = if (method == "GET") VyHttp.open(c, path) else VyHttp.client.newCall(
+        val f = File(audioDir(c), "a-" + path.hashCode().toUInt() + ".v1")
+        if (method == "GET" && keep && f.exists() && f.length() > 0) VyCrypt.open(f.readBytes())?.let { return@withContext it }
+        val resp = if (method == "GET") VyHttp.open(c, path, store = false) else VyHttp.client.newCall(
             Request.Builder().url(VyHttp.url(c, path)).post("{}".toRequestBody("application/json".toMediaType())).build()).execute()
-        resp.use { r ->
+        val bytes = resp.use { r ->
             if (!r.isSuccessful) throw ApiError(r.code, if (r.code == 403) "Esse áudio não está mais disponível." else "Não deu para baixar o áudio.")
-            FileOutputStream(f).use { o -> r.body?.byteStream()?.copyTo(o) }
+            val len = r.body?.contentLength() ?: -1
+            if (len > 30L * 1024 * 1024) throw ApiError(0, "Áudio grande demais para tocar aqui.")
+            r.body?.bytes() ?: ByteArray(0)
         }
-        f
+        if (method == "GET" && keep && bytes.isNotEmpty()) try { audioDir(c).mkdirs(); f.writeBytes(VyCrypt.seal(bytes)) } catch (e: Exception) { }
+        bytes
+    }
+    private fun audioDir(c: Context) = File(c.cacheDir, "vyaudio")
+    /** apaga o áudio guardado deste endereço (mensagem apagada ou que sumiu) */
+    fun forgetAudio(c: Context, path: String) { VyCrypt.wipe(File(audioDir(c.applicationContext), "a-" + path.hashCode().toUInt() + ".v1")) }
+    fun clearAudio(c: Context) {
+        try { audioDir(c.applicationContext).listFiles()?.forEach { VyCrypt.wipe(it) } } catch (e: Exception) { }
+        try { c.applicationContext.cacheDir.listFiles { f -> f.name.startsWith("vyaudio-") }?.forEach { VyCrypt.wipe(it) } } catch (e: Exception) { }   // os abertos de antes da v7.70
     }
 }

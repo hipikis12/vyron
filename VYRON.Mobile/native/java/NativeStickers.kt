@@ -165,10 +165,10 @@ object VyStickers {
         if (was == key) return
         playing = key
         try {
-            val f = VyDownloads.toCache(c, "/api/stickers/$key/snd")
+            val b = VyDownloads.audio(c, "/api/stickers/$key/snd")
             if (playing != key) return
             val mp = MediaPlayer()
-            mp.setDataSource(f.absolutePath); mp.prepare()
+            mp.setDataSource(BytesSource(b)); mp.prepare()
             mp.setOnCompletionListener { if (player === it) { it.release(); player = null; playing = null } }
             player = mp; mp.start()
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if (player === mp) stop() }, 15500)   // v7.66: no máximo 15 s
@@ -398,7 +398,7 @@ fun VideoCard(a: NAtt, onDownload: () -> Unit) {
             Box(Modifier.padding(6.dp).size(34.dp).clip(CircleShape).background(Color(0x99000000)).clickable { menu = true }, contentAlignment = Alignment.Center) { Text("⌄", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text("▶  Assistir") }, onClick = { menu = false; open = true })
-                DropdownMenuItem(text = { Text("⬇️  Baixar") }, onClick = { menu = false; onDownload() })
+                if (!a.temp) DropdownMenuItem(text = { Text("⬇️  Baixar") }, onClick = { menu = false; onDownload() })   // v7.70
             }
         }
     }
@@ -426,7 +426,7 @@ fun VideoPlayer(a: NAtt, close: () -> Unit, onDownload: () -> Unit) {
         try { p.isLooping = loop; p.setVolume(if (muted) 0f else 1f, if (muted) 0f else 1f) } catch (e: Exception) { }
         try { if (Build.VERSION.SDK_INT >= 23 && p.isPlaying) p.playbackParams = p.playbackParams.setSpeed(speed) } catch (e: Exception) { }
     }
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = if (a.temp) androidx.compose.ui.window.SecureFlagPolicy.SecureOn else androidx.compose.ui.window.SecureFlagPolicy.Inherit)) {   // v7.70
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             val s = src
             if (s != null) AndroidView(factory = { c ->
@@ -444,7 +444,7 @@ fun VideoPlayer(a: NAtt, close: () -> Unit, onDownload: () -> Unit) {
                 Box {
                     TextButton(onClick = { menu = true }) { Text("⌄", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
                     DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem(text = { Text("⬇️  Baixar") }, onClick = { menu = false; onDownload() })
+                        if (!a.temp) DropdownMenuItem(text = { Text("⬇️  Baixar") }, onClick = { menu = false; onDownload() })
                         for (x in listOf(0.5f, 1f, 1.25f, 1.5f, 2f)) DropdownMenuItem(text = { Text((if (speed == x) "✓ " else "    ") + "Velocidade " + (if (x == x.toInt().toFloat()) x.toInt().toString() else x.toString().replace('.', ',')) + "×") },
                             onClick = { menu = false; speed = x; tune(mp) })
                         DropdownMenuItem(text = { Text((if (loop) "✓ " else "🔁 ") + "Repetir") }, onClick = { menu = false; loop = !loop; tune(mp) })

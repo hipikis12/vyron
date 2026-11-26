@@ -184,6 +184,7 @@ private fun HomeRoot(vm: NativeVm, openWeb: (String) -> Unit, leave: () -> Unit)
         }
         // v7.62: configurações e cartão de perfil
         if (vm.auth is NAuth.In && vm.settingsOpen) SettingsScreen(vm, openWeb) { vm.settingsOpen = false }
+        if (vm.auth is NAuth.In && vm.manageOpen && vm.server != null) ManageServerScreen(vm, openWeb) { vm.manageOpen = false }   // v7.70
         if (vm.auth is NAuth.In && vm.profileUid > 0) ProfileSheet(vm, vm.profileUid) { vm.profileUid = 0 }
         // v7.61: tela da sala de voz / chamada por cima de tudo (Voltar ou ⌄ minimiza; continua na sala)
         val media by NativeMedia.state.collectAsState()
@@ -418,7 +419,7 @@ private fun DrawerContent(vm: NativeVm, me: NMe, openWeb: (String) -> Unit, clos
         // canais
         Column(Modifier.weight(1f).fillMaxHeight()) {
             val srv = vm.server
-            Row(Modifier.fillMaxWidth().clickable(enabled = srv != null) { close(); srv?.let { openWeb("#/s/${it.id}") } }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clickable(enabled = srv != null) { close(); vm.manageOpen = true }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {   // v7.70: gerenciar servidor nativo
                 Text(srv?.name ?: "VYRON", fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (srv != null) Text("⋯", color = Muted, fontSize = 20.sp)
             }
@@ -505,7 +506,8 @@ private fun ChatScreen(vm: NativeVm, me: NMe, openWeb: (String) -> Unit) {
     // baixar no Android 7–9 precisa da permissão de gravação
     var pendingDl by remember { mutableStateOf<NAtt?>(null) }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> val a = pendingDl; pendingDl = null; if (ok && a != null) startDownload(ctx, vm, a) else if (!ok) vm.toast("Sem permissão para salvar em Downloads.") }
-    val download: (NAtt) -> Unit = { a ->
+    val download: (NAtt) -> Unit = dl@{ a ->
+        if (a.temp) { vm.toast("Arquivo de mensagem temporária: dá para ver aqui, mas não salvar no celular."); return@dl }   // v7.70
         if (Build.VERSION.SDK_INT < 29 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) { pendingDl = a; perm.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) }
         else startDownload(ctx, vm, a)
     }
@@ -616,7 +618,7 @@ internal fun MessageRow(vm: NativeVm, me: NMe, m: NMsg, compact: Boolean, onLong
             when {
                 m.sticker != null -> StickerMsg(m.sticker) { vm.toast(it) }   // v7.64: figurinha (anima; tocar toca o som)
                 m.card -> CardStub(m) { openWeb(vm.webRoute()) }
-                att != null && m.type.equals("Voice", true) -> VoiceMsg(vm, att)
+                att != null && m.type.equals("Voice", true) -> VoiceMsg(vm, att, temp = m.expiresAt > 0)
                 att != null && att.deleteMode.isEmpty() && att.type.startsWith("image/") && !m.type.equals("File", true) -> AttImage(att) { onImage(att) }
                 att != null && att.deleteMode.isEmpty() && !att.gone && att.type.startsWith("video/") -> VideoCard(att) { onFile(att) }   // v7.64: toca enquanto baixa + menu ⌄
                 att != null -> FileCard(att) { onFile(att) }
@@ -680,7 +682,7 @@ object VoiceRate {
 }
 
 @Composable
-private fun VoiceMsg(vm: NativeVm, a: NAtt) {
+private fun VoiceMsg(vm: NativeVm, a: NAtt, temp: Boolean = false) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var playing by remember { mutableStateOf(false) }
@@ -701,8 +703,9 @@ private fun VoiceMsg(vm: NativeVm, a: NAtt) {
             loading = true
             scope.launch {
                 try {
-                    val f = if (a.once) VyDownloads.toCache(ctx, "/api/files/${a.id}/listen", "POST") else VyDownloads.toCache(ctx, "/api/files/${a.id}")
-                    val mp = MediaPlayer().apply { setDataSource(f.absolutePath); prepare(); setOnCompletionListener { playing = false; pos = 0; if (a.once) { release(); player[0] = null } } }
+                    // v7.70: toca da memória; só fica guardado (criptografado) o áudio que não é temporário nem some sozinho
+                    val b = if (a.once) VyDownloads.audio(ctx, "/api/files/${a.id}/listen", "POST", keep = false) else VyDownloads.audio(ctx, "/api/files/${a.id}", keep = !temp)
+                    val mp = MediaPlayer().apply { setDataSource(BytesSource(b)); prepare(); setOnCompletionListener { playing = false; pos = 0; if (a.once) { release(); player[0] = null } } }
                     player[0] = mp; mp.start(); VoiceRate.apply(mp, VoiceRate.get(ctx)); playing = true
                 } catch (e: Exception) { vm.toast(e.message ?: "Não deu para tocar o áudio.") }
                 finally { loading = false }
@@ -722,7 +725,8 @@ private fun VoiceMsg(vm: NativeVm, a: NAtt) {
 
 @Composable
 private fun ImageViewer(a: NAtt, onClose: () -> Unit, onDownload: () -> Unit) {
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    // v7.70: foto de mensagem temporária: sem "Baixar" e sem print/gravação da tela enquanto aberta
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = if (a.temp) androidx.compose.ui.window.SecureFlagPolicy.SecureOn else androidx.compose.ui.window.SecureFlagPolicy.Inherit)) {
         var scale by remember { mutableFloatStateOf(1f) }
         var off by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
         val full = netImage("/api/files/${a.id}", 2048) ?: netImage("/api/files/${a.id}/thumb", 720)
@@ -732,7 +736,8 @@ private fun ImageViewer(a: NAtt, onClose: () -> Unit, onDownload: () -> Unit) {
             }.graphicsLayer(scaleX = scale, scaleY = scale, translationX = off.x, translationY = off.y), contentScale = ContentScale.Fit)
             else CircularProgressIndicator(Modifier.align(Alignment.Center), color = Accent)
             Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
-                TextButton(onClick = onDownload) { Text("Baixar", color = Color.White) }
+                if (a.temp) Text("⌛ temporária", color = Color.White, fontSize = 13.sp, modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp))
+                else TextButton(onClick = onDownload) { Text("Baixar", color = Color.White) }
                 IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Fechar", tint = Color.White) }
             }
         }
