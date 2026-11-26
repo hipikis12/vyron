@@ -25,11 +25,13 @@ public static class PresenceGrace
         return true;
     }
 
-    /// <summary>Última conexão fechou: avisa "Offline" (e limpa a atividade) depois da espera, se ela não voltar.</summary>
-    public static void Schedule(int uid, IServiceProvider requestServices)
+    /// <summary>Última conexão fechou: avisa "Offline" (e limpa a atividade) depois da espera, se ela não voltar.
+    /// false = não deu para agendar (quem chama avisa na hora, como antes).</summary>
+    public static bool TrySchedule(int uid, IServiceProvider requestServices)
     {
-        var scopes = requestServices.GetRequiredService<IServiceScopeFactory>();
-        var hub = requestServices.GetRequiredService<IHubContext<ChatHub>>();
+        IServiceScopeFactory scopes; IHubContext<ChatHub> hub;
+        try { scopes = requestServices.GetRequiredService<IServiceScopeFactory>(); hub = requestServices.GetRequiredService<IHubContext<ChatHub>>(); }
+        catch { return false; }
         var cts = new CancellationTokenSource();
         if (Pending.TryRemove(uid, out var old)) { try { old.Cancel(); } catch { } old.Dispose(); }
         Pending[uid] = cts;
@@ -50,5 +52,6 @@ public static class PresenceGrace
             }
             catch (Exception e) { ErrorSink.Capture(e, "presença:offline", null, uid); }
         });
+        return true;
     }
 }
