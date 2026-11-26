@@ -395,16 +395,21 @@ public class VyronNativePlugin extends Plugin {
         String url = call.getString("url", ""), token = call.getString("token", "");
         if (url == null || !url.startsWith("wss://") || url.length() > 300) { call.reject("Endereço da sala inválido.", "BAD_URL"); return; }
         if (token == null || !token.matches("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$") || token.length() > 4096) { call.reject("Passe da sala inválido.", "BAD_TOKEN"); return; }
-        boolean mic = Boolean.TRUE.equals(call.getBoolean("mic", true));
+        boolean watch = Boolean.TRUE.equals(call.getBoolean("watch", false));   // v7.68: só assistir (câmeras e telas nas telas nativas; o som fica com a página)
+        boolean mic = !watch && Boolean.TRUE.equals(call.getBoolean("mic", true));
         if (mic && !granted(Manifest.permission.RECORD_AUDIO)) { call.reject("O microfone não está liberado para o VYRON.", "PERMISSION"); return; }
         org.json.JSONArray ice = call.getArray("ice", null);
         try {
-            NativeVoice.start(getContext(), url, token, ice, mic, err -> {
+            NativeVoice.start(getContext(), url, token, ice, mic, watch, err -> {
                 if (err == null) call.resolve(); else call.reject("A voz nativa não conectou: " + err, "FAILED");
                 return kotlin.Unit.INSTANCE;
             });
         } catch (Throwable e) { call.reject("A voz nativa não conectou: " + e.getMessage(), "FAILED"); }
     }
+
+    /** v7.68: este APK sabe "só assistir" (nativeVoiceStart com watch: true) — a página pergunta por este nome */
+    @PluginMethod
+    public void nativeVoiceWatch(PluginCall call) { call.resolve(); }
 
     @PluginMethod
     public void nativeVoiceStop(PluginCall call) { NativeVoice.stop(getContext()); call.resolve(); }

@@ -23,11 +23,13 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
     int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
     [Authorize, HttpGet("api/voice/channels/{channelId:int}/connect")]
-    public async Task<IActionResult> Connect(int channelId, [FromQuery(Name = "native")] string? nativeArg = null)   // v6.96: native = voz nativa do app Android
+    public async Task<IActionResult> Connect(int channelId, [FromQuery(Name = "native")] string? nativeArg = null, [FromQuery(Name = "watch")] string? watchArg = null)   // v6.96: native = voz nativa do app Android
     {
         // v7.52: o app manda "native=1" e o servidor só aceitava true/false ("Valor inválido em native" — a voz nativa nunca
         // tinha funcionado nas salas). Aceita os dois; e só vale com a voz nativa ligada no painel.
         bool native = nativeArg is "1" or "true" or "True" && Features.AndroidNativeVoiceOn;
+        // v7.68: telas nativas do app sem a voz nativa: o app só ASSISTE (câmeras e telas) com um passe escondido que não publica nada
+        bool watch = !native && watchArg is "1" or "true" or "True";
         // v5.6: versão mínima do app nas salas de voz (Clients:MinVersion; vazio = qualquer uma).
         // Evita salas "partidas" quando alguém com um app muito antigo entra (cada um num servidor de voz).
         if (TooOld(out var min)) return StatusCode(426, $"Seu VYRON está desatualizado. Atualize para a versão {min} ou mais nova (ícone de atualização no canto da janela ou reinicie o app).");
@@ -95,7 +97,7 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
                     url = place.Node.PublicUrl, node = place.Node.Name,
                     token = livekit.JoinToken(place.Node, channelId, identity, name, p?.AvatarUrl ?? "", mod.Mute || isAfk, mod.Deaf, camOk, screenOk, DecoMeta(p)),   // v5.2: na Ausente ninguém fala
                     // v6.96: voz nativa (app Android, ?native=1): o app usa o "token" acima; a página assiste escondida com este
-                    viewer = native ? new { identity = identity + LiveKitService.NativeViewerSuffix, token = livekit.ViewerToken(place.Node, channelId, identity, name, mod.Deaf) } : null,
+                    viewer = native || watch ? new { identity = identity + LiveKitService.NativeViewerSuffix, token = livekit.ViewerToken(place.Node, channelId, identity, name, mod.Deaf) } : null,
                     vendor = VendorVersion(),
                     video, ent = ent.ToClient()
                 });

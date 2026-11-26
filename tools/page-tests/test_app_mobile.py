@@ -356,6 +356,8 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
     q.evaluate("window.__vopen = 0; window.__vcalls = []; VyVoice.open = c => { __vcalls.push(c ? c.id : null); if (c) window.__vopen = c.id; }")
     q.evaluate("__ls.navigate({ hash: '#/s/5/12', room: true })"); q.wait_for_timeout(1500)
     check(q.evaluate("window.__vopen") == 12, f"telas nativas: tocar na sala de voz entra na sala ({q.evaluate('window.__vopen')})")
+    check(q.evaluate("!!document.getElementById('vyJoinCover')"), "sala pelas telas nativas: capa \"Entrando na sala…\" enquanto conecta (não aparecem as telas antigas)")
+    q.evaluate("document.querySelector('#vyJoinCover button').click()")
     q.evaluate("__ls.navigate({ hash: '#/dm/9' })"); q.wait_for_timeout(1200)
     check(q.evaluate("location.hash") == "#/dm/9" or "Ana" in q.inner_text("#main"), "telas nativas: \"versão completa\" de uma conversa direta abre a conversa (" + q.evaluate("location.hash") + ")")
     # v7.62: baixar vai direto pelo Android (nada passa pela página)

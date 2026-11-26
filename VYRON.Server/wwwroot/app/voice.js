@@ -80,7 +80,9 @@
       V.afkForced = false;
       if (V.afk && !V.muted) { V.muted = true; V.afkForced = true; }
       const wantNv = !!(window.VyNative && VyNative.canNativeVoice && VyNative.nativeVoice.enabled);   // v6.96: voz nativa (teste)
-      const info = await Api.get("/api/voice/channels/" + c.id + "/connect" + (wantNv ? "?native=true" : ""));
+      // v7.68: sem a voz nativa, mas com as telas nativas: o app assiste (câmeras e telas) por um passe escondido — não pula mais para estas telas
+      const wantNw = !wantNv && !!(window.VyNative && VyNative.nativeVoice && VyNative.nativeVoice.canWatch && VyNative.nativeUi && VyNative.nativeUi.on);
+      const info = await Api.get("/api/voice/channels/" + c.id + "/connect" + (wantNv ? "?native=true" : wantNw ? "?watch=1" : ""));
       // v6.16: sala no modo vídeo (Tencent) também entra pela web
       if (info.mode === "trtc" && info.trtc) { await joinTrtc(c, info); return; }
       if (!info.url || !info.token) throw new Error("O servidor de voz não respondeu direito. Tente de novo em instantes.");
@@ -166,6 +168,10 @@
       if (ice.length) opts.rtcConfig = { iceServers: ice };
       await room.connect(info.url, V.nv ? info.viewer.token : info.token, opts);
       try { await room.startAudio(); } catch (e) {}
+      V.nw = false;
+      if (wantNw && !V.nv && info.viewer && info.viewer.token) {   // v7.68
+        try { await VyNative.nativeVoice.watch({ url: info.url, token: info.viewer.token, ice }); V.nw = true; if (V.deaf) VyNative.nativeVoice.deaf(true); } catch (e) { V.nw = false; }
+      }
       if (V.video || V.nv) for (const p of room.remoteParticipants.values()) for (const pub of p.trackPublications.values()) onRemotePub(pub, p);
       if (!V.nv) {
         // v7.0: microfone com o tratamento do VYRON (IA de ruído, sensibilidade, volume, aperte para falar — Configurações › Voz e áudio)
@@ -432,6 +438,7 @@
     V.liveScreenOff = false;
     if (window.VyNative && VyNative.pip) VyNative.pip.want("voice", false);   // v7.24: sem sala, sem janelinha
     if (V.nv) { VyNative.nativeVoice.stop(); V.nv = null; }   // v6.96: o app sai da sala junto
+    if (V.nw) { VyNative.nativeVoice.stop(); V.nw = false; }   // v7.68: parou de assistir junto
     V.camPub = V.screenPub = V.screenAudioPub = null; V.cams.clear(); V.screens.clear(); V.screenAudios.clear(); V.watching.clear(); V.focus = null; V.video = false; V.framed.clear(); V.screenStarting = false; if (V.solo) setSolo(null, true);
     try { if (V.room) V.room.disconnect(); } catch (e) {}
     for (const el of V.audios.values()) el.remove();
@@ -470,6 +477,7 @@
   }
   function applyPlayback() {
     // v7.37: todos os caminhos usam a curva do ouvido (volGain): app Android, Tencent e o navegador
+    if (V.nw) VyNative.nativeVoice.deaf(V.deaf);   // v7.68: o som da tela transmitida (pelo app) também fica mudo
     if (V.nv) { VyNative.nativeVoice.deaf(V.deaf); for (const [id, v] of V.volumes) VyNative.nativeVoice.volume(id, Math.round(Math.min(1, volGain(v)) * 100)); }   // v6.96: o som está no app
     if (V.trtc) for (const id of V.trtc.users.keys()) V.trtc.setVolume(id, V.deaf ? 0 : Math.round(Math.min(1, volGain(V.volumes.get(id) ?? 100)) * 100));   // v6.16
     const out = (el, v) => { if (window.VyAudio) VyAudio.applyOut(el, v); else el.volume = Math.max(0, Math.min(1, v)); };   // v7.0: saída e volume do som escolhidos
@@ -1701,7 +1709,7 @@
     const app = A(), srv = (app.S.servers || []).find(x => x.id === V.serverId), list = (V.room || V.trtc) ? people() : [];
     return { kind: "voice", serverId: V.serverId, channelId: V.channel.id, title: V.channel.name, sub: srv ? srv.name : "", status: V.joining ? "Conectando…" : "",
       connecting: !!V.joining || (!V.room && !V.trtc), muted: !!(V.muted || V.deaf), deaf: !!V.deaf, cam: !!V.camPub, camOk: !!(V.video || V.nv), canFlip: !!V.camPub && VyMedia.touch(),
-      native: !!V.nv, me: myId(),
+      native: !!(V.nv || V.nw), me: myId(),
       screenOk: !!(V.room && !V.trtc && window.VyNative && VyNative.canLiveScreen && !V.liveScreenOff), sharing: !!V.screenPub, screenStarting: !!(V.screenPub && V.screenPub.starting),   // v7.64
       people: list.map(p => ({ id: p.id, uid: p.uid || 0, name: String(p.name || "").replace(/ \(você\)$/, ""), avatar: p.avatar || "", muted: !!p.muted, speaking: V.speaking.has(p.id),
         cam: p.local ? !!V.camPub : !!V.cams.get(p.id), screen: p.local ? !!V.screenPub : V.screens.has(p.id), me: !!p.local })) };

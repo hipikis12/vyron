@@ -127,6 +127,12 @@ fun RoomScreen(st: RState?, pending: String, close: () -> Unit, openWeb: (String
         if (nativeVideo) NativeMedia.cmd("pageVideoOff")
         onDispose { if (nativeVideo) NativeMedia.cmd("pageVideoOn") }
     }
+    var more by remember { mutableStateOf(false) }   // v7.68: menu ⋯ (som, saída, virar, TV, versão completa)
+    val ctxR = LocalContext.current
+    val tv = rememberTvDisplay()   // v7.68: TV ligada como segunda tela (Miracast, HDMI, "Transmitir tela")
+    val fullWeb = { st0: RState -> NativeMedia.cmd("web"); openWeb(if (st0.kind == "voice") "#/s/${st0.serverId}/${st0.channelId}" else if (st0.conv > 0) "#/dm/${st0.conv}" else "#/inicio") }
+    // v7.68: o texto daqui ficava preto no fundo escuro (o título e os nomes quase sumiam)
+    CompositionLocalProvider(LocalContentColor provides Color.White) {
     Column(Modifier.fillMaxSize().background(RBg).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = close) { Icon(Icons.Default.KeyboardArrowDown, "Minimizar (continua na sala)", tint = Color.White) }
@@ -141,9 +147,7 @@ fun RoomScreen(st: RState?, pending: String, close: () -> Unit, openWeb: (String
                 }
                 Text(sub, fontSize = 12.sp, color = RMuted, maxLines = 1)
             }
-            if (st != null) TextButton(onClick = { NativeMedia.cmd("web"); openWeb(if (st.kind == "voice") "#/s/${st.serverId}/${st.channelId}" else if (st.conv > 0) "#/dm/${st.conv}" else "#/inicio") }) {
-                Text("Versão completa", fontSize = 12.sp)
-            }
+            if (tv != null && st != null) Text("📺 na TV", color = RAccent, fontSize = 12.sp, modifier = Modifier.padding(end = 12.dp))
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (st == null) CircularProgressIndicator(Modifier.align(Alignment.Center), color = RAccent)
@@ -177,23 +181,50 @@ fun RoomScreen(st: RState?, pending: String, close: () -> Unit, openWeb: (String
                     }
             }
         }
-        if (st != null) Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
-            CtlBtn(if (st.muted) "🔇" else "🎙️", st.muted, label = if (st.muted) "Mudo" else "Microfone") { NativeMedia.cmd("mute") }
-            if (st.kind == "voice") CtlBtn(if (st.deaf) "🙉" else "🎧", st.deaf, label = if (st.deaf) "Surdo" else "Som") { NativeMedia.cmd("deaf") }
-            if (st.camOk) CtlBtn(if (st.cam) "📷" else "📷", st.cam, label = if (st.cam) "Desligar" else "Câmera") { NativeMedia.cmd("cam") }
-            if (st.cam && st.canFlip) CtlBtn("🔄", false, label = "Virar") { NativeMedia.cmd("flip") }
-            if (st.kind == "voice" && (st.screenOk || st.sharing)) CtlBtn("🖥️", st.sharing, label = when { st.screenStarting -> "Iniciando…"; st.sharing -> "Parar tela"; else -> "Transmitir" }) {   // v7.64
+        // v7.68: só o essencial embaixo (microfone, câmera, tela, mais, sair); o resto no ⋯
+        if (st != null) Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
+            CtlBtn(if (st.muted) "🔇" else "🎙️", st.muted, label = if (st.deaf) "Surdo" else if (st.muted) "Mudo" else "Microfone") { NativeMedia.cmd("mute") }
+            if (st.camOk) CtlBtn("📷", st.cam, label = if (st.cam) "Câmera ✓" else "Câmera") { NativeMedia.cmd("cam") }
+            if (st.kind == "voice" && (st.screenOk || st.sharing)) CtlBtn("🖥️", st.sharing, label = when { st.screenStarting -> "Iniciando…"; st.sharing -> "Parar tela"; else -> "Tela" }) {   // v7.64
                 if (st.sharing) NativeMedia.cmd("screen") else shareAsk = true
             }
-            CtlBtn("🔈", false, label = "Saída") { outputs = true }
+            CtlBtn("⋯", more, label = "Mais") { more = true }
             CtlBtn("📞", true, red = true, label = if (st.kind == "voice") "Sair" else "Desligar") { NativeMedia.cmd("leave") }
         }
     }
+    }
+    if (more && st != null) MoreSheet(st, tv != null, { more = false }, onOutput = { more = false; outputs = true }, onTv = { more = false; TvCast.openSystemCast(ctxR) }, onWeb = { more = false; fullWeb(st) })
+    // v7.68: TV como segunda tela: mostra a transmissão (ou a câmera de quem está sozinho na tela) em tela cheia na TV
+    val tvTarget = st?.takeIf { it.native }?.people?.let { ps -> ps.firstOrNull { it.screen && !it.me } ?: full ?: ps.firstOrNull { it.cam && !it.me } }
+    if (tv != null && tvTarget != null) TvOut(tv, tvTarget)
     if (outputs) OutputDialog { outputs = false }
     if (shareAsk) ShareScreenDialog({ shareAsk = false }) { mode -> shareAsk = false; NativeMedia.cmd("screen", mapOf("mode" to mode)) }
     full?.let { p ->
         val still = st?.people?.any { it.id == p.id && it.screen } == true
         if (!still) full = null else ScreenFull(p) { full = null }
+    }
+}
+
+/** v7.68: o que saiu da barra de baixo (para ela ficar só com o essencial) */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MoreSheet(st: RState, tvOn: Boolean, close: () -> Unit, onOutput: () -> Unit, onTv: () -> Unit, onWeb: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = close, containerColor = Color(0xFF0B1C33)) {
+        CompositionLocalProvider(LocalContentColor provides Color.White) {
+            Column(Modifier.fillMaxWidth().padding(bottom = 24.dp).navigationBarsPadding()) {
+                @Composable fun Item(icon: String, text: String, sub: String? = null, act: () -> Unit) {
+                    Row(Modifier.fillMaxWidth().clickable(onClick = act).padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(icon, fontSize = 20.sp, modifier = Modifier.width(36.dp))
+                        Column { Text(text, fontSize = 16.sp); if (sub != null) Text(sub, color = RMuted, fontSize = 12.sp) }
+                    }
+                }
+                if (st.kind == "voice") Item(if (st.deaf) "🙉" else "🎧", if (st.deaf) "Voltar a ouvir" else "Não ouvir ninguém (surdo)") { close(); NativeMedia.cmd("deaf") }
+                Item("🔈", "Saída do som", "Alto-falante, fone ou Bluetooth", onOutput)
+                if (st.cam && st.canFlip) Item("🔄", "Virar a câmera") { close(); NativeMedia.cmd("flip") }
+                Item("📺", if (tvOn) "Passando na TV" else "Ver na TV", if (tvOn) "A transmissão aparece na TV; o celular fica com os controles" else "Escolha a TV (Chromecast, Miracast ou \"Transmitir tela\" da TV)", onTv)
+                Item("🌐", "Versão completa", "Sensibilidade, volume de cada pessoa e mais", onWeb)
+            }
+        }
     }
 }
 
@@ -234,6 +265,7 @@ private fun ScreenFull(p: RPerson, close: () -> Unit) {
             NativeVideoView(p.id, true, mirror = false, Modifier.fillMaxSize().graphicsLayer(scaleX = scale, scaleY = scale, translationX = off.x, translationY = off.y))
             Row(Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color(0x66000000)).statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("🖥️ " + p.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                TextButton(onClick = { land = true; act?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE; TvCast.openSystemCast(ctx) }) { Text("📺 TV", color = Color.White) }   // v7.68
                 TextButton(onClick = { land = !land; act?.requestedOrientation = if (land) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else before }) {
                     Text(if (land) "📱 Em pé" else "🔄 Deitar", color = Color.White)
                 }

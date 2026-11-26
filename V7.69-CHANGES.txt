@@ -1,0 +1,25 @@
+VYRON 7.69 — sala de voz nativa sem pular para as telas antigas, barra mais enxuta e ver a sala na TV
+
+Sala de voz (app Android, telas nativas)
+• Câmeras e telas SEM a voz nativa: antes só apareciam nas telas nativas com a voz nativa ligada; sem ela vinha o aviso "Tem
+  câmera ou tela ligada — tocar para ver", que abria as telas antigas. Agora o app entra junto "só para assistir" (um passe
+  escondido do servidor que não publica nada) e mostra câmeras, a transmissão em destaque e a tela cheia normalmente; a voz
+  continua pela página. O som da tela transmitida toca pelo app enquanto ela aparece.
+  (servidor: /api/voice/channels/{id}/connect?watch=1 devolve o passe de assistir; app: nativeVoiceStart com watch: true)
+• Entrar na sala pelas telas nativas: enquanto a página conecta na frente (alguns segundos), aparece uma capa "Entrando na
+  sala…" igual à sala nativa — não aparecem mais as telas antigas no meio. A capa sai sozinha se algo precisar de você
+  (janela de permissão, erro) e tem "Ver detalhes".
+• Texto que sumia: título da sala e nomes nos quadros apareciam pretos no fundo escuro — agora brancos.
+• Barra de baixo enxuta: Microfone, Câmera, Tela, ⋯ Mais e Sair (antes 6–7 botões). No ⋯: não ouvir ninguém (surdo), saída do
+  som, virar a câmera, ver na TV e versão completa. O "Versão completa" saiu do topo.
+
+Ver na TV
+• TV como segunda tela (Miracast / "Transmitir tela" de muitas TVs, adaptador HDMI): a TV mostra só a transmissão (ou a câmera
+  de quem está na tela) em tela cheia e na melhor qualidade; o celular fica com os controles ("📺 na TV" no topo).
+• Outras TVs (Chromecast, Smart View…): "⋯ › Ver na TV" e "📺 TV" na tela cheia abrem a escolha de TV do Android para espelhar;
+  a tela cheia já fica deitada. Nada passa pelo servidor do VYRON — é o celular mandando a imagem para a TV.
+
+Testes
+• tools/page-tests/test_app_mobile.py: a capa "Entrando na sala…" aparece ao entrar pela tela nativa.
+
+Para publicar: -Version 7.69.0 (servidor, Windows e Android 7.69.0)

@@ -402,6 +402,9 @@
     get crashedNow() { return nvCrashedNow; },
     setServer: on => { nvServer = !!on; },
     setEnabled: on => { try { localStorage.setItem(NV_KEY, on ? "1" : "0"); if (on) localStorage.removeItem(NV_CRASH); } catch (e) {} },
+    /** v7.68: só assistir — o app mostra câmeras e telas nas telas nativas com um passe que não publica (a voz fica com a página) */
+    canWatch: has("nativeVoiceWatch"),
+    watch: o => Native.nativeVoiceStart({ url: o.url, token: o.token, ice: o.ice || [], mic: false, watch: true }),
     start: async o => {   // { url, token, ice, mic }
       try { localStorage.setItem(NV_TRY, String(Date.now())); } catch (e) {}
       try { const r = await Native.nativeVoiceStart(o); setTimeout(nvTried, 8000); return r; } catch (e) { nvTried(); throw e; }   // 8 s depois de conectar: passou do ponto de risco
@@ -494,7 +497,7 @@
       try {
         Native.addListener("navigate", d => {
           const h = String((d && d.hash) || "");
-          if (d && d.room) backToNative = Date.now();   // v7.63: entrar na sala/ligar — conecta aqui e volta para a tela nativa
+          if (d && d.room) { backToNative = Date.now(); joinCover(true); }   // v7.63: entrar na sala/ligar — conecta aqui e volta para a tela nativa
           if (navCb) navCb(h); else navWaiting = h;
         });
         Native.addListener("nativeSession", () => { location.reload(); });   // entrou/saiu pela tela nativa: a página acompanha
@@ -518,16 +521,29 @@
   // v7.63: a conexão (microfone, som, permissões do WebView) é feita com a página NA FRENTE — escondida atrás das telas
   // nativas ela não conectava (v7.61/v7.62). Depois de conectada, volta para a tela nativa da sala/chamada.
   let backToNative = 0, mediaConnected = false;
+  // v7.68: enquanto a página conecta na frente (alguns segundos), uma capa igual à tela nativa da sala — sem "pular" para as telas antigas
+  let coverOn = false;
+  function joinCover(on) {
+    const old = document.getElementById("vyJoinCover");
+    if (!on) { coverOn = false; if (old) old.remove(); return; }
+    coverOn = true; if (old) return;
+    const c = document.createElement("div"); c.id = "vyJoinCover"; c.className = "join-cover";
+    c.innerHTML = '<div class="jc-spin"></div><b>Entrando na sala…</b><small>Conectando o microfone e o som</small><button type="button">Ver detalhes</button>';
+    c.querySelector("button").onclick = () => joinCover(false);
+    (document.body || document.documentElement).appendChild(c);
+  }
   function mediaTick() {
     const st = mediaSnapshot(), j = st ? JSON.stringify(st) : "";
     if (j !== mediaLast) { mediaLast = j; Native.mediaState({ state: st }).catch(() => {}); }
     const now = Date.now();
-    if (backToNative && now - backToNative > 60000) backToNative = 0;   // não conectou em 1 min: fica na página (ela mostra o erro)
+    if (backToNative && now - backToNative > 60000) { backToNative = 0; joinCover(false); }   // não conectou em 1 min: fica na página (ela mostra o erro)
     const ready = !!st && !st.connecting;
+    // v7.68: a capa sai se algo precisa da pessoa (janela aberta) ou se não está entrando em nada depois de 8 s (deu erro)
+    if (coverOn && (document.querySelector(".modal-back") || (!st && now - backToNative > 8000) || !backToNative)) joinCover(false);
     // pedido das telas nativas, ou chamada atendida pela página (aviso do Android) que acabou de conectar
     if (ready && foreground && nuOn && Native.has("openNative") && (backToNative || !mediaConnected)) {
       backToNative = 0;
-      setTimeout(() => { if (foreground) Native.openNative({ media: true }).catch(() => {}); }, 700);   // deixa o áudio assentar
+      setTimeout(() => { if (foreground) Native.openNative({ media: true }).catch(() => {}); setTimeout(() => joinCover(false), 800); }, 700);   // deixa o áudio assentar
     }
     mediaConnected = ready;
     mediaWas = !!st;

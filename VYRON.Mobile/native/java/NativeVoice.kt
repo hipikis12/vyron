@@ -82,7 +82,11 @@ object NativeVoice {
      * Eventos para a página: "nativeVoice" { state: connected | reconnecting | disconnected, reason }.
      */
     @JvmStatic
-    fun start(ctx: Context, url: String, token: String, ice: JSONArray?, mic: Boolean, onResult: (String?) -> Unit) {
+    /** v7.68: entrou só para assistir (voz pela página): não toca o microfone das pessoas nem mexe no som do Android */
+    @Volatile var watchOnly = false
+        private set
+
+    fun start(ctx: Context, url: String, token: String, ice: JSONArray?, mic: Boolean, watch: Boolean, onResult: (String?) -> Unit) {
         if (room != null) stop(ctx)
         val app = ctx.applicationContext
         val r = LiveKit.create(
@@ -101,7 +105,7 @@ object NativeVoice {
             // o som "de conversa" (modo, foco, saída) fica com o VYRON (AudioRoute), igual à voz do WebView
             LiveKitOverrides(audioOptions = AudioOptions(audioHandler = NoAudioHandler())),
         )
-        room = r; stopping = false; deaf = false
+        room = r; stopping = false; deaf = false; watchOnly = watch
         val sc = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         scope = sc
         sc.launch {
@@ -124,7 +128,7 @@ object NativeVoice {
         }
         sc.launch {
             try {
-                audioOn(app)
+                if (!watch) audioOn(app)
                 val servers = ArrayList<PeerConnection.IceServer>()
                 if (ice != null) for (i in 0 until ice.length()) {
                     val o = ice.optJSONObject(i) ?: continue
@@ -158,7 +162,7 @@ object NativeVoice {
             if (holds.containsKey(id.removeSuffix(".tela") + "|true")) try { pub.setSubscribed(!deaf) } catch (_: Throwable) { }
             return
         }
-        if (isScreen(id)) return
+        if (isScreen(id) || watchOnly) return   // v7.68: assistindo, a voz das pessoas toca pela página
         if (pub.source == Track.Source.MICROPHONE || (pub.kind == Track.Kind.AUDIO && pub.source == Track.Source.UNKNOWN)) {
             try { pub.setSubscribed(!deaf) } catch (_: Throwable) { }
         }
@@ -292,7 +296,8 @@ object NativeVoice {
         try { r.release() } catch (_: Throwable) { }
         try { sc?.cancel() } catch (_: Throwable) { }
         volumes.clear()
-        audioOff(ctx.applicationContext)
+        if (!watchOnly) audioOff(ctx.applicationContext)
+        watchOnly = false
     }
 
     // ── som "de conversa": modo do Android, foco de áudio e a saída padrão (alto-falante numa sala em grupo) ──

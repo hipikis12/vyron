@@ -1239,3 +1239,10 @@ body.embed .embed-games,.embed-games .main{height:100vh}
 
 /* v7.66: aviso de versão nova */
 .upd-bar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:300;display:flex;gap:12px;align-items:center;background:var(--panel);border:1px solid var(--accent);border-radius:12px;padding:10px 14px;box-shadow:0 8px 24px rgba(0,0,0,.5);font-size:14px;max-width:calc(100vw - 24px)}
+
+/* v7.68: capa enquanto a página conecta a sala pedida pelas telas nativas (sem mostrar as telas antigas) */
+.join-cover{position:fixed;inset:0;z-index:10000;background:#061226;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-size:18px}
+.join-cover small{color:#8fa6c4;font-size:13px}
+.join-cover button{margin-top:18px;background:none;border:0;color:#8fa6c4;font-size:13px;text-decoration:underline}
+.join-cover .jc-spin{width:46px;height:46px;border-radius:50%;border:4px solid #1b3358;border-top-color:#22e4d6;animation:jcspin 0.9s linear infinite;margin-bottom:8px}
+@keyframes jcspin{to{transform:rotate(360deg)}}
