@@ -22,7 +22,7 @@ internal sealed class StickerBridge
     StickerBridge(Control owner, ApiClient api, MessageView view, Composer composer, Func<string, Task> send, Func<bool>? canOpen)
     {
         _owner = owner; _api = api; _view = view; _send = send; _canOpen = canOpen ?? (() => true);
-        composer.StickerRequested += _ => { if (_canOpen()) _ = Open(); };
+        composer.StickerRequested += anchor => { if (_canOpen()) _ = Open(); };
         view.StickerPicked += key => _ = Send(key);
         view.StickerSaveRequested += key => _ = Save(key);
         view.StickerRemoveRequested += key => _ = Remove(key);
