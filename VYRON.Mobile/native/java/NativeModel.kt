@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import com.getcapacitor.JSObject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -30,7 +31,8 @@ data class NSrv(val id: Int, val name: String, val icon: String)
 data class NCat(val id: Int, val name: String, val pos: Int)
 data class NChan(val id: Int, val serverId: Int, val name: String, val type: String, val pos: Int, val cat: Int?, val private: Boolean)
 data class NAtt(val id: Long, val name: String, val type: String, val size: Long, val durMs: Int, val once: Boolean, val deleteMode: String, val gone: Boolean,
-                val temp: Boolean = false)   // v7.70: de mensagem que some sozinha — não pode ser salvo no celular
+                val temp: Boolean = false,   // v7.70: de mensagem que some sozinha — não pode ser salvo no celular
+                val heardBy: List<Int> = emptyList())   // v7.73: quem já ouviu/abriu (uma vez só)
 data class NReact(val emoji: String, val count: Int, val mine: Boolean)
 data class NReply(val id: Long, val author: String, val content: String)
 data class NMsg(
@@ -39,7 +41,8 @@ data class NMsg(
     val reactions: List<NReact>, val att: NAtt?, val threadCount: Int, val card: Boolean, val bot: Boolean, val pending: Boolean = false,
     val sticker: NSticker? = null,   // v7.64: figurinha
     val pinned: Boolean = false, val threadId: Long = 0,   // v7.65
-    val expiresAt: Long = 0   // v7.70: mensagem que some sozinha (0 = não some)
+    val expiresAt: Long = 0,   // v7.70: mensagem que some sozinha (0 = não some)
+    val cardJson: String = ""   // v7.73: cartão da loja (produto, ticket, avaliação) para desenhar aqui
 )
 data class NVoice(val channelId: Int, val userId: Int, val name: String, val avatar: String, val streaming: Boolean = false)   // v7.71: transmitindo a tela
 data class NUp(val id: String, val name: String, val state: String, val pct: Int, val error: String, val path: String)
@@ -99,8 +102,9 @@ object NJson {
             reply = r?.let { NReply(it.optLong("id"), str(it, "authorName"), str(it, "content")) },
             edited = !o.isNull("editedAt") && str(o, "editedAt").isNotEmpty(), reactions = reacts,
             att = a?.let { NAtt(it.optLong("id"), str(it, "originalName"), str(it, "contentType"), it.optLong("size"), it.optInt("durationMs"), it.optBoolean("once"), str(it, "deleteMode"), it.optBoolean("gone"),
-                temp = !o.isNull("expiresAt") && str(o, "expiresAt").isNotEmpty()) },
-            threadCount = o.optInt("threadCount"), card = !o.isNull("card") && o.opt("card") != null, bot = o.optBoolean("bot"),
+                temp = !o.isNull("expiresAt") && str(o, "expiresAt").isNotEmpty(),
+                heardBy = it.optJSONArray("heardBy")?.let { h -> (0 until h.length()).map { i -> h.optInt(i) } } ?: emptyList()) },
+            threadCount = o.optInt("threadCount"), card = !o.isNull("card") && o.opt("card") != null, cardJson = o.optJSONObject("card")?.toString() ?: "", bot = o.optBoolean("bot"),
             sticker = if (o.isNull("sticker")) null else VyStickers.parse(o.optJSONObject("sticker")),
             pinned = !o.isNull("pinnedAt") && str(o, "pinnedAt").isNotEmpty(), threadId = if (o.isNull("threadId")) 0 else o.optLong("threadId"),
             expiresAt = if (o.isNull("expiresAt")) 0 else time(str(o, "expiresAt"))
@@ -321,6 +325,58 @@ class NativeVm private constructor(private val ctx: Application) {
         }
     }
 
+    /**
+     * v7.73: criar conta nas telas nativas — o mesmo cadastro da página: desafio anti-robô (SHA-256 com N bits zero,
+     * resolvido aqui no celular), idade mínima e termos conferidos pelo servidor.
+     */
+    fun register(email: String, username: String, birth: String, pass: String, terms: Boolean, onError: (String) -> Unit) {
+        if (busy) return
+        busy = true
+        viewModelScope.launch {
+            try {
+                val c = VyHttp.obj(ctx, "/api/auth/challenge")
+                val bits = c.optInt("bits"); val ch = NJson.str(c, "challenge")
+                val pow: String? = if (bits <= 0 || ch.isEmpty()) null else withContext(Dispatchers.Default) {
+                    val md = java.security.MessageDigest.getInstance("SHA-256")
+                    var n = 0L; var found: String? = null
+                    while (n < (1L shl 28)) {
+                        val h = md.digest((ch + ":" + n).toByteArray(Charsets.UTF_8))
+                        var z = 0
+                        for (b in h) { val v = b.toInt() and 0xff; if (v == 0) { z += 8; continue }; z += Integer.numberOfLeadingZeros(v) - 24; break }
+                        if (z >= bits) { found = ch + ":" + n; break }
+                        n++
+                    }
+                    found ?: throw ApiError(0, "Não foi possível confirmar o cadastro. Tente de novo.")
+                }
+                VyHttp.post(ctx, "/api/auth/register", JSONObject().put("username", username.trim()).put("password", pass).put("remember", true).put("email", email.trim())
+                    .put("acceptTerms", terms).put("birthDate", birth).put("pow", pow ?: JSONObject.NULL).put("website", ""))
+                if (!VyHttp.hasSession(ctx)) throw ApiError(0, "Conta criada. Entre com o seu usuário e senha.")
+                loadMe(); afterLogin()
+                VyronNativePlugin.emit("nativeSession", JSObject().put("in", true), true)
+            } catch (e: Exception) { onError(e.message ?: "Não deu para criar a conta.") }
+            finally { busy = false }
+        }
+    }
+
+    /** v7.73: criar servidor ou entrar com convite (antes abria a versão completa) */
+    fun addServer(name: String, invite: String, done: (String?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val code = invite.trim().replace(Regex("^.*(?:convite|/entrar)/", RegexOption.IGNORE_CASE), "").replace(Regex("[^a-zA-Z0-9]"), "").lowercase()
+                if (code.isNotEmpty()) {
+                    val r = VyHttp.post(ctx, "/api/invites/join", JSONObject().put("code", code)) as? JSONObject ?: JSONObject()
+                    try { loadServers() } catch (e: Exception) { }; railHome = false
+                    openServer(r.optInt("serverId"), if (NJson.str(r, "channelType").equals("text", true)) r.optInt("channelId") else 0)
+                    toast("Você entrou no servidor!"); done(null); return@launch
+                }
+                if (name.isBlank()) { done("Escreva um nome para criar, ou um código de convite para entrar."); return@launch }
+                val s = VyHttp.post(ctx, "/api/servers", JSONObject().put("name", name.trim().take(100))) as? JSONObject ?: JSONObject()
+                try { loadServers() } catch (e: Exception) { }; railHome = false
+                openServer(s.optInt("id")); toast("Servidor criado! Agora chame a sua turma 🎉"); done(null)
+            } catch (e: Exception) { done(e.message ?: "Não deu.") }
+        }
+    }
+
     fun logout() {
         viewModelScope.launch {
             try { VyHttp.post(ctx, "/api/auth/logout") } catch (e: Exception) { }
@@ -358,6 +414,8 @@ class NativeVm private constructor(private val ctx: Application) {
     /** cartão de perfil aberto (0 = nenhum) */
     var profileUid by mutableStateOf(0)
     var manageOpen by mutableStateOf(false)   // v7.70: gerenciar servidor (nativo)
+    var addServerOpen by mutableStateOf(false)   // v7.73: criar/entrar em servidor (nativo)
+    var extra by mutableStateOf("")   // v7.73: arsenal | inventario | compras | jogos | steam | ajuda (telas nativas)
     /** v7.70: recarrega a lista de canais depois de criar/renomear/excluir */
     /** v7.70: recarrega os servidores (renomeou, saiu); se o aberto sumiu, vai para outro */
     fun reloadServers() {
@@ -742,7 +800,10 @@ class NativeVm private constructor(private val ctx: Application) {
     val filesPath: String get() = chatBase()?.let { "$it/files" } ?: ""
 
     /** Fotos/arquivos escolhidos no seletor do Android: o próprio Android envia (segundo plano, nova tentativa, foto sem GPS). */
-    fun attach(uris: List<Uri>) {
+    /** v7.73: fotos/vídeos de visualização única que você já abriu (nesta sessão; o servidor guarda de vez) */
+    val onceSeen = mutableStateListOf<Long>()
+
+    fun attach(uris: List<Uri>, once: Boolean = false) {
         val path = filesPath; if (path.isEmpty() || uris.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
             for (u in uris.take(10)) {
@@ -758,7 +819,10 @@ class NativeVm private constructor(private val ctx: Application) {
                     if (size > NativeUpload.MAX_BYTES) { toast("$name: maior que ${NativeUpload.MAX_BYTES / 1048576} MB — envie pela versão completa (manda em partes)."); continue }
                     val mime = ctx.contentResolver.getType(u) ?: "application/octet-stream"
                     val exp = PagePrefs.expire(ctx, dmId > 0)   // v7.67
-                    NativeUpload.fromUri(ctx, u, path, name, mime, size, JSONObject().put("expiresInMinutes", if (exp > 0) exp.toString() else ""), NativeUpload.isPhoto(mime))
+                    if (once && !(mime.startsWith("image/") || mime.startsWith("video/"))) { toast("$name: visualização única é só para foto ou vídeo."); continue }
+                    val fields = JSONObject().put("expiresInMinutes", if (exp > 0) exp.toString() else "")
+                    if (once) fields.put("once", "true")   // v7.73: visualização única
+                    NativeUpload.fromUri(ctx, u, path, name, mime, size, fields, NativeUpload.isPhoto(mime))
                 } catch (e: Exception) { toast("$name: ${e.message ?: "não deu para enviar"}") }
             }
         }

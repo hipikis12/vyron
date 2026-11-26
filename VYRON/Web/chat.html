@@ -603,6 +603,7 @@ function attachmentHtml(m) {
   const a = m.attachment;
   if (!a) return '<div class="content">' + esc(m.content) + "</div>";
   if (a.deleteMode) return fileCard(a) + deleteTag(m, a);   // v6.22: some depois de baixado — sem prévia
+  if (a.once && /^(image|video)\//i.test(a.contentType || "")) return '<div class="file"><b>1️⃣ ' + (/^video/i.test(a.contentType) ? "Vídeo" : "Foto") + ' de visualização única</b><div>Abra no app VYRON para Android (abre uma vez só).</div></div>';   // v7.73
   const url = MEDIA + "/file/" + a.id;
   const ct = (a.contentType || "").toLowerCase();
   if (ct.startsWith("image/"))

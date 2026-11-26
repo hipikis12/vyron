@@ -933,6 +933,8 @@ jobs:
             if grep -q 'text="Entrar"' ui-${{ matrix.api }}.xml && grep -q 'Usuário ou e-mail' ui-${{ matrix.api }}.xml; then echo "::notice::Android ${{ matrix.api }}: login nativo apareceu"; else echo "::error::Android ${{ matrix.api }}: o login nativo não apareceu"; grep -o 'text="[^"]*"' ui-${{ matrix.api }}.xml | head -20; exit 1; fi
             adb shell dumpsys activity activities | grep -q "MainActivity" || { echo "::error::Android ${{ matrix.api }}: a página (MainActivity) não ficou viva por baixo das telas nativas"; exit 1; }
             echo "::notice::Android ${{ matrix.api }}: app de lançamento (R8) abriu e ficou rodando"
+            unzip -l r8/vyron-r8-teste.apk | grep -q "assets/vyitems-art.json" || { echo "::error::faltou o desenho dos itens do Arsenal (vyitems-art.json) no APK"; exit 1; }   # v7.73
+            python3 tools/androidcheck/telas_nativas.py ${{ matrix.api }}   # v7.73: criar conta e esqueci a senha nativos
             bash tools/androidcheck/abrir_frio.sh ${{ matrix.api }}
       - uses: actions/upload-artifact@v6
         if: always()

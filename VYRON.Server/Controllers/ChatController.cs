@@ -117,11 +117,13 @@ namespace Vyron.Server.Controllers;
   bool voice=voiceMs>0;   // v6.21: mensagem de áudio (gravada no app/web)
   if(voice&&MessageExtras.VoiceCheck(file,voiceMs,waveform,ct) is string verr)return BadRequest(verr);
   var stored=await extras.SaveUpload(file);
-  var delMode=voice?"":FileRules.Mode(deleteAfter);   // v6.22: apagar depois que baixarem
+  bool vonce=!voice&&once&&MessageExtras.ViewOnceOk(ct,file.Length);   // v7.73: foto/vídeo de visualização única
+  if(!voice&&once&&!vonce){extras.DeleteStored(stored);return BadRequest("Visualização única é só para foto ou vídeo (até 100 MB).");}
+  var delMode=voice||vonce?"":FileRules.Mode(deleteAfter);   // v6.22: apagar depois que baixarem
   var retDays=upServer is int rsid?await FileRules.RetentionDays(db,rsid):0;   // v6.22: prazo dos arquivos do servidor
-  var m=new Message{ChannelId=channelId,UserId=Uid,Type=voice?"Voice":extras.TypeOfStored(ct,stored,file.Length),Content=voice?MessageExtras.VoiceText(once):name,
-   ExpiresAt=FileRules.Expiry(voice?MessageExtras.VoiceExpiry(MessageExtras.ExpiryFrom(expiresInMinutes),once):MessageExtras.ExpiryFrom(expiresInMinutes),retDays,delMode)};db.Messages.Add(m);await db.SaveChangesAsync();
-  var a=new Attachment{MessageId=m.Id,OriginalName=name,StoredName=stored,ContentType=ct,Size=file.Length,Scope="c",DurationMs=voice?voiceMs:0,Waveform=voice?waveform??"":"",Once=voice&&once,DeleteMode=delMode};db.Attachments.Add(a);await db.SaveChangesAsync();
+  var m=new Message{ChannelId=channelId,UserId=Uid,Type=voice?"Voice":extras.TypeOfStored(ct,stored,file.Length),Content=voice?MessageExtras.VoiceText(once):vonce?MessageExtras.ViewOnceText(ct):name,
+   ExpiresAt=FileRules.Expiry(voice||vonce?MessageExtras.VoiceExpiry(MessageExtras.ExpiryFrom(expiresInMinutes),once||vonce):MessageExtras.ExpiryFrom(expiresInMinutes),retDays,delMode)};db.Messages.Add(m);await db.SaveChangesAsync();
+  var a=new Attachment{MessageId=m.Id,OriginalName=name,StoredName=stored,ContentType=ct,Size=file.Length,Scope="c",DurationMs=voice?voiceMs:0,Waveform=voice?waveform??"":"",Once=(voice&&once)||vonce,DeleteMode=delMode};db.Attachments.Add(a);await db.SaveChangesAsync();
   if(upServer is int asid)ServerStorage.Added(asid,file.Length);
   var dto=await Dto(m);await hub.Clients.Group($"channel:{channelId}").SendAsync("FileCreated",new{message=dto,attachment=a});await NotifyActivity(channelId,m);
   return Ok(new{message=dto,attachment=a});
@@ -197,7 +199,7 @@ namespace Vyron.Server.Controllers;
   Response.Headers.CacheControl=temp?"no-store":"private, max-age="+Math.Max(30,r2.LinkSeconds/2);   // o link vence; o navegador não reaproveita um vencido
   return Redirect(url);
  }
- ObjectResult OnceOnly()=>StatusCode(403,"Áudio temporário: só dá para ouvir uma vez, pelo botão de ouvir.");
+ ObjectResult OnceOnly()=>StatusCode(403,"Mensagem de uma vez só: abra pelo botão da própria mensagem.");
 
  /// <summary>
  /// v6.21 — ouvir uma mensagem de áudio. Áudio comum: o arquivo, como o download. Áudio temporário: entrega o áudio
@@ -207,7 +209,9 @@ namespace Vyron.Server.Controllers;
  [HttpPost("files/{id:long}/listen"),EnableRateLimiting("write")] public async Task<IActionResult> Listen(long id)
  {
   var a=await db.Attachments.FirstOrDefaultAsync(x=>x.Id==id);if(a==null)return NotFound();if(!await CanReadAttachment(a))return Forbid();
-  if(!a.ContentType.StartsWith("audio/",StringComparison.OrdinalIgnoreCase))return BadRequest("Este anexo não é um áudio.");
+  bool media=a.Once&&!a.ContentType.StartsWith("audio/",StringComparison.OrdinalIgnoreCase);   // v7.73: foto/vídeo de visualização única
+  if(!media&&!a.ContentType.StartsWith("audio/",StringComparison.OrdinalIgnoreCase))return BadRequest("Este anexo não é um áudio.");
+  var what=media?(a.ContentType.StartsWith("video/")?"vídeo":"foto"):"áudio";
   var path=Path.Combine(Path.GetFullPath(cfg["Storage:Root"]??"Uploads"),a.StoredName);
   var type=SecurityPolicy.SafeContentType(a.ContentType);
   if(!a.Once){if(!System.IO.File.Exists(path))return NotFound();Response.Headers.CacheControl="private, max-age=2592000, immutable";return PhysicalFile(path,type,enableRangeProcessing:true);}
@@ -215,17 +219,20 @@ namespace Vyron.Server.Controllers;
   int sender;long room;
   if(a.Scope=="d"){var dm=await db.DirectMessages.AsNoTracking().Where(x=>x.Id==a.MessageId).Select(x=>new{x.SenderUserId,x.ConversationId}).FirstOrDefaultAsync();if(dm==null)return NotFound();sender=dm.SenderUserId;room=dm.ConversationId;}
   else{var cm=await db.Messages.AsNoTracking().Where(x=>x.Id==a.MessageId).Select(x=>new{x.UserId,x.ChannelId}).FirstOrDefaultAsync();if(cm==null)return NotFound();sender=cm.UserId;room=cm.ChannelId;}
-  if(sender==Uid)return StatusCode(403,"O áudio temporário é para quem recebe: quem enviou não ouve de novo.");
-  if(a.Gone||await db.VoiceListens.AnyAsync(v=>v.Scope==a.Scope&&v.MessageId==a.MessageId&&v.UserId==Uid))return StatusCode(410,"Você já ouviu este áudio temporário.");
-  if(!System.IO.File.Exists(path))return StatusCode(410,"Este áudio temporário não existe mais.");
-  var bytes=await System.IO.File.ReadAllBytesAsync(path);
+  if(sender==Uid)return StatusCode(403,media?"A visualização única é para quem recebe: quem enviou não abre de novo.":"O áudio temporário é para quem recebe: quem enviou não ouve de novo.");
+  if(a.Gone||await db.VoiceListens.AnyAsync(v=>v.Scope==a.Scope&&v.MessageId==a.MessageId&&v.UserId==Uid))return StatusCode(410,media?"Você já abriu esta "+what+" de visualização única.":"Você já ouviu este áudio temporário.");
+  if(!System.IO.File.Exists(path))return StatusCode(410,"Est"+(what=="foto"?"a ":"e ")+what+" de uma vez só não existe mais.");
+  // v7.73: vídeo pode ser grande — lê do disco aberto (e, se for o último a ver, o arquivo some quando terminar de enviar)
+  FileStream? fs=null;byte[]? bytes=null;
+  if(media&&a.Size>16L*1024*1024)fs=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete,81920,FileOptions.Asynchronous);
+  else bytes=await System.IO.File.ReadAllBytesAsync(path);
   db.VoiceListens.Add(new VoiceListen{Scope=a.Scope,MessageId=a.MessageId,UserId=Uid});
   if(a.Scope=="d")a.Gone=true;   // DM: só a outra pessoa podia ouvir — ouviu, apagou
-  try{await db.SaveChangesAsync();}catch(DbUpdateException){return StatusCode(410,"Você já ouviu este áudio temporário.");}   // dois cliques ao mesmo tempo
-  if(a.Gone){try{System.IO.File.Delete(path);}catch{}}
+  try{await db.SaveChangesAsync();}catch(DbUpdateException){fs?.Dispose();return StatusCode(410,media?"Você já abriu esta "+what+" de visualização única.":"Você já ouviu este áudio temporário.");}   // dois cliques ao mesmo tempo
+  if(a.Gone){try{System.IO.File.Delete(path);}catch{}try{System.IO.File.Delete(Thumbs.PathOf(Path.GetFullPath(cfg["Storage:Root"]??"Uploads"),a.StoredName));}catch{}}   // v7.73: e a miniatura
   var ev=new{scope=a.Scope,roomId=room,messageId=a.MessageId,attachmentId=a.Id,userId=Uid,gone=a.Gone};
   await hub.Clients.Group(a.Scope=="d"?$"dm:{room}":$"channel:{room}").SendAsync("VoiceHeard",ev);
-  return File(bytes,type);
+  return fs!=null?File(fs,type):File(bytes!,type);
  }
 
  // v3.3: anexos de DM ("d") só para as duas pessoas da conversa

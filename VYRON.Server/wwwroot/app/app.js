@@ -252,6 +252,7 @@
     else if ((m = /^#\/perfil\/(\d+)$/.exec(h))) { openHome(); showProfile(+m[1]); }   // v7.62: cartão de perfil (bloquear, denunciar...)
     else if (h === "#/atividade") openActivity();
     else if (h === "#/jogos") openGames();
+    else if ((m = /^#\/jogos\/([a-z0-9-]{1,40})$/.exec(h))) openGames(m[1]);   // v7.73: o catálogo nativo abre o jogo direto
     else if (h === "#/vyron") openInbox();
     else { openHome(); if (app) app.classList.add("show-side"); }
   }
@@ -1846,6 +1847,7 @@
     const a = m.attachment;
     if (a && (m.type || "") === "Voice" && window.VyAudioMsg) { voiceMsgs.set(a.id, m); return VyAudioMsg.html(a, voiceCtx(m)); }   // v6.21
     if (a && a.deleteMode) return fileCard(m, a) + deleteTag(m, a);   // v6.22: some depois de baixado — sem prévia
+    if (a && a.once && /^(image|video)\//i.test(a.contentType || "")) return '<div class="file-card"><span class="ico">1️⃣</span><div><b>' + (/^video/i.test(a.contentType) ? "🎬 Vídeo" : "📷 Foto") + ' de visualização única</b><div class="muted small">Abra no app VYRON para Android (abre uma vez só).</div></div></div>';   // v7.73
     const isFile = a || ["file", "image", "video"].includes((m.type || "").toLowerCase());
     if (isFile && a) {
       const ct = (a.contentType || "").toLowerCase();

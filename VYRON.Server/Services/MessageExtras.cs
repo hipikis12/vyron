@@ -135,6 +135,10 @@ public sealed class MessageExtras(AppDbContext db, IConfiguration cfg, SiteConfi
     }
 
     /// <summary>Texto da mensagem de áudio (aparece em avisos, buscas e versões antigas do app).</summary>
+    /// <summary>v7.73: foto/vídeo de visualização única (abre uma vez por pessoa, sem prévia, sem baixar). Até 100 MB.</summary>
+    public static bool ViewOnceOk(string contentType, long size) => (contentType.StartsWith("image/") || contentType.StartsWith("video/")) && size <= 100L * 1024 * 1024;
+    public static string ViewOnceText(string contentType) => contentType.StartsWith("video/") ? "🎬 Vídeo de visualização única" : "📷 Foto de visualização única";
+
     public static string VoiceText(bool once) => once ? "🎙 Áudio temporário (ouvir uma vez)" : "🎙 Mensagem de áudio";
 
     /// <summary>Áudio temporário que ninguém ouviu some em 14 dias (se não tiver um prazo menor).</summary>

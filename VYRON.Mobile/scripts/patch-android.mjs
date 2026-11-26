@@ -57,6 +57,33 @@ const erro = join(assets, "public", "erro.html");
 if (existsSync(erro)) writeFileSync(erro, readFileSync(erro, "utf8").replace(/href="https:\/\/[^"]*"/, 'href="' + server + '/app/"'));
 ok("servidor: " + server + (process.env.VYRON_SERVER_URL ? " (VYRON_SERVER_URL)" : ""));
 
+// ── v7.73: desenhos dos itens do Arsenal para as telas nativas (o MESMO items.js da página → SVG prontos num JSON) ──
+{
+  const src = join(root, "..", "VYRON.Server", "wwwroot", "shared", "items.js");
+  if (!existsSync(src)) fail("Não achei VYRON.Server/wwwroot/shared/items.js (desenhos do Arsenal)");
+  const code = readFileSync(src, "utf8");
+  const vm = await import("node:vm");
+  const stub = { appendChild() {}, adoptedStyleSheets: [], createElement: () => ({}) };
+  const sandbox = { window: {}, document: Object.assign(stub, { head: stub, documentElement: stub }), CSSStyleSheet: class { replaceSync() {} }, Math, Object, String, Number, Array, JSON };
+  vm.runInNewContext(code, sandbox, { timeout: 5000 });
+  const I = sandbox.window.VyItems;
+  if (!I || typeof I.art !== "function") fail("items.js não expôs VyItems.art");
+  const ids = [...new Set([...code.matchAll(/"((?:frame|pet|banner|entry)\.[a-z0-9_]+)"/g)].map(m => m[1]))];
+  const art = {};
+  for (const id of ids) {
+    let svg = id.startsWith("frame.") ? I.frameSvg(id) : id.startsWith("pet.") ? I.petSvg(id, 96) : id.startsWith("banner.") ? I.bannerSvg(id) : I.art(id, 96);
+    const m = /<svg[\s\S]*<\/svg>/.exec(svg || ""); if (!m) continue;
+    svg = m[0].replace(/<svg /, '<svg xmlns="http://www.w3.org/2000/svg" ');
+    art[id] = svg;
+  }
+  const badges = {}; for (const [k, v] of Object.entries(I.BADGES || {})) badges[k] = { label: v.label, bg: v.bg, fg: v.fg };
+  const rar = {}; for (const [k, v] of Object.entries(I.RAR || {})) rar[k] = { label: v.label, color: v.color };
+  mkdirSync(assets, { recursive: true });
+  writeFileSync(join(assets, "vyitems-art.json"), JSON.stringify({ art, badges, rar }));
+  ok("desenhos do Arsenal para as telas nativas: " + Object.keys(art).length + " itens");
+  if (Object.keys(art).length < 10) fail("poucos desenhos do Arsenal gerados (" + Object.keys(art).length + ")");
+}
+
 // ── código nativo e XML ──
 const main = join(android, "app", "src", "main");
 const javaDir = join(main, "java", ...appId.split("."));
@@ -306,6 +333,10 @@ dependencies {
 }
 `;
 }
+if (!gradle.includes("com.caverock:androidsvg")) gradle += `
+// VYRON v7.73: desenhos dos itens do Arsenal (SVG) nas telas nativas
+dependencies { implementation "com.caverock:androidsvg-aar:1.4" }
+`;
 const rootGradlePath = join(android, "build.gradle");
 let rootGradle = readFileSync(rootGradlePath, "utf8");
 if (!rootGradle.includes("kotlin-gradle-plugin")) {

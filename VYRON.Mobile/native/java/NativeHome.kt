@@ -207,6 +207,14 @@ private fun HomeRoot(vm: NativeVm, openWeb: (String) -> Unit, leave: () -> Unit)
         // v7.62: configurações e cartão de perfil
         if (vm.auth is NAuth.In && vm.settingsOpen) SettingsScreen(vm, openWeb) { vm.settingsOpen = false }
         if (vm.auth is NAuth.In && vm.manageOpen && vm.server != null) ManageServerScreen(vm, openWeb) { vm.manageOpen = false }   // v7.70
+        if (vm.auth is NAuth.In && vm.addServerOpen) AddServerDialog(vm) { vm.addServerOpen = false }   // v7.73
+        if (vm.auth is NAuth.In) when (vm.extra) {   // v7.73: o resto das telas, nativas
+            "arsenal", "inventario" -> ArsenalScreen(vm, if (vm.extra == "inventario") "inventario" else "loja") { vm.extra = "" }
+            "compras" -> PurchasesScreen(vm) { vm.extra = "" }
+            "jogos" -> GamesScreen(vm) { vm.extra = "" }
+            "steam" -> SteamScreen { vm.extra = "" }
+            "ajuda" -> HelpScreen { vm.extra = "" }
+        }
         if (vm.auth is NAuth.In && vm.profileUid > 0) ProfileSheet(vm, vm.profileUid) { vm.profileUid = 0 }
         // v7.61: tela da sala de voz / chamada por cima de tudo (Voltar ou ⌄ minimiza; continua na sala)
         val media by NativeMedia.state.collectAsState()
@@ -245,6 +253,9 @@ private fun OfflineScreen(error: String, retry: () -> Unit, web: () -> Unit) {
 
 @Composable
 private fun LoginScreen(vm: NativeVm, openWeb: (String) -> Unit) {
+    var mode by rememberSaveable { mutableStateOf("login") }   // v7.73: criar conta e esqueci a senha aqui mesmo
+    if (mode == "register") { RegisterScreen(vm) { mode = "login" }; return }
+    if (mode == "forgot") { ForgotScreen { mode = "login" }; return }
     var user by rememberSaveable { mutableStateOf("") }
     var pass by rememberSaveable { mutableStateOf("") }
     var show by remember { mutableStateOf(false) }
@@ -273,8 +284,8 @@ private fun LoginScreen(vm: NativeVm, openWeb: (String) -> Unit) {
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-            TextButton(onClick = { openWeb("#forgot") }) { Text("Esqueci a senha") }
-            TextButton(onClick = { openWeb("#/cadastro") }) { Text("Criar conta") }
+            TextButton(onClick = { mode = "forgot" }) { Text("Esqueci a senha") }
+            TextButton(onClick = { mode = "register" }) { Text("Criar conta") }
         }
     }
 }
@@ -312,7 +323,7 @@ private fun MainScreen(vm: NativeVm, me: NMe, openWeb: (String) -> Unit, leave: 
                     else -> Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(if (vm.servers.isEmpty()) "Você ainda não está em nenhum servidor." else "Escolha um canal ou uma conversa na lista.", color = Muted)
                         Spacer(Modifier.height(12.dp))
-                        if (vm.servers.isEmpty()) Button(onClick = { openWeb("#/inicio") }) { Text("Entrar ou criar um servidor") }
+                        if (vm.servers.isEmpty()) Button(onClick = { vm.addServerOpen = true }) { Text("Entrar ou criar um servidor") }
                         else Button(onClick = { scope.launch { drawer.open() } }) { Text("Abrir a lista") }
                     }
                 }
@@ -431,8 +442,12 @@ private fun DrawerContent(vm: NativeVm, me: NMe, openWeb: (String) -> Unit, clos
                     if (men > 0) Badge(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp), containerColor = Red) { Text(men.toString()) }
                 }
             }
+            item {   // v7.73: Arsenal (como na versão completa)
+                Box(Modifier.padding(top = 6.dp).size(50.dp).clip(CircleShape).background(InputBg).clickable { close(); vm.extra = "arsenal" }
+                    .semantics { contentDescription = "Arsenal Abissal" }, contentAlignment = Alignment.Center) { Text("🔱", fontSize = 22.sp) }
+            }
             item {
-                Box(Modifier.padding(top = 6.dp).size(50.dp).clip(CircleShape).background(InputBg).clickable { close(); openWeb("#/inicio") }
+                Box(Modifier.padding(top = 6.dp).size(50.dp).clip(CircleShape).background(InputBg).clickable { close(); vm.addServerOpen = true }
                     .semantics { contentDescription = "Entrar ou criar um servidor" }, contentAlignment = Alignment.Center) { Icon(Icons.Default.Add, null, tint = Color(0xFF3DFFA2)) }
             }
         }
@@ -504,6 +519,7 @@ private fun sameDay(a: Long, b: Long) = dayKey(a) == dayKey(b)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatScreen(vm: NativeVm, me: NMe, openWeb: (String) -> Unit) {
+    var reportMsg by remember { mutableStateOf<NMsg?>(null) }   // v7.73
     val list = rememberLazyListState()
     val msgs = vm.messages
     var sheet by remember { mutableStateOf<NMsg?>(null) }
@@ -586,10 +602,12 @@ private fun ChatScreen(vm: NativeVm, me: NMe, openWeb: (String) -> Unit) {
             if (m.threadId == 0L && !m.pending) SheetItem(if (m.pinned) "📌  Desafixar" else "📌  Fixar") { sheet = null; vm.setPinned(m, !m.pinned) }
             SheetItem("🌐  Abrir na versão completa") { sheet = null; openWeb(vm.webRoute()) }
             if (m.userId == me.id) SheetItem("🗑️  Excluir", Red) { sheet = null; vm.delete(m) }
+            if (m.userId != me.id && !m.bot && m.userId > 0 && !m.pending) SheetItem("⚑  Denunciar mensagem", Red) { sheet = null; reportMsg = m }   // v7.73
             Spacer(Modifier.navigationBarsPadding().height(12.dp))
         }
     }
     viewer?.let { a -> ImageViewer(a, onClose = { viewer = null }, onDownload = { download(a) }) }
+    reportMsg?.let { m -> ReportDialog(if (vm.view == "dm") "dm" else "message", m.author, null, m.id) { reportMsg = null } }
     reactFor?.let { m -> EmojiPicker(ctx, { reactFor = null }) { e -> reactFor = null; vm.react(m, e) } }
     vm.threadRoot?.let { ThreadScreen(vm, me, it, openWeb, onFile = download) }
 }
@@ -640,8 +658,10 @@ internal fun MessageRow(vm: NativeVm, me: NMe, m: NMsg, compact: Boolean, onLong
             val att = m.att
             when {
                 m.sticker != null -> StickerMsg(m.sticker) { vm.toast(it) }   // v7.64: figurinha (anima; tocar toca o som)
+                m.card && m.cardJson.isNotEmpty() -> ShopCard(vm, m)   // v7.73: cartão da loja com os botões funcionando aqui
                 m.card -> CardStub(m) { openWeb(vm.webRoute()) }
                 att != null && m.type.equals("Voice", true) -> VoiceMsg(vm, att, temp = m.expiresAt > 0)
+                att != null && att.once && (att.type.startsWith("image/") || att.type.startsWith("video/")) -> OnceCard(vm, me, m, att)   // v7.73: visualização única
                 att != null && att.deleteMode.isEmpty() && att.type.startsWith("image/") && !m.type.equals("File", true) -> AttImage(att) { onImage(att) }
                 att != null && att.deleteMode.isEmpty() && !att.gone && att.type.startsWith("video/") -> VideoCard(att) { onFile(att) }   // v7.64: toca enquanto baixa + menu ⌄
                 att != null -> FileCard(att) { onFile(att) }
@@ -805,6 +825,7 @@ private fun Composer(vm: NativeVm) {
     LaunchedEffect(ed?.id) { if (ed != null) text = ed.content }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { vm.attach(it) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { vm.attach(it) }
+    val onceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) vm.attach(listOf(u), once = true) }   // v7.73
     BackHandler(vm.replyTo != null || ed != null || recording) {
         if (recording) { recorder.stop(discard = true); recording = false; return@BackHandler }
         vm.replyTo = null; if (ed != null) { vm.editing = null; text = "" }
@@ -829,6 +850,7 @@ private fun Composer(vm: NativeVm) {
                 DropdownMenu(attach, { attach = false }) {
                     DropdownMenuItem(text = { Text("🖼️  Fotos e vídeos") }, onClick = { attach = false; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) })
                     DropdownMenuItem(text = { Text("📎  Arquivo") }, onClick = { attach = false; files.launch(arrayOf("*/*")) })
+                    DropdownMenuItem(text = { Text("1️⃣  Visualização única (foto ou vídeo)") }, onClick = { attach = false; onceLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) })   // v7.73
                 }
             }
             TextField(

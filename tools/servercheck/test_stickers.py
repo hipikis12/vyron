@@ -173,6 +173,31 @@ check(c1 == 200 and tid and c2 == 200 and nid, f"envia arquivo temporário e nor
 _, h1, _ = raw(f"/api/files/{tid}", A["t"]); _, h2, _ = raw(f"/api/files/{nid}", A["t"])
 check(h1.get("Cache-Control") == "no-store", f"arquivo temporário: sem cache ({h1.get('Cache-Control')})")
 check("max-age" in (h2.get("Cache-Control") or ""), f"arquivo normal: com cache ({h2.get('Cache-Control')})")
+# v7.73: foto de visualização única — sem prévia, abre UMA vez para quem recebe, quem enviou não abre, arquivo some na DM
+def post_raw(path, token):
+    req = urllib.request.Request(BASE + path, data=b"{}", method="POST")
+    req.add_header("Content-Type", "application/json"); req.add_header("X-Vyron-Version", "7.64.0"); req.add_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r: return r.status, dict(r.headers), r.read()
+    except urllib.error.HTTPError as e: return e.code, dict(e.headers), e.read()
+photo = b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR" + (32).to_bytes(4, "big") + (32).to_bytes(4, "big") + bytes([8, 6, 0, 0, 0]) + uuid.uuid4().bytes * 4
+code, om = form(f"/api/social/dms/{dm['id']}/files", {"file": ("segredo-viagem.png", "image/png", photo), "once": (None, None, b"true")}, A["t"])
+oa = (om or {}).get("attachment") or {} if isinstance(om, dict) else {}
+check(code == 200 and oa.get("once") is True, f"envia foto de visualização única na DM ({code} {str(om)[:160]})")
+check("segredo-viagem" not in (om or {}).get("content", "") and "visualização única" in (om or {}).get("content", ""), "o texto da mensagem não mostra o nome do arquivo")
+check(bool((om or {}).get("expiresAt")), "visualização única tem prazo (some sozinha se ninguém abrir)")
+oid = oa.get("id")
+check(raw(f"/api/files/{oid}/thumb", B["t"])[0] == 403, "sem prévia (miniatura) para quem recebe")
+check(raw(f"/api/files/{oid}", B["t"])[0] == 403, "não dá para baixar o arquivo direto")
+check(post_raw(f"/api/files/{oid}/listen", A["t"])[0] == 403, "quem enviou não abre de novo")
+c1, h1, b1 = post_raw(f"/api/files/{oid}/listen", B["t"])
+check(c1 == 200 and b1 == photo and h1.get("Cache-Control") == "no-store", f"quem recebe abre uma vez ({c1} {h1.get('Cache-Control')})")
+check(post_raw(f"/api/files/{oid}/listen", B["t"])[0] == 410, "a segunda vez é recusada")
+_, dh2 = call("GET", f"/api/social/dms/{dm['id']}/messages", token=A["t"], expect=200)
+ox = next((x for x in dh2 if (x.get("attachment") or {}).get("id") == oid), {})
+check((ox.get("attachment") or {}).get("gone") is True, "na DM, depois de aberta, o arquivo some do servidor")
+code, _ = form(f"/api/social/dms/{dm['id']}/files", {"file": ("nota.txt", "text/plain", b"oi"), "once": (None, None, b"true")}, A["t"])
+check(code == 400, f"visualização única só para foto/vídeo ({code})")
 _, ver = call("GET", "/api/version", expect=200)
 check(isinstance(ver, dict) and str(ver.get("web", "")).isdigit(), f"/api/version ({ver})")
 

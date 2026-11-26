@@ -219,10 +219,12 @@ public sealed class SocialController(AppDbContext db, IHubContext<ChatHub> hub, 
         if(voice&&Vyron.Server.Services.MessageExtras.VoiceCheck(file,voiceMs,waveform,ct) is string verr)return BadRequest(verr);
         var stored=await extras.SaveUpload(file);
         var exp=Vyron.Server.Services.MessageExtras.ExpiryFrom(expiresInMinutes);
-        var m=new DirectMessage{ConversationId=id,SenderUserId=Uid,Type=voice?"Voice":extras.TypeOfStored(ct,stored,file.Length),Content=voice?Vyron.Server.Services.MessageExtras.VoiceText(once):name,
-            ExpiresAt=Vyron.Server.Services.FileRules.Expiry(voice?Vyron.Server.Services.MessageExtras.VoiceExpiry(exp,once):exp,0,voice?"":Vyron.Server.Services.FileRules.Mode(deleteAfter))};
+        bool vonce=!voice&&once&&Vyron.Server.Services.MessageExtras.ViewOnceOk(ct,file.Length);   // v7.73: foto/vídeo de visualização única
+        if(!voice&&once&&!vonce){extras.DeleteStored(stored);return BadRequest("Visualização única é só para foto ou vídeo (até 100 MB).");}
+        var m=new DirectMessage{ConversationId=id,SenderUserId=Uid,Type=voice?"Voice":extras.TypeOfStored(ct,stored,file.Length),Content=voice?Vyron.Server.Services.MessageExtras.VoiceText(once):vonce?Vyron.Server.Services.MessageExtras.ViewOnceText(ct):name,
+            ExpiresAt=Vyron.Server.Services.FileRules.Expiry(voice||vonce?Vyron.Server.Services.MessageExtras.VoiceExpiry(exp,once||vonce):exp,0,voice||vonce?"":Vyron.Server.Services.FileRules.Mode(deleteAfter))};
         db.DirectMessages.Add(m);await db.SaveChangesAsync();
-        db.Attachments.Add(new Attachment{MessageId=m.Id,OriginalName=name,StoredName=stored,ContentType=ct,Size=file.Length,Scope="d",DurationMs=voice?voiceMs:0,Waveform=voice?waveform??"":"",Once=voice&&once,DeleteMode=voice?"":Vyron.Server.Services.FileRules.Mode(deleteAfter)});
+        db.Attachments.Add(new Attachment{MessageId=m.Id,OriginalName=name,StoredName=stored,ContentType=ct,Size=file.Length,Scope="d",DurationMs=voice?voiceMs:0,Waveform=voice?waveform??"":"",Once=(voice&&once)||vonce,DeleteMode=voice||vonce?"":Vyron.Server.Services.FileRules.Mode(deleteAfter)});
         await db.SaveChangesAsync();
         var dto=(await extras.DirectDtos([m]))[0];
         await hub.Clients.Group($"dm:{id}").SendAsync("DirectMessageCreated",dto);

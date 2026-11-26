@@ -196,10 +196,15 @@ fun SettingsScreen(vm: NativeVm, openWeb: (String) -> Unit, close: () -> Unit) {
                         Item("💬", "Mensagens", "Mensagens temporárias e prévia de links") { page = "messages" }
                         Item("🌊", "Aparência", "Tema, tamanho do texto e mensagens compactas") { page = "look" }
                     }
+                    Group("Mais") {   // v7.73: nas telas nativas
+                        Item("🔱", "Arsenal Abissal", "Pérolas, loja de itens e inventário") { vm.extra = "arsenal" }
+                        Item("🛍️", "Minhas compras", "Pedidos nas lojas dos servidores") { vm.extra = "compras" }
+                        Item("🕹️", "Jogos", null) { vm.extra = "jogos" }
+                        Item("🎮", "Steam", "Jogos e conquistas no seu perfil") { vm.extra = "steam" }
+                        Item("❓", "Ajuda e termos", null) { vm.extra = "ajuda" }
+                    }
                     Group("Na versão completa") {
                         Item("💎", "Visual (Premium)", null) { openWeb("#/config/look") }
-                        Item("🛍️", "Minhas compras", null) { openWeb("#/config/purchases") }
-                        Item("❓", "Ajuda", null) { openWeb("#/config/help") }
                     }
                     var out by remember { mutableStateOf(false) }
                     Text("Sair da conta", color = SRed, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(12.dp)).background(SCard).clickable { out = true }.padding(16.dp))
@@ -287,6 +292,7 @@ private fun AccountPage(sm: SettingsModel, vm: NativeVm) {
     var newEmail by remember { mutableStateOf("") }; var emailPass by remember { mutableStateOf("") }; var emailMsg by remember { mutableStateOf("") }
     var p1 by remember { mutableStateOf("") }; var p2 by remember { mutableStateOf("") }; var p3 by remember { mutableStateOf("") }; var pwMsg by remember { mutableStateOf("") }
     var endAll by remember { mutableStateOf(false) }
+    var delAcc by remember { mutableStateOf(false) }   // v7.73
     val msgColor = { m: String -> if (m.startsWith("!")) SRed else Color(0xFF3DFFA2) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("Nome de usuário", color = SMuted, fontSize = 12.sp); Text("@" + sm.username, fontWeight = FontWeight.SemiBold)
@@ -333,7 +339,8 @@ private fun AccountPage(sm: SettingsModel, vm: NativeVm) {
         Text("SEUS DADOS (LGPD)", color = SMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 24.dp, bottom = 6.dp))
         val ctx = LocalContext.current
         OutlinedButton(onClick = { VyDownloads.start(ctx, "/api/auth/my-data", "vyron-meus-dados-${sm.username}.json", "application/json"); vm.toast("Baixando para a pasta Downloads…") }) { Text("Baixar os meus dados") }
-        TextButton(onClick = { vm.openWeb.tryEmit("#/config/account") }) { Text("Excluir a conta (versão completa)", color = SRed) }
+        TextButton(onClick = { delAcc = true }) { Text("Excluir a conta", color = SRed) }   // v7.73: aqui mesmo
+        if (delAcc) DeleteAccountDialog(vm) { delAcc = false }
     }
     if (endAll) AlertDialog(onDismissRequest = { endAll = false }, title = { Text("Sair de todos os dispositivos?") }, text = { Text("Todos os apps e navegadores conectados à sua conta vão sair, inclusive este celular.") },
         confirmButton = { TextButton(onClick = { endAll = false; vm.logoutAll() }) { Text("Sair de todos", color = SRed) } }, dismissButton = { TextButton(onClick = { endAll = false }) { Text("Cancelar") } })
@@ -420,7 +427,7 @@ fun ProfileSheet(vm: NativeVm, uid: Int, close: () -> Unit) {
                     "Friend" -> Text("✓ Amigos", color = Color(0xFF3DFFA2), modifier = Modifier.align(Alignment.CenterVertically))
                 }
             }
-            TextButton(onClick = { close(); vm.openWeb.tryEmit("#/perfil/$uid") }) { Text("Mais opções (bloquear, denunciar) na versão completa", fontSize = 12.sp) }
+            if (rel != "Self") ProfileMoreActions(vm, uid, name, rel, close)   // v7.73: bloquear, denunciar... aqui mesmo
         }
     }
 }
