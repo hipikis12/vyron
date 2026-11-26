@@ -17,6 +17,9 @@ Recarregar a web gasta menos do servidor
 • Presença com espera: a última conexão caiu → o "Offline" só sai se a pessoa não voltar em 15 s. Recarregar a página não
   manda mais "Offline" + "Online" para todos os amigos e servidores (e o app do Windows não recarrega a lista de amigos
   duas vezes por recarga). Saída real continua aparecendo (15 s depois).
+• Tempo real (shared/rt.js): entrar no canal/conversa enquanto a conexão ainda está abrindo agora espera a conexão
+  (até 15 s) em vez de falhar calado. Com a abertura mais rápida (/api/boot) a página abria a conversa antes do tempo real
+  ligar e as mensagens novas não chegavam ao vivo (o teste das figurinhas pegou).
 • api.js com versão nova também no painel /admin (estava em ?v=6600).
 • Já estava certo e continua: scripts/estilos com ?v= guardados por 1 ano (+ service worker); tempo real direto por WebSocket.
 
@@ -27,7 +30,7 @@ Cloudflare (opcional, no painel — reduz ainda mais)
 • Conferir que a API não fica em cache: curl -sI https://vyronbr.com.br/api/servers → cf-cache-status DYNAMIC ou BYPASS.
 
 Arquivos: VYRON.Server/Controllers/BootController.cs (novo), Hubs/PresenceGrace.cs (novo), Hubs/ChatHub.cs,
-wwwroot/shared/api.js (Api.prime), wwwroot/app/app.js (boot + atualização uma vez), app/index.html e admin/index.html (?v=),
+wwwroot/shared/api.js (Api.prime), wwwroot/shared/rt.js (espera a conexão), wwwroot/app/app.js (boot + atualização uma vez), app/index.html e admin/index.html (?v=),
 .github/workflows/build.yml (checagem de versão), versões 7.71.0.
 
 Para publicar: -Version 7.71.0 (servidor, Windows e Android 7.71.0)
