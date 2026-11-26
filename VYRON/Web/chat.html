@@ -695,10 +695,17 @@ function cardHtml(m) {
 }
 
 /* v7.64: figurinha (animada; com som, tocar nela toca o som) */
+/** v7.67.1: a figurinha chegou ao vivo e a imagem ainda não carregou (rede/token) → tenta de novo até 3 vezes */
+function stkRetry(img) {
+  const n = +(img.dataset.try || 0); if (n >= 3) return;
+  img.dataset.try = n + 1;
+  const base = img.src.split("?")[0];
+  setTimeout(() => { img.src = base + "?r=" + (n + 1); }, 600 * (n + 1));
+}
 function stickerHtml(m) {
   const k = m.sticker.key;
   return '<div class="stk' + (m.sticker.sound ? " has-snd" : "") + '" data-act="stk" data-key="' + k + '" data-snd="' + (m.sticker.sound ? 1 : 0) + '"' + (m.sticker.sound ? ' title="Tocar o som"' : "") + '>' +
-    '<img src="' + MEDIA + "/sticker/" + k + '/img" alt="Figurinha" loading="lazy" draggable="false">' + (m.sticker.sound ? '<span class="stk-snd">🔊</span>' : "") + "</div>";
+    '<img src="' + MEDIA + "/sticker/" + k + '/img" alt="Figurinha" decoding="async" draggable="false" onerror="stkRetry(this)">' + (m.sticker.sound ? '<span class="stk-snd">🔊</span>' : "") + "</div>";
 }
 let stkAudio = null, stkKey = "";
 function playSticker(el) {
