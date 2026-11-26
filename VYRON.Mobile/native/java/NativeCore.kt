@@ -141,12 +141,12 @@ object NatCache {
 object VyCrypt {
     private const val ALIAS = "vyron_local_v1"
     private val MAGIC = byteArrayOf(0x56, 0x59, 0x45, 0x31)   // "VYE1"
-    @Volatile private var cached: javax.crypto.SecretKey? = null
+    @Volatile private var cached: java.security.Key? = null
 
-    @Synchronized private fun key(): javax.crypto.SecretKey {
+    @Synchronized private fun key(): java.security.Key {
         cached?.let { return it }
         val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val k = (ks.getKey(ALIAS, null) as? javax.crypto.SecretKey) ?: run {
+        val k = (ks.getKey(ALIAS, null) as? java.security.Key) ?: run {
             val g = javax.crypto.KeyGenerator.getInstance(android.security.keystore.KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
             g.init(android.security.keystore.KeyGenParameterSpec.Builder(ALIAS, android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
