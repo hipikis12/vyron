@@ -81,11 +81,11 @@ object NativeVoice {
      * { url, token, ice: [{ urls, username, credential }], mic } → entra e liga (ou não) o microfone.
      * Eventos para a página: "nativeVoice" { state: connected | reconnecting | disconnected, reason }.
      */
-    @JvmStatic
     /** v7.68: entrou só para assistir (voz pela página): não toca o microfone das pessoas nem mexe no som do Android */
     @Volatile var watchOnly = false
         private set
 
+    @JvmStatic
     fun start(ctx: Context, url: String, token: String, ice: JSONArray?, mic: Boolean, watch: Boolean, onResult: (String?) -> Unit) {
         if (room != null) stop(ctx)
         val app = ctx.applicationContext
