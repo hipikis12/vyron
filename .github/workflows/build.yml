@@ -278,6 +278,14 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
+      - name: Versão da página = versão do servidor (senão a web fica recarregando)
+        run: |
+          set -e
+          v=$(grep -oP '<Version>\K[0-9]+\.[0-9]+\.[0-9]+' VYRON.Server/VYRON.Server.csproj)
+          want=$(echo "$v" | awk -F. '{print $1 $2 $3}')
+          got=$(grep -oP 'app\.js\?v=\K[0-9]+' VYRON.Server/wwwroot/app/index.html)
+          echo "servidor $v → web $want; app/index.html → $got"
+          [ "$want" = "$got" ] || { echo "::error::app/index.html tem app.js?v=$got mas o servidor é $v (esperado ?v=$want). A página compara com /api/version e recarregaria sem parar."; exit 1; }
       - name: Sintaxe dos scripts da web, do painel e das páginas do app
         shell: bash
         run: |

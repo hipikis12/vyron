@@ -269,16 +269,24 @@
     if (window.VyAudioMsg && VyAudioMsg.busy && VyAudioMsg.busy()) return true;
     return false;
   }
+  // v7.71: recarrega no MÁXIMO uma vez por versão nova nesta aba. Se depois de recarregar a página continuar diferente do
+  // servidor (ex.: index.html com ?v= que não bate com a versão publicada, ou cache no caminho), não fica em ciclo.
+  function triedUpdate() { try { return sessionStorage.getItem("vy.updTried") === newWeb; } catch (e) { return true; } }
+  function reloadForUpdate() {
+    if (triedUpdate()) return;
+    try { sessionStorage.setItem("vy.updTried", newWeb); } catch (e) { return; }
+    location.reload();
+  }
   function tryUpdate() {
-    if (!newWeb || busyForUpdate()) return;
+    if (!newWeb || busyForUpdate() || triedUpdate()) return;
     const hidden = document.visibilityState !== "visible" || (window.VyNative && VyNative.nativeUi && VyNative.nativeUi.behind);
-    if (hidden) { location.reload(); return; }
+    if (hidden) { reloadForUpdate(); return; }
     if (!document.querySelector(".upd-bar")) {   // na frente: avisa e atualiza em 20 s (ou já, tocando)
       const bar = document.createElement("div"); bar.className = "upd-bar";
       bar.innerHTML = "<span>Nova versão do VYRON — atualizando…</span><button class=\"btn sm primary\">Atualizar agora</button>";
-      bar.querySelector("button").onclick = () => location.reload();
+      bar.querySelector("button").onclick = () => { try { sessionStorage.setItem("vy.updTried", newWeb); } catch (e) {} location.reload(); };
       document.body.appendChild(bar);
-      setTimeout(() => { if (!busyForUpdate()) location.reload(); else bar.remove(); }, 20000);
+      setTimeout(() => { if (!busyForUpdate()) reloadForUpdate(); bar.remove(); }, 20000);
     }
   }
   async function checkWeb() {
@@ -310,6 +318,8 @@
     if (!Session.active()) { showAuth("login"); return; }
     await Session.migrate();   // v6.2: sessão antiga (token no navegador) vira cookie protegido
     if (!Session.active()) { showAuth("login", "Sua sessão terminou. Entre de novo."); return; }
+    // v7.71: tudo o que a abertura precisa numa ida só (servidor antigo/manutenção: segue pedindo um por um)
+    if (!/[?&]embed=/.test(location.search)) { try { Api.prime(await Api.get("/api/boot", { noLogout: true })); } catch (e) {} }   // janelas embutidas do app do Windows só precisam da conta
     try {
       const [acc, prof] = await Promise.all([Api.get("/api/auth/me"), Api.get("/api/social/me")]);
       try { S.limits = Object.assign(S.limits, await Api.get("/api/config")); } catch (e) {}   // v5.10: limites do painel

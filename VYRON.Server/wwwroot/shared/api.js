@@ -128,8 +128,16 @@
     return ct.includes("json") ? await r.json() : await r.text();
   }
 
+  // v7.71: respostas já trazidas pelo /api/boot (uma ida só ao abrir a página). Cada uma é usada UMA vez, nos primeiros 20 s.
+  const primed = new Map();
   const Api = {
-    get: (p, o) => request("GET", p, null, o),
+    get: (p, o) => {
+      const hit = primed.get(p);
+      if (hit) { primed.delete(p); if (Date.now() - hit.at < 20000) return Promise.resolve(hit.v); }
+      return request("GET", p, null, o);
+    },
+    /** v7.71: guarda as respostas do /api/boot ({ "/api/servers": [...], ... }) para as próximas chamadas. */
+    prime: (map) => { primed.clear(); const at = Date.now(); for (const k of Object.keys(map || {})) if (map[k] !== null && map[k] !== undefined) primed.set(k, { v: map[k], at }); },
     post: (p, b, o) => request("POST", p, b === undefined ? null : b, o),
     put: (p, b) => request("PUT", p, b),
     patch: (p, b) => request("PATCH", p, b),
