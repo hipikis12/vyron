@@ -490,7 +490,7 @@ public sealed partial class ChatHomeForm : Form
 
     ViewMessage ToView(RichMessage m) =>
         ToView(new ChatMessage(m.Id, m.ChannelId, m.UserId, m.Type, m.Content, m.CreatedAt, m.Username, m.DisplayName, m.AvatarUrl, m.ReplyToId, m.Reply, m.EditedAt, m.Reactions, m.PinnedAt, m.ExpiresAt,
-            m.ThreadId, m.ThreadCount, m.ThreadLastAt, m.Bot, m.Deco, m.Card), m.Attachment);   // v7.04: itens; v7.31: cartão
+            m.ThreadId, m.ThreadCount, m.ThreadLastAt, m.Bot, m.Deco, m.Card, m.Sticker), m.Attachment);   // v7.04: itens; v7.31: cartão; v7.68: figurinha
 
     ViewMessage ToView(ChatMessage m, AttachmentItem? a)
     {

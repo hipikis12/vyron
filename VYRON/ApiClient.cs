@@ -585,6 +585,27 @@ public sealed class ApiClient
     public async Task<List<DmItem>> Dms(){Auth();return await _http.GetFromJsonAsync<List<DmItem>>(Url("/api/social/dms"))??[];}
     public async Task<DirectConversationItem> OpenDm(int uid){Auth();var r=await _http.PostAsync(Url($"/api/social/dms/with/{uid}"),null);await EnsureOk(r);return (await r.Content.ReadFromJsonAsync<DirectConversationItem>())!;}
     public async Task<List<DirectMessageItem>> DmHistory(long id,long? before=null,long? around=null){Auth();var q=$"/api/social/dms/{id}/messages?take={PageSize}"+(before is long b?$"&before={b}":"")+(around is long a?$"&around={a}":"");return await _http.GetFromJsonAsync<List<DirectMessageItem>>(Url(q))??[];}
+    // v7.68: figurinhas (coleção, enviar em canal/DM, salvar a de outra pessoa, tirar, criar)
+    public async Task<List<StickerItem>> Stickers(){Auth();return await _http.GetFromJsonAsync<List<StickerItem>>(Url("/api/stickers"))??[];}
+    public async Task SendSticker(int cid,string key,long? replyTo=null){Auth();var r=await _http.PostAsJsonAsync(Url($"/api/channels/{cid}/messages"),new{Content="",Sticker=key,ReplyToId=replyTo,ExpiresInMinutes=AppSettings.Current.ExpireChannelMinutes});await EnsureOk(r);}
+    public async Task SendDmSticker(long id,string key,long? replyTo=null){Auth();var r=await _http.PostAsJsonAsync(Url($"/api/social/dms/{id}/messages"),new{Content="",Sticker=key,ReplyToId=replyTo,ExpiresInMinutes=AppSettings.Current.ExpireDmMinutes});await EnsureOk(r);}
+    public async Task SaveSticker(string key){Auth();using var c=new StringContent("{}",System.Text.Encoding.UTF8,"application/json");var r=await _http.PostAsync(Url($"/api/stickers/{Uri.EscapeDataString(key)}/save"),c);await EnsureOk(r);}
+    public async Task RemoveSticker(string key){Auth();var r=await _http.DeleteAsync(Url($"/api/stickers/{Uri.EscapeDataString(key)}"));await EnsureOk(r);}
+    public async Task<StickerItem?> CreateSticker(byte[] image,string imageName,string imageType,byte[]? sound,string soundName,string soundType,int soundMs)
+    {
+        Auth();
+        using var form=new MultipartFormDataContent();
+        var ic=new ByteArrayContent(image);ic.Headers.ContentType=new System.Net.Http.Headers.MediaTypeHeaderValue(string.IsNullOrEmpty(imageType)?"application/octet-stream":imageType);
+        form.Add(ic,"image",string.IsNullOrWhiteSpace(imageName)?"figurinha.webp":imageName);
+        if(sound!=null&&sound.Length>0)
+        {
+            var sc=new ByteArrayContent(sound);sc.Headers.ContentType=new System.Net.Http.Headers.MediaTypeHeaderValue(string.IsNullOrEmpty(soundType)?"application/octet-stream":soundType);
+            form.Add(sc,"sound",string.IsNullOrWhiteSpace(soundName)?"som.m4a":soundName);
+            form.Add(new StringContent(soundMs.ToString(System.Globalization.CultureInfo.InvariantCulture)),"soundMs");
+        }
+        var r=await _http.PostAsync(Url("/api/stickers"),form);await EnsureOk(r);
+        return await r.Content.ReadFromJsonAsync<StickerItem>();
+    }
     public async Task SendDm(long id,string content,string type="Text",long? replyTo=null){Auth();var r=await _http.PostAsJsonAsync(Url($"/api/social/dms/{id}/messages"),new{Content=content,Type=type,ReplyToId=replyTo,ExpiresInMinutes=AppSettings.Current.ExpireDmMinutes});await EnsureOk(r);}
     public async Task ReadDm(long id){Auth();var r=await _http.PostAsync(Url($"/api/social/dms/{id}/read"),null);await EnsureOk(r);}
     /// <summary>v4.1: servidores STUN/TURN para a chamada P2P (JSON { iceServers, relayAvailable }).</summary>

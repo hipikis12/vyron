@@ -37,6 +37,13 @@ public sealed partial class ChatHomeForm
         // o menu antigo fica só para quando a página não está visível
         _composer.EmojiRequested += anchor => { if (_view.Visible && _surface == Surface.Chat) _view.ToggleEmojiPicker(); else ShowEmojiMenu(anchor); };
         _view.EmojiInsertRequested += text => _composer.InsertAtCaret(text);
+        // v7.68: figurinhas (canal ou conversa direta, conforme o que está aberto)
+        StickerBridge.Attach(this, _api, _view, _composer, async key =>
+        {
+            var reply = TakeReply();
+            if (InDm) await _api.SendDmSticker(_dmId, key, reply);
+            else if (_channelId != 0) await _api.SendSticker(_channelId, key, reply);
+        }, () => _view.Visible && _surface == Surface.Chat && (InDm || _channelId != 0));
     }
 
     void RegisterThreadHandlers(HubConnection hub)

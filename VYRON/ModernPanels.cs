@@ -1460,6 +1460,7 @@ internal sealed class Composer : Panel
     readonly Panel _box = new();
     readonly IconButton _attach = new(ModernTheme.Glyph.Add, "Enviar arquivo", 28) { GlyphSize = 11f };
     readonly IconButton _emoji = new("\uE76E", "Emojis", 28) { GlyphSize = 13f };   // v5.7: emojis (inclui os do servidor)
+    readonly IconButton _sticker = new("\uE8EC", "Figurinhas", 28) { GlyphSize = 13f };   // v7.68: figurinhas
     readonly IconButton _mic = new(ModernTheme.Glyph.Mic, "Mensagem de áudio (dá para escolher \"temporário\" antes de enviar)", 28) { GlyphSize = 12f, Visible = false };   // v6.21
     /// <summary>v7.05: botão "Enviar" no destaque (desenho Mergulho Cósmico).</summary>
     readonly IconButton _send = new("\uE724", "Enviar (Enter)", 34) { GlyphSize = 12f, Visible = ModernTheme.Cosmic };
@@ -1470,6 +1471,8 @@ internal sealed class Composer : Panel
     public TextBox Input { get; } = new() { BorderStyle = BorderStyle.None, Multiline = true, AcceptsReturn = true, WordWrap = true };
     /// <summary>v5.7: clicou no botão de emojis (o controle serve de âncora para o menu).</summary>
     public event Action<Control>? EmojiRequested;
+    /// <summary>v7.68: botão de figurinhas.</summary>
+    public event Action<Control>? StickerRequested;
 
     public event Action<string>? SendRequested;
     public event Action? AttachRequested;
@@ -1502,6 +1505,7 @@ internal sealed class Composer : Panel
         Input.BackColor = ModernTheme.Input; Input.ForeColor = ModernTheme.TextNormal; Input.Font = ModernTheme.F(11f);
         _attach.Back = ModernTheme.Input; _attach.HoverBack = ModernTheme.Selected; _attach.GlyphColor = ModernTheme.Interactive;
         _emoji.Back = ModernTheme.Input; _emoji.HoverBack = ModernTheme.Selected; _emoji.GlyphColor = ModernTheme.Interactive;
+        _sticker.Back = ModernTheme.Input; _sticker.HoverBack = ModernTheme.Selected; _sticker.GlyphColor = ModernTheme.Interactive;
         _mic.Back = ModernTheme.Input; _mic.HoverBack = ModernTheme.Selected; _mic.GlyphColor = ModernTheme.Interactive;
         if (cosmic)
         {
@@ -1509,9 +1513,10 @@ internal sealed class Composer : Panel
             _send.Back = ModernTheme.Input; _send.Fill = ModernTheme.Accent; _send.HoverBack = ModernTheme.AccentHover; _send.GlyphColor = ModernTheme.AccentText; _send.HoverColor = ModernTheme.AccentText; _send.Radius = 10;
             _send.Click += (_, _) => { if (Input.ReadOnly) return; var t = Input.Text.Trim(); if (t.Length > 0) SendRequested?.Invoke(t); Input.Focus(); };
         }
-        _box.Controls.Add(Input); _box.Controls.Add(_attach); _box.Controls.Add(_emoji); _box.Controls.Add(_mic); _box.Controls.Add(_send);
+        _box.Controls.Add(Input); _box.Controls.Add(_attach); _box.Controls.Add(_emoji); _box.Controls.Add(_sticker); _box.Controls.Add(_mic); _box.Controls.Add(_send);
         _mic.Click += (_, _) => { if (!Input.ReadOnly) VoiceRequested?.Invoke(); };
         _emoji.Click += (_, _) => { if (!Input.ReadOnly) EmojiRequested?.Invoke(_emoji); };
+        _sticker.Click += (_, _) => { if (!Input.ReadOnly) StickerRequested?.Invoke(_sticker); };
         Controls.Add(_box); Controls.Add(_reply);
         _reply.Closed += () => { HideReply(); ReplyCancelled?.Invoke(); };
         Input.KeyDown += (_, e) =>
@@ -1587,16 +1592,18 @@ internal sealed class Composer : Panel
             _attach.Location = new Point(12, cy);
             _send.Location = new Point(_box.Width - 34 - 9, Math.Min(9, (_box.Height - 34) / 2));
             _emoji.Location = new Point(_send.Left - 34, cy);
-            _mic.Location = new Point(_emoji.Left - 32, cy);
+            _sticker.Location = new Point(_emoji.Left - 32, cy);
+            _mic.Location = new Point(_sticker.Left - 32, cy);
             int th = Math.Max(LineHeight, _box.Height - 28);
-            Input.SetBounds(52, 14, _box.Width - 52 - (_box.Width - (_mic.Visible ? _mic.Left : _emoji.Left)) - 6, th);
+            Input.SetBounds(52, 14, _box.Width - 52 - (_box.Width - (_mic.Visible ? _mic.Left : _sticker.Left)) - 6, th);
             return;
         }
         _attach.Location = new Point(10, Math.Min(8, (_box.Height - 28) / 2));
         _emoji.Location = new Point(_box.Width - 38, Math.Min(8, (_box.Height - 28) / 2));
-        _mic.Location = new Point(_box.Width - 70, Math.Min(8, (_box.Height - 28) / 2));
+        _sticker.Location = new Point(_box.Width - 70, Math.Min(8, (_box.Height - 28) / 2));
+        _mic.Location = new Point(_box.Width - 102, Math.Min(8, (_box.Height - 28) / 2));
         int textH = Math.Max(LineHeight, _box.Height - 22);
-        Input.SetBounds(50, 11, _box.Width - 66 - 34 - (_mic.Visible ? 32 : 0), textH);
+        Input.SetBounds(50, 11, _box.Width - 66 - 34 - 32 - (_mic.Visible ? 32 : 0), textH);
     }
 }
 

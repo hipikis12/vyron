@@ -378,6 +378,28 @@ html[data-cosmic] pre,html[data-cosmic] .content code{border-radius:8px}
 /* v7.17: economia — animações paradas com o VYRON atrás de um jogo */
 .vy-eco *,.vy-eco *::before,.vy-eco *::after{animation-play-state:paused!important}
 /* v7.64: figurinhas e vídeo com menu ⌄ */
+.stk .stk-save{position:absolute;right:4px;top:4px;width:24px;height:24px;border:0;border-radius:12px;background:rgba(0,0,0,.6);color:#fff;font-size:15px;line-height:24px;cursor:pointer;display:none;padding:0}
+.stk:hover .stk-save{display:block}
+.stk .stk-save.done{display:block;background:#23a55a;cursor:default}
+#stkpick{position:fixed;display:none;right:12px;bottom:8px;width:360px;max-height:420px;background:#2b2d31;border-radius:10px;box-shadow:0 0 0 1px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35);padding:10px;z-index:31;flex-direction:column}
+#stkpick.open{display:flex}
+#stkpick .hd{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-weight:600;color:#f2f3f5}
+#stkpick .hd span{flex:1}
+#stkpick button.btn{background:#5865f2;color:#fff;border:0;border-radius:6px;padding:5px 10px;cursor:pointer;font:inherit;font-size:13px}
+#stkpick button.btn.ghost{background:#4e5058}
+#stkpick .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;overflow-y:auto;min-height:80px}
+#stkpick .grid .it{position:relative;aspect-ratio:1;border-radius:8px;cursor:pointer;display:flex;align-items:center;justify-content:center;background:#1e1f22}
+#stkpick .grid .it:hover{background:#404249}
+#stkpick .grid .it img{max-width:90%;max-height:90%;object-fit:contain}
+#stkpick .grid .it .snd{position:absolute;left:3px;bottom:3px;font-size:11px}
+#stkpick .empty{color:#b5bac1;font-size:13px;padding:16px 4px;text-align:center;grid-column:1/-1}
+#stkpick .new{display:none;flex-direction:column;gap:8px;color:#dbdee1;font-size:13px}
+#stkpick.creating .new{display:flex}
+#stkpick.creating .grid{display:none}
+#stkpick .new img{width:120px;height:120px;object-fit:contain;align-self:center;background:#1e1f22;border-radius:8px}
+#stkpick .new .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#stkpick .new .err{color:#f23f43}
+#stkpick .hint{color:#949ba4;font-size:12px;margin-top:6px}
 .stk{position:relative;display:inline-block;margin:2px 0;line-height:0;user-select:none}
 .stk img{width:160px;height:160px;object-fit:contain;display:block}
 .stk.has-snd{cursor:pointer}
@@ -405,6 +427,12 @@ html[data-cosmic] pre,html[data-cosmic] .content code{border-radius:8px}
 <div id="jump"><span>Você está vendo mensagens antigas</span><span>Ir para o presente ↓</span></div>
 <div id="typing"></div>
 <div id="lightbox"><img alt=""><a>Abrir original</a></div>
+<div id="stkpick"><div class="hd"><span>Minhas figurinhas</span><button class="btn" data-sp="new">＋ Nova</button><button class="btn ghost" data-sp="close" title="Fechar">✕</button></div>
+<div class="grid"></div>
+<div class="new"><img alt="" id="stkPrev"><div class="row"><button class="btn ghost" data-sp="img">Trocar imagem</button><button class="btn ghost" data-sp="snd">Som (opcional)</button><span id="stkSndName"></span></div>
+<div class="row"><label><input type="checkbox" id="stkSendNow" checked> Enviar agora</label></div><div class="row"><button class="btn" data-sp="create">Criar</button><button class="btn ghost" data-sp="cancel">Cancelar</button></div><div class="err" id="stkErr"></div></div>
+<div class="hint">Clique para enviar • botão direito tira da coleção • WEBP/PNG/GIF/JPG até 1 MB</div>
+<input type="file" id="stkImgIn" accept=".webp,.png,.gif,.jpg,.jpeg,image/webp,image/png,image/gif,image/jpeg" hidden><input type="file" id="stkSndIn" accept=".m4a,.mp3,.ogg,.webm,.wav,audio/*" hidden></div>
 <div id="picker"><div class="title">Reagir</div><div class="grid"></div></div>
 <div id="drop"><div class="box"><div class="inner"><div class="ico">&#xE898;</div><h3></h3><p>Você pode adicionar comentários antes de enviar. Segure Shift para enviar direto.</p></div></div></div>
 <script>/*VYITEMS*/</script>
@@ -705,8 +733,67 @@ function stkRetry(img) {
 function stickerHtml(m) {
   const k = m.sticker.key;
   return '<div class="stk' + (m.sticker.sound ? " has-snd" : "") + '" data-act="stk" data-key="' + k + '" data-snd="' + (m.sticker.sound ? 1 : 0) + '"' + (m.sticker.sound ? ' title="Tocar o som"' : "") + '>' +
-    '<img src="' + MEDIA + "/sticker/" + k + '/img" alt="Figurinha" decoding="async" draggable="false" onerror="stkRetry(this)">' + (m.sticker.sound ? '<span class="stk-snd">🔊</span>' : "") + "</div>";
+    '<img src="' + MEDIA + "/sticker/" + k + '/img" alt="Figurinha" decoding="async" draggable="false" onerror="stkRetry(this)">' + (m.sticker.sound ? '<span class="stk-snd">🔊</span>' : "") + stkSaveBtn(k) + "</div>";
 }
+// ── v7.68: figurinhas no app do Windows (coleção, enviar, criar, salvar a de outra pessoa) ──
+let stkMine = null;   // null = ainda não carregou
+function stkSaveBtn(k) { return stkMine && !stkMine.some(x => x.key === k) ? '<button class="stk-save" data-act="stkSave" data-key="' + k + '" title="Salvar nas minhas figurinhas">＋</button>' : ""; }
+function stkGrid() {
+  const g = $("#stkpick .grid");
+  const list = stkMine || [];
+  g.innerHTML = list.length ? list.map(x => '<div class="it" data-key="' + x.key + '" title="Enviar"><img src="' + MEDIA + "/sticker/" + x.key + '/img" alt="" decoding="async" onerror="stkRetry(this)">' + (x.sound ? '<span class="snd">🔊</span>' : "") + "</div>").join("")
+    : '<div class="empty">' + (stkMine ? "Você ainda não tem figurinhas. Toque em ＋ Nova ou salve uma que recebeu (＋ no canto dela)." : "Carregando...") + "</div>";
+}
+function stkOpen(toggle) {
+  const p = $("#stkpick");
+  if (toggle && p.classList.contains("open")) { stkClose(); return; }
+  closePicker(); p.classList.remove("creating"); stkGrid(); p.classList.add("open");
+}
+function stkClose() { $("#stkpick").classList.remove("open", "creating"); stkNew = null; }
+let stkNew = null;
+function stkRead(file) { return new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => no(r.error); r.readAsDataURL(file); }); }
+function stkDur(file) { return new Promise(ok => { const u = URL.createObjectURL(file), a = new Audio(); const done = v => { URL.revokeObjectURL(u); ok(v); }; a.onloadedmetadata = () => done(isFinite(a.duration) ? Math.round(a.duration * 1000) : 0); a.onerror = () => done(0); a.src = u; }); }
+function stkErr(t) { $("#stkErr").textContent = t || ""; }
+$("#stkImgIn").addEventListener("change", e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  if (f.size > 1048576) { stkErr("A figurinha pode ter no máximo 1 MB."); return; }
+  stkNew = stkNew || {}; stkNew.img = f; stkErr("");
+  const pv = $("#stkPrev"); if (pv.src) URL.revokeObjectURL(pv.src); pv.src = URL.createObjectURL(f);
+  $("#stkpick").classList.add("creating");
+});
+$("#stkSndIn").addEventListener("change", async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f || !stkNew) return;
+  if (f.size > 1048576) { stkErr("O som pode ter no máximo 1 MB."); return; }
+  const ms = await stkDur(f);
+  if (ms < 300 || ms > 15000) { stkErr("O som precisa ter de 0,3 a 15 segundos."); return; }
+  stkNew.snd = f; stkNew.ms = ms; stkErr(""); $("#stkSndName").textContent = "🔊 " + f.name + " (" + (ms / 1000).toFixed(1) + " s)";
+});
+$("#stkpick").addEventListener("click", async e => {
+  const b = e.target.closest("[data-sp]");
+  if (b) {
+    const w = b.dataset.sp;
+    if (w === "close") stkClose();
+    else if (w === "new" || w === "img") { if (w === "new") { stkNew = null; $("#stkSndName").textContent = ""; stkErr(""); } $("#stkImgIn").click(); }
+    else if (w === "snd") $("#stkSndIn").click();
+    else if (w === "cancel") { $("#stkpick").classList.remove("creating"); stkNew = null; }
+    else if (w === "create" && stkNew && stkNew.img && !b.disabled) {
+      b.disabled = true; stkErr("Enviando...");
+      try {
+        const o = { type: "stickerCreate", send: $("#stkSendNow").checked, image: await stkRead(stkNew.img), imageName: stkNew.img.name, imageType: stkNew.img.type || "" };
+        if (stkNew.snd) Object.assign(o, { sound: await stkRead(stkNew.snd), soundName: stkNew.snd.name, soundType: stkNew.snd.type || "", soundMs: stkNew.ms });
+        post(o);
+      } catch (x) { stkErr("Não deu para ler o arquivo."); b.disabled = false; }
+    }
+    return;
+  }
+  const it = e.target.closest(".it[data-key]");
+  if (it) { post({ type: "stickerPick", key: it.dataset.key }); stkClose(); }
+});
+$("#stkpick").addEventListener("contextmenu", e => {
+  const it = e.target.closest(".it[data-key]"); if (!it) return;
+  e.preventDefault(); it.style.opacity = ".4"; post({ type: "stickerRemove", key: it.dataset.key });
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && $("#stkpick").classList.contains("open")) stkClose(); });
 let stkAudio = null, stkKey = "";
 function playSticker(el) {
   const k = el.dataset.key;
@@ -1360,7 +1447,16 @@ function handle(d) {
     }
     case "threadInfo": setThreadInfo(d.id, d.count | 0, d.lastAt); break;
     case "threadReplying": setThreadReply(d.id); break;
-    case "emojiPicker": openInsertPicker(); break;   // v5.7.2
+    case "emojiPicker": stkClose(); openInsertPicker(); break;   // v5.7.2
+    case "stickers": {   // v7.68: a coleção (open = abrir o painel; error = falhou ao criar)
+      const had = stkMine;
+      if (Array.isArray(d.list)) stkMine = d.list.filter(x => x && /^[a-f0-9]{32}$/.test(x.key));
+      if (d.error != null) { stkErr(d.error); const c = $('#stkpick [data-sp="create"]'); if (c) c.disabled = false; }
+      else if (d.created) { const c = $('#stkpick [data-sp="create"]'); if (c) c.disabled = false; stkNew = null; $("#stkpick").classList.remove("creating"); }
+      if (d.open) stkOpen(true); else if ($("#stkpick").classList.contains("open")) stkGrid();
+      if (!had || d.refresh) for (const el of document.querySelectorAll(".stk[data-key]")) { if (!el.querySelector(".stk-save") && stkSaveBtn(el.dataset.key)) el.insertAdjacentHTML("beforeend", stkSaveBtn(el.dataset.key)); else if (el.querySelector(".stk-save:not(.done)") && !stkSaveBtn(el.dataset.key)) el.querySelector(".stk-save").remove(); }
+      break;
+    }
     case "threadEdit": { const m = S.thread && S.thread.byId.get(d.only); if (m && m.canEdit) { const n = threadNodeOf(m.id); if (n) n.scrollIntoView({ block: "nearest" }); startEdit(m, true); } break; }
     case "emojis":
       S.emojis = new Map((d.list || []).filter(x => x && /^[a-z0-9_]{2,32}$/.test(x.name) && x.url).map(x => [x.name, x.url]));
@@ -1464,6 +1560,7 @@ document.addEventListener("click", e => {
     case "more": if (m) openMenu(act, m); break;
     case "download": post({ type: "download", attachmentId: +act.dataset.att }); break;
     case "vidmenu": vidMenu(act); break;   // v7.64
+    case "stkSave": if (!act.classList.contains("done")) { act.classList.add("done"); act.textContent = "✓"; post({ type: "stickerSave", key: act.dataset.key }); } break;   // v7.68
     case "stk": if (act.dataset.snd === "1") playSticker(act); break;   // v7.64
     case "opencode": post({ type: "openCode", attachmentId: +act.dataset.att }); break;
     case "join": post({ type: "joinInvite", code: act.dataset.code }); break;

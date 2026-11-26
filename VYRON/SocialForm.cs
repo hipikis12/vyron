@@ -71,6 +71,7 @@ public sealed class SocialForm : Form
         _friends.DoubleClick += async (_, __) => await OpenFriendDm();
         _dms.Click += async (_, __) => await OpenSelectedDm();
         _composer.SendRequested += async t => await Send(t);
+        StickerBridge.Attach(this, _api, _messages, _composer, async key => { if (_dmId != 0) await _api.SendDmSticker(_dmId, key); }, () => _dmId != 0);   // v7.68
         _messages.JoinInviteRequested += code => InviteBus.Request(code);
         _messages.ReactRequested += async (id, emoji) => { try { await _api.ReactDm(id, emoji); } catch (Exception ex) { ModernDialog.ShowError(this, "Reação", ex.Message); } };   // v7.65
         _messages.ReportRequested += m => { using var d = new ReportDialog(_api, "dm", m.Id, null, m.AuthorName); d.ShowModal(this); };   // v6.3

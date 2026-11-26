@@ -122,6 +122,9 @@ internal sealed class MessageView : UserControl
     public event Action<long>? ThreadClosed;
     /// <summary>v5.7.2: emoji escolhido no seletor aberto pelo botão do campo de mensagem.</summary>
     public event Action<string>? EmojiInsertRequested;
+    // v7.68: figurinhas
+    public event Action<string>? StickerPicked, StickerSaveRequested, StickerRemoveRequested;
+    public event Action<StickerDraft>? StickerCreateRequested;
     /// <summary>v6.21: áudio gravado na página (bytes, tipo, extensão, duração em ms, ondas, temporário).</summary>
     public event Action<byte[], string, string, int, string, bool>? VoiceRecorded;
     public event Action? VoiceCancelled;
@@ -485,6 +488,20 @@ internal sealed class MessageView : UserControl
                 case "reply": if (Lookup(d.GetProperty("id").GetInt64()) is { } mr) Reply(mr); break;
                 case "edit": EditRequested?.Invoke(d.GetProperty("id").GetInt64(), d.GetProperty("content").GetString() ?? ""); break;
                 case "delete": if (Lookup(d.GetProperty("id").GetInt64()) is { } md) DeleteRequested?.Invoke(md); break;
+                case "stickerPick": StickerPicked?.Invoke(d.GetProperty("key").GetString() ?? ""); break;   // v7.68
+                case "stickerSave": StickerSaveRequested?.Invoke(d.GetProperty("key").GetString() ?? ""); break;
+                case "stickerRemove": StickerRemoveRequested?.Invoke(d.GetProperty("key").GetString() ?? ""); break;
+                case "stickerCreate":
+                {
+                    static string S(JsonElement e, string n) => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+                    byte[] img, snd = Array.Empty<byte>();
+                    try { img = Convert.FromBase64String(S(d, "image")); var s64 = S(d, "sound"); if (s64.Length > 0) snd = Convert.FromBase64String(s64); }
+                    catch { SetStickers(null, error: "Arquivo inválido."); break; }
+                    int ms = d.TryGetProperty("soundMs", out var msv) && msv.ValueKind == JsonValueKind.Number ? msv.GetInt32() : 0;
+                    bool sendNow = d.TryGetProperty("send", out var sv) && sv.ValueKind == JsonValueKind.True;
+                    StickerCreateRequested?.Invoke(new StickerDraft(img, S(d, "imageName"), S(d, "imageType"), snd.Length > 0 ? snd : null, S(d, "soundName"), S(d, "soundType"), ms, sendNow));
+                    break;
+                }
                 case "react": ReactRequested?.Invoke(d.GetProperty("id").GetInt64(), d.GetProperty("emoji").GetString() ?? ""); break;
                 case "jumpMissing":
                 case "jumpTo": if (d.TryGetProperty("id", out var jid)) JumpRequested?.Invoke(jid.GetInt64()); break;
@@ -796,6 +813,10 @@ internal sealed class MessageView : UserControl
     }
     /// <summary>v5.7.2: abre/fecha o seletor de emojis da página (cores de verdade, mesmo visual das reações).</summary>
     public void ToggleEmojiPicker() => Post(new { type = "emojiPicker" });
+    /// <summary>v7.68: manda a coleção de figurinhas para a página (open = abre/fecha o painel; error = falha ao criar; created = criou).</summary>
+    public void SetStickers(IEnumerable<StickerItem>? list, bool open = false, string? error = null, bool created = false, bool refresh = false) =>
+        Post(new { type = "stickers", open, error, created, refresh,
+            list = list?.Where(s => System.Text.RegularExpressions.Regex.IsMatch(s.Key ?? "", "^[a-f0-9]{32}$")).Select(s => new { key = s.Key, animated = s.Animated, sound = s.Sound, soundMs = s.SoundMs }).ToList() });
     public void SetEmojis(IEnumerable<EmojiItem> emojis) =>
         Post(new { type = "emojis", list = emojis.Select(e => new { name = e.Name, url = ClientSession.MediaUrl(e.Url) }).ToList() });
     public void SetReplying(long? id) => Post(new { type = "replying", id });

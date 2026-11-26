@@ -1,0 +1,21 @@
+VYRON 7.68 — figurinhas no app do Windows
+
+Corrigido
+• Canais no app do Windows mostravam "🏷️ Figurinha" (o texto de reserva) em vez da figurinha. Causa: o histórico dos canais
+  (e fixadas, busca e tópicos) chega como RichMessage, que não tinha o campo Sticker — a figurinha se perdia ao converter.
+  Nas conversas diretas e nas mensagens que chegavam ao vivo já funcionava. Agora o texto embaixo some: aparece só a figurinha.
+• Imagem da figurinha sem carregamento preguiçoso e com até 3 novas tentativas (rede/token na primeira carga).
+
+Novo: figurinhas no app do Windows (canais e conversas diretas, na janela principal e na de Amigos)
+• Botão 🏷 no campo de mensagem (ao lado dos emojis): "Minhas figurinhas" (as mesmas do celular e da web).
+  Clicar envia (respeita a resposta marcada e as mensagens temporárias); botão direito tira da coleção; Esc fecha.
+• "＋ Nova": escolher a imagem (WEBP como as do WhatsApp, PNG, GIF ou JPG, até 1 MB, até 512×512) e, se quiser, um som
+  (M4A, MP3, OGG, WEBM ou WAV, até 1 MB, de 0,3 a 15 s — a duração é medida no app). "Enviar agora" já manda depois de criar.
+• Figurinha de outra pessoa: ＋ no canto (ao passar o mouse) salva nas suas figurinhas (vira ✓).
+• Nada novo no servidor (usa /api/stickers da 7.64); Android e web sem mudança.
+
+Arquivos: VYRON/ApiModels.cs (RichMessage.Sticker), ChatHomeForm.cs, ApiClient.cs (Stickers, SendSticker, SendDmSticker,
+SaveSticker, RemoveSticker, CreateSticker), ModernPanels.cs (botão no Composer), MessageView.cs (eventos/SetStickers),
+StickerBridge.cs (novo), ChatHomeForm.Threads.cs e SocialForm.cs (ligação), Web/chat.html (painel, ＋ salvar, criação).
+
+Para publicar: -Version 7.68.0 (servidor, Windows e Android 7.68.0)
