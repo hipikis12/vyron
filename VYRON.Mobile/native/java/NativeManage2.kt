@@ -55,7 +55,7 @@ private val PERM_INFO = listOf(
     QP.SERVER to ("Gerenciar servidor" to "Nome, ícone, sala Ausente e emojis."),
     QP.ROLES to ("Gerenciar cargos" to "Criar/editar cargos abaixo do seu e dar ou tirar esses cargos."),
     QP.CHANNELS to ("Gerenciar canais" to "Criar, renomear, excluir canais e categorias; integrações."),
-    QP.MESSAGES to ("Gerenciar mensagens" to "Apagar mensagens de outras pessoas e fixar."),
+    QP.MESSAGES to ("Gerenciar mensagens" to "Apagar mensagens de outras pessoas, fixar e marcar todos com @all."),
     QP.KICK to ("Expulsar membros" to "Tirar pessoas do servidor (podem voltar com convite)."),
     QP.BAN to ("Banir membros" to "Tirar e impedir a volta com convites."),
     QP.VOICE to ("Moderar voz" to "Silenciar, ensurdecer e desconectar nas salas de voz."),

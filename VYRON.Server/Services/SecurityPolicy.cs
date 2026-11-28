@@ -24,6 +24,7 @@ public static class SecurityPolicy
     {
         if (string.IsNullOrWhiteSpace(name)) return "Escolha um nome de usuário.";
         if (!UsernameRx.IsMatch(name)) return "O usuário deve ter de 3 a 32 caracteres: letras sem acento, números, ponto ou sublinhado.";
+        if (name.Equals("all", StringComparison.OrdinalIgnoreCase)) return "Esse nome é reservado (@all marca todos do canal). Escolha outro.";   // v7.75
         if (name.StartsWith('.') || name.EndsWith('.') || name.Contains("..")) return "O usuário não pode começar/terminar com ponto nem ter dois pontos seguidos.";
         return null;
     }

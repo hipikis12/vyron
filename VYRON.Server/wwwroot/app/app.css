@@ -237,6 +237,7 @@
 .ctx-slider input{width:100%;margin-top:6px;accent-color:var(--accent)}
 .voice-user{cursor:pointer}
 .mt[data-mt]{cursor:pointer}
+.mention-pop .mi-all{width:24px;height:24px;border-radius:50%;background:var(--accent,#e5222e);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:800;flex:none}   /* v7.75: @all */
 .vtile .vopt{position:absolute;top:6px;right:6px;z-index:3;width:28px;height:28px;border:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:16px;line-height:1;cursor:pointer;opacity:0;transition:opacity .15s}
 .vtile:hover .vopt,.vtile .vopt:focus{opacity:1}
 @media (hover:none){.vtile .vopt{opacity:.85}}

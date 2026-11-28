@@ -91,6 +91,8 @@ public static class VoiceRooms
                 {
                     var username = await db.Users.AsNoTracking().Where(x => x.Id == old.UserId).Select(x => x.Username).FirstOrDefaultAsync() ?? "";
                     await livekit.RemoveFromScreenRoom(old.ChannelId, Controllers.TrtcController.TrtcId(old.UserId, username));   // v5.2: saiu da sala = sai do som das telas
+                    // v7.75: a tela nativa dele (ajudante do app, "….tela") sai junto — antes podia continuar na sala e os outros seguiam "vendo" a tela
+                    await livekit.RemoveFrom(LiveKitService.RoomName(old.ChannelId), Controllers.TrtcController.TrtcId(old.UserId, username) + LiveKitService.NativeScreenSuffix);
                 }
                 // v5.4: quem saiu não assiste mais nada, e a tela dele (se transmitia) some
                 async Task viewers(int sharer)

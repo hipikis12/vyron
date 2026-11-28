@@ -1515,7 +1515,8 @@ async function connect(url, token) {
           if (!(room.remoteParticipants.get(sid) || {}).getTrackPublication?.(LK.Track.Source.ScreenShare)) { removeScreenTile(sid); if (watching.delete(sid)) post({ type: "watch", identity: sid, on: false }); }
           return;
         }
-        removeTile(p.identity); removeScreenTile(p.identity); watching.delete(p.identity); screenAudioTracks.delete(p.identity); const el = audioEls.get(p.identity); if (el) { el.remove(); audioEls.delete(p.identity); } participantsChanged(); })
+        // v7.75: quem transmitia saiu da sala → avisa o app que você parou de assistir (antes a miniatura ficava aberta, como se a tela continuasse)
+        removeTile(p.identity); removeScreenTile(p.identity); if (watching.delete(p.identity)) post({ type: "watch", identity: p.identity, on: false }); screenAudioTracks.delete(p.identity); const el = audioEls.get(p.identity); if (el) { el.remove(); audioEls.delete(p.identity); } participantsChanged(); })
       .on(E.TrackPublished, (pub, p) => { if (videoMode) onRemotePub(pub, p); })   // v5.10
       .on(E.TrackUnpublished, (pub, p) => {
         if (pub.source === LK.Track.Source.ScreenShare) { const sid = baseOf(p.identity); removeScreenTile(sid); if (watching.delete(sid)) post({ type: "watch", identity: sid, on: false }); }

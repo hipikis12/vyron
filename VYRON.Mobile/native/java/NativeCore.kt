@@ -319,8 +319,8 @@ private object WebCookies : CookieJar {
 }
 
 object VyHttp {
-    const val VERSION = "7.74.0-web"          // o servidor trata como a página (sessão por cookie, anti-CSRF por cabeçalho)
-    const val AGENT = "VYRON-Android/7.74 nativo"
+    const val VERSION = "7.75.0-web"          // o servidor trata como a página (sessão por cookie, anti-CSRF por cabeçalho)
+    const val AGENT = "VYRON-Android/7.75 nativo"
     private val JSON = "application/json; charset=utf-8".toMediaType()
     @Volatile private var base: String? = null
 

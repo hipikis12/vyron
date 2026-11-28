@@ -186,6 +186,20 @@ check(code == 200 and row and row[0].get("count") == 2, f"não lidas: conta 2 me
 code, sv = call("GET", "/api/servers", token=B)
 check(code == 200 and any(x.get("id") == sid for x in sv), "lista de servidores")
 
+# v7.75: @all — só quem tem "Gerenciar mensagens" (dono) marca todos; membro comum é recusado; conta como menção
+code, r = call("POST", f"/api/channels/{text_ch}/messages", {"content": "@all oi gente", "type": "Text"}, token=B)
+check(code == 403 and "@all" in json.dumps(r, ensure_ascii=False), f"@all de membro comum é recusado ({code} {r})")
+code, _ = call("POST", "/api/auth/register", {"username": "all", "password": PW, "acceptTerms": True, "pow": solve_pow()})
+check(code == 400, f"nome de usuário 'all' é reservado ({code})")
+code, m2 = call("POST", f"/api/channels/{text_ch}/messages", {"content": "aviso para @all.", "type": "Text"}, token=A)
+check(code == 200, f"@all do dono é aceito ({code})")
+for _ in range(15):
+    code, un = call("GET", "/api/unread", token=B)
+    row = [u for u in un if u.get("channelId") == text_ch] if isinstance(un, list) else []
+    if row and row[0].get("mentions", 0) >= 2: break
+    time.sleep(0.2)
+check(row and row[0].get("mentions", 0) >= 2, f"@all conta como menção para quem está no canal ({un})")
+
 srv.shutdown()
 if fails: raise SystemExit(f"::error::{len(fails)} falha(s) na prévia de links")
 print("prévia de links: tudo certo")

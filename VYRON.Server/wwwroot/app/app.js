@@ -1800,7 +1800,8 @@
   }
   const isPin = m => (m.type || "").toLowerCase() === "pin" || isCallLog(m);
   const isCallLog = m => (m.type || "").toLowerCase() === "call";   // v7.39: 📞 chamada perdida / recusada / duração
-  const mentionsMe = m => m.userId !== S.me.id && (new RegExp("(^|[\\s(])@" + S.me.username.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\w]|\\.\\w)", "i").test(m.content) || (m.reply && m.reply.userId === S.me.id));
+  const ALL_RX = /(^|[\s(])@all(?![\w]|\.\w)/i;   // v7.75: @all marca todos do canal (o servidor só aceita de quem tem "Gerenciar mensagens")
+  const mentionsMe = m => m.userId !== S.me.id && ((!m.dm && ALL_RX.test(m.content || "")) || new RegExp("(^|[\\s(])@" + S.me.username.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\w]|\\.\\w)", "i").test(m.content) || (m.reply && m.reply.userId === S.me.id));
   function startsGroup(m, prev) {
     if (!prev || isPin(prev) || m.reply) return true;
     if (prev.userId !== m.userId || prev.bot !== m.bot || (m.bot && prev.authorName !== m.authorName)) return true;
@@ -1859,7 +1860,7 @@
     if (isFile) return '<div class="body">📎 ' + esc(m.content) + "</div>";
     const usernames = S.members.map(x => x.username);
     const emojis = m.dm ? null : S.emojis;
-    return '<div class="body' + (window.VyMd.jumbo(m.content, emojis) ? " jumbo" : "") + '">' + window.VyMd.markdown(m.content, { usernames, emojis }) + (m.edited ? '<span class="edited">(editado)</span>' : "") + "</div>" + embedSlots(m);
+    return '<div class="body' + (window.VyMd.jumbo(m.content, emojis) ? " jumbo" : "") + '">' + window.VyMd.markdown(m.content, { usernames, emojis, all: !m.dm }) + (m.edited ? '<span class="edited">(editado)</span>' : "") + "</div>" + embedSlots(m);
   }
 
   // ── v7.01: prévia de links (como no Discord) — o servidor busca a página com segurança; a imagem vem regravada por ele ──
@@ -2290,7 +2291,7 @@
     const close = () => { if (box) { box.remove(); box = null; } items = []; start = -1; };
     const paint = () => {
       if (!box) { box = document.createElement("div"); box.className = "mention-pop"; ta.closest(".box").appendChild(box); }
-      box.innerHTML = items.map((u, i) => '<div class="mi' + (i === sel ? " sel" : "") + '" data-i="' + i + '">' + avatar(u.userId, u.displayName, u.avatarUrl) +
+      box.innerHTML = items.map((u, i) => '<div class="mi' + (i === sel ? " sel" : "") + '" data-i="' + i + '">' + (u.all ? '<span class="mi-all">@</span>' : avatar(u.userId, u.displayName, u.avatarUrl)) +
         '<b>' + esc(u.displayName) + '</b><span>@' + esc(u.username) + "</span></div>").join("");
       box.querySelectorAll(".mi").forEach(el => el.onmousedown = e => { e.preventDefault(); sel = +el.dataset.i; pick(); });
       const cur = box.querySelector(".mi.sel"); if (cur) cur.scrollIntoView({ block: "nearest" });
@@ -2319,6 +2320,9 @@
         else if (dn.includes(q) || un.includes(q)) has.push(u);
       }
       items = starts.concat(has).slice(0, 8); sel = 0;
+      // v7.75: "@all" no topo para quem pode marcar todos (Gerenciar mensagens)
+      if (can(2) && (!q || "all".startsWith(q) || "todos".startsWith(q))) items.unshift({ userId: 0, username: "all", displayName: "Todos do canal", avatarUrl: "", all: true });
+      items = items.slice(0, 8);
       if (!items.length) { close(); return; }
       paint();
     };

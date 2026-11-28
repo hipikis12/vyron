@@ -562,8 +562,11 @@ function markdown(text) {
        .replace(/(^|[^\w])_([^_\n]+?)_(?!\w)/g, "$1<i>$2</i>")
        .replace(/~~([^~]+?)~~/g, "<s>$1</s>");
   // menções a membros conhecidos
-  if (S.usernames.length) {
+  if (S.usernames.length || S.kind !== "dm") {
     s = s.replace(/(^|[\s(])@([\w.\-]{2,32})/g, (all, pre, name) => {
+      // v7.75: @all = todos do canal (realçado; não abre perfil)
+      const bare = name.replace(/[.\-]+$/, "");
+      if (S.kind !== "dm" && bare.toLowerCase() === "all") return pre + '<span class="mention mention-all">@all</span>' + esc(name.slice(bare.length));
       const u = S.usernames.find(x => x.toLowerCase() === name.toLowerCase());
       return u ? pre + '<span class="mention" data-mention="' + esc(u) + '">@' + esc(u) + "</span>" : all;
     });
@@ -586,7 +589,7 @@ function jumbo(text) {
   const parts = t.split(/\s+/);
   return parts.length <= 27 && parts.every(p => { const c = /^:([a-z0-9_]{2,32}):$/.exec(p); return c && S.emojis.has(c[1]); });
 }
-const mentionsMe = text => !!S.me.username && new RegExp("(^|[\\s(])@" + S.me.username.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i").test(text || "");
+const mentionsMe = text => (S.kind !== "dm" && /(^|[\s(])@all(?![\w]|\.\w)/i.test(text || "")) || !!S.me.username && new RegExp("(^|[\\s(])@" + S.me.username.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i").test(text || "");
 
 /* ── construção dos elementos ────────────────────────────────────── */
 function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
@@ -1514,7 +1517,7 @@ document.addEventListener("click", e => {
   const t = e.target;
   const sp = t.closest(".spoiler"); if (sp && !sp.classList.contains("shown")) { sp.classList.add("shown"); return; }
   const a = t.closest("[data-url]"); if (a) { e.preventDefault(); const u = a.dataset.url; const inv = /trtc:\/\/convite\/([a-z0-9]+)/i.exec(u); post(inv ? { type: "joinInvite", code: inv[1].toLowerCase() } : { type: "openUrl", url: u }); return; }
-  const mention = t.closest(".mention"); if (mention) { post({ type: "mention", username: mention.dataset.mention }); return; }
+  const mention = t.closest(".mention:not(.mention-all)"); if (mention) { post({ type: "mention", username: mention.dataset.mention }); return; }
   const act = t.closest("[data-act]");
   if (act && act.dataset.act === "closeSide") { closeSide(true); return; }
   if (act && act.dataset.act === "closeThread") { closeThread(true); return; }

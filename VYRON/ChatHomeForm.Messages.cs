@@ -29,6 +29,7 @@ public sealed partial class ChatHomeForm
         };
         _composer.ReplyCancelled += () => { _replyTo = null; _view.SetReplying(null); };
         _composer.EnableMentions(() => !_homeMode && !InDm ? _channelId : 0, cid => _api.Mentionable(cid));   // v6.60: "@" em canais
+        if (_composer.Mentions != null) _composer.Mentions.CanMentionAll = () => !_homeMode && !InDm && Can(Perm.ManageMessages);   // v7.75: @all
         _composer.EditLastRequested += () => _view.EditLast();
         Activated += (_, _) =>
         {

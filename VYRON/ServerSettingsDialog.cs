@@ -20,7 +20,7 @@ internal sealed partial class ServerSettingsDialog : ModernModal
         (Perm.ManageServer, "Gerenciar servidor", "Mudar o nome e o ícone do servidor."),
         (Perm.ManageRoles, "Gerenciar cargos", "Criar e editar cargos abaixo do seu e dar ou tirar esses cargos das pessoas."),
         (Perm.ManageChannels, "Gerenciar canais", "Criar, renomear, excluir e reordenar canais e categorias."),
-        (Perm.ManageMessages, "Gerenciar mensagens", "Excluir mensagens de outras pessoas e fixar mensagens."),
+        (Perm.ManageMessages, "Gerenciar mensagens", "Excluir mensagens de outras pessoas, fixar mensagens e marcar todos com @all."),
         (Perm.KickMembers, "Expulsar membros", "Remover pessoas do servidor (elas podem voltar com convite)."),
         (Perm.BanMembers, "Banir membros", "Remover e impedir a volta com convites."),
         (Perm.ModerateVoice, "Moderar voz", "Silenciar, ensurdecer e desconectar pessoas nas salas de voz."),

@@ -11,7 +11,7 @@
     [P.ManageServer, "Gerenciar servidor", "Nome, ícone, sala Ausente e emojis."],
     [P.ManageRoles, "Gerenciar cargos", "Criar/editar cargos abaixo do seu e dar ou tirar esses cargos."],
     [P.ManageChannels, "Gerenciar canais", "Criar, renomear, excluir canais e categorias; integrações."],
-    [P.ManageMessages, "Gerenciar mensagens", "Apagar mensagens de outras pessoas e fixar."],
+    [P.ManageMessages, "Gerenciar mensagens", "Apagar mensagens de outras pessoas, fixar e marcar todos com @all."],
     [P.KickMembers, "Expulsar membros", "Tirar pessoas do servidor (podem voltar com convite)."],
     [P.BanMembers, "Banir membros", "Tirar e impedir a volta com convites."],
     [P.ModerateVoice, "Moderar voz", "Silenciar, ensurdecer e desconectar nas salas de voz."],

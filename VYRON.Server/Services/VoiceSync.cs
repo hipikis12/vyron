@@ -164,6 +164,9 @@ public sealed class VoiceSync(LiveKitService livekit, IServiceProvider services,
                     ErrorSink.CaptureMessage("Compatibilidade", "voz:compat", $"Usuário {uid} ficou fora do áudio da sala {ch} (versão {VersionOf(live)}); " + (VoiceModes.CanUseVyronTencent(ch) ? "a sala passou para o Tencent para todos se ouvirem" : "sem Tencent de reserva: a sala continua nas VPS"));
                     await VoiceModes.PinNetwork(ch, uid);
                 }
+                // v7.75: tela nativa ("….tela") de quem não está mais na sala sai (ficava transmitindo para os outros)
+                foreach (var p in natives)
+                    if (DateTimeOffset.UtcNow - p.JoinedAt >= Settle && UserIdOf(p.Identity) is int nu && !VoiceTracker.UserStillIn(nu, ch)) await livekit.RemoveFrom(roomName, p.Identity);
                 // no áudio sem estar na lista (app que não avisou a sala ao reconectar): devolve o lugar
                 foreach (var (uid, p) in inAudio)
                 {

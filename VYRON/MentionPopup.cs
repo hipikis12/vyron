@@ -22,6 +22,8 @@ internal sealed class MentionPopup : Form
     readonly Dictionary<int, (DateTime At, List<MentionUser> List)> _cache = new();
     List<MentionUser> _items = new();
     int _sel, _start = -1, _seq, _hover = -1;
+    /// <summary>v7.75: quem pode marcar todos (Gerenciar mensagens) vê "@all — Todos do canal" no topo.</summary>
+    public Func<bool>? CanMentionAll { get; set; }
     Form? _owner;
 
     public MentionPopup(TextBox input, Func<int> channel, Func<int, Task<List<MentionUser>>> loader)
@@ -102,6 +104,8 @@ internal sealed class MentionPopup : Form
             else if (dn.Contains(fq) || un.Contains(fq)) has.Add(u);
         }
         _items = starts.Concat(has).Take(MaxRows).ToList();
+        if (CanMentionAll?.Invoke() == true && (fq.Length == 0 || "all".StartsWith(fq) || "todos".StartsWith(fq)))
+            _items = new[] { new MentionUser(0, "all", "Todos do canal", null) }.Concat(_items).Take(MaxRows).ToList();   // v7.75
         _sel = 0; _hover = -1;
         if (_items.Count == 0) { HideNow(); return; }
         ShowAbove();
@@ -150,7 +154,7 @@ internal sealed class MentionPopup : Form
             if (i == _sel || i == _hover) ModernTheme.FillRound(g, i == _sel ? ModernTheme.Selected : ModernTheme.Hover, r, 6);
             var av = new Rectangle(r.X + 8, r.Y + 6, 24, 24);
             using (var b = new SolidBrush(ModernTheme.AvatarColor(u.UserId))) g.FillEllipse(b, av);
-            var ini = string.IsNullOrWhiteSpace(u.DisplayName) ? "?" : u.DisplayName.Trim()[..1].ToUpperInvariant();
+            var ini = u.UserId == 0 ? "@" : string.IsNullOrWhiteSpace(u.DisplayName) ? "?" : u.DisplayName.Trim()[..1].ToUpperInvariant();   // v7.75: @all
             TextRenderer.DrawText(g, ini, userFont, av, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             var nameSize = TextRenderer.MeasureText(g, u.DisplayName, nameFont);
             var nameR = new Rectangle(av.Right + 10, r.Y, Math.Min(nameSize.Width, r.Width - 160), r.Height);

@@ -112,7 +112,8 @@
             render(); return;
           }
           const el = V.audios.get(p.identity); if (el) { el.remove(); V.audios.delete(p.identity); }
-          V.cams.delete(p.identity); V.screens.delete(p.identity); V.watching.delete(p.identity);
+          V.cams.delete(p.identity); V.screens.delete(p.identity); if (V.watching.delete(p.identity)) notifyWatch(p.identity, false);   // v7.75: saiu transmitindo → para de assistir de verdade
+          if (V.focus === "s:" + p.identity) V.focus = null;
           const sa = V.screenAudios.get(p.identity); if (sa) { sa.el.remove(); V.screenAudios.delete(p.identity); }
           render();
         })

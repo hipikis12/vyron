@@ -74,9 +74,12 @@
          .replace(/(^|[^\w*])\*([^*\n]+?)\*(?!\w)/g, "$1<i>$2</i>")
          .replace(/(^|[^\w])_([^_\n]+?)_(?!\w)/g, "$1<i>$2</i>")
          .replace(/~~([^~]+?)~~/g, "<s>$1</s>");
-    if (opts.usernames && opts.usernames.length) {
+    if ((opts.usernames && opts.usernames.length) || opts.all) {
       s = s.replace(/(^|[\s(])@([\w.\-]{2,32})/g, (all, pre, name) => {
-        const u = opts.usernames.find(x => x.toLowerCase() === name.toLowerCase());
+        // v7.75: @all = todos do canal (realçado como menção; não abre perfil)
+        const bare = name.replace(/[.\-]+$/, "");
+        if (opts.all && bare.toLowerCase() === "all") return pre + '<span class="mt mt-all">@all</span>' + esc(name.slice(bare.length));
+        const u = (opts.usernames || []).find(x => x.toLowerCase() === name.toLowerCase());
         return u ? pre + '<span class="mt" data-mt="' + esc(u) + '">@' + esc(u) + "</span>" : all;
       });
     }
