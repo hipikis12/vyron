@@ -178,6 +178,11 @@ for _ in range(15):
     if row and row[0].get("mentions") == 1: break
     time.sleep(0.2)
 check(code == 200 and len(row) == 1 and row[0].get("mentions") == 1, f"não lidas: 1 canal com 1 menção ({un})")
+# v7.74: o número de mensagens não lidas (para o ícone do servidor no app)
+call("POST", f"/api/channels/{text_ch}/messages", {"content": "mais uma", "type": "Text"}, token=A)
+code, un = call("GET", "/api/unread", token=B)
+row = [u for u in un if u.get("channelId") == text_ch] if isinstance(un, list) else []
+check(code == 200 and row and row[0].get("count") == 2, f"não lidas: conta 2 mensagens ({un})")
 code, sv = call("GET", "/api/servers", token=B)
 check(code == 200 and any(x.get("id") == sid for x in sv), "lista de servidores")
 

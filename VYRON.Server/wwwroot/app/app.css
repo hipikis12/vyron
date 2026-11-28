@@ -313,6 +313,12 @@
 .vbtn.off{background:#5c1d22}
 .vbtn.hang{background:#da373c;width:64px}
 .vbtn:disabled{opacity:.35;cursor:not-allowed}
+/* v7.74: celular — barra enxuta (Mic, Câmera, Tela, ⋯, Sair); o resto abre por cima no ⋯ */
+.voice-bar{position:relative}
+.vbtn.on{background:var(--accent,#22e4d6);color:#04201e}
+.vmore{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:10px;padding:12px;max-width:min(92vw,360px);background:#111827;border:1px solid #1f2937;border-radius:18px;box-shadow:0 10px 30px rgba(0,0,0,.5);z-index:5}
+.vmore[hidden]{display:none}
+.vmore .vbtn{width:48px;height:48px;font-size:19px}
 .voice-status{color:var(--muted);text-align:center;font-size:13px;padding:8px}
 .voice-dock{margin:0 8px 6px;padding:8px 10px;border-radius:8px;background:var(--userbar);border:1px solid var(--sep);font-size:13px}
 .voice-dock .vt{color:var(--green);font-weight:700}

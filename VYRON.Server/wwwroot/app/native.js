@@ -497,7 +497,8 @@
       try {
         Native.addListener("navigate", d => {
           const h = String((d && d.hash) || "");
-          if (d && d.room) { backToNative = Date.now(); joinCover(true); }   // v7.63: entrar na sala/ligar — conecta aqui e volta para a tela nativa
+          // v7.63: ligar — conecta aqui e volta para a tela nativa • v7.74: SALA DE VOZ fica aqui na página (como era antes)
+          if (d && d.room && /^#\/dm\//.test(h)) { backToNative = Date.now(); joinCover(true); }
           if (navCb) navCb(h); else navWaiting = h;
         });
         Native.addListener("nativeSession", () => { location.reload(); });   // entrou/saiu pela tela nativa: a página acompanha
@@ -541,16 +542,19 @@
     // v7.68: a capa sai se algo precisa da pessoa (janela aberta) ou se não está entrando em nada depois de 8 s (deu erro)
     if (coverOn && (document.querySelector(".modal-back") || (!st && now - backToNative > 8000) || !backToNative)) joinCover(false);
     // pedido das telas nativas, ou chamada atendida pela página (aviso do Android) que acabou de conectar
-    if (ready && foreground && nuOn && Native.has("openNative") && (backToNative || !mediaConnected)) {
+    if (ready && st.kind !== "voice" && foreground && nuOn && Native.has("openNative") && (backToNative || !mediaConnected)) {   // v7.74: sala de voz não volta para a tela nativa
       backToNative = 0;
       setTimeout(() => { if (foreground) Native.openNative({ media: true }).catch(() => {}); setTimeout(() => joinCover(false), 800); }, 250);   // v7.71: 250 ms (era 700) — deixa o áudio assentar
     }
+    // v7.74: saiu da sala de voz (que fica aqui na página) → volta para as telas nativas
+    if (mediaWas && !st && lastKind === "voice" && foreground && nuOn && Native.has("openNative") && !document.querySelector(".modal-back")) Native.openNative({}).catch(() => {});
+    if (st) lastKind = st.kind;
     mediaConnected = ready;
     mediaWas = !!st;
     // v7.71: entrando numa sala pelas telas nativas, confere a cada 200 ms (e não 600) para voltar à tela nativa logo que conectar
     if (backToNative && !fastTick) fastTick = setTimeout(() => { fastTick = 0; mediaTick(); }, 200);
   }
-  let fastTick = 0;
+  let fastTick = 0, lastKind = "";
   if (canMedia) {
     setInterval(mediaTick, 600);
     if (Native.addListener) {
@@ -566,6 +570,14 @@
   // ── v7.62: baixar direto para a pasta Downloads do Android (o app baixa do servidor, sem passar o arquivo pela página) ──
   const canDirectDownload = isApp && has("downloadFile");
   const downloadFile = o => Native.downloadFile({ id: o.id ? String(o.id) : "", path: o.path || "", name: String(o.name || "arquivo"), mime: o.mime || "" });
+
+  // ── v7.74: ver a sala na TV pela página (TV como segunda tela: mostra só a transmissão; senão, espelhar a tela) ──
+  const tv = Object.freeze({
+    can: isApp && has("tvShow"),
+    state: () => Native.tvState().then(r => ({ display: !!(r && r.display) }), () => ({ display: false })),
+    show: o => Native.tvShow({ identity: String(o.identity || ""), screen: !!o.screen, name: String(o.name || "").slice(0, 80) }),
+    stop: () => Native.tvStop().catch(() => {})
+  });
 
   const media = Object.freeze({ can: canMedia, onCommand: cb => { mediaCb = cb; }, tick: () => { if (canMedia) mediaTick(); } });
 
@@ -594,6 +606,6 @@
     pushAvailable, pushRegister, pushUnregister, onPushAction, clearNotifications, screenStats, alert,
     get foreground() { return foreground; },
     session, onSession, onCallAction, callDismiss, lockScreen, calls,
-    canLiveScreen, liveScreen, canAudioRoute, audio, canNativeVoice, nativeVoice, pip, uploads, shareIn, nativeUi, media, canDirectDownload, downloadFile });
+    canLiveScreen, liveScreen, canAudioRoute, audio, canNativeVoice, nativeVoice, pip, uploads, shareIn, nativeUi, media, canDirectDownload, downloadFile, tv });
   if (isApp) document.documentElement.classList.add("vy-android");
 })();

@@ -407,6 +407,34 @@ public class VyronNativePlugin extends Plugin {
         } catch (Throwable e) { call.reject("A voz nativa não conectou: " + e.getMessage(), "FAILED"); }
     }
 
+    // ── v7.74: TV pela página — { display } diz se há TV ligada como segunda tela; tvShow mostra a transmissão nela
+    //    (a imagem vem do passe "só assistir" do app); sem segunda tela, abre a escolha de TV do Android (espelhar) ──
+    @PluginMethod
+    public void tvState(PluginCall call) {
+        JSObject r = new JSObject(); r.put("display", TvCast.INSTANCE.presentationDisplay(getContext()) != null); call.resolve(r);
+    }
+    @PluginMethod
+    public void tvShow(PluginCall call) {
+        final String id = call.getString("identity", ""), name = call.getString("name", "");
+        final boolean screen = Boolean.TRUE.equals(call.getBoolean("screen", true));
+        if (id == null || id.length() > 120 || !id.matches("^[A-Za-z0-9_.@-]*$")) { call.reject("Pessoa inválida.", "BAD_ID"); return; }
+        final android.app.Activity act = getActivity();
+        if (act == null) { call.reject("Sem tela.", "NO_ACTIVITY"); return; }
+        act.runOnUiThread(() -> {
+            android.view.Display d = TvCast.INSTANCE.presentationDisplay(act);
+            JSObject r = new JSObject();
+            if (d == null || id.isEmpty()) { TvCast.INSTANCE.openSystemCast(act); r.put("mirror", true); call.resolve(r); return; }
+            if (TvPage.show(act, d, id, screen, name == null ? "" : name.length() > 80 ? name.substring(0, 80) : name)) { r.put("mirror", false); call.resolve(r); }
+            else call.reject("A TV não aceitou a imagem.", "FAILED");
+        });
+    }
+    @PluginMethod
+    public void tvStop(PluginCall call) {
+        android.app.Activity act = getActivity();
+        if (act != null) act.runOnUiThread(TvPage::stop); else TvPage.stop();
+        call.resolve();
+    }
+
     /** v7.68: este APK sabe "só assistir" (nativeVoiceStart com watch: true) — a página pergunta por este nome */
     @PluginMethod
     public void nativeVoiceWatch(PluginCall call) { call.resolve(); }

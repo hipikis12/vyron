@@ -494,7 +494,11 @@ namespace Vyron.Server.Controllers;
    var pcids=pending.Select(p=>p.Cid).ToList();var minLast=pending.Min(p=>p.Last);
    var marks=await db.MessageMentions.AsNoTracking().Where(x=>x.UserId==Uid&&pcids.Contains(x.ChannelId)&&x.MessageId>minLast&&db.Messages.Any(mm=>mm.Id==x.MessageId&&mm.UserId!=Uid&&(mm.ExpiresAt==null||mm.ExpiresAt>now)))
     .Select(x=>new{x.ChannelId,x.MessageId}).ToListAsync();
-   foreach(var (sid,cid,last) in pending)result.Add(new{ServerId=sid,ChannelId=cid,Mentions=marks.Count(x=>x.ChannelId==cid&&x.MessageId>last)});
+   // v7.74: quantas mensagens não lidas em cada canal (de outras pessoas; o app mostra o número no ícone do servidor) — uma consulta só
+   var counts=await db.Messages.AsNoTracking().Where(m=>pcids.Contains(m.ChannelId)&&m.Id>minLast&&m.ThreadId==null&&m.UserId!=Uid&&(m.ExpiresAt==null||m.ExpiresAt>now)
+     &&db.ChannelReadStates.Any(r=>r.UserId==Uid&&r.ChannelId==m.ChannelId&&m.Id>r.LastReadMessageId))
+    .GroupBy(m=>m.ChannelId).Select(g=>new{g.Key,N=g.Count()}).ToDictionaryAsync(x=>x.Key,x=>x.N);
+   foreach(var (sid,cid,last) in pending)result.Add(new{ServerId=sid,ChannelId=cid,Mentions=marks.Count(x=>x.ChannelId==cid&&x.MessageId>last),Count=counts.TryGetValue(cid,out var n)?Math.Min(n,999):1});
   }
   if(added)await db.SaveChangesAsync();
   return Ok(result);

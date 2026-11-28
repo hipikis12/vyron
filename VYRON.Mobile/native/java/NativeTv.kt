@@ -74,6 +74,17 @@ fun TvOut(display: Display, p: RPerson) {
     }
 }
 
+/** v7.74: TV pedida pela PÁGINA (a sala de voz voltou a ser da página): mostra a transmissão escolhida na segunda tela */
+object TvPage {
+    private var pres: Presentation? = null
+    @JvmStatic fun show(act: Activity, display: Display, identity: String, screen: Boolean, name: String): Boolean {
+        stop()
+        return try { val p = TvPresentation(act, display, identity, screen, name); p.show(); pres = p; true } catch (e: Exception) { false }
+    }
+    @JvmStatic fun stop() { try { pres?.dismiss() } catch (e: Exception) { }; pres = null }
+    @JvmStatic val on: Boolean get() = pres != null
+}
+
 private class TvPresentation(ctx: Context, display: Display, val identity: String, val screen: Boolean, val name: String) : Presentation(ctx, display) {
     private val main = Handler(Looper.getMainLooper())
     private var renderer: io.livekit.android.renderer.TextureViewRenderer? = null

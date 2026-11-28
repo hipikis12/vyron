@@ -123,7 +123,7 @@ class NativeVm private constructor(private val ctx: Application) {
         /** v7.61: a próxima vez que as telas nativas aparecerem, abrem na tela da sala/chamada */
         @JvmStatic fun openRoomOnShow() {
             roomOnShow = true
-            android.os.Handler(android.os.Looper.getMainLooper()).post { inst?.let { it.roomOpen = true; roomOnShow = false } }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { inst?.let { if (NativeMedia.state.value?.kind != "voice") it.roomOpen = true; roomOnShow = false } }
         }
         fun takeRoomOnShow(): Boolean { val v = roomOnShow; roomOnShow = false; return v }
     }
@@ -142,11 +142,15 @@ class NativeVm private constructor(private val ctx: Application) {
     var watchUid by mutableStateOf(0)
     fun watchStream(ch: NChan, uid: Int) { watchUid = uid; joinVoice(ch) }
 
+    /** v7.74: a sala de voz é a da página (como era antes): entrar ou voltar para ela abre a página, que fica na frente */
     fun joinVoice(ch: NChan) {
-        val st = NativeMedia.state.value
-        if (st != null && st.kind == "voice" && st.channelId == ch.id) { roomOpen = true; return }
-        waitRoom(ch.name)
+        roomOpen = false; roomPending = ""
         openWeb.tryEmit(HomeActivity.ROOM + "#/s/${ch.serverId}/${ch.id}")
+    }
+    /** volta para a sala em que já está (barra "Na sala" das telas nativas) */
+    fun backToRoom(st: RState) {
+        if (st.kind == "voice") { roomOpen = false; openWeb.tryEmit(HomeActivity.ROOM + "#/s/${st.serverId}/${st.channelId}"); return }
+        roomOpen = true
     }
     fun call(conv: Long, video: Boolean) {
         val st = NativeMedia.state.value
@@ -172,6 +176,7 @@ class NativeVm private constructor(private val ctx: Application) {
     var categories = mutableStateListOf<NCat>()
     var voice = mutableStateListOf<NVoice>()
     val unread = mutableStateMapOf<Int, Int>()          // canal → menções (0 = só não lida)
+    val unreadN = mutableStateMapOf<Int, Int>()         // v7.74: canal → quantas mensagens não lidas (o número no ícone do servidor)
     val dmUnread: Int get() = dms.sumOf { it.unread }
     var channelId by mutableStateOf(0)
     var dmId by mutableStateOf(0L)
@@ -249,7 +254,7 @@ class NativeVm private constructor(private val ctx: Application) {
             }
         }
         viewModelScope.launch { NativeMedia.toasts.collect { toast(it) } }
-        if (takeRoomOnShow()) roomOpen = true
+        if (takeRoomOnShow() && NativeMedia.state.value?.kind != "voice") roomOpen = true   // v7.74: sala de voz fica na página
         rt.onReconnected = { viewModelScope.launch { refreshAfterGap() } }
         rt.onConnected = {   // v7.63: entra de novo no canal/conversa aberto (a 1ª conexão chega depois de abrir pelo que estava guardado)
             viewModelScope.launch {
@@ -472,8 +477,8 @@ class NativeVm private constructor(private val ctx: Application) {
 
     suspend fun loadUnread() {
         val a = VyHttp.arr(ctx, "/api/unread")
-        unread.clear()
-        for (i in 0 until a.length()) { val o = a.getJSONObject(i); val cid = o.optInt("channelId"); serverOf[cid] = o.optInt("serverId"); if (cid != channelId || !foreground) unread[cid] = o.optInt("mentions") }
+        unread.clear(); unreadN.clear()
+        for (i in 0 until a.length()) { val o = a.getJSONObject(i); val cid = o.optInt("channelId"); serverOf[cid] = o.optInt("serverId"); if (cid != channelId || !foreground) { unread[cid] = o.optInt("mentions"); unreadN[cid] = o.optInt("count", 1) } }
         try { loadDms() } catch (e: Exception) { }
     }
 
@@ -493,6 +498,8 @@ class NativeVm private constructor(private val ctx: Application) {
         for ((cid, m) in unread) if (serverOf[cid] == sid) { any = true; men += m }
         return any to men
     }
+    /** v7.74: mensagens não lidas no servidor (soma dos canais) */
+    fun serverUnreadCount(sid: Int): Int { var n = 0; for ((cid, c) in unreadN) if (serverOf[cid] == sid && unread.containsKey(cid)) n += c; return n }
 
     fun openServer(sid: Int, wantChannel: Int = 0) {
         serverId = sid; railHome = false
@@ -569,7 +576,7 @@ class NativeVm private constructor(private val ctx: Application) {
         if (view == "channel" && channelId == cid && messages.isNotEmpty()) return
         view = "channel"; dmId = 0
         channelId = cid; NatPrefs.setLast(ctx, ch.serverId, cid); NatPrefs.setHome(ctx, false); NatPrefs.visibleKey = "ch-$cid"
-        resetChat(); unread.remove(cid)
+        resetChat(); unread.remove(cid); unreadN.remove(cid)
         viewModelScope.launch {
             leaveCurrent()
             try { rt.invoke("JoinChannel", cid) } catch (e: Exception) { }
@@ -991,6 +998,7 @@ class NativeVm private constructor(private val ctx: Application) {
                 if (cid == channelId && foreground && view == "channel") { markRead(); return }
                 val ment = a.optJSONArray(3); val mentioned = ment != null && (0 until ment.length()).any { ment.optInt(it) == myId }
                 unread[cid] = (unread[cid] ?: 0) + if (mentioned) 1 else 0
+                unreadN[cid] = minOf(999, (unreadN[cid] ?: 0) + 1)   // v7.74
             }
             "channelschanged" -> if (a.optInt(0) == serverId) openServer(serverId)
             "serverupdated", "serverdeleted" -> viewModelScope.launch {

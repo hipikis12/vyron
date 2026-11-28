@@ -82,8 +82,12 @@
       const wantNv = !V.noNvOnce && !!(window.VyNative && VyNative.canNativeVoice && VyNative.nativeVoice.enabled);   // v6.96: voz nativa (teste)
       V.noNvOnce = false;
       // v7.68: sem a voz nativa, mas com as telas nativas: o app assiste (câmeras e telas) por um passe escondido — não pula mais para estas telas
-      const wantNw = !wantNv && !!(window.VyNative && VyNative.nativeVoice && VyNative.nativeVoice.canWatch && VyNative.nativeUi && VyNative.nativeUi.on);
-      const info = await Api.get("/api/voice/channels/" + c.id + "/connect" + (wantNv ? "?native=true" : wantNw ? "?watch=1" : ""));
+      // v7.74: a sala de voz voltou a ser só desta página (como era antes) — o app não assiste mais escondido para as telas nativas.
+      // O passe de "só assistir" ainda é pedido no app Android: é ele que leva a transmissão para a TV (📺 Ver na TV).
+      const wantNw = false;
+      const wantTv = !wantNv && !!(window.VyNative && VyNative.tv && VyNative.tv.can && VyNative.nativeVoice && VyNative.nativeVoice.canWatch);
+      const info = await Api.get("/api/voice/channels/" + c.id + "/connect" + (wantNv ? "?native=true" : wantTv ? "?watch=1" : ""));
+      V.tvInfo = info.viewer && info.viewer.token ? { url: info.url, token: info.viewer.token } : null;
       // v6.16: sala no modo vídeo (Tencent) também entra pela web
       if (info.mode === "trtc" && info.trtc) { await joinTrtc(c, info); return; }
       if (!info.url || !info.token) throw new Error("O servidor de voz não respondeu direito. Tente de novo em instantes.");
@@ -91,6 +95,7 @@
       // v7.71: biblioteca, servidores de conexão (TURN) e o registro na sala ao mesmo tempo (antes, um depois do outro)
       const [LK0, ice0] = await Promise.all([loadLib(), Api.get("/api/rtc/ice").then(r => (r && r.iceServers) || [], () => []), app.rt.invoke("VoiceJoin", c.id)]);   // o servidor só deixa ficar na sala de voz quem está registrado nela
       const LK = V.LK = LK0; const ice = ice0;
+      if (V.tvInfo) V.tvInfo.ice = ice;
       V.video = !!info.video;   // v5.10: câmera e tela no servidor próprio
       V.ent = info.ent || { camera: true, screen: true, maxQuality: "1080p30", watchHQ: true };   // v6.0: o que o plano libera
       { const mi = QUALITIES.findIndex(q => q.id === V.ent.maxQuality); if (mi >= 0 && QUALITIES.findIndex(q => q.id === V.quality) > mi) V.quality = QUALITIES[mi].id; }
@@ -449,6 +454,9 @@
     if (window.VyNative && VyNative.pip) VyNative.pip.want("voice", false);   // v7.24: sem sala, sem janelinha
     if (V.nv) { VyNative.nativeVoice.stop(); V.nv = null; }   // v6.96: o app sai da sala junto
     if (V.nw) { VyNative.nativeVoice.stop(); V.nw = false; }   // v7.68: parou de assistir junto
+    if (V.tvOn && window.VyNative && VyNative.tv) VyNative.tv.stop();   // v7.74: a TV para junto
+    if (V.tvw && !V.nv) VyNative.nativeVoice.stop();
+    V.tvOn = false; V.tvw = false; V.tvInfo = null;
     V.camPub = V.screenPub = V.screenAudioPub = null; V.cams.clear(); V.screens.clear(); V.screenAudios.clear(); V.watching.clear(); V.focus = null; V.video = false; V.framed.clear(); V.screenStarting = false; if (V.solo) setSolo(null, true);
     try { if (V.room) V.room.disconnect(); } catch (e) {}
     for (const el of V.audios.values()) el.remove();
@@ -1180,21 +1188,34 @@
     if (app.S.channelId && app.rt) app.rt.invoke("LeaveChannel", app.S.channelId).catch(() => {});
     app.S.channelId = null; app.renderSidebar();
     const vid = V.video || A().S.limits.videoOnOwnServer;
+    const lean = !!(window.VyMedia && VyMedia.touch && VyMedia.touch());   // v7.74: celular — Mic, Câmera, Tela, ⋯ e Sair
     main.innerHTML = '<div class="main-head"><button class="icon-btn menu-toggle" data-act="toggleSide">☰</button><span class="ico">🔊</span><span class="t">' + esc(V.channel.name) + '</span><span class="sp"></span><span class="muted small">' + (V.trtc ? "Voz e vídeo (Tencent)" : vid ? "Voz e vídeo" : "Sala só de áudio") + '</span></div>' +
       '<div class="voice-view" id="vView"><div class="voice-status" id="vStatus">' + esc(msg || "") + '</div><div class="voice-grid" id="vGrid"></div><button class="vback" id="vBack" title="Sair da tela cheia (Esc)">&#8592; Voltar</button><button class="vback vfit" id="vFit" title="Esticar a imagem até as bordas ou ver na proporção original"></button><div class="voice-bar">' +
-      '<button class="vbtn" id="vMic" title="Silenciar">🎙️</button><button class="vbtn" id="vDeaf" title="Ensurdecer">🎧</button>' +
+      '<button class="vbtn" id="vMic" title="Silenciar">🎙️</button>' + (lean ? "" : '<button class="vbtn" id="vDeaf" title="Ensurdecer">🎧</button>') +
       (window.VyAudio && VyAudio.prefs.ptt ? '<button class="vbtn ptt" id="vPtt" title="Segure para falar (ou a tecla ' + esc(VyAudio.keyName(VyAudio.prefs.pttKey)) + ')">🗣️</button>' : "") +   // v7.0
       (vid ? '<button class="vbtn" id="vCam" title="Ligar câmera"' + (V.ent && V.ent.camera === false ? ' disabled title="Câmera no Premium 💎"' : "") + '>📷</button>' +
              (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && (!VyMedia.touch() || (window.VyNative && VyNative.canShareScreen)) ? '<button class="vbtn" id="vScr" title="Compartilhar tela"' + (V.ent && V.ent.screen === false ? ' disabled title="Tela no Premium 💎"' : "") + '>🖥️</button>' : "")   // v6.8: celular não transmite a tela
            : '<button class="vbtn" disabled title="Câmera e tela: use o app para Windows">📷</button><button class="vbtn" disabled title="Câmera e tela: use o app para Windows">🖥️</button>') +
+      (lean ? '<button class="vbtn" id="vMore" title="Mais opções" aria-expanded="false">⋯</button><div class="vmore" id="vMoreBox" hidden>' +
+        '<button class="vbtn" id="vDeaf" title="Ensurdecer">🎧</button>' : "") +   // v7.74: no celular, o resto fica no ⋯ (barra mais enxuta)
+      (window.VyNative && VyNative.tv && VyNative.tv.can ? '<button class="vbtn" id="vTv" title="Ver na TV">📺</button>' : "") +   // v7.74
       (window.VyNative && VyNative.pip && VyNative.pip.can ? '<button class="vbtn" id="vPip" title="Janelinha (continua vendo em outro app)">⧉</button>' : "") +   // v7.24
       (window.VyNative && VyNative.canAudioRoute ? '<button class="vbtn" id="vOut" title="Saída do som (alto-falante, fone, Bluetooth)">🔈</button>' : "") +   // v6.94
       '<button class="vbtn" id="vFlip" title="Trocar câmera (frente/traseira)" hidden>🔄</button>' +
       '<button class="vbtn" id="vGridBtn" title="Ver todos (grade)" hidden>⊞</button>' +
       (window.VyGames ? '<button class="vbtn" id="vGames" title="Jogar com a sala">🕹️</button>' : "") +   // v7.43
       (VyMedia.canFullscreen() ? '<button class="vbtn" id="vFull" title="Tela cheia">⛶</button>' : "") +
+      (lean ? "</div>" : "") +
       '<button class="vbtn hang" id="vLeave" title="Sair da sala">📞</button></div></div>';
     $("#vMic").onclick = toggleMute; $("#vDeaf").onclick = toggleDeaf; $("#vLeave").onclick = () => leave(false);
+    if ($("#vMore")) {   // v7.74: ⋯ abre/fecha as outras opções; tocar numa delas fecha
+      const box = $("#vMoreBox"), btn = $("#vMore");
+      const set = on => { box.hidden = !on; btn.setAttribute("aria-expanded", on ? "true" : "false"); btn.classList.toggle("on", on); if (idle && on) idle.poke(); };
+      btn.onclick = e => { e.stopPropagation(); set(box.hidden); };
+      box.addEventListener("click", e => { if (e.target.closest(".vbtn")) setTimeout(() => set(false), 0); });
+      $("#vView").addEventListener("pointerdown", e => { if (!box.hidden && !e.target.closest("#vMoreBox,#vMore")) set(false); });
+    }
+    if ($("#vTv")) $("#vTv").onclick = tvCast;
     { const b = $("#vPtt"); if (b) {   // v7.0: aperte para falar segurando o botão (celular ou sem teclado)
       const down = e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (x) {} VyAudio.ptt(true); };
       const up = () => VyAudio.ptt(false);
@@ -1222,6 +1243,35 @@
     render();
   }
   function status(t) { const el = $("#vStatus"); if (el) el.textContent = t || ""; }
+  /**
+   * v7.74: 📺 Ver na TV. TV ligada como segunda tela do celular (Miracast/"Transmitir tela", HDMI): a TV mostra SÓ a
+   * transmissão (ou a câmera em destaque) em tela cheia e o celular continua com a sala. Sem segunda tela: abre a escolha de
+   * TV do Android (espelha a tela). A imagem vai do celular para a TV — nada passa pelo servidor do VYRON.
+   */
+  function tvTarget() {
+    const f = V.focus || "";
+    if (f.startsWith("s:")) return { identity: f.slice(2), screen: true };
+    if (f.startsWith("c:")) return { identity: f.slice(2), screen: false };
+    for (const id of V.watching) if (V.screens.has(id)) return { identity: id, screen: true };
+    const first = V.screens.keys().next(); if (!first.done) return { identity: first.value, screen: true };
+    return null;
+  }
+  async function tvCast() {
+    const N = window.VyNative; if (!N || !N.tv) return;
+    if (V.tvOn) { N.tv.stop(); V.tvOn = false; paintTv(); A().toast("A TV parou de mostrar a sala.", true); return; }
+    const st = await N.tv.state();
+    if (!st.display) { try { await N.tv.show({ identity: "", screen: true, name: "" }); } catch (e) {} A().toast("Escolha a TV na lista do Android (\"Transmitir tela\" / \"Smart View\"). Depois toque em 📺 de novo para a TV mostrar só a transmissão.", true); return; }
+    const t = tvTarget();
+    if (!t) { A().toast("Ninguém está transmitindo agora. Quando alguém compartilhar a tela, toque em 📺 de novo."); return; }
+    const who = (peopleRaw().find(p => baseOf(p.id) === t.identity) || {}).name || "";
+    if (!V.nv && !V.tvw) {   // a TV recebe a imagem pelo próprio app (passe de só assistir, sem som e sem aparecer na sala)
+      if (!V.tvInfo) { A().toast("Entre na sala de novo para usar a TV."); return; }
+      try { await N.nativeVoice.watch(V.tvInfo); V.tvw = true; } catch (e) { A().toast("Não deu para mandar para a TV: " + ((e && e.message) || e)); return; }
+    }
+    try { await N.tv.show({ identity: t.identity, screen: t.screen, name: who }); V.tvOn = true; paintTv(); A().toast("📺 A TV está mostrando " + (t.screen ? "a tela" : "a câmera") + (who ? " de " + who.replace(/ \(você\)$/, "") : "") + ".", true); }
+    catch (e) { A().toast("A TV não aceitou a imagem: " + ((e && e.message) || e)); }
+  }
+  function paintTv() { const b = $("#vTv"); if (b) { b.classList.toggle("on", !!V.tvOn); b.title = V.tvOn ? "Parar de mostrar na TV" : "Ver na TV"; } }
   // v7.04: itens de cada pessoa na sala (moldura no bloco e efeito de entrada). Guarda o último visto: a lista de membros
   // some quando você sai do servidor, mas a sala continua.
   const decoCache = new Map();

@@ -314,7 +314,7 @@ private fun MainScreen(vm: NativeVm, me: NMe, openWeb: (String) -> Unit, leave: 
         ) { pad ->
             Column(Modifier.padding(pad).fillMaxSize()) {
                 val media by NativeMedia.state.collectAsState()
-                media?.let { st -> if (!vm.roomOpen) RoomBar(st) { vm.roomOpen = true } }
+                media?.let { st -> if (!vm.roomOpen) RoomBar(st) { vm.backToRoom(st) } }   // v7.74: sala de voz → volta para a página
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     vm.view == "friends" -> FriendsScreen(vm)
@@ -439,7 +439,10 @@ private fun DrawerContent(vm: NativeVm, me: NMe, openWeb: (String) -> Unit, clos
                         if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         else Text(NText.initials(s.name), color = if (sel) Color(0xFF04201E) else Color.White, fontWeight = FontWeight.Bold)
                     }
-                    if (men > 0) Badge(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp), containerColor = Red) { Text(men.toString()) }
+                    // v7.74: o número de mensagens não lidas no ícone (vermelho quando tem menção a você)
+                    val cnt = vm.serverUnreadCount(s.id)
+                    if (men > 0) Badge(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp), containerColor = Red) { Text(if (men > 99) "99+" else men.toString()) }
+                    else if (any && !sel) Badge(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp), containerColor = Color(0xFF5B6B85), contentColor = Color.White) { Text(if (cnt > 99) "99+" else maxOf(1, cnt).toString()) }
                 }
             }
             item {   // v7.73: Arsenal (como na versão completa)

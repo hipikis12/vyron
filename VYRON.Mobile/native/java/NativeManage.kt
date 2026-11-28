@@ -79,7 +79,8 @@ fun ManageServerScreen(vm: NativeVm, openWeb: (String) -> Unit, close: () -> Uni
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { if (page.isNotEmpty()) page = "" else close() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") }
                     Column(Modifier.weight(1f)) {
-                        Text(when (page) { "invite" -> "Convidar"; "channels" -> "Canais e salas"; "members" -> "Membros"; "overview" -> "Nome do servidor"; else -> srv.name },
+                        Text(when (page) { "invite" -> "Convidar"; "channels" -> "Canais e salas"; "members" -> "Membros"; "overview" -> "Nome e ícone"; "roles" -> "Cargos"; "emojis" -> "Emojis"
+                            "alerts" -> "Avisos e arquivos"; "audit" -> "Registro de auditoria"; "delete" -> "Excluir servidor"; else -> srv.name },
                             fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (page.isEmpty() && me != null) Text("Você: " + roleName(me.role), color = MMuted, fontSize = 12.sp)
                     }
@@ -89,15 +90,25 @@ fun ManageServerScreen(vm: NativeVm, openWeb: (String) -> Unit, close: () -> Uni
                     "channels" -> ChannelsPage(vm, srv.id)
                     "members" -> MembersPage(vm, srv.id, members, me, ::can) { scope.launch { loadMembers() } }
                     "overview" -> OverviewPage(vm, srv.id, srv.name)
+                    "roles" -> RolesPage(vm, srv.id, can(P.ROLES), me != null && rank(me.role) >= 3)   // v7.74
+                    "emojis" -> EmojisPage(vm, srv.id, can(P.SERVER))
+                    "alerts" -> AlertsPage(vm, srv.id, can(P.SERVER))
+                    "audit" -> AuditPage(srv.id)
+                    "delete" -> DeleteServerPage(vm, srv.id, srv.name) { close() }
                     else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
                         if (err.isNotEmpty()) Text(err, color = MRed, modifier = Modifier.padding(8.dp))
                         if (members == null && err.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MAccent)
                         MItem("✉️", "Convidar pessoas", "Código e link, com prazo e limite de usos") { page = "invite" }
                         if (can(P.CHANNELS)) MItem("#", "Canais e salas", "Criar, renomear e excluir") { page = "channels" }
                         if (can(P.KICK) || can(P.BAN) || can(P.ROLES)) MItem("👥", "Membros", "Cargo base, silenciar, expulsar e banir") { page = "members" }
-                        if (can(P.SERVER)) MItem("✏️", "Nome do servidor", null) { page = "overview" }
+                        if (can(P.SERVER)) MItem("✏️", "Nome e ícone", null) { page = "overview" }
+                        MItem("🎖️", "Cargos", "Cor, permissões e ordem") { page = "roles" }   // v7.74
+                        MItem("😀", "Emojis", "Emojis do servidor (:nome:)") { page = "emojis" }
+                        MItem("🔔", "Avisos e arquivos", "Aviso de sala de voz e prazo dos arquivos") { page = "alerts" }
+                        if (me != null && (rank(me.role) >= 2 || can(P.SERVER) || can(P.KICK) || can(P.BAN) || can(P.ROLES))) MItem("📜", "Registro de auditoria", null) { page = "audit" }
+                        if (me?.role == "Owner") MItem("🗑️", "Excluir servidor", null) { page = "delete" }
                         Text("NA VERSÃO COMPLETA", color = MMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp, top = 20.dp, bottom = 6.dp))
-                        MItem("🌐", "Cargos, emojis, ícone, avisos, filtro, denúncias, auditoria e loja", null) { close(); openWeb("#/s/${srv.id}") }
+                        MItem("🌐", "Filtro de palavras, denúncias, punições e loja do servidor", null) { close(); openWeb("#/s/${srv.id}") }
                         if (me != null && me.role != "Owner") {
                             var leave by remember { mutableStateOf(false) }
                             Text("Sair do servidor", color = MRed, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().padding(top = 18.dp).clip(RoundedCornerShape(12.dp)).background(MCard).clickable { leave = true }.padding(16.dp))
@@ -249,6 +260,7 @@ private fun MembersPage(vm: NativeVm, sid: Int, members: List<MM>?, me: MM?, can
                 Act("👤  Ver perfil") { sel = null; vm.profileUid = m.uid }
                 if (!mine) Act("💬  Mensagem") { sel = null; vm.dmWith(m.uid) }
                 if (above && can(P.ROLES)) Act("🎖️  Cargo base") { ask = "role" }
+                if ((above || mine) && can(P.ROLES)) Act("🏷️  Cargos personalizados") { ask = "roles" }   // v7.74
                 if (above && can(P.KICK)) Act("⏱  Silenciar") { ask = "timeout" }
                 if (above && can(P.KICK)) Act("🚪  Expulsar", red = true) { ask = "kick" }
                 if (above && can(P.BAN)) Act("⛔  Banir", red = true) { ask = "ban" }
@@ -276,6 +288,7 @@ private fun MembersPage(vm: NativeVm, sid: Int, members: List<MM>?, me: MM?, can
                 } }, confirmButton = { TextButton(onClick = { scope.launch { try { VyHttp.post(ctx, "/api/servers/$sid/members/${m.uid}/timeout", JSONObject().put("minutes", mins).put("reason", why.trim())); done("Silenciado.") } catch (e: Exception) { fail(e) } } }) { Text("Silenciar", color = MRed) } },
                     dismissButton = { TextButton(onClick = { ask = "" }) { Text("Cancelar") } })
             }
+            "roles" -> MemberRolesDialog(vm, sid, m.uid, m.name) { ask = ""; sel = null; reload() }
             "kick" -> AlertDialog(onDismissRequest = { ask = "" }, title = { Text("Expulsar ${m.name}?") }, text = { Text("@${m.username} sai do servidor e pode voltar com um convite.") },
                 confirmButton = { TextButton(onClick = { scope.launch { try { VyHttp.call(ctx, "DELETE", "/api/servers/$sid/members/${m.uid}"); done("Expulso.") } catch (e: Exception) { fail(e) } } }) { Text("Expulsar", color = MRed) } },
                 dismissButton = { TextButton(onClick = { ask = "" }) { Text("Cancelar") } })
@@ -304,6 +317,6 @@ private fun OverviewPage(vm: NativeVm, sid: Int, current: String) {
             busy = true
             scope.launch { try { VyHttp.call(ctx, "PATCH", "/api/servers/$sid", JSONObject().put("name", name.trim())); vm.toast("Nome salvo."); vm.reloadServers() } catch (e: Exception) { vm.toast(e.message ?: "Não deu para salvar.") } finally { busy = false } }
         }, enabled = !busy && name.isNotBlank() && name.trim() != current, modifier = Modifier.padding(top = 12.dp)) { Text("Salvar") }
-        Text("O ícone do servidor fica na versão completa por enquanto.", color = MMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp))
+        ServerIconRow(vm, sid)   // v7.74
     }
 }
