@@ -1,3 +1,7 @@
+# VYRON nas lojas (v7.76)
+- **Android:** [Google Play](https://play.google.com/store/apps/details?id=br.com.vyronbr.app)
+- **Windows:** [Microsoft Store](https://apps.microsoft.com/detail/9NKD5NVW05XS?hl=pt-BR&gl=BR) (ID 9NKD5NVW05XS) ou o instalador em https://vyronbr.com.br/baixar/
+
 # VYRON v7.51 — Documentação e testes do Estúdio
 Guias em português (arquitetura, Estúdio, testes, como contribuir), mapa comentado no código do Estúdio e testes
 automáticos novos: C# (prompt da IA e leitores de chat da Twitch, YouTube e Kick) e funções da página. Sem mudança

@@ -380,6 +380,7 @@
       return;
     }
     renderShell();
+    offerPlay();   // v7.76: Android no navegador → oferece o app da Google Play
     connectRealtime();
     loadSiteStatus();   // v6.3: avisos gerais (faixa no topo)
     await Promise.all([loadServers(), loadUnread(), loadDms(), loadInbox()]);
@@ -2948,8 +2949,19 @@
         await loadServers(); await openServer(s.id);
       } }]);
   }
+  // v7.76: no navegador de um Android (fora do app), uma faixa discreta oferece o app da Google Play; ✕ esconde por 30 dias
+  function offerPlay() {
+    if (!/Android/i.test(navigator.userAgent) || (window.VyNative && VyNative.isApp) || document.getElementById("playBar")) return;
+    try { if (Date.now() - +(localStorage.getItem("vy.playHide") || 0) < 30 * 86400000) return; } catch (e) { return; }
+    const bar = document.createElement("div"); bar.id = "playBar"; bar.className = "play-bar";
+    bar.innerHTML = '<span>📱 O VYRON tem app para Android: avisos com o celular bloqueado, chamadas e downloads direto.</span>' +
+      '<a class="btn sm primary" href="' + PLAY_URL + '" target="_blank" rel="noopener">Google Play</a><button class="btn sm link" aria-label="Fechar">✕</button>';
+    bar.querySelector("button").onclick = () => { try { localStorage.setItem("vy.playHide", String(Date.now())); } catch (e) {} bar.remove(); };
+    document.body.appendChild(bar);
+  }
   // ── v7.15: primeiros passos (primeira vez na versão web; depois em Configurações › 🚀 Primeiros passos) ──
-  const STORE_URL = "https://apps.microsoft.com/detail/9n2lmbhth9zr?hl=pt-BR&gl=BR";
+  const STORE_URL = "https://apps.microsoft.com/detail/9NKD5NVW05XS?hl=pt-BR&gl=BR";   // v7.76: endereço novo na Microsoft Store
+  const PLAY_URL = "https://play.google.com/store/apps/details?id=br.com.vyronbr.app";   // v7.76: app Android na Google Play
   function welcomeHtml() {
     const step = (n, ico, title, text, btn) => '<div class="wl-step"><div class="wl-n">' + n + '</div><div class="wl-b"><b>' + ico + " " + esc(title) + "</b><p>" + text + "</p>" + (btn || "") + "</div></div>";
     return '<div class="wl">' +
@@ -2959,7 +2971,7 @@
         '<div class="wl-row"><input class="input" id="wlCode" maxlength="80" placeholder="código ou link do convite"><button class="btn" data-wl="join">Entrar</button></div>') +
       step(3, "👥", "Chame os amigos", "Dentro do servidor, clique no nome do servidor › <b>Convidar pessoas</b> e mande o código do convite. Também dá para adicionar amigos em <b>Amigos</b> e conversar no privado.", "") +
       step(4, "💻", "Baixe o app para Windows", "Salas de voz, câmera e transmissão de tela em alta qualidade funcionam no <b>app para Windows</b>. Ele é grátis e está na Microsoft Store (instala e atualiza sozinho).",
-        '<div class="wl-row"><a class="btn primary" href="' + STORE_URL + '" target="_blank" rel="noopener">🛍️ Baixar na Microsoft Store</a><a class="btn link" href="/baixar/" target="_blank" rel="noopener">Outras formas (celular, Mac, Linux)</a></div>') +
+        '<div class="wl-row"><a class="btn primary" href="' + STORE_URL + '" target="_blank" rel="noopener">🛍️ Baixar na Microsoft Store</a>' + (window.VyNative && VyNative.isApp ? "" : '<a class="btn" href="' + PLAY_URL + '" target="_blank" rel="noopener">📱 Android na Google Play</a>') + '<a class="btn link" href="/baixar/" target="_blank" rel="noopener">Outras formas (iPhone, Mac, Linux)</a></div>') +
       (S.limits.steam && window.VySteam ? step(5, "🎮", "Mostre os seus jogos", "Conecte a sua Steam para mostrar no perfil o seu nível, os jogos mais jogados e as conquistas.", '<button class="btn" data-wl="steam">Conectar a Steam</button>') : "") +
       "</div>";
   }

@@ -93,7 +93,7 @@ with sync_playwright() as p:
     txt = pg.inner_text(".welcome-modal")
     check("Crie o seu servidor" in txt and "Recebeu um convite" in txt and "Microsoft Store" in txt and "Steam" in txt, "primeiros passos: servidor, convite, app na loja e Steam")
     href = pg.get_attribute(".welcome-modal a.btn.primary", "href") or ""
-    check(href.startswith("https://apps.microsoft.com/detail/9n2lmbhth9zr"), f"link da Microsoft Store ({href})")
+    check(href.startswith("https://apps.microsoft.com/detail/9NKD5NVW05XS"), f"link da Microsoft Store ({href})")
     pg.screenshot(path=os.path.join(OUT, "primeiros-passos.png"))
     pg.fill("#wlName", "Turma do Charles"); pg.click('[data-wl="create"]')
     pg.wait_for_timeout(800)

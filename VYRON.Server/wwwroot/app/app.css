@@ -1253,3 +1253,8 @@ body.embed .embed-games,.embed-games .main{height:100vh}
 .join-cover button{margin-top:18px;background:none;border:0;color:#8fa6c4;font-size:13px;text-decoration:underline}
 .join-cover .jc-spin{width:46px;height:46px;border-radius:50%;border:4px solid #1b3358;border-top-color:#22e4d6;animation:jcspin 0.9s linear infinite;margin-bottom:8px}
 @keyframes jcspin{to{transform:rotate(360deg)}}
+
+/* v7.76: faixa "app na Google Play" (Android no navegador) */
+.play-bar{position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:60;display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:12px;background:var(--panel,#1e1f24);border:1px solid var(--sep,#2b2d33);box-shadow:0 6px 24px rgba(0,0,0,.4);font-size:13px}
+.play-bar span{flex:1;min-width:0}
+.play-bar a{text-decoration:none;white-space:nowrap}

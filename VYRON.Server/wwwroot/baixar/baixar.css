@@ -37,3 +37,6 @@ html{background:var(--rail)}body{height:auto;min-height:100%}
 .native-row .btn{align-self:flex-start}
 .sha-line{font-size:10.5px;word-break:break-all;color:var(--muted);background:transparent;padding:0}
 #nativeSteps h3{margin:14px 0 6px;font-size:15px}
+
+/* v7.76: botão da Google Play no card do Android */
+.plat .play-btn{display:inline-block;margin:4px 0 6px;text-decoration:none}
