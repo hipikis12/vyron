@@ -205,8 +205,12 @@ code, g = call("GET", "/api/auth/google/enabled")
 check(code == 200 and isinstance(g, dict) and g.get("enabled") is False, f"login com Google desligado sem Client ID ({code} {g})")
 code, _ = call("POST", "/api/auth/google/start", {"remember": True})
 check(code == 404, f"início do login com Google recusado sem configuração ({code})")
-code, _, _ = call("GET", "/api/auth/google/callback?code=x&state=y", raw=True)
-check(code in (200, 302, 303), f"volta do Google sem fluxo válido só redireciona para a página ({code})")
+class _NoRedir(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k): return None
+try:
+    rr = urllib.request.build_opener(_NoRedir).open(urllib.request.Request(BASE + "/api/auth/google/callback?code=x&state=y"), timeout=15); code, loc = rr.status, rr.headers.get("Location", "")
+except urllib.error.HTTPError as e: code, loc = e.code, e.headers.get("Location", "")
+check(code in (302, 303) and loc.startswith("/app/#google="), f"volta do Google sem fluxo válido só redireciona para a página ({code} {loc})")
 
 srv.shutdown()
 if fails: raise SystemExit(f"::error::{len(fails)} falha(s) na prévia de links")
