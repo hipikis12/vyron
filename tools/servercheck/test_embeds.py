@@ -200,6 +200,14 @@ for _ in range(15):
     time.sleep(0.2)
 check(row and row[0].get("mentions", 0) >= 2, f"@all conta como menção para quem está no canal ({un})")
 
+# v7.77: login com Google sem configuração → botão escondido e início recusado
+code, g = call("GET", "/api/auth/google/enabled")
+check(code == 200 and isinstance(g, dict) and g.get("enabled") is False, f"login com Google desligado sem Client ID ({code} {g})")
+code, _ = call("POST", "/api/auth/google/start", {"remember": True})
+check(code == 404, f"início do login com Google recusado sem configuração ({code})")
+code, _, _ = call("GET", "/api/auth/google/callback?code=x&state=y", raw=True)
+check(code in (200, 302, 303), f"volta do Google sem fluxo válido só redireciona para a página ({code})")
+
 srv.shutdown()
 if fails: raise SystemExit(f"::error::{len(fails)} falha(s) na prévia de links")
 print("prévia de links: tudo certo")

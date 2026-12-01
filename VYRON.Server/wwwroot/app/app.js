@@ -115,6 +115,51 @@
   }
 
   // ── entrar / criar conta ───────────────────────────────────
+  // v7.77: login com Google — o que aconteceu quando não deu para entrar
+  const GOOGLE_MSG = {
+    cancel: "Você cancelou o login com Google.",
+    state: "O login com Google venceu ou foi aberto em outra aba. Tente de novo.",
+    token: "O Google não confirmou o login. Tente de novo.",
+    off: "O login com Google está desligado agora.",
+    unverified: "O e-mail dessa conta Google não está verificado no Google. Use outra conta ou entre com usuário e senha.",
+    unconfirmed: "Já existe uma conta do VYRON com esse e-mail, mas ele ainda não foi confirmado. Entre com usuário e senha (ou use \"Esqueci a senha\"), confirme o e-mail e depois conecte o Google em Configurações › Minha conta.",
+    other: "A conta do VYRON com esse e-mail já está ligada a outra conta Google.",
+    taken: "Essa conta Google já está ligada a outra conta do VYRON.",
+    already: "A sua conta já tem uma conta Google ligada. Desligue a atual antes.",
+    disabled: "Esta conta foi desativada.",
+    closed: "O cadastro de novas contas está fechado agora."
+  };
+  /** v7.77: primeira vez com o Google — falta só o nome de usuário, a data de nascimento e os termos */
+  async function showGoogleSignup() {
+    let p;
+    try { p = await Api.get("/api/auth/google/pending", { noLogout: true }); }
+    catch (e) { showAuth("register", e.message); return; }
+    secure(true, "auth");
+    root.innerHTML = '<div class="auth"><form class="auth-card" novalidate><div class="brand"><div class="logo">V</div><b>VYRON</b></div>' +
+      '<h1>Quase lá!</h1><p class="sub">Criando a sua conta com o Google <b>' + esc(p.email) + "</b> (o e-mail já fica confirmado).</p>" +
+      '<div class="field"><label>Nome de usuário <span class="req">*</span></label><input class="input" name="username" maxlength="32" required value="' + esc(p.username || "") + '"></div>' +
+      '<p class="hint">3 a 32 caracteres: letras sem acento, números, ponto ou sublinhado. É assim que te acham e te marcam (@nome).</p>' +
+      '<div class="field"><label>Data de nascimento <span class="req">*</span></label><input class="input" name="birth" type="date" required max="' + new Date().toISOString().slice(0, 10) + '" min="1900-01-01"></div>' +
+      '<p class="hint">Serve só para conferir a idade mínima (13 anos). Não aparece no seu perfil.</p>' +
+      '<label class="check" style="margin-bottom:16px;align-items:flex-start"><input type="checkbox" name="terms" style="margin-top:3px"> <span>Li e aceito os <a href="/termos/" target="_blank" rel="noopener">Termos de uso e a Política de privacidade</a>.</span></label>' +
+      '<div class="error-text"></div><button class="btn primary" type="submit">Criar conta</button>' +
+      '<div class="switch">Já tem conta? <a data-go="login">Entrar com usuário e senha</a></div></form></div>';
+    const form = $("form", root);
+    $("[data-go]", root).onclick = () => showAuth("login");
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(form).entries()), err = $(".error-text", form), btn = $("button[type=submit]", form);
+      err.textContent = "";
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(f.birth || "")) { err.textContent = "Informe a sua data de nascimento."; return; }
+      if (!f.terms) { err.textContent = "Para criar a conta, leia e aceite os Termos de uso."; return; }
+      btn.disabled = true;
+      try {
+        const r = await Api.post("/api/auth/google/complete", { username: (f.username || "").trim(), birthDate: f.birth, acceptTerms: true }, { noLogout: true });
+        Session.save({ userId: r.userId, username: r.username }, r.remember !== false);
+        await boot();
+      } catch (ex) { err.textContent = ex.message; btn.disabled = false; }
+    };
+  }
   function showAuth(mode, msg) {
     if (rt) { rt.stop(); rt = null; }
     secure(true, "auth");   // v6.90: senha na tela
@@ -135,10 +180,20 @@
       '<label class="check" style="margin-bottom:12px"><input type="checkbox" name="remember" checked> Manter conectado neste navegador</label>' +
       (reg ? '<label class="check" style="margin-bottom:16px;align-items:flex-start"><input type="checkbox" name="terms" style="margin-top:3px"> <span>Li e aceito os <a href="/termos/" target="_blank" rel="noopener">Termos de uso</a> do VYRON (inclui como cuidamos dos seus dados).</span></label>' : "") +
       '<div class="error-text">' + esc(msg || "") + '</div><button class="btn primary" type="submit">' + (reg ? "Criar conta" : "Entrar") + "</button>" +
+      // v7.77: entrar (ou criar a conta) com o Google — só na versão web por enquanto (aparece se o servidor tiver o login com Google ligado)
+      '<div class="g-or" id="gWrap" hidden><span>ou</span><button class="btn g-btn" type="button" id="gBtn"><svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.1C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.7 6c4.5-4.2 6.9-10.3 6.9-17.7z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.1 1.4-4.9 2.3-8.2 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg> ' + (reg ? "Criar conta com Google" : "Entrar com Google") + "</button></div>" +
       '<div class="switch">' + (reg ? 'Já tem uma conta? <a data-go="login">Entrar</a>' : 'Precisa de uma conta? <a data-go="register">Cadastre-se</a>') + "</div>" +
       (reg ? "" : '<div class="switch small"><a data-forgot="1">Esqueci a senha</a></div>') +   // v6.4
       '<div class="switch small"><a href="/baixar/">Baixar o app para Windows</a> • <a href="/ajuda/" target="_blank" rel="noopener">Central de ajuda</a> • <a href="/termos/" target="_blank" rel="noopener">Termos de uso</a></div></form></div>';
     const form = $("form", root);
+    if (!(window.VyNative && VyNative.isApp)) {   // v7.77: só no navegador (o app do Android e o do Windows têm o login deles)
+      Api.get("/api/auth/google/enabled", { noLogout: true }).then(g => { const w = $("#gWrap", root); if (g && g.enabled && w) w.hidden = false; }).catch(() => {});
+      $("#gBtn", root).onclick = async () => {
+        const b = $("#gBtn", root), err = $(".error-text", form); b.disabled = true; err.textContent = "";
+        try { const r = await Api.post("/api/auth/google/start", { remember: !!$("[name=remember]", form).checked }, { noLogout: true }); location.href = r.url; }
+        catch (e) { err.textContent = e.message; b.disabled = false; }
+      };
+    }
     const fg = $("[data-forgot]", root); if (fg) fg.onclick = () => showForgot();
     $("[data-go]", root).onclick = e => showAuth(e.target.dataset.go);
     form.onsubmit = async e => {
@@ -309,6 +364,17 @@
       history.replaceState(null, "", location.pathname);
       try { const r = await Api.post("/api/auth/email/confirm", { token: ch[1] }, { noLogout: true }); setTimeout(() => toast(r.message || "E-mail confirmado!", true), 400); }
       catch (e) { setTimeout(() => toast(e.message), 400); }
+    }
+    // v7.77: volta do login com Google (#google=ok/linked/signup ou o motivo de não ter dado certo)
+    const gh = location.hash.match(/^#google=([a-z-]+)$/);
+    if (gh) {
+      history.replaceState(null, "", location.pathname);
+      if (gh[1] === "ok" || gh[1] === "linked") {
+        try { const me = await Api.get("/api/auth/me", { noLogout: true }); if (me && me.userId) Session.save({ userId: me.userId, username: me.username }, true); } catch (e) {}
+        if (gh[1] === "linked") setTimeout(() => toast("Conta Google conectada. Agora dá para entrar com ela.", true), 800);
+      } else if (gh[1] === "signup") { showGoogleSignup(); return; }
+      else if (!Session.active()) { showAuth("login", GOOGLE_MSG[gh[1]] || GOOGLE_MSG.token); return; }
+      else setTimeout(() => toast(GOOGLE_MSG[gh[1]] || GOOGLE_MSG.token), 800);
     }
     // v7.59: entrou pela tela nativa do app Android — a sessão (cookie) é a mesma; aqui só falta saber quem é
     if (!Session.active() && window.VyNative && VyNative.isApp) {
@@ -2959,6 +3025,20 @@
     bar.querySelector("button").onclick = () => { try { localStorage.setItem("vy.playHide", String(Date.now())); } catch (e) {} bar.remove(); };
     document.body.appendChild(bar);
   }
+  /** v7.77: Configurações › Minha conta — conectar/desconectar o Google (só na versão web) */
+  async function googleAccount(box) {
+    if (!box || (window.VyNative && VyNative.isApp)) return;
+    let st; try { st = await Api.get("/api/auth/google/status"); } catch (e) { return; }
+    if (!st || !st.enabled) return;
+    box.innerHTML = '<h3 style="margin-top:24px">Entrar com Google</h3><div class="card"><div class="row"><div><div class="lbl">Conta Google</div><div class="val">' +
+      (st.linked ? esc(st.email) + ' <span class="em-tag ok">✓ conectada</span>' : '<span class="muted">não conectada</span>') + "</div></div>" +
+      (st.linked ? '<button class="btn sm" id="gUnlink">Desconectar</button>' : '<button class="btn sm primary" id="gLink">Conectar Google</button>') + "</div>" +
+      '<p class="muted small" style="margin:6px 0 0">' + (st.linked ? "Você pode entrar com o Google ou com usuário e senha." + (st.createdAccount ? " Conta criada pelo Google: para ter uma senha, saia e use \"Esqueci a senha\"." : "")
+        : "Conecte para entrar no VYRON com um clique, sem digitar a senha.") + "</p></div>";
+    const l = $("#gLink", box); if (l) l.onclick = async () => { l.disabled = true; try { const r = await Api.post("/api/auth/google/link"); location.href = r.url; } catch (e) { toast(e.message); l.disabled = false; } };
+    const u = $("#gUnlink", box); if (u) u.onclick = () => modal("Desconectar o Google", '<p>Depois disso, para entrar você vai usar o usuário (ou e-mail) e a senha.</p><div class="field"><label>Sua senha do VYRON</label><input class="input" id="guPw" type="password" maxlength="72" autocomplete="current-password"></div><div class="error-text"></div>',
+      [{ text: "Cancelar", cls: "link" }, { text: "Desconectar", cls: "danger", onClick: async b => { await Api.post("/api/auth/google/unlink", { password: $("#guPw", b).value }); toast("Google desconectado.", true); googleAccount(box); } }]);
+  }
   // ── v7.15: primeiros passos (primeira vez na versão web; depois em Configurações › 🚀 Primeiros passos) ──
   const STORE_URL = "https://apps.microsoft.com/detail/9NKD5NVW05XS?hl=pt-BR&gl=BR";   // v7.76: endereço novo na Microsoft Store
   const PLAY_URL = "https://play.google.com/store/apps/details?id=br.com.vyronbr.app";   // v7.76: app Android na Google Play
@@ -3088,6 +3168,7 @@
           '<button class="btn sm" id="chEmail">' + (S.me.email ? "Trocar" : "Adicionar") + "</button></div></div>" +
           '<div class="card" id="emailForm" style="display:none"><div class="field"><label>Novo e-mail</label><input class="input" id="em1" type="email" maxlength="254" autocomplete="email"></div>' +
           '<div class="field"><label>Sua senha (para confirmar)</label><input class="input" id="em2" type="password" maxlength="72" autocomplete="current-password"></div><div class="error-text" id="emErr"></div><button class="btn primary" id="emSave">Salvar e-mail</button></div>' +
+          '<div id="gAcc"></div>' +   // v7.77: login com Google
           '<h3 style="margin-top:24px">Senha</h3><div class="card"><div class="field"><label>Senha atual</label><input class="input" id="pw1" type="password" maxlength="72" autocomplete="current-password"></div>' +
           '<div class="field"><label>Nova senha</label><input class="input" id="pw2" type="password" maxlength="72" autocomplete="new-password"></div><div class="field"><label>Confirmar nova senha</label><input class="input" id="pw3" type="password" maxlength="72" autocomplete="new-password"></div>' +
           '<div class="error-text" id="pwErr"></div><button class="btn primary" id="pwSave">Trocar senha</button></div>' +
@@ -3111,6 +3192,7 @@
           catch (e) { err.textContent = e.message; }
         };
         sessionsList($("#sessList", back));
+        googleAccount($("#gAcc", back));   // v7.77
         $("#myData", back).onclick = async () => {
           try {
             if (window.VyNative && VyNative.canDirectDownload) { await VyNative.downloadFile({ path: "/api/auth/my-data", name: "vyron-meus-dados-" + S.me.username + ".json", mime: "application/json" }); toast("Baixando para a pasta Downloads…", true); return; }   // v7.62

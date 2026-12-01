@@ -350,6 +350,7 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
         var uid = u.Id; var oldName = u.Username;
         var serverIds = await db.ServerMembers.Where(m => m.UserId == uid).Select(m => m.ServerId).ToListAsync();
         foreach (var sid in serverIds) { try { await membership.Detach(sid, uid); } catch { } }
+        await db.ExternalLogins.Where(x => x.UserId == uid).ExecuteDeleteAsync();   // v7.77: login com Google sai junto
         await db.ServerMembers.Where(m => m.UserId == uid).ExecuteDeleteAsync();
         await db.MemberRoles.Where(m => m.UserId == uid).ExecuteDeleteAsync();
         await db.ChannelAccesses.Where(a => a.UserId == uid).ExecuteDeleteAsync();

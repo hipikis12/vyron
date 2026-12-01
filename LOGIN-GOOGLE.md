@@ -1,0 +1,41 @@
+# Entrar com Google (versão web) — v7.77
+
+O botão **"Entrar com Google"** aparece na tela de entrar/cadastrar da **versão web** quando o servidor tem as chaves do
+Google. Os apps (Windows e Android) continuam com o login deles por enquanto.
+
+## 1. Google Cloud (uma vez)
+1. https://console.cloud.google.com → crie um projeto (ex.: **VYRON**).
+2. **APIs e serviços › Tela de consentimento OAuth** (ou *Google Auth Platform › Branding*):
+   - Tipo de usuário: **Externo**. Nome do app: **VYRON**, e-mail de suporte, logotipo (opcional).
+   - Domínios autorizados: `vyronbr.com.br`. Página inicial `https://vyronbr.com.br`, privacidade e termos
+     `https://vyronbr.com.br/termos/`.
+   - Escopos: só `openid`, `.../auth/userinfo.email` e `.../auth/userinfo.profile` (não precisam de verificação do Google).
+   - **Publicar o app** (*Publishing status: In production*). Em "Testing", só os e-mails de teste conseguem entrar.
+3. **APIs e serviços › Credenciais › Criar credenciais › ID do cliente OAuth**:
+   - Tipo: **Aplicativo da Web**. Nome: `VYRON web`.
+   - Origens JavaScript autorizadas: `https://vyronbr.com.br`
+   - URIs de redirecionamento autorizados: **`https://vyronbr.com.br/api/auth/google/callback`** (exatamente assim).
+   - Copie o **ID do cliente** e a **Chave secreta do cliente**.
+
+## 2. Servidor
+No `/etc/vyron.env` (com `nano`), no fim:
+```
+Google__ClientId=1234567890-xxxxxxxx.apps.googleusercontent.com
+Google__ClientSecret=GOCSPX-xxxxxxxx
+```
+`App__PublicUrl=https://vyronbr.com.br` também precisa estar lá (o endereço de volta é montado com ele).
+Depois: `systemctl restart vyron`. Desligar sem apagar as chaves: `Google__Enabled=false`.
+
+## 3. Como funciona (segurança)
+- Código de autorização com **PKCE (S256)**, **state** amarrado ao navegador por cookie cifrado (impede login forçado) e
+  **nonce** (impede reaproveitar token). O código é trocado no Google pelo servidor, com a chave secreta.
+- O `id_token` é conferido: assinatura RS256 com as chaves públicas do Google, emissor, público (o nosso Client ID), validade,
+  nonce e **e-mail verificado pelo Google** (conta Google com e-mail não verificado não entra).
+- A conta fica ligada pelo **"sub"** do Google (não muda nem se o e-mail mudar), não pelo e-mail.
+- **Juntar contas:** se já existe conta do VYRON com o mesmo e-mail, só junta se o e-mail estiver **confirmado no VYRON** e
+  verificado no Google. A pessoa recebe um e-mail de aviso. E-mail ainda não confirmado no VYRON → **não junta** (proteção
+  contra quem cadastra o e-mail de outra pessoa antes); a mensagem explica como entrar com senha, confirmar e conectar.
+- Conta nova pelo Google: escolhe o nome de usuário, informa a data de nascimento (idade mínima) e aceita os termos; o e-mail
+  já nasce confirmado; a senha é aleatória (para ter senha: "Esqueci a senha").
+- Configurações › Minha conta: **Conectar Google** (conta logada) e **Desconectar** (pede a senha; e-mail de aviso).
+- Excluir a conta apaga a ligação com o Google.

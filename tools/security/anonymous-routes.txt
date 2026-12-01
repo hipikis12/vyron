@@ -58,3 +58,10 @@ anon GET /api/game-server/players/{pid}
 anon POST /api/game-server/spend
 anon POST /api/game-server/earn
 anon GET /api/game-server/requests/{code}
+
+# v7.77: login com Google (OIDC: state amarrado a cookie cifrado, nonce, PKCE S256, id_token conferido com as chaves do Google; limite "auth"/"register")
+anon GET /api/auth/google/enabled
+anon POST /api/auth/google/start
+anon GET /api/auth/google/callback
+anon GET /api/auth/google/pending
+anon POST /api/auth/google/complete

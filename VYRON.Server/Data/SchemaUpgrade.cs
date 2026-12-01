@@ -319,6 +319,11 @@ public static class SchemaUpgrade
    "CREATE TABLE IF NOT EXISTS UserStickers (Id INTEGER NOT NULL CONSTRAINT PK_UserStickers PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, StickerId INTEGER NOT NULL, CreatedAt TEXT NOT NULL)",
    "CREATE UNIQUE INDEX IF NOT EXISTS IX_UserStickers_UserId_StickerId ON UserStickers (UserId, StickerId)"})
    await db.Database.ExecuteSqlRawAsync(sql12);
+  foreach(var sql13 in new[]{   // v7.77: login com Google
+   "CREATE TABLE IF NOT EXISTS ExternalLogins (Id INTEGER NOT NULL CONSTRAINT PK_ExternalLogins PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL, Provider TEXT NOT NULL DEFAULT '', Subject TEXT NOT NULL DEFAULT '', Email TEXT NOT NULL DEFAULT '', CreatedAccount INTEGER NOT NULL DEFAULT 0, CreatedAt TEXT NOT NULL, LastUsedAt TEXT NULL)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_ExternalLogins_Provider_Subject ON ExternalLogins (Provider, Subject)",
+   "CREATE UNIQUE INDEX IF NOT EXISTS IX_ExternalLogins_UserId_Provider ON ExternalLogins (UserId, Provider)"})
+   await db.Database.ExecuteSqlRawAsync(sql13);
   foreach(var alter in new[]{"ALTER TABLE Messages ADD COLUMN StickerId INTEGER NULL","ALTER TABLE DirectMessages ADD COLUMN StickerId INTEGER NULL"})
   { try{await db.Database.ExecuteSqlRawAsync(alter);}catch{ /* coluna já existe */ } }
   // v7.01: índices das buscas "por pessoa"

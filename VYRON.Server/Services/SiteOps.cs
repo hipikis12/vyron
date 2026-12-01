@@ -102,7 +102,7 @@ public sealed class SiteOps
 
     static readonly string[] OpenPaths =
     {
-        "/api/status", "/api/version", "/api/health", "/api/legal", "/api/auth/login", "/api/auth/me", "/api/auth/logout", "/api/auth/session", "/api/admin", "/api/diagnostics",
+        "/api/status", "/api/version", "/api/health", "/api/legal", "/api/auth/login", "/api/auth/google", "/api/auth/me", "/api/auth/logout", "/api/auth/session", "/api/admin", "/api/diagnostics",
         "/api/billing/mercadopago/webhook", "/api/wellbeing/resources", "/api/errors"
     };
 

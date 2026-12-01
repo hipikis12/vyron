@@ -60,6 +60,7 @@ b.Services.AddSingleton<PlanConfig>();  // v6.0: planos Grátis / Premium / serv
 b.Services.AddScoped<Entitlements>();
 b.Services.AddHttpClient("mercadopago", c => { c.BaseAddress = new Uri("https://api.mercadopago.com/"); c.Timeout = TimeSpan.FromSeconds(20); });
 b.Services.AddHttpClient("tencentapi", c => c.Timeout = TimeSpan.FromSeconds(20));
+b.Services.AddHttpClient("google", c => { c.Timeout = TimeSpan.FromSeconds(15); c.DefaultRequestHeaders.UserAgent.ParseAdd("VYRON-Server"); });   // v7.77: login com Google (token e chaves públicas)
 b.Services.AddHttpClient("steam", c => { c.Timeout = TimeSpan.FromSeconds(12); c.DefaultRequestHeaders.UserAgent.ParseAdd("VYRON-Server"); });   // v7.15: Steam Web API e entrar pela Steam
 b.Services.AddSingleton<TrtcUsage>();   // v6.0: minutos do Tencent (contagem própria + API oficial)
 b.Services.AddHostedService(sp => sp.GetRequiredService<TrtcUsage>());

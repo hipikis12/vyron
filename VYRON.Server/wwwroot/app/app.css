@@ -1258,3 +1258,10 @@ body.embed .embed-games,.embed-games .main{height:100vh}
 .play-bar{position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:60;display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:12px;background:var(--panel,#1e1f24);border:1px solid var(--sep,#2b2d33);box-shadow:0 6px 24px rgba(0,0,0,.4);font-size:13px}
 .play-bar span{flex:1;min-width:0}
 .play-bar a{text-decoration:none;white-space:nowrap}
+/* v7.77: Entrar com Google (versão web) */
+.auth-card .g-or{display:flex;flex-direction:column;align-items:stretch;gap:10px;margin-top:14px}
+.auth-card .g-or[hidden]{display:none}
+.auth-card .g-or>span{display:flex;align-items:center;gap:10px;color:var(--muted,#949ba4);font-size:12px;text-transform:uppercase;letter-spacing:.08em}
+.auth-card .g-or>span::before,.auth-card .g-or>span::after{content:"";flex:1;height:1px;background:var(--sep,#2b2d33)}
+.auth-card .g-btn{display:flex;align-items:center;justify-content:center;gap:10px;background:#fff;color:#1f1f1f;border:1px solid #dadce0;font-weight:600}
+.auth-card .g-btn:hover{background:#f7f8f8}
