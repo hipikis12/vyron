@@ -200,6 +200,8 @@ b.Services.AddRateLimiter(o =>
         : RateLimitPartition.GetFixedWindowLimiter(UserOrIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
     // login/cadastro: 10 por minuto por IP
     o.AddPolicy("auth", c => RateLimitPartition.GetFixedWindowLimiter(ClientIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+    // v7.77: login com Google — contagem própria (não gasta as tentativas do login com senha); 20 por minuto por IP
+    o.AddPolicy("google", c => RateLimitPartition.GetFixedWindowLimiter("g:" + ClientIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
     // v6.98: desafio anti-robô do cadastro: 30 por minuto por IP (pegar um desafio não cria nada)
     o.AddPolicy("challenge", c => RateLimitPartition.GetFixedWindowLimiter("pow:" + ClientIp(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
     // v6.2: contas novas por IP por dia (anti robôs criando contas em massa) — Security:RegistrationsPerIpPerDay

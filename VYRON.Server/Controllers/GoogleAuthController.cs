@@ -27,7 +27,7 @@ namespace Vyron.Server.Controllers;
 ///  • Ligar/desligar o Google numa conta logada: POST /link e POST /unlink (desligar pede a senha da conta).
 /// Configuração: Google__ClientId e Google__ClientSecret no /etc/vyron.env (sem eles, o botão não aparece).
 /// </summary>
-[ApiController, Route("api/auth/google"), EnableRateLimiting("auth")]
+[ApiController, Route("api/auth/google"), EnableRateLimiting("google")]
 public sealed class GoogleAuthController(AppDbContext db, JwtService jwt, IConfiguration cfg, SecretBox box, IHttpClientFactory http, Mailer mail,
     ILogger<GoogleAuthController> log) : ControllerBase
 {
