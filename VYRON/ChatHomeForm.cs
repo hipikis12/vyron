@@ -110,12 +110,12 @@ public sealed partial class ChatHomeForm : Form
         // v6.41: só uma mensagem curta no canto (some sozinha), sem janela com botões
         VoiceGuard.Overloaded += (pct, heavy, heavyPct) =>
         {
-            if (_voice == null || IsDisposed) return;
+            if (_voice == null || IsDisposed || !StaffView) return;   // v7.80: só o admin vê o uso do processador
             var text = $"Processador no limite ({pct}%)" + (heavy.Length > 0 ? $" — {heavy} usa {heavyPct}%" : "") + ".";
             _sidebar.Voice.Note("⚠ " + text, 6000);
             CornerToast.Show(this, "⚠ " + text);
         };
-        VoiceGuard.Recovered += () => { if (_voice != null && !IsDisposed) _sidebar.Voice.Note("Processador normal de novo.", 4000); };
+        VoiceGuard.Recovered += () => { if (_voice != null && !IsDisposed && StaffView) _sidebar.Voice.Note("Processador normal de novo.", 4000); };
         VoiceGuard.Pressure += pct =>   // v6.39: próxima etapa da escada
         {
             if (_voice is not IVoiceRelief r || _voice.IsDisposed) return;

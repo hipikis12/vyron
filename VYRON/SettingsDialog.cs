@@ -454,11 +454,18 @@ internal sealed class SettingsDialog : ModernModal
         // v6.12: o que está pesando no PC (app e cada parte do navegador embutido)
         Separator(p, y, w); y += 10;
         Cap(p, "Desempenho e conexão", 28, y); y += 26;
-        Note(p, "Mostra quanto processador e memória cada parte do VYRON está usando agora, e testa cada etapa da conexão até o servidor (DNS, IPv4/IPv6, antivírus, voz).", 28, y, w, 36); y += 42;
-        var perf = new ModernButton("Ver o que está pesando", ButtonKind.Secondary) { Location = new Point(28, y), Height = 34, Width = 210 };
-        perf.Click += (_, _) => { using var d = new PerformanceDialog(); d.ShowModal(this); };
-        p.Controls.Add(perf);
-        var net = new ModernButton("Testar conexão", ButtonKind.Secondary) { Location = new Point(246, y), Height = 34, Width = 160 };   // v6.13
+        // v7.80: o uso do processador e da memória ("Ver o que está pesando") é só para o admin do site
+        bool staff = ChatHomeForm.StaffView;
+        Note(p, staff ? "Mostra quanto processador e memória cada parte do VYRON está usando agora, e testa cada etapa da conexão até o servidor (DNS, IPv4/IPv6, antivírus, voz)."
+                      : "Testa cada etapa da conexão até o servidor (DNS, IPv4/IPv6, antivírus, voz).", 28, y, w, 36); y += 42;
+        int nx = 28;
+        if (staff)
+        {
+            var perf = new ModernButton("Ver o que está pesando", ButtonKind.Secondary) { Location = new Point(28, y), Height = 34, Width = 210 };
+            perf.Click += (_, _) => { using var d = new PerformanceDialog(); d.ShowModal(this); };
+            p.Controls.Add(perf); nx = 246;
+        }
+        var net = new ModernButton("Testar conexão", ButtonKind.Secondary) { Location = new Point(nx, y), Height = 34, Width = 160 };   // v6.13
         net.Click += (_, _) => { using var d = new ConnectionTestDialog(); d.ShowModal(this); };
         p.Controls.Add(net); y += 54;
 

@@ -1,0 +1,16 @@
+VYRON v7.80 — só o app do Windows
+=================================
+
+Uso do processador só para o admin
+- O aviso "Processador no limite (xx%) — <programa> usa yy%" (barra da voz e aviso no canto) e o
+  "Processador normal de novo" deixaram de aparecer para os usuários comuns. Só a equipe do site
+  (conta admin) continua vendo.
+- Configurações de usuário › Desempenho e conexão: o botão "Ver o que está pesando" (processador e
+  memória de cada parte do app) agora só aparece para o admin. "Testar conexão" continua para todos.
+- Nada muda no comportamento: a voz continua com prioridade, o alívio automático (baixar a qualidade
+  da tela quando o PC está no limite) continua igual, e o registro "voz:processador" continua indo
+  para /admin › Erros.
+
+Arquivos: VYRON/ChatHomeForm.Ops.cs (ChatHomeForm.StaffView, definido pela conta ao entrar),
+VYRON/ChatHomeForm.cs, VYRON/SettingsDialog.cs.
+Versões: 7.80.0 (Windows, servidor, Android, ?v=7800).
