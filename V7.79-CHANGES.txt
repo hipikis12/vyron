@@ -1,0 +1,34 @@
+VYRON 7.79 — app Android só com a versão da página, "Entrar com Google" no app Android, visualização única e não lidas na página
+
+App Android: telas nativas aposentadas
+• O app volta a usar só a versão da página (como a web): as GIFs se mexem, os ícones aparecem certos e o app abre mais leve
+  (antes carregava duas vezes: a página por trás e as telas nativas na frente, cada uma com a sua conexão).
+• Nos apps já instalados (7.59 a 7.78), a própria página desliga as telas nativas: da próxima vez que abrir, já entra direto.
+• Continuam no app: chamadas tocando com a tela bloqueada, avisos, compartilhar para o VYRON, bloqueio com digital,
+  janelinha flutuante, 📺 Ver na TV, downloads direto para a pasta e compartilhar a tela do celular.
+• O código das telas nativas fica no projeto sem ser usado (sai numa limpeza futura, para o app ficar menor).
+
+"Entrar com Google" no app Android (caminho B: aba do Chrome — o mesmo começo do app do Windows da 7.78, com target=android)
+• O botão aparece no login do app e em Configurações › Minha conta (conectar o Google a uma conta).
+• Abre o Google numa aba do Chrome; no fim, volta sozinho para o app já logado (ou na tela de completar o cadastro).
+• Segurança: a página cria um segredo de uso único que nunca sai do app; o servidor devolve só um código de uso único (2 min)
+  e abre o app pelo endereço vyron://google com o pacote do VYRON; trocar o código exige o segredo. A sessão nasce no app,
+  nunca no Chrome. As regras de quem entra são as mesmas da web. O segredo do Google continua só no servidor.
+• Nada novo para configurar no Google Cloud/Firebase.
+
+Na página (web e app)
+• Foto/vídeo de visualização única abre aqui também (antes: "abra no app Android"): uma vez por pessoa, sem prévia, só na
+  memória (apagada ao fechar), sem baixar; no app a tela fica protegida (sem print nem gravação). Quem enviou não abre.
+• Ícones dos servidores com o número de mensagens não lidas (cinza) — vermelho continua sendo menção a você.
+• Avisos e atalhos do Android continuam abrindo a conversa certa (não dependem mais das telas nativas).
+
+App do Windows
+• O cartão de visualização única agora diz para abrir na versão web ou no app do celular.
+
+Testes
+• Servidor (novo, com Client ID falso): login com Google pelo app Android — começo amarrado à aba (cookie do fluxo), volta abre
+  o APP (intent com o pacote), volta sem o cookie recusada, código inventado recusado, conectar exige login, bilhete falso
+  recusado, e o app do Windows continua voltando pelo endereço local.
+• Página no app: telas nativas desligadas e sem a opção; sala de voz não chama telas nativas; não lidas nos ícones;
+  visualização única (sem prévia, abre uma vez, tela protegida); conectar Google abre o Chrome e a volta troca o código.
+• Emulador (Android 10 e 15): a 1ª tela é a página (sem HomeActivity) e o endereço vyron://google abre o app sem fechar.

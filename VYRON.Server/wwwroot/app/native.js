@@ -492,7 +492,9 @@
   const canNativeUi = isApp && has("nativeUi");
   let nuOn = false, nuCrashed = false, navCb = null, navWaiting = null;
   if (canNativeUi) {
-    Native.nativeUi().then(r => { nuOn = !!(r && r.on); nuCrashed = !!(r && r.crashedOff); }, () => {});
+    // v7.78: as telas nativas foram aposentadas — o app usa só esta página (GIFs animadas, um carregamento só, mais leve).
+    // Desliga também nos apps já instalados (7.59 a 7.77): da próxima vez que abrirem, já entram direto por aqui.
+    Native.nativeUi().then(r => { if (r && (r.on || r.wanted)) Native.nativeUiSet({ on: false }).catch(() => {}); }, () => {});
     if (Native.addListener) {
       try {
         Native.addListener("navigate", d => {
@@ -571,6 +573,13 @@
   const canDirectDownload = isApp && has("downloadFile");
   const downloadFile = o => Native.downloadFile({ id: o.id ? String(o.id) : "", path: o.path || "", name: String(o.name || "arquivo"), mime: o.mime || "" });
 
+  // ── v7.78: "Entrar com Google" no app — abre o Google numa aba do Chrome; a volta chega pelo evento "googleBack" ──
+  const google = Object.freeze({
+    can: isApp && has("openAuth"),
+    open: path => Native.openAuth({ path: String(path || "") }),   // só o começo do login do próprio VYRON (/api/auth/google/app?…)
+    onBack: cb => { if (isApp && Native.addListener) try { Native.addListener("googleBack", d => cb({ r: String((d && d.r) || ""), code: String((d && d.code) || "") })); } catch (e) {} }
+  });
+
   // ── v7.74: ver a sala na TV pela página (TV como segunda tela: mostra só a transmissão; senão, espelhar a tela) ──
   const tv = Object.freeze({
     can: isApp && has("tvShow"),
@@ -582,7 +591,7 @@
   const media = Object.freeze({ can: canMedia, onCommand: cb => { mediaCb = cb; }, tick: () => { if (canMedia) mediaTick(); } });
 
   const nativeUi = Object.freeze({
-    can: canNativeUi,
+    can: false,   // v7.78: sem a opção de ligar as telas nativas
     get on() { return nuOn; },
     get crashedOff() { const v = nuCrashed; nuCrashed = false; return v; },
     set: on => { nuOn = !!on; return canNativeUi ? Native.nativeUiSet({ on: !!on }).catch(() => {}) : Promise.resolve(); },
@@ -606,6 +615,6 @@
     pushAvailable, pushRegister, pushUnregister, onPushAction, clearNotifications, screenStats, alert,
     get foreground() { return foreground; },
     session, onSession, onCallAction, callDismiss, lockScreen, calls,
-    canLiveScreen, liveScreen, canAudioRoute, audio, canNativeVoice, nativeVoice, pip, uploads, shareIn, nativeUi, media, canDirectDownload, downloadFile, tv });
+    canLiveScreen, liveScreen, canAudioRoute, audio, canNativeVoice, nativeVoice, pip, uploads, shareIn, nativeUi, media, canDirectDownload, downloadFile, tv, google });
   if (isApp) document.documentElement.classList.add("vy-android");
 })();

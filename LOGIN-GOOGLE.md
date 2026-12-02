@@ -44,3 +44,21 @@ Depois: `systemctl restart vyron`. Desligar sem apagar as chaves: `Google__Enabl
   já nasce confirmado; a senha é aleatória (para ter senha: "Esqueci a senha").
 - Configurações › Minha conta: **Conectar Google** (conta logada) e **Desconectar** (pede a senha; e-mail de aviso).
 - Excluir a conta apaga a ligação com o Google.
+
+## No app Android (v7.79)
+
+O Google não deixa entrar pelo navegador embutido de apps (erro `disallowed_useragent`). No app, o botão abre o login numa
+**aba do Chrome**. **Não precisa configurar nada novo no Google Cloud nem no Firebase**: a volta do Google continua sendo o
+mesmo `/api/auth/google/callback` já cadastrado para a web.
+
+Como funciona (o mesmo começo do app do Windows, com `target=android`):
+1. A página do app cria um segredo de uso único (verificador) que nunca sai dela e abre, na aba do Chrome,
+   `GET /api/auth/google/app?target=android&ac=<resumo S256>` — o fluxo fica amarrado àquela aba (cookie do fluxo).
+2. Na volta, o servidor **não** cria sessão no Chrome: guarda o resultado por 2 minutos com um código de uso único e abre o
+   app por `intent://google…#Intent;scheme=vyron;package=br.com.vyronbr.app;end` (só o app do VYRON abre).
+3. A página do app troca código + verificador pela sessão em `POST /api/auth/google/app-exchange` (cookie, como no login
+   normal). Conta nova: a página mostra a mesma tela de completar o cadastro da web. Sem o verificador, o código não vale.
+4. "Conectar Google" numa conta logada: `POST /link` com `{ app: "android" }` devolve o começo com um bilhete cifrado de
+   2 minutos daquela conta (a aba do Chrome não tem a sessão do app).
+
+As regras de quem entra são as mesmas da web. O pacote do app pode ser trocado em `Android__Package` (padrão `br.com.vyronbr.app`).

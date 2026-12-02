@@ -1265,3 +1265,12 @@ body.embed .embed-games,.embed-games .main{height:100vh}
 .auth-card .g-or>span::before,.auth-card .g-or>span::after{content:"";flex:1;height:1px;background:var(--sep,#2b2d33)}
 .auth-card .g-btn{display:flex;align-items:center;justify-content:center;gap:10px;background:#fff;color:#1f1f1f;border:1px solid #dadce0;font-weight:600}
 .auth-card .g-btn:hover{background:#f7f8f8}
+
+/* v7.78: visualização única na página */
+.once-card{display:flex;align-items:center;gap:10px;border:0;cursor:pointer;text-align:left;font:inherit;color:inherit}
+.once-card .once-ico{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;background:var(--accent,#22e4d6);color:#04201e;flex:none}
+.once-card.used .once-ico{background:#1b3358;color:#8fa6c4}
+.once-view{flex-direction:column;cursor:default;user-select:none;-webkit-user-select:none}
+.once-view .once-top{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:12px 16px;color:#fff;font-size:14px}
+.once-view img,.once-view video{max-width:96vw;max-height:86vh;object-fit:contain;-webkit-touch-callout:none}
+.rail-badge.muted-badge{background:#5b6b85}   /* v7.78: não lidas (sem menção) */

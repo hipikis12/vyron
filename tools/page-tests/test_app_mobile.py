@@ -16,13 +16,14 @@ MSGS = [{"id": i, "channelId": 11, "userId": 2 if i % 3 else 1, "type": "Text", 
 STK = "0123456789abcdef0123456789abcdef"
 MSGS[57].update({"type": "Sticker", "content": "🏷️ Figurinha", "sticker": {"key": STK, "animated": True, "sound": True, "soundMs": 2500}})
 MSGS[55].update({"reactions": [{"emoji": "🔥", "count": 2, "userIds": [2, 3]}]})   # v7.65
+MSGS[52].update({"type": "Image", "content": "📷 Foto de visualização única", "expiresAt": iso(-600), "attachment": {"id": 777, "originalName": "x.png", "contentType": "image/png", "size": 70, "once": True, "heardBy": []}})   # v7.78
 MSGS[56].update({"type": "Video", "content": "clipe.mp4", "attachment": {"id": 501, "originalName": "clipe.mp4", "contentType": "video/mp4", "size": 2048000}})
 API = {
     "/api/auth/me": {"userId": 1, "username": "charles", "email": "c@exemplo.com", "isAdmin": False},
     "/api/social/me": {"displayName": "Charles", "avatarUrl": "", "status": "Online", "bio": ""},
     "/api/config": {"nativeVoice": True},   # v7.52: voz nativa ligada no painel "/api/billing/me": {}, "/api/billing/plans": {}, "/api/me/theme": {},
     "/api/servers": [{"id": 5, "name": "Gamers Ariquemes", "iconUrl": "", "role": "Owner", "voiceAlerts": True}, {"id": 6, "name": "Estudos", "iconUrl": "", "role": "Member"}],
-    "/api/unread": [{"channelId": 11, "serverId": 5, "mentions": 0}, {"channelId": 21, "serverId": 6, "mentions": 2}],
+    "/api/unread": [{"channelId": 11, "serverId": 5, "mentions": 0, "count": 1}, {"channelId": 13, "serverId": 5, "mentions": 0, "count": 4}, {"channelId": 21, "serverId": 6, "mentions": 2, "count": 3}],
     "/api/social/dms": [{"id": 9, "otherUserId": 2, "username": "ana", "displayName": "Ana", "avatarUrl": "", "status": "Online", "unread": 3, "lastMessage": "bora jogar?", "lastAt": iso(5)}],
     # v6.97: Início — amigos (a Ana também é amiga; os outros nunca conversaram) e as novidades dos servidores
     "/api/social/friends": [{"id": 2, "username": "ana", "displayName": "Ana", "status": "Online", "avatarUrl": ""}] +
@@ -39,6 +40,8 @@ API = {
     "/api/servers/6/channels": [{"id": 21, "name": "dúvidas", "type": "Text", "position": 0}],
     "/api/channels/11/messages": MSGS,
     "/api/stickers": [{"key": "fedcba9876543210fedcba9876543210", "animated": False, "sound": False, "soundMs": 0}],   # v7.64
+    "/api/auth/google/status": {"enabled": True, "linked": False, "email": "", "createdAccount": False},   # v7.78
+    "/api/auth/google/enabled": {"enabled": True},
     "/api/auth/challenge": {"bits": 12, "challenge": "dGVzdGUtZGVzYWZpbw.YXNzaW5hdHVyYQ"},   # v6.98: desafio anti-robô (o servidor de verdade assina)
 }
 
@@ -67,6 +70,13 @@ class H(http.server.SimpleHTTPRequestHandler):
         path = self.path.split("?")[0]
         POSTS.append(path)
         if path == "/api/channels/11/files" and POSTS.count(path) == 1: return self._json({"error": "O servidor caiu no meio (teste)."}, 500)   # v7.54: 1º envio falha
+        # v7.78: visualização única — o servidor entrega a foto UMA vez
+        if path == "/api/files/777/listen":
+            if POSTS.count(path) > 1: return self._json({"error": "Você já abriu esta foto de visualização única."}, 410)
+            png = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360f8cf000000020001e221bc330000000049454e44ae426082")
+            self.send_response(200); self.send_header("Content-Type", "image/png"); self.send_header("Content-Length", str(len(png))); self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(png); return
+        if path in ("/api/auth/google/start", "/api/auth/google/link"): return self._json({"url": "https://accounts.google.com/o/oauth2/v2/auth?state=a.teste"})
+        if path == "/api/auth/google/app-exchange": return self._json({"result": "ok"})
         return self._json({})
 POSTS = []
 
@@ -335,54 +345,49 @@ window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
     c.close()
 
     # v7.59: telas nativas — a página entra sozinha com a sessão do app (cookie), abre a tela que a parte nativa pede e tem o liga/desliga
-    NAT = OLD + ["haptic", "isForeground", "nativeUi", "nativeUiSet", "openNative", "mediaState", "nativeToast", "downloadFile", "pagePrefs"]
+    NAT = OLD + ["haptic", "isForeground", "nativeUi", "nativeUiSet", "openNative", "mediaState", "nativeToast", "downloadFile", "pagePrefs", "openAuth", "setSecure", "tvShow", "tvState", "tvStop"]
     c = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, user_agent="Mozilla/5.0 (Linux; Android 14) VYRON-Android/7.59")
     c.add_init_script("localStorage.setItem('vyron.consent', JSON.stringify({v:1,c:'all'}))")   # sem vyron.session: entrou pela tela nativa
     c.add_init_script(fake(NAT).replace("m === 'addListener' ? (() => Promise.resolve({ remove(){} }))", "m === 'addListener' ? ((ev, fn) => { (window.__ls = window.__ls || {})[ev] = fn; return Promise.resolve({ remove(){} }); })")
                       .replace("if (m === 'isForeground')", "if (m === 'pagePrefs') window.__prefs = a && a.prefs; if (m === 'nativeUi') return { on: true, wanted: true, crashedOff: false }; if (m === 'isForeground')"))
     q = c.new_page(); errs = []; q.on("pageerror", lambda e: errs.append(str(e)))
     q.goto(BASE + "/app/"); q.wait_for_timeout(3000)
-    # v7.67: configurações nativas — a página conta as preferências dela e obedece as mudanças feitas lá
+    # v7.78: telas nativas aposentadas — o app usa só a página; nos APKs antigos (que ainda as ligam) a página desliga
     q.wait_for_timeout(1500)
-    pf = q.evaluate("window.__prefs || null")
-    check(bool(pf) and "expireChannel" in pf and "sound" in pf and "base" in pf and len(pf.get("bases", [])) >= 3, f"configurações nativas: a página conta as preferências ({str(pf)[:120]})")
-    q.evaluate("__ls.pageCmd({ action: 'set', key: 'expireDm', value: 60 }); __ls.pageCmd({ action: 'set', key: 'base', value: 'recife' })"); q.wait_for_timeout(800)
-    pf2 = q.evaluate("[window.__prefs && window.__prefs.expireDm, JSON.parse(localStorage.getItem('vyron.prefs') || '{}').expireDm, localStorage.getItem('vyron.base'), document.documentElement.getAttribute('data-base')]")
-    check(pf2 == [60, 60, "recife", "recife"], f"configurações nativas: mudança feita lá vale aqui ({pf2})")
-    check(q.evaluate("!document.querySelector('.auth') && !!document.getElementById('app')"), "telas nativas: a página entra sozinha com a sessão do app (sem pedir login de novo)")
-    q.evaluate("__ls.navigate({ hash: '#/s/6/21' })"); q.wait_for_timeout(1500)
-    check("dúvidas" in q.inner_text("#main") or q.evaluate("location.hash") == "#/s/6/21", "telas nativas: tocar num canal/sala abre o lugar certo aqui (" + q.evaluate("location.hash") + ")")
-    # v7.63: tocar numa sala de voz nas telas nativas → a página entra NA SALA (antes abria só o canal de texto)
-    q.evaluate("window.__vopen = 0; window.__vcalls = []; VyVoice.open = c => { __vcalls.push(c ? c.id : null); if (c) window.__vopen = c.id; }")
-    q.evaluate("__ls.navigate({ hash: '#/s/5/12', room: true })"); q.wait_for_timeout(1500)
-    check(q.evaluate("window.__vopen") == 12, f"telas nativas: tocar na sala de voz entra na sala ({q.evaluate('window.__vopen')})")
-    # v7.74: a sala de voz fica NA PÁGINA (como era antes): sem a capa e sem voltar para a tela nativa da sala
-    check(q.evaluate("!document.getElementById('vyJoinCover')"), "sala de voz pelas telas nativas: fica na página (sem capa de voltar para a tela nativa)")
+    check("VyronNative.nativeUiSet" in q.evaluate("__calls"), "v7.78: a página desliga as telas nativas nos apps já instalados")
+    check(q.evaluate("!document.querySelector('.auth') && !!document.getElementById('app')"), "app: a página entra sozinha com a sessão do app (sem pedir login de novo)")
+    check(q.evaluate("!VyNative.nativeUi.can && !VyNative.nativeUi.on"), "v7.78: sem a opção de ligar as telas nativas")
+    # sala de voz é da página: conectar e sair NÃO abrem as telas nativas
     q.evaluate("window.__on0 = __calls.filter(c => c.indexOf('openNative') >= 0).length; VyVoice.nativeState = () => ({ kind: 'voice', serverId: 5, channelId: 12, title: 'Sala 1', people: [] }); VyNative.media.tick()")
     q.wait_for_timeout(1300)
-    check(q.evaluate("__calls.filter(c => c.indexOf('openNative') >= 0).length === __on0"), "sala de voz conectada: NÃO pula para a tela nativa da sala")
     q.evaluate("VyVoice.nativeState = () => null; VyNative.media.tick()"); q.wait_for_timeout(700)
-    check(q.evaluate("__calls.filter(c => c.indexOf('openNative') >= 0).length > __on0"), "saiu da sala de voz: volta para as telas nativas")
+    check(q.evaluate("__calls.filter(c => c.indexOf('openNative') >= 0).length === __on0"), "sala de voz: entrar e sair não chamam as telas nativas")
     check(q.evaluate("!!(VyNative.tv && 'can' in VyNative.tv)"), "TV: a página tem o comando de mandar a sala para a TV")
-    q.evaluate("__ls.navigate({ hash: '#/dm/9' })"); q.wait_for_timeout(1200)
-    check(q.evaluate("location.hash") == "#/dm/9" or "Ana" in q.inner_text("#main"), "telas nativas: \"versão completa\" de uma conversa direta abre a conversa (" + q.evaluate("location.hash") + ")")
     # v7.62: baixar vai direto pelo Android (nada passa pela página)
     check(q.evaluate("VyNative.canDirectDownload"), "download direto: o app tem o comando")
     q.evaluate("document.querySelectorAll('.modal-back').forEach(x => x.remove())")
-    q.evaluate("__ls.navigate({ hash: '#/config/notify' })"); q.wait_for_selector("#nuOn", timeout=6000)
-    check(q.is_checked("#nuOn"), "telas nativas: opção aparece ligada em Notificações e som")
-    q.click("#nuOn"); q.wait_for_timeout(300)
-    check("VyronNative.nativeUiSet" in q.evaluate("__calls"), "telas nativas: desligar avisa o app")
-    q.screenshot(path=os.path.join(OUT, "9-telas-nativas-opcao.png"))
-    # v7.61: sala de voz/chamada — a página manda o estado para a tela nativa (só quando muda) e obedece os comandos dela
-    q.evaluate("""() => { window.__cmds = []; VyVoice.nativeState = () => ({ kind: 'voice', serverId: 5, channelId: 12, title: 'Sala 1', people: [{ id: 'u1_charles', name: 'Charles', me: true }] });
-      VyVoice.nativeCmd = a => { __cmds.push(a); }; Object.defineProperty(VyVoice, 'channelId', { get: () => 12 }); }""")
-    q.wait_for_timeout(1500)
-    n1 = q.evaluate("__calls.filter(c => c === 'VyronNative.mediaState').length"); q.wait_for_timeout(1300)
-    n2 = q.evaluate("__calls.filter(c => c === 'VyronNative.mediaState').length")
-    check(n1 >= 1 and n2 == n1, f"sala nativa: estado vai para o app e não repete sem mudança ({n1} → {n2})")
-    q.evaluate("__ls.mediaCmd({ action: 'mute' }); __ls.mediaCmd({ action: 'leave' })"); q.wait_for_timeout(300)
-    check(q.evaluate("__cmds.join(',')") == "mute,leave", "sala nativa: mudo e sair da tela nativa chegam na sala (" + q.evaluate("__cmds.join(',')") + ")")
+    q.evaluate("__ls.navigate({ hash: '#/config/notify' })"); q.wait_for_selector(".settings", timeout=8000)
+    check(q.evaluate("!document.getElementById('nuOn')"), "v7.78: Configurações não mostram mais a opção das telas nativas")
+    # v7.78: número de não lidas no ícone do servidor (cinza) e menções em vermelho
+    q.evaluate("document.querySelectorAll('.modal-back').forEach(x => x.remove()); __ls.navigate({ hash: '#/inicio' })"); q.wait_for_timeout(1500)
+    badges = q.evaluate("[...document.querySelectorAll('.rail-slot .rail-badge')].map(b => [b.textContent, b.classList.contains('muted-badge')])")
+    check(any(b[1] and b[0] in ("4", "5") for b in badges) and ["2", False] in badges, f"v7.78: ícones dos servidores — 4 não lidas (cinza) e 2 menções (vermelho) → {badges}")
+    # v7.78: foto de visualização única abre na página (uma vez, sem prévia, tela protegida no app)
+    q.evaluate("__ls.navigate({ hash: '#/s/5/11' })"); q.wait_for_selector("[data-once='777']", timeout=8000)
+    check(q.evaluate("!document.querySelector('[data-once=\\'777\\'] img')"), "visualização única: sem prévia na conversa")
+    q.evaluate("document.querySelector(\"[data-once='777']\").click()"); q.wait_for_selector(".once-view img", timeout=6000)
+    check(q.evaluate("document.querySelector('.once-view img').src.startsWith('blob:')") and "VyronNative.setSecure" in q.evaluate("__calls"),
+          "visualização única: abre só na memória e com a tela protegida no app")
+    q.click(".once-view .once-top button"); q.wait_for_timeout(300)
+    check(q.evaluate("!document.querySelector('.once-view')"), "visualização única: fechar some com a foto")
+    q.evaluate("document.querySelector(\"[data-once='777']\").click()"); q.wait_for_timeout(600)
+    check(POSTS.count("/api/files/777/listen") == 1 and q.evaluate("!document.querySelector('.once-view')"), "visualização única: não abre de novo")
+    # v7.78: "Entrar com Google" no app — abre o Google numa aba do Chrome e a volta troca código + verificador pela sessão
+    q.evaluate("document.querySelectorAll('.modal-back').forEach(x => x.remove()); __ls.navigate({ hash: '#/config/account' })"); q.wait_for_selector("#gLink", timeout=8000)
+    q.click("#gLink"); q.wait_for_timeout(800)
+    check("VyronNative.openAuth" in q.evaluate("__calls") and "/api/auth/google/link" in POSTS, "Google no app: conectar abre o Google pela aba do Chrome")
+    with q.expect_navigation(timeout=8000): q.evaluate("__ls.googleBack({ r: 'ok', code: 'codigo-de-teste-123456789012345' })")
+    check("/api/auth/google/app-exchange" in POSTS, "Google no app: a volta troca o código pela sessão aqui")
     check(not errs, "telas nativas: sem erros de JavaScript " + " | ".join(errs[:2]))
     c.close()
 

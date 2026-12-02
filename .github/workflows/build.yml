@@ -440,6 +440,14 @@ jobs:
           for i in $(seq 1 60); do curl -fs http://127.0.0.1:5197/api/version > /dev/null && break; sleep 1; done
           (cd "$W3" && python3 "$GITHUB_WORKSPACE/tools/servercheck/test_stickers_web.py" http://127.0.0.1:5197) || { echo "---- log do servidor ----"; tail -n 80 "$W3/server.log"; grep -iE "exception|unhandled" "$W3/server.log" | head -n 8 | sed 's/^/::error::servidor: /'; pkill -f "127.0.0.1:5197" 2>/dev/null; kill $PID 2>/dev/null; exit 1; }
           pkill -f "Data Source=$W3" 2>/dev/null || true
+          # v7.78: login com Google pelo app (aba do Chrome + código de uso único) — Client ID/segredo FALSOS, nada vai ao Google
+          W4=$(mktemp -d); mkdir -p "$W4/Data"; cp "$RUNNER_TEMP/srv/appsettings.json" "$W4/"
+          (cd "$W4" && ASPNETCORE_URLS=http://127.0.0.1:5196 ConnectionStrings__Default="Data Source=$W4/Data/teste.db" \
+            Google__ClientId=teste-1234567890.apps.googleusercontent.com Google__ClientSecret=segredo-falso-de-teste \
+            dotnet "$RUNNER_TEMP/srv/VYRON.Server.dll" > "$W4/server.log" 2>&1 &)
+          for i in $(seq 1 60); do curl -fs http://127.0.0.1:5196/api/version > /dev/null && break; sleep 1; done
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_google_app.py" http://127.0.0.1:5196 || { echo "---- log do servidor ----"; tail -n 60 "$W4/server.log"; pkill -f "Data Source=$W4" 2>/dev/null; kill $PID 2>/dev/null; exit 1; }
+          pkill -f "Data Source=$W4" 2>/dev/null || true
           kill $PID
           # v6.98: nenhuma rota nova SEM login sem estar na lista conferida (tools/security/anonymous-routes.txt)
           test -s "$W/Data/routes.txt" || { echo "::error::o servidor não gravou a lista de rotas"; exit 1; }
@@ -928,13 +936,15 @@ jobs:
             adb shell pidof br.com.vyronbr.app || { echo "::error::o app fechou ao sair da tela de autorizações (Android ${{ matrix.api }})"; exit 1; }
             adb exec-out screencap -p > tela-${{ matrix.api }}.png
             for i in 1 2 3 4 5 6; do adb shell dumpsys activity top > top-${{ matrix.api }}.txt; grep -qE "br.com.vyronbr.app/.(MainActivity|HomeActivity)" top-${{ matrix.api }}.txt && break; sleep 2; done; python3 tools/androidcheck/barra_topo.py top-${{ matrix.api }}.txt ${{ matrix.api }}
-            # v7.59: telas nativas — sem conta neste emulador, a 1ª tela é o login nativo (Compose) por cima da página
-            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > ui-${{ matrix.api }}.xml
-            if grep -q 'text="Entrar"' ui-${{ matrix.api }}.xml && grep -q 'Usuário ou e-mail' ui-${{ matrix.api }}.xml; then echo "::notice::Android ${{ matrix.api }}: login nativo apareceu"; else echo "::error::Android ${{ matrix.api }}: o login nativo não apareceu"; grep -o 'text="[^"]*"' ui-${{ matrix.api }}.xml | head -20; exit 1; fi
-            adb shell dumpsys activity activities | grep -q "MainActivity" || { echo "::error::Android ${{ matrix.api }}: a página (MainActivity) não ficou viva por baixo das telas nativas"; exit 1; }
+            # v7.78: telas nativas aposentadas — a 1ª tela é a página (MainActivity), sem a HomeActivity por cima
+            grep -q "br.com.vyronbr.app/.MainActivity" top-${{ matrix.api }}.txt || { echo "::error::Android ${{ matrix.api }}: a página não é a tela da frente"; grep -m3 "ACTIVITY" top-${{ matrix.api }}.txt; exit 1; }
+            if adb shell dumpsys activity activities | grep -q "br.com.vyronbr.app/.HomeActivity"; then echo "::error::Android ${{ matrix.api }}: as telas nativas ainda abriram"; exit 1; fi
             echo "::notice::Android ${{ matrix.api }}: app de lançamento (R8) abriu e ficou rodando"
             unzip -l r8/vyron-r8-teste.apk | grep -q "assets/vyitems-art.json" || { echo "::error::faltou o desenho dos itens do Arsenal (vyitems-art.json) no APK"; exit 1; }   # v7.73
-            python3 tools/androidcheck/telas_nativas.py ${{ matrix.api }}   # v7.73: criar conta e esqueci a senha nativos
+            # v7.78: o app aceita a volta do login com Google (vyron://google) só pelo VYRON — o endereço abre o app sem fechar
+            adb shell am start -W -a android.intent.action.VIEW -d "vyron://google?r=cancel" br.com.vyronbr.app > gback-${{ matrix.api }}.txt 2>&1; cat gback-${{ matrix.api }}.txt
+            grep -qiE "Status: ok|Complete" gback-${{ matrix.api }}.txt || { echo "::error::Android ${{ matrix.api }}: o endereço da volta do Google não abriu o app"; exit 1; }
+            sleep 2; adb shell pidof br.com.vyronbr.app || { echo "::error::Android ${{ matrix.api }}: o app fechou na volta do Google"; exit 1; }
             bash tools/androidcheck/abrir_frio.sh ${{ matrix.api }}
       - uses: actions/upload-artifact@v6
         if: always()

@@ -67,8 +67,9 @@ object NatPrefs {
     /** Conversa aberta nas telas nativas ("ch-5", "dm-9"): o aviso dela não aparece por cima de quem já está lendo. */
     @Volatile @JvmStatic var visibleKey = ""
 
-    @JvmStatic fun on(c: Context): Boolean = p(c).getBoolean("on", true) && p(c).getInt("crashes", 0) < 2
-    @JvmStatic fun wanted(c: Context): Boolean = p(c).getBoolean("on", true)
+    // v7.78: telas nativas aposentadas — o app abre só a página (o código fica até a próxima limpeza, sem ser usado)
+    @JvmStatic fun on(c: Context): Boolean = false
+    @JvmStatic fun wanted(c: Context): Boolean = false
     @JvmStatic fun set(c: Context, on: Boolean) { p(c).edit().putBoolean("on", on).putInt("crashes", 0).putBoolean("crashOff", false).apply() }
 
     /** Chamado pelo CrashLog quando o app fecha com as telas nativas na frente. */
@@ -319,8 +320,8 @@ private object WebCookies : CookieJar {
 }
 
 object VyHttp {
-    const val VERSION = "7.78.0-web"          // o servidor trata como a página (sessão por cookie, anti-CSRF por cabeçalho)
-    const val AGENT = "VYRON-Android/7.78 nativo"
+    const val VERSION = "7.79.0-web"          // o servidor trata como a página (sessão por cookie, anti-CSRF por cabeçalho)
+    const val AGENT = "VYRON-Android/7.79 nativo"
     private val JSON = "application/json; charset=utf-8".toMediaType()
     @Volatile private var base: String? = null
 

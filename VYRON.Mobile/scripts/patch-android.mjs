@@ -217,6 +217,8 @@ const comps = {
   // v7.44: tela de chamada recebida nativa (por cima da tela bloqueada) e as autorizações na 1ª abertura / depois de atualizar.
   // Tema do próprio Android SEM barra de título (a v7.24–7.27 mostrou o que acontece com barra: a faixa "VYRON" em cima).
   ".IncomingCallActivity": '<activity android:name=".IncomingCallActivity" android:exported="false" android:showWhenLocked="true" android:turnScreenOn="true" android:launchMode="singleTop" android:excludeFromRecents="true" android:taskAffinity="br.com.vyronbr.app.chamada" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />',
+  // v7.78: volta do "Entrar com Google" (vyron://google) — só repassa para a página
+  ".GoogleBackActivity": '<activity android:name=".GoogleBackActivity" android:exported="true" android:launchMode="singleTask" android:noHistory="true" android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar">\n            <intent-filter>\n                <action android:name="android.intent.action.VIEW" />\n                <category android:name="android.intent.category.DEFAULT" />\n                <category android:name="android.intent.category.BROWSABLE" />\n                <data android:scheme="vyron" android:host="google" />\n            </intent-filter>\n        </activity>',
   ".PermissionsActivity": '<activity android:name=".PermissionsActivity" android:exported="false" android:launchMode="singleTop" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />',
   // v7.59: telas nativas (login, servidores, canais e chat) — a página continua viva por baixo (chamadas, salas, o resto)
   ".HomeActivity": '<activity android:name=".HomeActivity" android:exported="false" android:launchMode="singleTop" android:supportsPictureInPicture="true" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />',
@@ -333,6 +335,10 @@ dependencies {
 }
 `;
 }
+if (!gradle.includes("androidx.browser:browser")) gradle += `
+// VYRON v7.78: "Entrar com Google" numa aba do Chrome (Custom Tabs)
+dependencies { implementation "androidx.browser:browser:1.8.0" }
+`;
 if (!gradle.includes("com.caverock:androidsvg")) gradle += `
 // VYRON v7.73: desenhos dos itens do Arsenal (SVG) nas telas nativas
 dependencies { implementation "com.caverock:androidsvg-aar:1.4" }

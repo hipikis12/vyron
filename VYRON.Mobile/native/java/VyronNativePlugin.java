@@ -407,6 +407,29 @@ public class VyronNativePlugin extends Plugin {
         } catch (Throwable e) { call.reject("A voz nativa não conectou: " + e.getMessage(), "FAILED"); }
     }
 
+    // ── v7.79: "Entrar com Google" — abre o login numa aba do Chrome (o navegador embutido do app é bloqueado pelo Google).
+    //    A volta chega pelo evento "googleBack" (GoogleBackActivity). ──
+    @PluginMethod
+    public void openAuth(PluginCall call) {
+        // v7.79: só o começo do login do PRÓPRIO servidor do VYRON (/api/auth/google/app?…), que leva ao Google
+        String path = call.getString("path", "");
+        if (path == null || path.length() > 4000 || !path.startsWith("/api/auth/google/app?") || path.contains("\n") || path.contains("://")) { call.reject("Endereço não permitido.", "BAD_URL"); return; }
+        String origin;
+        try { origin = CallServer.origin(com.getcapacitor.CapConfig.loadDefault(getContext()).getServerUrl()); } catch (Exception e) { origin = null; }
+        if (origin == null || !origin.startsWith("https://")) { call.reject("Servidor do app desconhecido.", "NO_SERVER"); return; }
+        Activity act = getActivity();
+        if (act == null) { call.reject("Sem tela.", "NO_ACTIVITY"); return; }
+        Uri u = Uri.parse(origin + path);
+        try {
+            androidx.browser.customtabs.CustomTabsIntent t = new androidx.browser.customtabs.CustomTabsIntent.Builder().setShowTitle(true).build();
+            t.launchUrl(act, u);
+        } catch (Throwable e) {
+            try { act.startActivity(new Intent(Intent.ACTION_VIEW, u)); }
+            catch (Exception x) { call.reject("Não achei um navegador para entrar com o Google.", "NO_BROWSER"); return; }
+        }
+        call.resolve();
+    }
+
     // ── v7.74: TV pela página — { display } diz se há TV ligada como segunda tela; tvShow mostra a transmissão nela
     //    (a imagem vem do passe "só assistir" do app); sem segunda tela, abre a escolha de TV do Android (espelhar) ──
     @PluginMethod

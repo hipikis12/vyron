@@ -1,0 +1,18 @@
+<pt-BR>
+• Entrar com Google direto no app
+• App mais leve e fluido: GIFs animadas e ícones certos desde o início
+• Fotos e vídeos de visualização única (abrem uma vez, sem print)
+• Número de mensagens não lidas no ícone de cada servidor
+</pt-BR>
+<en-US>
+• Sign in with Google right in the app
+• Lighter, smoother app: animated GIFs and correct icons from the start
+• View-once photos and videos (open once, no screenshots)
+• Unread message count on each server icon
+</en-US>
+<es-419>
+• Iniciar sesión con Google directo en la app
+• App más liviana y fluida: GIF animados e íconos correctos desde el inicio
+• Fotos y videos de visualización única (se abren una vez, sin captura)
+• Cantidad de mensajes no leídos en el ícono de cada servidor
+</es-419>

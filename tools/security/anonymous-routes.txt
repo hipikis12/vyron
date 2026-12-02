@@ -70,3 +70,5 @@ anon GET /api/auth/google/app
 anon POST /api/auth/google/app-token
 anon GET /api/auth/google/app-pending
 anon POST /api/auth/google/app-complete
+# v7.79: app Android — troca código de uso único + verificador pela sessão (cookie na página do app)
+anon POST /api/auth/google/app-exchange

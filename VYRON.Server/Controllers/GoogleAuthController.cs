@@ -26,6 +26,12 @@ namespace Vyron.Server.Controllers;
 ///    3) e-mail novo → completa o cadastro (nome de usuário, nascimento e termos) e a conta nasce com o e-mail confirmado.
 ///  • Ligar/desligar o Google numa conta logada: POST /link e POST /unlink (desligar pede a senha da conta).
 /// Configuração: Google__ClientId e Google__ClientSecret no /etc/vyron.env (sem eles, o botão não aparece).
+///
+/// v7.79 — no APP ANDROID (o Google não deixa entrar pelo navegador embutido do app): o mesmo começo do app do Windows
+/// (GET /app, aberto numa aba do Chrome, com o resumo do verificador que fica só na página do app), com target=android.
+/// Na volta, o servidor NÃO cria sessão no Chrome: guarda um código de uso único (AppGrants) e abre o app por
+/// intent://google…;package=… (só o app do VYRON abre). A página do app troca código + verificador pela sessão em
+/// POST /app-exchange — a sessão nasce no app (cookie), nunca no Chrome. Sem o verificador, o código não vale.
 /// </summary>
 [ApiController, Route("api/auth/google"), EnableRateLimiting("google")]
 public sealed class GoogleAuthController(AppDbContext db, JwtService jwt, IConfiguration cfg, SecretBox box, IHttpClientFactory http, Mailer mail,
@@ -41,7 +47,13 @@ public sealed class GoogleAuthController(AppDbContext db, JwtService jwt, IConfi
     string RedirectUri => PublicBase + "/api/auth/google/callback";
     int MinAge => Math.Clamp(cfg.GetValue<int?>("Security:MinAge") ?? 13, 0, 21);
 
-    sealed record Flow(string State, string Nonce, string Verifier, bool Remember, int LinkUid, long Exp, int AppPort = 0, string AppChallenge = "");   // v7.78: AppPort/AppChallenge = app do Windows
+    sealed record Flow(string State, string Nonce, string Verifier, bool Remember, int LinkUid, long Exp, int AppPort = 0, string AppChallenge = "", bool Android = false);   // v7.78: AppPort/AppChallenge = app do Windows • v7.79: Android
+    sealed record LinkTicket(int Uid, long Exp);   // v7.79: "conectar o Google" pelo app Android (a aba do Chrome não tem a sessão)
+    string AndroidPackage => (cfg["Android:Package"] is { Length: > 3 } pk ? pk : "br.com.vyronbr.app").Trim();
+    /// <summary>v7.79: abre o app Android pelo Chrome (intent:// com o pacote: só o app do VYRON abre)</summary>
+    RedirectResult AndroidBack(string what, string code = "") =>
+        Redirect("intent://google?r=" + Uri.EscapeDataString(what) + (code.Length > 0 ? "&code=" + Uri.EscapeDataString(code) : "") +
+                 "#Intent;scheme=vyron;package=" + AndroidPackage + ";end");
     public sealed record PendingSignup(string Sub, string Email, string Name, bool Remember, long Exp);
 
     static string Rand(int bytes) => Convert.ToBase64String(RandomNumberGenerator.GetBytes(bytes)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -62,7 +74,7 @@ public sealed class GoogleAuthController(AppDbContext db, JwtService jwt, IConfi
         catch { return null; }
     }
     Flow? _f;   // v7.78: fluxo da volta atual (app do Windows → resposta vai para o endereço local do app)
-    IActionResult Back(string what) => _f is { AppPort: > 0 } a
+    IActionResult Back(string what) => _f is { Android: true } ? AndroidBack(what) : _f is { AppPort: > 0 } a
         ? Redirect($"http://127.0.0.1:{a.AppPort}/google?r={Uri.EscapeDataString(what)}")
         : Redirect("/app/#google=" + what);
 
@@ -70,7 +82,7 @@ public sealed class GoogleAuthController(AppDbContext db, JwtService jwt, IConfi
     [AllowAnonymous, HttpGet("enabled")]
     public IActionResult IsEnabled() { Response.Headers.CacheControl = "no-store"; return Ok(new { enabled = Enabled }); }
 
-    public sealed record StartRequest(bool Remember = true);
+    public sealed record StartRequest(bool Remember = true, string? App = null, string? AppChallenge = null);
 
     /// <summary>Começa o login com o Google (devolve o endereço para onde a página vai).</summary>
     [AllowAnonymous, HttpPost("start")]
@@ -78,7 +90,18 @@ public sealed class GoogleAuthController(AppDbContext db, JwtService jwt, IConfi
 
     /// <summary>Liga o Google à conta que já está logada (Configurações › Conta).</summary>
     [Authorize, HttpPost("link")]
-    public IActionResult Link() => Begin(true, int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!));
+    public IActionResult Link([FromBody] StartRequest? r = null)
+    {
+        int uid = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        if (r?.App == "android")   // v7.79: pelo app Android — devolve o começo (GET /app) com um bilhete de 2 minutos desta conta
+        {
+            if (!Enabled) return NotFound("O login com Google não está ligado neste VYRON.");
+            if (!ValidChallenge(r.AppChallenge)) return BadRequest("Pedido do app inválido.");
+            var lt = box.Protect(JsonSerializer.Serialize(new LinkTicket(uid, Now + 120)));
+            return Ok(new { url = "/api/auth/google/app?target=android&ac=" + r.AppChallenge + "&lt=" + Uri.EscapeDataString(lt) });
+        }
+        return Begin(true, uid);
+    }
 
     IActionResult Begin(bool remember, int linkUid)
     {
@@ -100,7 +123,7 @@ public sealed class GoogleAuthController(AppDbContext db, JwtService jwt, IConfi
         Response.Headers.CacheControl = "no-store";
         var f = ReadCookie<Flow>(FlowCookie);
         DropCookie(FlowCookie);   // o fluxo vale uma vez só
-        _f = f is { AppPort: > 0 } && f.Exp >= Now ? f : null;
+        _f = (f is { AppPort: > 0 } || f is { Android: true }) && f.Exp >= Now ? f : null;
         if (!Enabled) return Back("off");
         if (!string.IsNullOrEmpty(error)) return Back("cancel");
         if (f == null || f.Exp < Now || string.IsNullOrEmpty(state) || !SameText(state, f.State) || string.IsNullOrEmpty(code) || code.Length > 2048)
@@ -184,6 +207,8 @@ public sealed class GoogleAuthController(AppDbContext db, JwtService jwt, IConfi
         // ── 3) conta nova: completa o cadastro (nome, nascimento e termos) ──
         if (!(cfg.GetValue<bool?>("Security:AllowRegistration") ?? true)) return Back("closed");
         var pend = new PendingSignup(claims.Subject, claims.Email, claims.Name, f.Remember, Now + (long)SignupLife.TotalSeconds);
+        if (_f is { Android: true } and2)   // v7.79: app Android — a página do app busca o cadastro (com o verificador) e termina lá
+            return AndroidBack("signup", AppGrants.Add(new AppGrants.Grant(0, pend, and2.AppChallenge, f.Remember, pend.Exp)));
         if (_f is { AppPort: > 0 } ap)   // v7.78: o app do Windows completa o cadastro na tela dele
             return Redirect($"http://127.0.0.1:{ap.AppPort}/google?signup=" + AppGrants.Add(new AppGrants.Grant(0, pend, ap.AppChallenge, f.Remember, pend.Exp)));
         PutCookie(SignupCookie, box.Protect(JsonSerializer.Serialize(pend)), SignupLife);
@@ -194,6 +219,11 @@ public sealed class GoogleAuthController(AppDbContext db, JwtService jwt, IConfi
     {
         u.LastLoginAt = DateTime.UtcNow; u.FailedLogins = 0; u.LockoutUntil = null;
         await db.SaveChangesAsync(ct);
+        if (_f is { Android: true } and1)   // v7.79: app Android — a sessão nasce na página do app (troca código + verificador)
+        {
+            log.LogInformation("Google: código para o app Android ({User}, id {Id})", u.Username, u.Id);
+            return AndroidBack("ok", AppGrants.Add(new AppGrants.Grant(u.Id, null, and1.AppChallenge, remember, Now + 120)));
+        }
         if (_f is { AppPort: > 0 } app)   // v7.78: app do Windows — o app troca o código (com o verificador dele) pelo token
         {
             var code = AppGrants.Add(new AppGrants.Grant(u.Id, null, app.AppChallenge, remember, Now + 120));
@@ -306,12 +336,21 @@ public sealed class GoogleAuthController(AppDbContext db, JwtService jwt, IConfi
 
     /// <summary>Começo pelo app do Windows (abre no navegador): guarda o fluxo num cookie deste navegador e vai para o Google.</summary>
     [AllowAnonymous, HttpGet("app")]
-    public IActionResult AppStart([FromQuery] int port, [FromQuery] string? ac, [FromQuery] bool remember = true)
+    public IActionResult AppStart([FromQuery] int port, [FromQuery] string? ac, [FromQuery] bool remember = true, [FromQuery] string? target = null, [FromQuery] string? lt = null)
     {
         Response.Headers.CacheControl = "no-store";
         if (!Enabled) return Content("O login com Google não está ligado neste VYRON.", "text/plain; charset=utf-8");
-        if (port < 1024 || port > 65535 || !ValidChallenge(ac)) return BadRequest("Pedido inválido. Volte ao app do VYRON e tente de novo.");
-        var f = new Flow(Rand(32), Rand(32), Rand(48), remember, 0, Now + (long)FlowLife.TotalSeconds, port, ac!);
+        bool android = target == "android";   // v7.79: app Android (aba do Chrome; volta por intent://)
+        if ((!android && (port < 1024 || port > 65535)) || !ValidChallenge(ac)) return BadRequest("Pedido inválido. Volte ao app do VYRON e tente de novo.");
+        int linkUid = 0;
+        if (android && !string.IsNullOrEmpty(lt))   // "conectar o Google" de uma conta logada no app
+        {
+            LinkTicket? t = null;
+            try { t = lt.Length < 2048 && box.Unprotect(lt) is { Length: > 0 } js ? JsonSerializer.Deserialize<LinkTicket>(js) : null; } catch { t = null; }
+            if (t == null || t.Exp < Now || t.Uid <= 0) return BadRequest("O pedido para conectar o Google venceu. Volte ao app do VYRON e tente de novo.");
+            linkUid = t.Uid;
+        }
+        var f = new Flow(Rand(32), Rand(32), Rand(48), remember, linkUid, Now + (long)FlowLife.TotalSeconds, android ? 0 : port, ac!, android);
         PutCookie(FlowCookie, box.Protect(JsonSerializer.Serialize(f)), FlowLife);
         return Redirect(GoogleUrl(f));
     }
@@ -330,6 +369,32 @@ public sealed class GoogleAuthController(AppDbContext db, JwtService jwt, IConfi
         var sid = (await Sessions.Create(db, u.Id, HttpContext, life)).Id;
         log.LogInformation("Entrou com Google pelo app do Windows: {User} (id {Id})", u.Username, u.Id);
         return Ok(new { token = jwt.Create(u, g.Remember, sid), userId = u.Id, username = u.Username });
+    }
+
+    /// <summary>
+    /// v7.79: a página do app Android troca o código de uso único (veio pelo intent) + o verificador (nunca saiu do app) pela
+    /// sessão (cookie, como no login normal da página). Cadastro novo: guarda o cadastro em andamento e a página mostra a tela
+    /// de completar (o mesmo /pending + /complete da web).
+    /// </summary>
+    [AllowAnonymous, HttpPost("app-exchange")]
+    public async Task<IActionResult> AppExchange(AppTokenRequest r, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        if (!Enabled) return NotFound("O login com Google não está ligado neste VYRON.");
+        var g = AppGrants.Take(r.Code, r.Verifier);
+        if (g == null) return BadRequest("O login com Google venceu. Toque em \"Entrar com Google\" de novo.");
+        if (g.Pending != null)
+        {
+            PutCookie(SignupCookie, box.Protect(JsonSerializer.Serialize(g.Pending)), SignupLife);
+            return Ok(new { result = "signup" });
+        }
+        var u = await db.Users.FirstOrDefaultAsync(x => x.Id == g.UserId, ct);
+        if (u == null || u.Disabled) return Ok(new { result = "disabled" });
+        var life = jwt.Lifetime(g.Remember);
+        var sid = (await Sessions.Create(db, u.Id, HttpContext, life)).Id;
+        Sessions.SetCookie(HttpContext, jwt.Create(u, g.Remember, sid), g.Remember, DateTime.UtcNow + life);
+        log.LogInformation("Entrou com Google pelo app Android: {User} (id {Id})", u.Username, u.Id);
+        return Ok(new { result = "ok" });
     }
 
     /// <summary>Dados do cadastro em andamento no app (e-mail do Google e nome sugerido). Não gasta o código.</summary>

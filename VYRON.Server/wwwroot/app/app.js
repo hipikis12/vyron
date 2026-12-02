@@ -56,6 +56,46 @@
   const skelBlock = n => skel("block", n).replace('class="skel"', 'class="skel skel-block"');
   /** v6.90: app Android — tela sensível (sem prints nem miniatura nos recentes) */
   const secure = (on, why) => { if (window.VyNative && VyNative.isApp) VyNative.secure(on, why); };
+  /**
+   * v7.78: foto/vídeo de VISUALIZAÇÃO ÚNICA também na página (web e app). Sem prévia; abre UMA vez por pessoa (o servidor
+   * entrega e marca); fica só na memória (blob apagado ao fechar), sem baixar nem salvar; no app a tela fica protegida (sem
+   * print nem gravação). Quem enviou não abre de novo. O vídeo fecha sozinho quando termina.
+   */
+  const onceSeen = new Set();
+  function onceCard(m, a) {
+    const video = /^video/i.test(a.contentType || ""), me = S.me && S.me.id, mine = m.userId === me;
+    const seen = a.gone || onceSeen.has(a.id) || (Array.isArray(a.heardBy) && a.heardBy.includes(me));
+    const sub = mine ? ((a.gone || (a.heardBy || []).length) ? "Aberta" : "Enviada • ainda não aberta") : seen ? "Aberta" : "Toque para abrir • uma vez só";
+    return '<button type="button" class="file-card once-card' + (seen || mine ? " used" : "") + '" data-once="' + a.id + '" data-kind="' + (video ? "v" : "i") + '"' + (mine ? ' data-mine="1"' : "") + (seen ? ' data-seen="1"' : "") + '>' +
+      '<span class="once-ico">1</span><div><b>' + (video ? "🎬 Vídeo" : "📷 Foto") + '</b><div class="muted small">' + sub + "</div></div></button>";
+  }
+  document.addEventListener("click", async e => {
+    const b = e.target.closest && e.target.closest("[data-once]"); if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    if (b.dataset.mine) { toast("A visualização única é para quem recebe: quem enviou não abre de novo."); return; }
+    if (b.dataset.seen) { toast("Você já abriu. Visualização única não abre de novo."); return; }
+    if (b.disabled) return; b.disabled = true;
+    const id = +b.dataset.once, video = b.dataset.kind === "v";
+    let blob;
+    try { blob = await Api.post("/api/files/" + id + "/listen", null, { blob: true }); }
+    catch (x) { toast(x.message || "Não deu para abrir."); if (x && x.status === 410) { onceSeen.add(id); b.dataset.seen = "1"; b.classList.add("used"); } b.disabled = false; return; }
+    onceSeen.add(id); b.dataset.seen = "1"; b.classList.add("used");
+    const sub = b.querySelector(".muted"); if (sub) sub.textContent = "Aberta";
+    const url = URL.createObjectURL(blob);
+    const back = document.createElement("div"); back.className = "lightbox once-view"; back.setAttribute("role", "dialog"); back.setAttribute("aria-label", "Visualização única");
+    back.innerHTML = '<div class="once-top"><span>1 • visualização única</span><button type="button" class="btn sm">Fechar ✕</button></div>' +
+      (video ? '<video playsinline autoplay controls controlslist="nodownload noplaybackrate" disablepictureinpicture></video>' : '<img alt="Foto de visualização única" draggable="false">');
+    const el = back.querySelector(video ? "video" : "img"); el.src = url;
+    const close = () => { if (!back.isConnected) return; back.remove(); try { el.removeAttribute("src"); if (video) el.load(); } catch (x) {} URL.revokeObjectURL(url); document.removeEventListener("keydown", esc); };
+    const esc = ev => { if (ev.key === "Escape") close(); };
+    back.querySelector(".once-top button").onclick = close;
+    back.addEventListener("contextmenu", ev => ev.preventDefault());
+    if (video) el.addEventListener("ended", close);   // terminou: fecha (não repete)
+    document.addEventListener("keydown", esc);
+    document.body.appendChild(back);
+    secureWhile(back, "once");
+  }, true);
+
   /** v6.90: protege enquanto a janela (modal) estiver aberta */
   function secureWhile(back, why) {
     secure(true, why);
@@ -129,6 +169,40 @@
     disabled: "Esta conta foi desativada.",
     closed: "O cadastro de novas contas está fechado agora."
   };
+  /**
+   * v7.79: login com Google no APP Android. O Google não deixa entrar pelo navegador embutido do app, então o login abre numa
+   * aba do Chrome. Antes, esta página cria um segredo de uso único (verificador) que nunca sai daqui — vai só o resumo (S256).
+   * Na volta, o servidor manda um código de uso único para o app; trocar código + verificador cria a sessão AQUI.
+   */
+  const gApp = () => !!(window.VyNative && VyNative.google && VyNative.google.can);
+  const b64url = bytes => btoa(String.fromCharCode.apply(null, Array.from(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  /** link = conectar o Google numa conta logada (o servidor dá um bilhete de 2 min, porque a aba do Chrome não tem a sessão) */
+  async function googleAppStart(link, remember) {
+    const ver = b64url(crypto.getRandomValues(new Uint8Array(48)));
+    const ch = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ver))));
+    try { sessionStorage.setItem("vy.gver", ver); } catch (e) {}
+    window.__gver = ver;
+    const path = link ? (await Api.post("/api/auth/google/link", { app: "android", appChallenge: ch })).url
+      : "/api/auth/google/app?target=android&ac=" + ch + "&remember=" + (remember ? "true" : "false");
+    await VyNative.google.open(path);
+  }
+  let gBackOn = false;
+  function googleAppListen() {
+    if (gBackOn || !gApp()) return; gBackOn = true;
+    VyNative.google.onBack(async d => {
+      let ver = window.__gver || ""; try { ver = ver || sessionStorage.getItem("vy.gver") || ""; sessionStorage.removeItem("vy.gver"); } catch (e) {}
+      window.__gver = "";
+      let what = d.r || "token";
+      if (d.code) {
+        if (!ver) what = "state";
+        else try { const x = await Api.post("/api/auth/google/app-exchange", { code: d.code, verifier: ver }, { noLogout: true }); what = (x && x.result) || "token"; }
+        catch (e) { what = "state"; }
+      }
+      // mesmo caminho da web: a página recarrega com #google=… (ok, signup, linked ou o motivo)
+      location.replace(location.pathname + "#google=" + what); location.reload();
+    });
+  }
+
   /** v7.77: primeira vez com o Google — falta só o nome de usuário, a data de nascimento e os termos */
   async function showGoogleSignup() {
     let p;
@@ -186,11 +260,16 @@
       (reg ? "" : '<div class="switch small"><a data-forgot="1">Esqueci a senha</a></div>') +   // v6.4
       '<div class="switch small"><a href="/baixar/">Baixar o app para Windows</a> • <a href="/ajuda/" target="_blank" rel="noopener">Central de ajuda</a> • <a href="/termos/" target="_blank" rel="noopener">Termos de uso</a></div></form></div>';
     const form = $("form", root);
-    if (!(window.VyNative && VyNative.isApp)) {   // v7.77: só no navegador (o app do Android e o do Windows têm o login deles)
+    if (!(window.VyNative && VyNative.isApp) || gApp()) {   // v7.77: navegador • v7.78: e o app Android (aba do Chrome)
+      googleAppListen();
       Api.get("/api/auth/google/enabled", { noLogout: true }).then(g => { const w = $("#gWrap", root); if (g && g.enabled && w) w.hidden = false; }).catch(() => {});
       $("#gBtn", root).onclick = async () => {
         const b = $("#gBtn", root), err = $(".error-text", form); b.disabled = true; err.textContent = "";
-        try { const r = await Api.post("/api/auth/google/start", { remember: !!$("[name=remember]", form).checked }, { noLogout: true }); location.href = r.url; }
+        const remember = !!$("[name=remember]", form).checked;
+        try {
+          if (gApp()) { await googleAppStart(false, remember); setTimeout(() => { b.disabled = false; }, 4000); }
+          else { const r = await Api.post("/api/auth/google/start", { remember }, { noLogout: true }); location.href = r.url; }
+        }
         catch (e) { err.textContent = e.message; b.disabled = false; }
       };
     }
@@ -477,7 +556,8 @@
     else await openLastServer();   // v7.26: logado → direto para os servidores (o último que você abriu)
     if (/^#\/config/.test(location.hash)) openSettings((location.hash.split("/")[2]) || undefined);   // v7.59
     // v7.59: telas nativas do Android pedem uma tela daqui (sala de voz, conversas, configurações...)
-    if (window.VyNative && VyNative.nativeUi && VyNative.nativeUi.can) {
+    // v7.78: continua valendo sem as telas nativas — avisos e atalhos do Android também abrem telas por aqui
+    if (window.VyNative && VyNative.nativeUi && VyNative.isApp) {
       VyNative.nativeUi.onNavigate(h => { routeTo(h).catch(e => toast(e.message)); });
       if (VyNative.nativeUi.canPrefs) { VyNative.nativeUi.onCmd(d => onPrefsCmd(d).catch(e => toast(e.message))); setTimeout(publishPrefs, 2000); }   // v7.67: configurações nativas
       // v7.61: a tela nativa pediu para entrar numa sala de voz ou ligar (a conexão é feita aqui, escondida por baixo)
@@ -739,8 +819,9 @@
     });
     on("ChannelActivity", (sid, cid, mid, mentioned) => {
       if (cid === S.channelId && document.hasFocus()) { markRead(); return; }
-      const u = S.unread.get(cid) || { serverId: sid, mentions: 0 };
+      const u = S.unread.get(cid) || { serverId: sid, mentions: 0, count: 0 };
       if ((mentioned || []).includes(S.me.id)) u.mentions++;
+      u.count = Math.min(999, (u.count || 0) + 1);   // v7.78: número de não lidas no ícone do servidor
       S.unread.set(cid, u); renderRail(); if (S.serverId === sid) renderSidebar();
     });
     on("MentionNotification", n => {
@@ -1135,10 +1216,11 @@
     for (const s of S.servers) {
       const un = [...S.unread.entries()].filter(([, v]) => v.serverId === s.id);
       const mentions = un.reduce((a, [, v]) => a + v.mentions, 0);
+      const unreadN = un.reduce((a, [, v]) => a + (v.count || 1), 0);   // v7.78: quantas mensagens não lidas (cinza; vermelho = menção)
       const icon = mediaUrl(s.iconUrl);
       h += '<div class="rail-slot' + (S.serverId === s.id ? " active" : "") + (un.length ? " unread" : "") + '"><i class="rail-pill"></i><button class="rail-item' + (S.serverId === s.id ? " active" : "") +
         (icon ? " has-img" : "") + '" data-act="server" data-id="' + s.id + '" title="' + esc(s.name) + '"' + (icon && iconBg.get(icon) ? ' style="--icon-bg:' + iconBg.get(icon) + '"' : "") + ">" + (icon ? '<img src="' + esc(icon) + '" alt="">' : esc(initials(s.name))) + "</button>" +
-        (mentions ? '<span class="rail-badge">' + Math.min(mentions, 99) + "</span>" : "") + "</div>";
+        (mentions ? '<span class="rail-badge">' + Math.min(mentions, 99) + "</span>" : un.length && S.serverId !== s.id ? '<span class="rail-badge muted-badge">' + (unreadN > 99 ? "99+" : unreadN) + "</span>" : "") + "</div>";
     }
     h += '<div class="rail-slot"><button class="rail-item add" data-act="addServer" title="Criar ou entrar num servidor">+</button></div>';
     // v6.0: planos (Premium)
@@ -1309,7 +1391,7 @@
     } catch (e) {}
   }
   async function loadUnread() {
-    try { const list = await Api.get("/api/unread"); S.unread = new Map(list.map(u => [u.channelId, { serverId: u.serverId, mentions: u.mentions }])); }
+    try { const list = await Api.get("/api/unread"); S.unread = new Map(list.map(u => [u.channelId, { serverId: u.serverId, mentions: u.mentions, count: u.count || 1 }])); }
     catch (e) {}
     if (S.channelId) S.unread.delete(S.channelId);
     renderRail(); if (S.serverId) renderSidebar();
@@ -1915,7 +1997,7 @@
     const a = m.attachment;
     if (a && (m.type || "") === "Voice" && window.VyAudioMsg) { voiceMsgs.set(a.id, m); return VyAudioMsg.html(a, voiceCtx(m)); }   // v6.21
     if (a && a.deleteMode) return fileCard(m, a) + deleteTag(m, a);   // v6.22: some depois de baixado — sem prévia
-    if (a && a.once && /^(image|video)\//i.test(a.contentType || "")) return '<div class="file-card"><span class="ico">1️⃣</span><div><b>' + (/^video/i.test(a.contentType) ? "🎬 Vídeo" : "📷 Foto") + ' de visualização única</b><div class="muted small">Abra no app VYRON para Android (abre uma vez só).</div></div></div>';   // v7.73
+    if (a && a.once && /^(image|video)\//i.test(a.contentType || "")) return onceCard(m, a);   // v7.78: abre aqui também (antes: "abra no app")
     const isFile = a || ["file", "image", "video"].includes((m.type || "").toLowerCase());
     if (isFile && a) {
       const ct = (a.contentType || "").toLowerCase();
@@ -3027,7 +3109,8 @@
   }
   /** v7.77: Configurações › Minha conta — conectar/desconectar o Google (só na versão web) */
   async function googleAccount(box) {
-    if (!box || (window.VyNative && VyNative.isApp)) return;
+    if (!box || (window.VyNative && VyNative.isApp && !gApp())) return;   // v7.78: no app Android também (aba do Chrome)
+    googleAppListen();
     let st; try { st = await Api.get("/api/auth/google/status"); } catch (e) { return; }
     if (!st || !st.enabled) return;
     box.innerHTML = '<h3 style="margin-top:24px">Entrar com Google</h3><div class="card"><div class="row"><div><div class="lbl">Conta Google</div><div class="val">' +
@@ -3035,7 +3118,7 @@
       (st.linked ? '<button class="btn sm" id="gUnlink">Desconectar</button>' : '<button class="btn sm primary" id="gLink">Conectar Google</button>') + "</div>" +
       '<p class="muted small" style="margin:6px 0 0">' + (st.linked ? "Você pode entrar com o Google ou com usuário e senha." + (st.createdAccount ? " Conta criada pelo Google: para ter uma senha, saia e use \"Esqueci a senha\"." : "")
         : "Conecte para entrar no VYRON com um clique, sem digitar a senha.") + "</p></div>";
-    const l = $("#gLink", box); if (l) l.onclick = async () => { l.disabled = true; try { const r = await Api.post("/api/auth/google/link"); location.href = r.url; } catch (e) { toast(e.message); l.disabled = false; } };
+    const l = $("#gLink", box); if (l) l.onclick = async () => { l.disabled = true; try { if (gApp()) { await googleAppStart(true); setTimeout(() => { l.disabled = false; }, 4000); } else { const r = await Api.post("/api/auth/google/link"); location.href = r.url; } } catch (e) { toast(e.message); l.disabled = false; } };
     const u = $("#gUnlink", box); if (u) u.onclick = () => modal("Desconectar o Google", '<p>Depois disso, para entrar você vai usar o usuário (ou e-mail) e a senha.</p><div class="field"><label>Sua senha do VYRON</label><input class="input" id="guPw" type="password" maxlength="72" autocomplete="current-password"></div><div class="error-text"></div>',
       [{ text: "Cancelar", cls: "link" }, { text: "Desconectar", cls: "danger", onClick: async b => { await Api.post("/api/auth/google/unlink", { password: $("#guPw", b).value }); toast("Google desconectado.", true); googleAccount(box); } }]);
   }
