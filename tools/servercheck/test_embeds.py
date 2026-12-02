@@ -212,6 +212,12 @@ try:
 except urllib.error.HTTPError as e: code, loc = e.code, e.headers.get("Location", "")
 check(code in (302, 303) and loc.startswith("/app/#google="), f"volta do Google sem fluxo válido só redireciona para a página ({code} {loc})")
 
+# v7.78: app do Windows — código inválido ou sem o verificador não vira sessão
+code, _ = call("POST", "/api/auth/google/app-token", {"code": "x" * 43, "verifier": "y" * 43})
+check(code == 400, f"código do app do Windows inválido é recusado ({code})")
+code, _ = call("GET", "/api/auth/google/app-pending?code=" + "z" * 43)
+check(code == 404, f"cadastro do app sem código válido → 404 ({code})")
+
 srv.shutdown()
 if fails: raise SystemExit(f"::error::{len(fails)} falha(s) na prévia de links")
 print("prévia de links: tudo certo")

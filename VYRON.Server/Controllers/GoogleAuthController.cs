@@ -41,8 +41,8 @@ public sealed class GoogleAuthController(AppDbContext db, JwtService jwt, IConfi
     string RedirectUri => PublicBase + "/api/auth/google/callback";
     int MinAge => Math.Clamp(cfg.GetValue<int?>("Security:MinAge") ?? 13, 0, 21);
 
-    sealed record Flow(string State, string Nonce, string Verifier, bool Remember, int LinkUid, long Exp);
-    sealed record Pending(string Sub, string Email, string Name, bool Remember, long Exp);
+    sealed record Flow(string State, string Nonce, string Verifier, bool Remember, int LinkUid, long Exp, int AppPort = 0, string AppChallenge = "");   // v7.78: AppPort/AppChallenge = app do Windows
+    public sealed record PendingSignup(string Sub, string Email, string Name, bool Remember, long Exp);
 
     static string Rand(int bytes) => Convert.ToBase64String(RandomNumberGenerator.GetBytes(bytes)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     static string Challenge(string verifier) => Convert.ToBase64String(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -61,7 +61,10 @@ public sealed class GoogleAuthController(AppDbContext db, JwtService jwt, IConfi
         try { return Request.Cookies.TryGetValue(name, out var v) && box.Unprotect(v) is { Length: > 0 } json ? JsonSerializer.Deserialize<T>(json) : null; }
         catch { return null; }
     }
-    RedirectResult Back(string what) => Redirect("/app/#google=" + what);
+    Flow? _f;   // v7.78: fluxo da volta atual (app do Windows → resposta vai para o endereço local do app)
+    IActionResult Back(string what) => _f is { AppPort: > 0 } a
+        ? Redirect($"http://127.0.0.1:{a.AppPort}/google?r={Uri.EscapeDataString(what)}")
+        : Redirect("/app/#google=" + what);
 
     /// <summary>O botão "Entrar com Google" aparece? (página de entrar, sem login)</summary>
     [AllowAnonymous, HttpGet("enabled")]
@@ -82,12 +85,13 @@ public sealed class GoogleAuthController(AppDbContext db, JwtService jwt, IConfi
         if (!Enabled) return NotFound("O login com Google não está ligado neste VYRON.");
         var f = new Flow(Rand(32), Rand(32), Rand(48), remember, linkUid, Now + (long)FlowLife.TotalSeconds);
         PutCookie(FlowCookie, box.Protect(JsonSerializer.Serialize(f)), FlowLife);
-        var url = "https://accounts.google.com/o/oauth2/v2/auth?response_type=code" +
-                  "&client_id=" + Uri.EscapeDataString(ClientId) + "&redirect_uri=" + Uri.EscapeDataString(RedirectUri) +
-                  "&scope=" + Uri.EscapeDataString("openid email profile") + "&state=" + f.State + "&nonce=" + f.Nonce +
-                  "&code_challenge=" + Challenge(f.Verifier) + "&code_challenge_method=S256&prompt=select_account";
-        return Ok(new { url });
+        return Ok(new { url = GoogleUrl(f) });
     }
+
+    string GoogleUrl(Flow f) => "https://accounts.google.com/o/oauth2/v2/auth?response_type=code" +
+        "&client_id=" + Uri.EscapeDataString(ClientId) + "&redirect_uri=" + Uri.EscapeDataString(RedirectUri) +
+        "&scope=" + Uri.EscapeDataString("openid email profile") + "&state=" + f.State + "&nonce=" + f.Nonce +
+        "&code_challenge=" + Challenge(f.Verifier) + "&code_challenge_method=S256&prompt=select_account";
 
     /// <summary>Volta do Google (navegação; o cookie da sessão do VYRON não vem — vale o state + cookie do fluxo).</summary>
     [AllowAnonymous, HttpGet("callback")]
@@ -96,6 +100,7 @@ public sealed class GoogleAuthController(AppDbContext db, JwtService jwt, IConfi
         Response.Headers.CacheControl = "no-store";
         var f = ReadCookie<Flow>(FlowCookie);
         DropCookie(FlowCookie);   // o fluxo vale uma vez só
+        _f = f is { AppPort: > 0 } && f.Exp >= Now ? f : null;
         if (!Enabled) return Back("off");
         if (!string.IsNullOrEmpty(error)) return Back("cancel");
         if (f == null || f.Exp < Now || string.IsNullOrEmpty(state) || !SameText(state, f.State) || string.IsNullOrEmpty(code) || code.Length > 2048)
@@ -178,7 +183,10 @@ public sealed class GoogleAuthController(AppDbContext db, JwtService jwt, IConfi
 
         // ── 3) conta nova: completa o cadastro (nome, nascimento e termos) ──
         if (!(cfg.GetValue<bool?>("Security:AllowRegistration") ?? true)) return Back("closed");
-        PutCookie(SignupCookie, box.Protect(JsonSerializer.Serialize(new Pending(claims.Subject, claims.Email, claims.Name, f.Remember, Now + (long)SignupLife.TotalSeconds))), SignupLife);
+        var pend = new PendingSignup(claims.Subject, claims.Email, claims.Name, f.Remember, Now + (long)SignupLife.TotalSeconds);
+        if (_f is { AppPort: > 0 } ap)   // v7.78: o app do Windows completa o cadastro na tela dele
+            return Redirect($"http://127.0.0.1:{ap.AppPort}/google?signup=" + AppGrants.Add(new AppGrants.Grant(0, pend, ap.AppChallenge, f.Remember, pend.Exp)));
+        PutCookie(SignupCookie, box.Protect(JsonSerializer.Serialize(pend)), SignupLife);
         return Back("signup");
     }
 
@@ -186,6 +194,12 @@ public sealed class GoogleAuthController(AppDbContext db, JwtService jwt, IConfi
     {
         u.LastLoginAt = DateTime.UtcNow; u.FailedLogins = 0; u.LockoutUntil = null;
         await db.SaveChangesAsync(ct);
+        if (_f is { AppPort: > 0 } app)   // v7.78: app do Windows — o app troca o código (com o verificador dele) pelo token
+        {
+            var code = AppGrants.Add(new AppGrants.Grant(u.Id, null, app.AppChallenge, remember, Now + 120));
+            log.LogInformation("Google: código para o app do Windows ({User}, id {Id})", u.Username, u.Id);
+            return Redirect($"http://127.0.0.1:{app.AppPort}/google?code={code}");
+        }
         var life = jwt.Lifetime(remember);
         var sid = (await Sessions.Create(db, u.Id, HttpContext, life)).Id;
         Sessions.SetCookie(HttpContext, jwt.Create(u, remember, sid), remember, DateTime.UtcNow + life);
@@ -205,7 +219,7 @@ public sealed class GoogleAuthController(AppDbContext db, JwtService jwt, IConfi
     public async Task<IActionResult> GetPending()
     {
         Response.Headers.CacheControl = "no-store";
-        var p = ReadCookie<Pending>(SignupCookie);
+        var p = ReadCookie<PendingSignup>(SignupCookie);
         if (p == null || p.Exp < Now) return NotFound("O cadastro com Google venceu. Comece de novo.");
         return Ok(new { email = p.Email, name = p.Name, username = await SuggestUsername(p.Email) });
     }
@@ -234,27 +248,40 @@ public sealed class GoogleAuthController(AppDbContext db, JwtService jwt, IConfi
     {
         if (!Enabled) return NotFound("O login com Google não está ligado neste VYRON.");
         if (!(cfg.GetValue<bool?>("Security:AllowRegistration") ?? true)) return StatusCode(403, "O cadastro de novas contas está fechado neste servidor.");
-        var p = ReadCookie<Pending>(SignupCookie);
+        var p = ReadCookie<PendingSignup>(SignupCookie);
         if (p == null || p.Exp < Now) return BadRequest("O cadastro com Google venceu. Toque em \"Entrar com Google\" de novo.");
+        var (u, err) = await CreateFromPending(p, r, ct);
+        if (u == null) return err!;
+        DropCookie(SignupCookie);
+        var life = jwt.Lifetime(p.Remember);
+        var sid = (await Sessions.Create(db, u.Id, HttpContext, life)).Id;
+        Sessions.SetCookie(HttpContext, jwt.Create(u, p.Remember, sid), p.Remember, DateTime.UtcNow + life);
+        return Ok(new { userId = u.Id, username = u.Username, remember = p.Remember });
+    }
+
+    /// <summary>Cria a conta de quem entrou pela primeira vez com o Google (web e app do Windows).</summary>
+    async Task<(User? User, IActionResult? Error)> CreateFromPending(PendingSignup p, CompleteRequest r, CancellationToken ct)
+    {
+        IActionResult? Bad(string m) => BadRequest(m);
         var name = (r.Username ?? "").Trim();
-        if (SecurityPolicy.UsernameProblem(name) is string un) return BadRequest(un);
+        if (SecurityPolicy.UsernameProblem(name) is string un) return (null, Bad(un));
         DateTime? birth = null;
         if ((cfg.GetValue<bool?>("Security:RequireBirthDate") ?? true) || !string.IsNullOrWhiteSpace(r.BirthDate))
         {
             if (string.IsNullOrWhiteSpace(r.BirthDate) || !DateTime.TryParseExact(r.BirthDate.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var bd))
-                return BadRequest("Informe a sua data de nascimento.");
+                return (null, Bad("Informe a sua data de nascimento."));
             var today = DateTime.UtcNow.Date;
-            if (bd > today || bd < today.AddYears(-120)) return BadRequest("Data de nascimento inválida.");
+            if (bd > today || bd < today.AddYears(-120)) return (null, Bad("Data de nascimento inválida."));
             int age = today.Year - bd.Year - (bd.Date > today.AddYears(-(today.Year - bd.Year)) ? 1 : 0);
-            if (age < MinAge) return BadRequest($"Para criar uma conta no VYRON você precisa ter pelo menos {MinAge} anos.");
+            if (age < MinAge) return (null, Bad($"Para criar uma conta no VYRON você precisa ter pelo menos {MinAge} anos."));
             birth = bd;
         }
         bool requireTerms = cfg.GetValue<bool?>("Security:RequireTerms") ?? true;
-        if (requireTerms && !r.AcceptTerms) return BadRequest("Para criar a conta, leia e aceite os Termos de uso.");
+        if (requireTerms && !r.AcceptTerms) return (null, Bad("Para criar a conta, leia e aceite os Termos de uso."));
         var lower = name.ToLower();
-        if (await db.Users.AnyAsync(x => x.Username.ToLower() == lower, ct)) return Conflict("Esse nome de usuário já está em uso.");
-        if (await db.Users.AnyAsync(x => x.Email == p.Email, ct)) return Conflict("Esse e-mail já tem uma conta. Toque em \"Entrar com Google\" de novo para entrar nela.");
-        if (await db.ExternalLogins.AnyAsync(x => x.Provider == Provider && x.Subject == p.Sub, ct)) return Conflict("Essa conta Google já está ligada a uma conta do VYRON.");
+        if (await db.Users.AnyAsync(x => x.Username.ToLower() == lower, ct)) return (null, Conflict("Esse nome de usuário já está em uso."));
+        if (await db.Users.AnyAsync(x => x.Email == p.Email, ct)) return (null, Conflict("Esse e-mail já tem uma conta. Toque em \"Entrar com Google\" de novo para entrar nela."));
+        if (await db.ExternalLogins.AnyAsync(x => x.Provider == Provider && x.Subject == p.Sub, ct)) return (null, Conflict("Essa conta Google já está ligada a uma conta do VYRON."));
         // senha aleatória que ninguém conhece: para usar senha também, "Esqueci a senha" cria uma
         var u = new User
         {
@@ -266,12 +293,70 @@ public sealed class GoogleAuthController(AppDbContext db, JwtService jwt, IConfi
         await db.SaveChangesAsync(ct);
         db.ExternalLogins.Add(new ExternalLogin { UserId = u.Id, Provider = Provider, Subject = p.Sub, Email = p.Email, CreatedAccount = true, LastUsedAt = DateTime.UtcNow });
         await db.SaveChangesAsync(ct);
-        DropCookie(SignupCookie);
         log.LogInformation("Conta criada com Google: {User} (id {Id})", u.Username, u.Id);
-        var life = jwt.Lifetime(p.Remember);
+        return (u, null);
+    }
+
+    // ── v7.78: app do Windows ─────────────────────────────────────────────────────────────────────────
+    // O app abre o NAVEGADOR do sistema em GET /app?port=P&ac=DESAFIO (o app guarda o verificador), recebe a volta num endereço
+    // local só dele (http://127.0.0.1:P/google?code=...) e troca o código pelo token em POST /app-token mandando o verificador.
+    // O código vale 2 minutos e uma vez só; sem o verificador do app (PKCE) ninguém que espie o endereço local consegue usá-lo.
+
+    static bool ValidChallenge(string? ac) => ac is { Length: 43 } && ac.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_');
+
+    /// <summary>Começo pelo app do Windows (abre no navegador): guarda o fluxo num cookie deste navegador e vai para o Google.</summary>
+    [AllowAnonymous, HttpGet("app")]
+    public IActionResult AppStart([FromQuery] int port, [FromQuery] string? ac, [FromQuery] bool remember = true)
+    {
+        Response.Headers.CacheControl = "no-store";
+        if (!Enabled) return Content("O login com Google não está ligado neste VYRON.", "text/plain; charset=utf-8");
+        if (port < 1024 || port > 65535 || !ValidChallenge(ac)) return BadRequest("Pedido inválido. Volte ao app do VYRON e tente de novo.");
+        var f = new Flow(Rand(32), Rand(32), Rand(48), remember, 0, Now + (long)FlowLife.TotalSeconds, port, ac!);
+        PutCookie(FlowCookie, box.Protect(JsonSerializer.Serialize(f)), FlowLife);
+        return Redirect(GoogleUrl(f));
+    }
+
+    public sealed record AppTokenRequest(string? Code, string? Verifier);
+
+    /// <summary>O app troca o código da volta pelo token (com o verificador do PKCE dele).</summary>
+    [AllowAnonymous, HttpPost("app-token")]
+    public async Task<IActionResult> AppToken(AppTokenRequest r, CancellationToken ct)
+    {
+        var g = AppGrants.Take(r.Code, r.Verifier);
+        if (g == null || g.UserId <= 0) return BadRequest("O login com Google venceu. Tente de novo.");
+        var u = await db.Users.FirstOrDefaultAsync(x => x.Id == g.UserId, ct);
+        if (u == null || u.Disabled) return StatusCode(403, "Esta conta foi desativada.");
+        var life = jwt.Lifetime(g.Remember);
         var sid = (await Sessions.Create(db, u.Id, HttpContext, life)).Id;
-        Sessions.SetCookie(HttpContext, jwt.Create(u, p.Remember, sid), p.Remember, DateTime.UtcNow + life);
-        return Ok(new { userId = u.Id, username = u.Username, remember = p.Remember });
+        log.LogInformation("Entrou com Google pelo app do Windows: {User} (id {Id})", u.Username, u.Id);
+        return Ok(new { token = jwt.Create(u, g.Remember, sid), userId = u.Id, username = u.Username });
+    }
+
+    /// <summary>Dados do cadastro em andamento no app (e-mail do Google e nome sugerido). Não gasta o código.</summary>
+    [AllowAnonymous, HttpGet("app-pending")]
+    public async Task<IActionResult> AppPending([FromQuery] string? code)
+    {
+        var g = AppGrants.Peek(code);
+        if (g?.Pending == null) return NotFound("O cadastro com Google venceu. Tente de novo.");
+        return Ok(new { email = g.Pending.Email, name = g.Pending.Name, username = await SuggestUsername(g.Pending.Email) });
+    }
+
+    public sealed record AppCompleteRequest(string? Code, string? Verifier, string? Username, string? BirthDate, bool AcceptTerms);
+
+    /// <summary>O app termina o cadastro com Google (nome, nascimento e termos) e recebe o token.</summary>
+    [AllowAnonymous, HttpPost("app-complete"), EnableRateLimiting("register")]
+    public async Task<IActionResult> AppComplete(AppCompleteRequest r, CancellationToken ct)
+    {
+        if (!Enabled) return NotFound("O login com Google não está ligado neste VYRON.");
+        if (!(cfg.GetValue<bool?>("Security:AllowRegistration") ?? true)) return StatusCode(403, "O cadastro de novas contas está fechado neste servidor.");
+        var g = AppGrants.Peek(r.Code);
+        if (g?.Pending == null || !AppGrants.Matches(g, r.Verifier)) return BadRequest("O cadastro com Google venceu. Tente de novo.");
+        var (u, err) = await CreateFromPending(g.Pending, new CompleteRequest(r.Username, r.BirthDate, r.AcceptTerms), ct);
+        if (u == null) return err!;   // o código continua valendo (dá para corrigir o nome e tentar de novo)
+        AppGrants.Take(r.Code, r.Verifier);
+        var life = jwt.Lifetime(g.Remember);
+        var sid = (await Sessions.Create(db, u.Id, HttpContext, life)).Id;
+        return Ok(new { token = jwt.Create(u, g.Remember, sid), userId = u.Id, username = u.Username });
     }
 
     /// <summary>Situação do Google na conta logada (Configurações › Conta).</summary>
@@ -322,5 +407,36 @@ public static class GoogleKeys
         catch { /* sem rede agora: usa as que já tinha */ }
         finally { Gate.Release(); }
         return _keys;
+    }
+}
+
+/// <summary>v7.78: códigos de uso único do login com Google no app do Windows (guardados na memória por até 20 min).</summary>
+public static class AppGrants
+{
+    public sealed record Grant(int UserId, GoogleAuthController.PendingSignup? Pending, string Challenge, bool Remember, long Exp);
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Grant> Items = new();
+    static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+    public static string Add(Grant g)
+    {
+        foreach (var (k, v) in Items) if (v.Exp < Now) Items.TryRemove(k, out _);
+        if (Items.Count > 5000) throw new InvalidOperationException("Muitos logins em andamento. Tente de novo em instantes.");
+        var code = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        Items[code] = g;
+        return code;
+    }
+    public static Grant? Peek(string? code) => code is { Length: > 20 and < 100 } && Items.TryGetValue(code, out var g) && g.Exp >= Now ? g : null;
+    public static bool Matches(Grant g, string? verifier)
+    {
+        if (verifier is not { Length: >= 43 and <= 128 }) return false;
+        var ch = Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(verifier))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        return ch.Length == g.Challenge.Length && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(ch), System.Text.Encoding.ASCII.GetBytes(g.Challenge));
+    }
+    /// <summary>Gasta o código (uma vez só) se o verificador do app conferir.</summary>
+    public static Grant? Take(string? code, string? verifier)
+    {
+        var g = Peek(code);
+        if (g == null || !Matches(g, verifier)) return null;
+        return Items.TryRemove(code!, out var got) ? got : null;
     }
 }

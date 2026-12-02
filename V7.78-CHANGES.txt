@@ -1,0 +1,20 @@
+VYRON 7.78 — Entrar com Google no app do Windows
+
+• Tela de entrar do app do Windows: botão "Entrar com Google" / "Criar conta com Google" (aparece quando o servidor tem o
+  login com Google ligado). Abre o NAVEGADOR do sistema para escolher a conta Google; ao terminar, o app entra sozinho.
+  Enquanto espera, o mesmo botão vira "Cancelar o login com Google".
+• Primeira vez (sem conta): uma janelinha do app pede o nome de usuário (sugerido pelo e-mail), a data de nascimento e o
+  aceite dos termos; o e-mail já nasce confirmado.
+• Mesmas regras da web: conta ligada pelo "sub" do Google; mesmo e-mail só junta se estiver verificado no Google E confirmado
+  no VYRON (com e-mail de aviso); conta desativada não entra.
+• Segurança (padrão para apps instalados, RFC 8252): navegador do sistema (o app nunca vê a senha do Google), volta num
+  endereço local só do app (http://127.0.0.1:porta aleatória, aberto só durante o login, até 5 min), código de uso único
+  (2 min) que só vale com o verificador secreto do app (PKCE S256) — outro programa que veja o código não consegue usá-lo.
+  No servidor o fluxo continua com state/cookie, nonce, PKCE com o Google e o id_token conferido.
+• Servidor: GET /api/auth/google/app (começo pelo app), POST app-token, GET app-pending, POST app-complete (lista de rotas sem
+  login atualizada); o cadastro com Google ficou num só lugar (web e app).
+• Nenhuma configuração nova no Google: usa o mesmo cliente "Aplicativo da Web" e o mesmo endereço de volta. LOGIN-GOOGLE.md
+  atualizado.
+• Testes: servercheck — código do app inválido recusado, cadastro do app sem código → 404.
+
+Para publicar: -Version 7.78.0 (servidor e Windows).

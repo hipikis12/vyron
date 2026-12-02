@@ -1,0 +1,6 @@
+<pt-BR>
+• Melhorias de estabilidade
+</pt-BR>
+<en-US>
+• Stability improvements
+</en-US>

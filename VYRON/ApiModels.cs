@@ -3,6 +3,8 @@ namespace Vyron;
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record AuthResponse(string Token,int UserId,string Username);
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+public record GooglePendingInfo(string Email="",string Name="",string Username="");   // v7.78: cadastro com Google no app
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record ServerItem(int Id,string Name,string Role,string IconUrl="",int? AfkChannelId=null,int AfkTimeoutMinutes=10,bool VoiceAlerts=false,int FileRetentionDays=0,string AlertMode="open");   // v6.22: aviso de sala e prazo dos arquivos   // v5.2: sala Ausente
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record ChannelItem(int Id,int ServerId,string Name,string Type,bool IsPrivate=false,int? CategoryId=null,int Position=0);

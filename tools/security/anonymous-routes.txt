@@ -65,3 +65,8 @@ anon POST /api/auth/google/start
 anon GET /api/auth/google/callback
 anon GET /api/auth/google/pending
 anon POST /api/auth/google/complete
+# v7.78: login com Google no app do Windows (navegador do sistema + volta no endereço local do app; código de uso único, 2 min, PKCE do app)
+anon GET /api/auth/google/app
+anon POST /api/auth/google/app-token
+anon GET /api/auth/google/app-pending
+anon POST /api/auth/google/app-complete

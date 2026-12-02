@@ -71,6 +71,30 @@ public sealed class ApiClient
         }
     }
 
+    // ── v7.78: login com Google (o app abre o navegador; aqui só as chamadas sem login) ──
+    public async Task<bool> GoogleEnabled()
+    {
+        try { using var r = await _http.GetAsync(Url("/api/auth/google/enabled")); if (!r.IsSuccessStatusCode) return false; using var d = JsonDocument.Parse(await r.Content.ReadAsStringAsync()); return d.RootElement.TryGetProperty("enabled", out var e) && e.ValueKind == JsonValueKind.True; }
+        catch { return false; }
+    }
+    async Task<T> GooglePost<T>(string path, object body)
+    {
+        using var r = await _http.PostAsJsonAsync(Url(path), body);
+        var text = await r.Content.ReadAsStringAsync();
+        if (!r.IsSuccessStatusCode) throw new Exception(string.IsNullOrWhiteSpace(text) ? "Não deu para entrar com o Google. Tente de novo." : text.Trim().Trim('"'));
+        return JsonSerializer.Deserialize<T>(text, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new Exception("Resposta inválida do servidor.");
+    }
+    public Task<AuthResponse> GoogleAppToken(string code, string verifier) => GooglePost<AuthResponse>("/api/auth/google/app-token", new { Code = code, Verifier = verifier });
+    public Task<AuthResponse> GoogleAppComplete(string code, string verifier, string username, string birthDate, bool acceptTerms) =>
+        GooglePost<AuthResponse>("/api/auth/google/app-complete", new { Code = code, Verifier = verifier, Username = username, BirthDate = birthDate, AcceptTerms = acceptTerms });
+    public async Task<GooglePendingInfo> GoogleAppPending(string code)
+    {
+        using var r = await _http.GetAsync(Url("/api/auth/google/app-pending?code=" + Uri.EscapeDataString(code)));
+        var text = await r.Content.ReadAsStringAsync();
+        if (!r.IsSuccessStatusCode) throw new Exception(text.Trim().Trim('"'));
+        return JsonSerializer.Deserialize<GooglePendingInfo>(text, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+    }
+
     static string FriendlyAuthError(HttpStatusCode status, string body, bool register)
     {
         var serverMessage = body.Trim().Trim('"');

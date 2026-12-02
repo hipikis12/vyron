@@ -1,7 +1,12 @@
-# Entrar com Google (versão web) — v7.77
+# Entrar com Google (versão web v7.77 e app do Windows v7.78)
 
-O botão **"Entrar com Google"** aparece na tela de entrar/cadastrar da **versão web** quando o servidor tem as chaves do
-Google. Os apps (Windows e Android) continuam com o login deles por enquanto.
+O botão **"Entrar com Google"** aparece na tela de entrar/cadastrar da **versão web** e do **app do Windows** quando o
+servidor tem as chaves do Google. O app Android continua com o login dele por enquanto.
+
+**App do Windows (v7.78):** não precisa de nenhuma configuração a mais no Google — ele usa o MESMO cliente "Aplicativo da Web".
+O app abre o navegador do sistema, o Google volta para o servidor (o mesmo `/api/auth/google/callback`) e o servidor manda o
+navegador para um endereço local só do app (`http://127.0.0.1:porta/google`) com um código de uso único (2 min) que só vale
+junto do verificador secreto do app (PKCE). A senha do Google nunca passa pelo app.
 
 ## 1. Google Cloud (uma vez)
 1. https://console.cloud.google.com → crie um projeto (ex.: **VYRON**).
