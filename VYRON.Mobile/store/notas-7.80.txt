@@ -1,3 +1,9 @@
 <pt-BR>
 • Correções e melhorias de estabilidade
 </pt-BR>
+<en-US>
+• Bug fixes and stability improvements
+</en-US>
+<es-419>
+• Correcciones y mejoras de estabilidad
+</es-419>
