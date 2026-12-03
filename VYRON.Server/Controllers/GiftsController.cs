@@ -130,16 +130,14 @@ public sealed class GiftsController(AppDbContext db, Pearls pearls, PearlConfig 
         var label = months == 1 ? "1 mês" : months + " meses";
         var bal = await pearls.Add(Uid, -(int)cost, gift ? $"presente para @{to.Username}: Premium {label}" : $"Premium {label}", gift ? "gift:premium" : "premium");
         if (bal == null) return BadRequest($"Pérolas insuficientes: Premium de {label} custa {cost}.");
-        var start = Entitlements.IsPremium(to.PremiumUntil) ? to.PremiumUntil!.Value : DateTime.UtcNow;
-        to.PremiumUntil = start.AddDays(30 * months);
-        to.PremiumPlan = gift ? "presente" : "perolas";
-        await db.SaveChangesAsync();
+        // v7.82: soma atômica (um pagamento do Mercado Pago ou outro presente chegando ao mesmo tempo não apaga estes dias)
+        var until = await PremiumDays.Shift(db, to.Id, 30 * months, gift ? "presente" : "perolas");
         try { var e = await ents.For(to.Id); await hub.Clients.User(to.Id.ToString()).SendAsync("PremiumChanged", e.ToClient()); } catch { }
         if (gift)
         {
             var from = await MyName();
             try { await hub.Clients.User(to.Id.ToString()).SendAsync("ItemReceived", new { itemId = "premium", name = "Premium (" + label + ")", serial = 0, from, note = CleanNote(r.Note) }); } catch { }
         }
-        return Ok(new { pearls = bal, premiumUntil = to.PremiumUntil });
+        return Ok(new { pearls = bal, premiumUntil = until });
     }
 }

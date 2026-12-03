@@ -1,0 +1,24 @@
+<!-- v7.82: testes (xUnit) do servidor — recebimento do Mercado Pago (Services/MercadoPagoPayments.cs).
+     Usa o projeto do servidor de verdade e um banco de verdade:
+       • SQLite (padrão): um arquivo temporário por teste;
+       • PostgreSQL: com VYRON_TEST_PG="Host=...;Port=...;Username=...;Password=..." (um banco novo por teste, apagado no fim).
+     Rodar:  dotnet test tests/VYRON.Server.Tests -c Release -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Vyron.Server.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\VYRON.Server\VYRON.Server.csproj" />
+  </ItemGroup>
+</Project>

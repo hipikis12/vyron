@@ -110,6 +110,7 @@ public static class DbSetup
         {
             db.Database.EnsureCreated();
             await SchemaUpgrade.ApplyAsync(db);
+            await PaymentIndexes.EnsureAsync(db, log);   // v7.82
             return;
         }
         // v7.41: criar tabelas e índices (o índice de busca numa tabela grande demora) sem o teto de tempo dos pedidos
@@ -120,6 +121,7 @@ public static class DbSetup
             try { await db.Database.ExecuteSqlRawAsync("SET statement_timeout = 0"); } catch (Exception ex) { log?.LogWarning("Banco: sem tirar o limite de tempo ao ligar ({Erro})", ex.Message); }
             await db.Database.EnsureCreatedAsync();
             await PostgresUpgrade(db, log);
+            await PaymentIndexes.EnsureAsync(db, log);   // v7.82: índice único do id do Mercado Pago (arruma repetidos antes)
             await LockdownDataApi(db, log);
             await IntegrityChecks(db, log);
         }

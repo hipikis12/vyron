@@ -124,16 +124,19 @@ public sealed class SiteAdminController(AppDbContext db, IConfiguration cfg, Mem
     {
         if (!await Allowed(StaffRole.Sales)) return Denied();
         if (req.Days == 0 || Math.Abs(req.Days) > 3650) return BadRequest("Dias entre -3650 e 3650 (sem zero).");
-        var u = await db.Users.FindAsync(id); if (u == null) return NotFound();
-        var start = Entitlements.IsPremium(u.PremiumUntil) ? u.PremiumUntil!.Value : DateTime.UtcNow;
-        u.PremiumUntil = start.AddDays(req.Days);
-        if (u.PremiumUntil <= DateTime.UtcNow) u.PremiumUntil = null; else u.PremiumPlan ??= "cortesia";
-        db.Payments.Add(new Payment { UserId = id, Plan = "admin", Amount = 0, Days = req.Days, Status = "granted", ExternalRef = "adm-" + Guid.NewGuid().ToString("N"),
-            GrantedByAdmin = Uid, ApprovedAt = DateTime.UtcNow, Method = (req.Note ?? "").Length > 60 ? req.Note![..60] : req.Note });
-        await db.SaveChangesAsync();
+        if (!await db.Users.AnyAsync(x => x.Id == id)) return NotFound();
+        // v7.82: dias e registro juntos, e a data trocada de forma atômica (um pagamento chegando ao mesmo tempo não se perde)
+        DateTime? until = null;
+        await DbTx.Run(db, async () =>
+        {
+            until = await PremiumDays.Shift(db, id, req.Days, "cortesia", keepPlan: true);
+            db.Payments.Add(new Payment { UserId = id, Plan = "admin", Amount = 0, Days = req.Days, Status = "granted", ExternalRef = "adm-" + Guid.NewGuid().ToString("N"),
+                GrantedByAdmin = Uid, ApprovedAt = DateTime.UtcNow, Method = (req.Note ?? "").Length > 60 ? req.Note![..60] : req.Note });
+            await db.SaveChangesAsync();
+        });
         log.LogInformation("Admin {Uid} deu {Days} dia(s) de Premium ao usuário {Target}", Uid, req.Days, id);
         try { var e = await ents.For(id); await hub.Clients.User(id.ToString()).SendAsync("PremiumChanged", e.ToClient()); } catch { }
-        return Ok(new { u.PremiumUntil });
+        return Ok(new { PremiumUntil = until });
     }
 
     [HttpGet("tencent-usage")]

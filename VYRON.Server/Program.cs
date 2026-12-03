@@ -90,6 +90,8 @@ b.Services.AddSingleton<EmailRules>();   // v7.16: regras do e-mail no cadastro 
 b.Services.AddSingleton<EmailChecker>();   // v7.16: digitação, descartável e domínio (MX)
 b.Services.AddScoped<Vyron.Server.Controllers.EmailConfirmations>();
 b.Services.AddScoped<Pearls>();
+b.Services.AddScoped<IBillingNotifier, HubBillingNotifier>();   // v7.82: recebimento do Mercado Pago (Services/MercadoPagoPayments.cs)
+b.Services.AddScoped<MercadoPagoPayments>();
 b.Services.AddHostedService<ItemRewards>();   // v7.04: pérolas por tempo em voz e mensagens
 b.Services.AddSingleton<LinkPreviews>();   // v7.01: prévia de links nos canais e DMs (busca segura feita pelo servidor)
 b.Services.AddSingleton<OutgoingBots>();   // v5.7: comandos (!algo) enviados para bots externos
