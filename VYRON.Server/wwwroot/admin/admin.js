@@ -759,7 +759,7 @@
       card("Premium ativos", num(d.premiumUsers), "pagantes e cortesias", "good") +
       card("Receita do mês", brl(d.revenueMonth), "total " + brl(d.revenueTotal)) +
       card("Servidores com Tencent próprio", num(d.serversWithTencent), s.serverTencentEnabled ? "função ligada" : "função desligada") +
-      card("Mercado Pago", d.mercadoPago ? (d.mercadoPagoTest ? "Teste" : "Ligado") : "Falta", d.mercadoPago ? (d.webhookSecret ? "avisos assinados" : "sem chave dos avisos") : "MercadoPago__AccessToken", d.mercadoPago ? (d.mercadoPagoTest ? "warn" : "good") : "bad") + "</div>" +
+      card("Mercado Pago", d.mercadoPago ? (d.mercadoPagoTest ? "Teste" : "Ligado") : "Falta", d.mercadoPago ? (d.webhookSecret ? "avisos assinados" : "⚠ falta MercadoPago__WebhookSecret: avisos recusados, só \"Já paguei\" confirma") : "MercadoPago__AccessToken", d.mercadoPago ? (!d.webhookSecret ? "bad" : d.mercadoPagoTest ? "warn" : "good") : "bad") + "</div>" +
       (d.mercadoPago ? "" : '<div class="banner bad">Para vender, coloque em /etc/vyron.env: <code>MercadoPago__AccessToken=APP_USR-...</code> e <code>MercadoPago__WebhookSecret=...</code> (Mercado Pago → Suas integrações → Webhooks, URL <code>' + esc(d.webhookUrl) + "</code>, evento Pagamentos) e reinicie o serviço.</div>") +
       '<form id="plf">' +
       '<div class="panel"><h2>Premium</h2>' + ck("premiumEnabled", s.premiumEnabled, "Planos ligados (desligado = todo mundo com tudo liberado, como antes)") +

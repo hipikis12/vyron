@@ -42,6 +42,9 @@ jobs:
       # v7.51: testes de unidade (xUnit) dos leitores de chat (Twitch, YouTube, Kick) e do prompt da IA — veja docs/TESTES.md
       - name: Testes de unidade (xUnit)
         run: dotnet test tests/VYRON.Tests/VYRON.Tests.csproj -c Release -nologo
+      # v7.82: recebimento do Mercado Pago (assinatura, falhas da API, entrega/estorno uma vez só em paralelo) no SQLite
+      - name: Testes do servidor (xUnit, SQLite)
+        run: dotnet test tests/VYRON.Server.Tests/VYRON.Server.Tests.csproj -c Release -nologo
       # v6.72: o Estúdio é um complemento à parte (studio-pack.zip): fora do VYRON.dll, com o SHA-256 gravado no app
       - name: Complemento do Estúdio
         shell: pwsh
@@ -656,6 +659,11 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "8.0.x"
+      # v7.82: os mesmos testes do recebimento do Mercado Pago no PostgreSQL de verdade (pedidos em paralelo de verdade)
+      - name: Testes do servidor (xUnit, PostgreSQL)
+        env:
+          VYRON_TEST_PG: "Host=127.0.0.1;Port=5432;Username=postgres;Password=pg"
+        run: dotnet test tests/VYRON.Server.Tests/VYRON.Server.Tests.csproj -c Release -nologo
       - name: Banco próprio → Supabase → de volta
         shell: bash
         run: |

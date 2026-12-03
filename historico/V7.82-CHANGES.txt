@@ -1,0 +1,68 @@
+VYRON v7.82 — recebimento do Mercado Pago (servidor)
+====================================================
+
+Checkout Pro, rotas, mensagens em português e datas -03:00 (MpDate) continuam iguais.
+A lógica saiu do BillingController para Services/MercadoPagoPayments.cs (testada em tests/VYRON.Server.Tests),
+e o aviso ficou em Controllers/MercadoPagoWebhookController.cs (mesma rota: POST /api/billing/mercadopago/webhook).
+Funciona no PostgreSQL e no SQLite (os testes rodam nos dois no GitHub).
+
+>>> ANTES DE INSTALAR: confira MercadoPago__WebhookSecret em /etc/vyron.env. <<<
+    Sem ela, os avisos do Mercado Pago passam a ser RECUSADOS (401) e os pagamentos só entram pelo botão "Já paguei".
+    Onde pegar: Mercado Pago › Suas integrações › (app) › Webhooks › Assinatura secreta.
+    O painel /admin mostra "falta MercadoPago__WebhookSecret" em vermelho quando ela não está configurada.
+
+1) Aviso sem chave secreta
+- Antes: com MercadoPago:WebhookSecret vazia, qualquer aviso era aceito.
+- Agora: recusa com 401 e registra um aviso no log (no máximo 1 por minuto) e em /admin › Erros.
+
+2) Falha ao consultar o Mercado Pago no aviso
+- Antes: se GET v1/payments/{id} falhava (5xx, 429, tempo esgotado), respondia 200 e o Mercado Pago não reenviava.
+- Agora: 503 nesses casos (e quando falta o token), 500 se der erro ao gravar — o Mercado Pago tenta de novo.
+- 200 só quando o aviso é ignorado de propósito: tipo diferente de "payment", id que não é número, referência que
+  não começa com "vy-", pagamento inexistente (404).
+
+3) Premium em dobro com avisos simultâneos
+- A aprovação é uma troca atômica no banco: UPDATE Payments ... WHERE Id = X AND Status não é approved/refunded/
+  charged_back (status, ApprovedAt, ProviderPaymentId, Method). Só quem mudou exatamente 1 linha entrega os dias ou as
+  pérolas, na mesma transação.
+- O estorno também: só tira os dias/pérolas quem mudou 'approved' → refunded/charged_back (1 linha).
+- Novo (melhoria): os dias são somados/tirados com "comparar e trocar" (Services/PremiumDays.cs:
+  UPDATE Users ... WHERE PremiumUntil = a_data_lida). Antes, dois pagamentos DIFERENTES da mesma pessoa ao mesmo
+  tempo (ou um pagamento + presente/cortesia do admin) liam a mesma data e o segundo apagava os dias do primeiro.
+  Usado também em Presentes (Premium com pérolas) e na cortesia do admin (que agora grava dias e registro juntos).
+- Índice único em Payments.ProviderPaymentId (só onde não é nulo), com migração nos dois bancos
+  (Data/PaymentIndexes.cs): antes de criar, id vazio vira NULL e id repetido fica só na linha aprovada/mais antiga
+  (avisa no log). O mesmo pagamento do Mercado Pago nunca vale para duas compras (é recusado antes de gravar).
+
+4) Chave de repetição (X-Idempotency-Key)
+- A criação da preferência usa a ExternalRef do pagamento como chave. Uma falha temporária (5xx, 429, tempo
+  esgotado) é tentada mais uma vez com a MESMA chave — não gera uma segunda cobrança.
+
+5) "cancelled" depois de aprovado
+- Só "refunded" e "charged_back" desfazem a liberação.
+- "pending", "in_process", "cancelled", "rejected"... atrasados nunca rebaixam um pagamento aprovado (nem um estornado).
+- Melhorias:
+  • estorno de OUTRA tentativa da mesma compra (ex.: o primeiro cartão) não tira os dias da tentativa aprovada;
+  • "approved" que chegue depois de um estorno não libera de novo (avisa em /admin › Erros para conferir);
+  • compra com uma tentativa recusada e outra aprovada (cartão recusado → PIX) libera normalmente;
+  • "Já paguei" confere as tentativas da mais antiga para a mais nova.
+
+Testes (tests/VYRON.Server.Tests, xUnit — 50+ casos, SQLite no job "servidor-e-app" e PostgreSQL no job "supabase"):
+- assinatura válida, inválida, de outra chave, cabeçalho quebrado e chave vazia;
+- aviso: chave vazia → 401 + log; API com 500/502/503/429 e tempo esgotado → 503; 404 → 200; outro tipo → 200;
+  sem token → 503; o controlador de verdade devolvendo 503;
+- o mesmo pagamento aprovado em 8 pedidos paralelos soma os dias uma vez só; dois pagamentos diferentes em paralelo
+  somam os dois; aviso repetido não soma de novo;
+- valor ou moeda diferente ignorados;
+- estorno em 8 pedidos paralelos tira os dias uma vez só; chargeback;
+- "cancelled", "pending", "in_process", "rejected", "authorized" atrasados sem efeito num pagamento aprovado;
+- estorno de outra tentativa, aprovado depois de estornado, recusado → aprovado;
+- índice único do ProviderPaymentId (e nulos repetidos permitidos);
+- pacote de pérolas em paralelo (entra uma vez, estorno sai uma vez);
+- pagamento de teste com token de produção; chave de repetição da preferência = ExternalRef (e repetida igual).
+
+Arquivos: Services/MercadoPagoPayments.cs (novo), Services/PremiumDays.cs (novo), Data/PaymentIndexes.cs (novo),
+Controllers/MercadoPagoWebhookController.cs (novo), Controllers/BillingController.cs, Controllers/GiftsController.cs,
+Controllers/SiteAdminController.cs, Data/AppDbContext.cs, Data/DbSetup.cs, Program.cs, wwwroot/admin/admin.js,
+deploy/server-setup.sh, tests/VYRON.Server.Tests/*, .github/workflows/build.yml.
+Versões: 7.82.0 (Windows, servidor, Android, ?v=7820; painel ?v=7820).
