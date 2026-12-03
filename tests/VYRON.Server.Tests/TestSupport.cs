@@ -21,7 +21,7 @@ public sealed class TestDb : IAsyncDisposable
     public static string? PgBase => Environment.GetEnvironmentVariable("VYRON_TEST_PG") is { Length: > 0 } s ? s : null;
     public static bool IsPg => PgBase != null;
     public const string Secret = "chave-secreta-dos-avisos-de-teste";
-    public const string Token = "APP_USR-1234567890123456-teste-de-unidade-vyron";
+    public const string Token = "token-falso-dos-testes-de-unidade-do-vyron";   // não é credencial (só precisa ter mais de 20 letras)
 
     readonly string? _file, _pgDb;
     public IConfiguration Cfg { get; }
