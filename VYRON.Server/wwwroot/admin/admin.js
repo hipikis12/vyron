@@ -11,9 +11,10 @@
   let roles = new Set();
   const ROLE_LABEL = { owner: "Dono", mod: "Moderação de conteúdo", sales: "Planos e promoções", tech: "Suporte técnico" };
   const can = (...a) => roles.has("owner") || a.some(x => roles.has(x));
-  const PAGES = [["overview", "📊 Visão geral", []], ["users", "👤 Usuários", []], ["servers", "🗂️ Servidores", []], ["moderation", "🛡️ Moderação", ["mod"]], ["feedback", "💬 Opiniões", []],
+  const PAGES = [["overview", "📊 Visão geral", []], ["users", "👤 Usuários", []], ["online", "🟢 Online agora", []], ["servers", "🗂️ Servidores", []], ["moderation", "🛡️ Moderação", ["mod"]], ["feedback", "💬 Opiniões", []],
     ["plans", "💎 Planos", ["sales"]], ["pearls", "🔱 Pérolas e itens", ["sales"]], ["steam", "🎮 Steam", ["tech"]], ["emails", "📧 E-mails", ["mod", "tech"]], ["messages", "📣 Mensagens e avisos", ["sales", "tech"]], ["errors", "⚠️ Erros", ["tech"]], ["usage", "📈 Uso das VPS", ["tech"]], ["calls", "📞 Chamadas", ["tech"]], ["perf", "⏱️ Desempenho", ["tech"]], ["games", "🕹️ Jogos", ["tech"]],
     ["settings", "⚙️ Configurações", ["tech"]], ["sounds", "🔔 Sons", ["tech"]], ["maintenance", "🛠️ Manutenção", ["tech"]], ["security", "🔐 Segurança", []], ["audit", "📜 Registro", ["owner"]]];
+  let onlineTimer = 0, onlineQ = "", onlineFilter = "";   // v7.81
   const st = { users: { q: "", filter: "", skip: 0 }, servers: { q: "", skip: 0 }, errors: { days: 7, source: "", q: "" } };
 
   function toast(text, ok) { const t = document.createElement("div"); t.className = "toast" + (ok ? " ok" : ""); t.textContent = text; $("#toasts").appendChild(t); setTimeout(() => t.remove(), 4500); }
@@ -423,7 +424,63 @@
     $$("[data-page]").forEach(b => b.classList.toggle("active", b.dataset.page === p));
     clearTimeout(usageTimer);
     clearTimeout(fbTimer);
-    ({ overview, users, servers, errors, plans, pearls, steam, emails, usage, calls, perf, games, settings, moderation, security, audit, messages, maintenance, feedback, sounds })[p]();
+    clearTimeout(onlineTimer);
+    ({ overview, users, online, servers, errors, plans, pearls, steam, emails, usage, calls, perf, games, settings, moderation, security, audit, messages, maintenance, feedback, sounds })[p]();
+  }
+
+  // ── v7.81: 🟢 Online agora — em que app cada pessoa está e o que transmite na voz ──
+  async function online() {
+    const pg = $("#pg");
+    const head = "<h1>Online agora</h1><p class='lead'>Quem está conectado, em qual app (Windows, web, Android) e, em chamada, o que está transmitindo: só áudio, tela ou câmera. Atualiza sozinho a cada 10 s. Só a situação de agora — nada do conteúdo do áudio ou da tela.</p>";
+    if (!$("#onList", pg)) pg.innerHTML = head + "<p class='muted'>Carregando...</p>";
+    let d;
+    try { d = await Api.get("/api/admin/online"); } catch (e) { pg.innerHTML = head + '<p class="error-text">' + esc(e.message) + "</p>"; return; }
+    if (page !== "online") return;
+    const PL = { windows: "🖥️ Windows", web: "🌐 Web", "web-celular": "📱 Web no celular", android: "🤖 Android", app: "💻 App (outro sistema)" };
+    const ver = v => (v || "").replace(/-web$/i, "");
+    const dur = t => { if (!t) return ""; const s = Math.max(0, (Date.now() - new Date(t)) / 1000); return s < 60 ? Math.round(s) + " s" : s < 3600 ? Math.round(s / 60) + " min" : Math.floor(s / 3600) + " h " + Math.round((s % 3600) / 60) + " min"; };
+    const pill = (t, cls) => '<span class="pill' + (cls ? " " + cls : "") + '">' + t + "</span>";
+    const what = c => {
+      const m = c.media, out = [];
+      const screen = m ? m.screen : c.streaming, cam = m ? m.camera : c.video;
+      const micOff = c.deafened || c.serverMuted || c.serverDeafened || c.muted || (m && (!m.mic || m.micMuted));
+      if (screen) out.push(pill("🖥️ tela" + (m && m.screenAudio ? " + som" : ""), "live"));
+      if (cam) out.push(pill("📷 câmera", "live"));
+      out.push(micOff ? pill(c.deafened || c.serverDeafened ? "🔇 ensurdecido" : "🎙️ mudo", "off") : pill("🎤 áudio", "ok"));
+      if (!screen && !cam) out.push("<span class='muted small'>só áudio</span>");
+      if (c.serverMuted || c.serverDeafened) out.push("<span class='muted small'>(pelo moderador)</span>");
+      if (c.hot) out.push(pill("🔥 PC no limite", "off"));
+      if (!m) out.push("<span class='muted small' title='O servidor de voz não mostrou essa pessoa agora (pode estar conectando, ou é uma sala no Tencent). Vale o que o app informou.'>conforme o app</span>");
+      return out.join(" ");
+    };
+    const rows = d.users.filter(u => {
+      if (onlineFilter === "call" && !u.call) return false;
+      if (onlineFilter && onlineFilter !== "call" && !u.apps.some(a => a.platform === onlineFilter)) return false;
+      if (onlineQ && !(u.username + " " + u.displayName).toLowerCase().includes(onlineQ)) return false;
+      return true;
+    });
+    const card = (n, t, f) => '<button class="btn sm' + (onlineFilter === f ? " primary" : "") + '" data-of="' + f + '">' + t + " <b>" + num(n) + "</b></button>";
+    const scroll = $("#onList", pg) ? $("#onList", pg).scrollTop : 0;
+    pg.innerHTML = head +
+      '<div class="toolbar">' + card(d.total, "Todos", "") + card(d.inCall, "📞 Em chamada", "call") + card(d.windows, PL.windows, "windows") + card(d.web, PL.web, "web") +
+      card(d.webMobile, PL["web-celular"], "web-celular") + card(d.android, PL.android, "android") + (d.other ? card(d.other, PL.app, "app") : "") +
+      '<input class="input sm" id="onQ" placeholder="Buscar pessoa" value="' + esc(onlineQ) + '" style="max-width:200px"></div>' +
+      (d.mediaOk ? "" : "<p class='muted small'>O servidor de voz não respondeu agora: o que cada um transmite vem do que o app informou.</p>") +
+      '<div class="panel"><div class="scroll-x" id="onList"><table class="grid"><thead><tr><th>Pessoa</th><th>App</th><th>Chamada</th><th>Transmitindo</th></tr></thead><tbody>' +
+      (rows.length ? rows.map(u => "<tr><td><div style='display:flex;gap:8px;align-items:center'>" + avatar(u.userId, u.displayName, u.avatarUrl) + "<div><b>" + esc(u.displayName) + "</b><div class='muted small'>@" + esc(u.username) + "</div></div></div></td>" +
+        "<td>" + (u.apps.length ? u.apps.map(a => esc(PL[a.platform] || a.platform || "?") + (ver(a.version) ? " <span class='muted small'>v" + esc(ver(a.version)) + "</span>" : "") + (a.connections > 1 ? " <span class='muted small'>×" + a.connections + "</span>" : "") +
+          "<div class='muted small'>há " + esc(dur(a.since)) + "</div>").join("") : "<span class='muted small'>sem conexão em tempo real</span>") + "</td>" +
+        "<td>" + (u.call ? (u.call.kind === "dm" ? "📞 Chamada direta" : "🔊 " + esc(u.call.channelName) + "<div class='muted small'>" + esc(u.call.serverName) + "</div>") +
+          (u.call.since ? "<div class='muted small'>há " + esc(dur(u.call.since)) + (u.call.media && u.call.media.node ? " · VPS " + esc(u.call.media.node) : "") + "</div>" : "") : "<span class='muted'>—</span>") + "</td>" +
+        "<td>" + (u.call ? what(u.call) : "<span class='muted'>—</span>") + "</td></tr>").join("")
+        : '<tr><td colspan="4" class="muted">Ninguém' + (onlineFilter || onlineQ ? " com esse filtro" : " online agora") + ".</td></tr>") +
+      "</tbody></table></div>" + (d.more ? "<p class='muted small'>E mais " + num(d.more) + " pessoas (a lista mostra as primeiras 1000).</p>" : "") + "</div>";
+    $("#onList", pg).scrollTop = scroll;
+    $$("[data-of]", pg).forEach(b => b.onclick = () => { onlineFilter = b.dataset.of; online(); });
+    const q = $("#onQ", pg); let qt = 0;
+    q.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { onlineQ = q.value.trim().toLowerCase(); online().then(() => { const n = $("#onQ"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); }, 300); };
+    clearTimeout(onlineTimer);
+    onlineTimer = setTimeout(() => { if (page === "online" && !(document.activeElement && document.activeElement.id === "onQ")) online(); else if (page === "online") onlineTimer = setTimeout(online, 10000); }, 10000);
   }
 
   // ── v6.22: sons do VYRON (app e web) ─────────────────────

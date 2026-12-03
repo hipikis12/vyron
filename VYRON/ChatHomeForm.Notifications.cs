@@ -179,15 +179,21 @@ public sealed partial class ChatHomeForm
         await JumpToMessage(messageId, channelId);
     }
 
-    /// <summary>Contador de menções (canais + DMs): título da janela, selo na barra de tarefas e ícone da bandeja.</summary>
+    /// <summary>Contador de menções (canais + DMs): título da janela, selo na barra de tarefas e ícone da bandeja.
+    /// v7.81: em chamada, o título, o selo, o texto da miniatura e o da bandeja mostram a sala, e a miniatura
+    /// ganha os botões de microfone, fone e sair (ver ChatHomeForm.CallTaskbar.cs).</summary>
     void UpdateAttention()
     {
         int count = _unread.Values.Sum(x => x.Mentions) + _dms.Sum(d => d.Unread);
-        var title = count > 0 ? $"({count}) VYRON" : "VYRON";
+        var call = CallTaskbarInfo();
+        var title = (count > 0 ? $"({count}) " : "") + (call is { } ci ? $"🔊 {ci.Short} — VYRON" : "VYRON");
         if (Text != title) Text = title;
-        TaskbarAttention.SetBadge(this, count);
+        TaskbarAttention.SetBadge(this, count, call?.Kind, call?.Long);
+        TaskbarAttention.SetTooltip(this, call is { } c2 ? "VYRON — " + c2.Long + (count > 0 ? $" • {count} menç{(count == 1 ? "ão" : "ões")}" : "") : null);
+        TaskbarAttention.SetThumbButtons(this, call != null, MicOff || _serverMuted, _deafened || _serverDeafened);
         _tray.Icon = count > 0 ? AppIcon.Get(true) : AppIcon.Small();
-        _tray.Text = count > 0 ? $"VYRON — {count} menç{(count == 1 ? "ão" : "ões")} não lida{(count == 1 ? "" : "s")}" : "VYRON";
+        var tray = call is { } c3 ? "VYRON — " + c3.Long : count > 0 ? $"VYRON — {count} menç{(count == 1 ? "ão" : "ões")} não lida{(count == 1 ? "" : "s")}" : "VYRON";
+        _tray.Text = tray.Length > 120 ? tray[..119] + "…" : tray;
     }
 
     // ── configurações ──────────────────────────────────────────

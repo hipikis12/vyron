@@ -932,6 +932,66 @@ public sealed class LiveKitService
         return (per.Values.Sum(x => x.Rooms), per.Values.Sum(x => x.People), per.Values.Sum(x => x.Video), per.Values.Sum(x => x.Audio));
     }
 
+    /// <summary>v7.81: o que cada pessoa publica agora no servidor de voz (painel "Online agora").</summary>
+    public sealed record MediaPresence(int UserId, string Room, string Node, bool Mic, bool MicMuted, bool Camera, bool Screen, bool ScreenAudio, DateTimeOffset JoinedAt);
+
+    static readonly SemaphoreSlim _snapGate = new(1, 1);
+    static (DateTime At, List<MediaPresence> List) _snap = (DateTime.MinValue, new());
+
+    /// <summary>v7.81: quem está em cada sala (de servidor, de chamada ou de tela) em todas as VPS de voz, com as trilhas
+    /// publicadas (microfone, câmera, tela, som da tela). Guardado por 5 s para o painel não consultar as VPS a cada clique.</summary>
+    public async Task<List<MediaPresence>> MediaSnapshot()
+    {
+        if (DateTime.UtcNow - _snap.At < TimeSpan.FromSeconds(5)) return _snap.List;
+        await _snapGate.WaitAsync();
+        try
+        {
+            if (DateTime.UtcNow - _snap.At < TimeSpan.FromSeconds(5)) return _snap.List;
+            var list = new List<MediaPresence>();
+            foreach (var (node, room, people) in await ListRoomsOn())
+            {
+                if (people <= 0) continue;
+                using var doc = await Query(node, "ListParticipants", new { room }, new Dictionary<string, object> { ["roomAdmin"] = true, ["room"] = room });
+                if (doc == null || !doc.RootElement.TryGetProperty("participants", out var ps) || ps.ValueKind != JsonValueKind.Array) continue;
+                foreach (var p in ps.EnumerateArray())
+                {
+                    var id = p.TryGetProperty("identity", out var i) ? i.GetString() ?? "" : "";
+                    if (IsNativeViewer(id)) continue;   // a página escondida da voz nativa só assiste
+                    var us = id.IndexOf('_');
+                    if (!id.StartsWith('u') || us < 2 || !int.TryParse(id[1..us], out var uid)) continue;
+                    bool mic = false, micMuted = false, cam = false, screen = false, screenAudio = false;
+                    if (p.TryGetProperty("tracks", out var ts) && ts.ValueKind == JsonValueKind.Array)
+                        foreach (var tr in ts.EnumerateArray())
+                        {
+                            string src = "";
+                            if (tr.TryGetProperty("source", out var so))
+                                src = so.ValueKind == JsonValueKind.Number ? so.GetInt32() switch { 1 => "CAMERA", 2 => "MICROPHONE", 3 => "SCREEN_SHARE", 4 => "SCREEN_SHARE_AUDIO", _ => "" }
+                                    : (so.GetString() ?? "").ToUpperInvariant();
+                            bool video = tr.TryGetProperty("type", out var ty) && (ty.ValueKind == JsonValueKind.Number ? ty.GetInt32() == 1 : (ty.GetString() ?? "").Contains("VIDEO", StringComparison.OrdinalIgnoreCase));
+                            bool muted = tr.TryGetProperty("muted", out var mu) && mu.ValueKind == JsonValueKind.True;
+                            switch (src)
+                            {
+                                case "MICROPHONE": mic = true; micMuted = muted; break;
+                                case "CAMERA": cam |= !muted; break;
+                                case "SCREEN_SHARE": screen |= !muted; break;
+                                case "SCREEN_SHARE_AUDIO": screenAudio |= !muted; break;
+                                default: if (video) screen |= !muted; else { mic = true; micMuted = muted; } break;
+                            }
+                        }
+                    if (IsNativeScreen(id)) screen = true;   // tela nativa ("u12_ana.tela") é a tela da pessoa
+                    long joined = 0;
+                    if (p.TryGetProperty("joinedAt", out var j) || p.TryGetProperty("joined_at", out j))
+                        joined = j.ValueKind == JsonValueKind.Number ? j.GetInt64() : long.TryParse(j.GetString(), out var jv) ? jv : 0;
+                    list.Add(new MediaPresence(uid, room, node.Name, mic, micMuted, cam, screen, screenAudio, DateTimeOffset.FromUnixTimeSeconds(joined)));
+                }
+            }
+            _snap = (DateTime.UtcNow, list);
+            return list;
+        }
+        catch { return _snap.List; }
+        finally { _snapGate.Release(); }
+    }
+
     /// <summary>v6.5: (identidade, entrou em) de quem está numa sala numa VPS.</summary>
     public async Task<List<(string Identity, DateTimeOffset JoinedAt)>> ListParticipants(MediaNode n, string room)
     {

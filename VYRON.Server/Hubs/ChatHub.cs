@@ -15,6 +15,8 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
     /// <summary>v5.6.1: conexões abertas agora de uma pessoa (para tirá-la dos canais quando perde o acesso).</summary>
     /// <summary>v7.40: conexões do tempo real abertas agora (painel de desempenho).</summary>
     public static int ConnectionCount=>Live.Values.Sum(m=>m.Count);
+    /// <summary>v7.81: (pessoa, conexão) de todas as conexões abertas agora (painel "Online agora").</summary>
+    public static List<(int Uid,string ConnectionId)> AllConnections()=>Live.SelectMany(kv=>kv.Value.Keys.Select(c=>(kv.Key,c))).ToList();
     public static IReadOnlyList<string> ConnectionIds(int uid)=>Live.TryGetValue(uid,out var m)?m.Keys.ToList():new List<string>();
     /// <summary>v6.2: encerra só as conexões de uma sessão (aparelho) — "encerrar sessão" e "sair".</summary>
     public static void AbortSession(int uid,string sid){if(!Live.TryGetValue(uid,out var m))return;foreach(var (id,c) in m.ToList()){if(c.User?.FindFirst(Sessions.Claim)?.Value!=sid)continue;m.TryRemove(id,out _);_=VoiceRooms.LeaveAsync(c.ConnectionId);try{c.Abort();}catch{}}}

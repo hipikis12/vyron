@@ -1,0 +1,33 @@
+VYRON v7.81
+===========
+
+1) App Windows — "estou numa chamada" na barra de tarefas
+- Selo no ícone do VYRON na barra de tarefas enquanto você está numa sala/chamada:
+  fone verde = conectado • microfone cortado vermelho = mutado • fone vermelho = ensurdecido •
+  tela roxa = transmitindo a tela. Se houver menções não lidas, aparece uma bolinha vermelha no selo.
+  (Fora de chamada continua o selo com o número de menções.)
+- Passando o mouse no ícone: o título da janela e o texto da miniatura mostram a sala
+  ("Em chamada: geral — Servidor X • microfone desligado"). O ícone da bandeja mostra o mesmo texto.
+- Botões na miniatura (passar o mouse no ícone): silenciar microfone, ensurdecer e sair da chamada,
+  sem abrir o app. Fora de chamada os botões somem.
+- Arquivos: VYRON/ChatHomeForm.CallTaskbar.cs (novo), NotifyHelpers.cs (selo de chamada, texto da
+  miniatura, botões), ChatHomeForm.Notifications.cs (UpdateAttention), ChatHomeForm.cs (WndProc e
+  atualização ao mutar/ensurdecer/transmitir/entrar/sair).
+
+2) Servidor/ADM — "🟢 Online agora" (/admin)
+- Nova página com todos que estão conectados agora:
+  • em qual app: 🖥️ Windows, 🌐 Web, 📱 Web no celular, 🤖 Android (com a versão e há quanto tempo);
+    se a pessoa está em mais de um (PC e celular), aparecem os dois;
+  • se está em chamada: sala e servidor (ou chamada direta), há quanto tempo e em qual VPS de voz;
+  • o que transmite: 🎤 só áudio, 🖥️ tela (+ som), 📷 câmera, 🎙️ mudo / 🔇 ensurdecido
+    (e se foi o moderador), 🔥 PC no limite.
+- O que é transmitido vem do servidor de voz (LiveKit, as duas VPS) — o que está publicado de verdade;
+  se o servidor de voz não responder, usa o que o app informou ("conforme o app").
+- Filtros (Em chamada, Windows, Web, celular, Android), busca por nome, atualiza sozinho a cada 10 s.
+- Mostra só a situação de agora — nunca o conteúdo do áudio, da câmera ou da tela.
+- API: GET /api/admin/online (equipe do site, painel desbloqueado). A consulta às VPS de voz fica
+  guardada por 5 s.
+- Arquivos: Controllers/SiteAdminController.cs, Services/LiveKitService.cs (MediaSnapshot),
+  Hubs/VoiceSeats.cs (plataforma e versão de cada conexão), Hubs/ChatHub.cs, wwwroot/admin/*.
+
+Versões: 7.81.0 (Windows, servidor, Android, ?v=7810; painel ?v=7810).

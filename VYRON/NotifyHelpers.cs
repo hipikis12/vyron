@@ -66,6 +66,65 @@ internal static class AppIcon
         return alert ? (_alert = icon) : (_plain = icon);
     }
 
+    /// <summary>v7.81: selo de chamada (16x16) no botão da barra de tarefas — fone verde (conectado), microfone cortado
+    /// vermelho (mutado), fone vermelho (ensurdecido) ou tela roxa (transmitindo); bolinha vermelha = há menções.</summary>
+    public static Icon CallBadge(CallBadgeKind kind, bool mentions)
+    {
+        using var bmp = new Bitmap(16, 16);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.Clear(Color.Transparent);
+            var back = kind switch
+            {
+                CallBadgeKind.Muted or CallBadgeKind.Deafened => Color.FromArgb(218, 55, 60),
+                CallBadgeKind.Live => Color.FromArgb(124, 77, 255),
+                _ => Color.FromArgb(35, 165, 90),
+            };
+            using (var b = new SolidBrush(back)) g.FillEllipse(b, 0, 0, 15, 15);
+            var glyph = kind switch
+            {
+                CallBadgeKind.Muted => ModernTheme.Glyph.MicOff,
+                CallBadgeKind.Live => ModernTheme.Glyph.Screen,
+                _ => ModernTheme.Glyph.Headphone,
+            };
+            using var f = new Font(ModernTheme.IconFamily, 6.5f, FontStyle.Regular, GraphicsUnit.Point);
+            using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+            g.DrawString(glyph, f, Brushes.White, new RectangleF(0, 0.5f, 16, 16), sf);
+            if (mentions)
+            {
+                using var ring = new SolidBrush(Color.FromArgb(16, 17, 21));
+                g.FillEllipse(ring, 9.5f, -0.5f, 7, 7);
+                using var red = new SolidBrush(ModernTheme.Red);
+                g.FillEllipse(red, 10.5f, 0.5f, 5, 5);
+            }
+        }
+        var h = bmp.GetHicon();
+        var icon = (Icon)Icon.FromHandle(h).Clone();
+        DestroyIcon(h);
+        return icon;
+    }
+
+    /// <summary>v7.81: ícone de um glifo (para os botões da miniatura na barra de tarefas).</summary>
+    public static Icon GlyphIcon(string glyph, Color color, int size = 20)
+    {
+        using var bmp = new Bitmap(size, size);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.Clear(Color.Transparent);
+            using var f = new Font(ModernTheme.IconFamily, size * 0.52f, FontStyle.Regular, GraphicsUnit.Pixel);
+            using var br = new SolidBrush(color);
+            using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+            g.DrawString(glyph, f, br, new RectangleF(0, 0, size, size), sf);
+        }
+        var h = bmp.GetHicon();
+        var icon = (Icon)Icon.FromHandle(h).Clone();
+        DestroyIcon(h);
+        return icon;
+    }
+
     /// <summary>Selo 16x16 com o número de menções para sobrepor ao botão da barra de tarefas.</summary>
     public static Icon Badge(int count)
     {
@@ -88,6 +147,9 @@ internal static class AppIcon
         return icon;
     }
 }
+
+/// <summary>v7.81 — tipo do selo de chamada no botão da barra de tarefas.</summary>
+internal enum CallBadgeKind { Connected, Muted, Deafened, Live }
 
 /// <summary>v3.3 — Piscar o botão da barra de tarefas e mostrar o número de menções sobre ele (ITaskbarList3).</summary>
 /// <remarks>v3.6: interface COM e estruturas nativas — excluídas da ofuscação.</remarks>
@@ -121,14 +183,30 @@ internal static class TaskbarAttention
         void ThumbBarUpdateButtons(IntPtr hwnd, uint cButtons, IntPtr pButton);
         void ThumbBarSetImageList(IntPtr hwnd, IntPtr himl);
         void SetOverlayIcon(IntPtr hwnd, IntPtr hIcon, [MarshalAs(UnmanagedType.LPWStr)] string? pszDescription);
+        void SetThumbnailTooltip(IntPtr hwnd, [MarshalAs(UnmanagedType.LPWStr)] string? pszTip);   // v7.81
     }
+
+    // v7.81: botões na miniatura (passar o mouse no ícone da barra de tarefas)
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct THUMBBUTTON
+    {
+        public uint dwMask; public uint iId; public uint iBitmap; public IntPtr hIcon;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szTip;
+        public uint dwFlags;
+    }
+    const uint THB_ICON = 2, THB_TOOLTIP = 4, THB_FLAGS = 8, THBF_ENABLED = 0, THBF_HIDDEN = 8;
+    public const int THBN_CLICKED = 0x1800;
+    public const uint ThumbMic = 1, ThumbDeafen = 2, ThumbLeave = 3;
 
     [ComImport, Guid("56FDF344-FD6D-11d0-958A-006097C9A090"), ClassInterface(ClassInterfaceType.None)]
     class TaskbarListClass { }
 
     static ITaskbarList3? _list;
     static bool _failed;
-    static int _lastCount = -1;
+    static string _lastBadge = "";
+    static string? _lastTip;
+    static readonly HashSet<IntPtr> _thumbAdded = new();
+    static string _lastThumb = "";
 
     static ITaskbarList3? List()
     {
@@ -152,22 +230,82 @@ internal static class TaskbarAttention
         try { FlashWindowEx(ref info); } catch { }
     }
 
-    /// <summary>Número de menções sobre o ícone da barra de tarefas (0 remove).</summary>
-    public static void SetBadge(Form form, int count)
+    /// <summary>Número de menções sobre o ícone da barra de tarefas (0 remove).
+    /// v7.81: em chamada, o selo é o da chamada (com bolinha vermelha se houver menções).</summary>
+    public static void SetBadge(Form form, int count, CallBadgeKind? call = null, string? callText = null)
     {
-        if (!form.IsHandleCreated || !form.Visible || count == _lastCount) return;
+        if (!form.IsHandleCreated || !form.Visible) return;
+        var key = call is CallBadgeKind k ? $"call:{k}:{count > 0}:{callText}" : $"n:{count}";
+        if (key == _lastBadge) return;
         var list = List(); if (list == null) return;
         try
         {
-            if (count <= 0) list.SetOverlayIcon(form.Handle, IntPtr.Zero, null);
+            if (call is CallBadgeKind kind) { using var icon = AppIcon.CallBadge(kind, count > 0); list.SetOverlayIcon(form.Handle, icon.Handle, callText ?? "Em chamada"); }
+            else if (count <= 0) list.SetOverlayIcon(form.Handle, IntPtr.Zero, null);
             else { using var icon = AppIcon.Badge(count); list.SetOverlayIcon(form.Handle, icon.Handle, $"{count} menções não lidas"); }
-            _lastCount = count;
+            _lastBadge = key;
         }
         catch { /* barra de tarefas indisponível (ex.: Explorer reiniciando) */ }
     }
 
+    /// <summary>v7.81: texto ao passar o mouse na miniatura da janela (null = o título da janela).</summary>
+    public static void SetTooltip(Form form, string? tip)
+    {
+        if (!form.IsHandleCreated || tip == _lastTip) return;
+        var list = List(); if (list == null) return;
+        try { list.SetThumbnailTooltip(form.Handle, tip); _lastTip = tip; } catch { }
+    }
+
     /// <summary>A janela foi escondida/mostrada: o selo precisa ser aplicado de novo.</summary>
-    public static void Invalidate() => _lastCount = -1;
+    public static void Invalidate() { _lastBadge = ""; _lastTip = null; _lastThumb = ""; }
+
+    static Icon? _icMic, _icMicOff, _icHead, _icHeadOff, _icLeave;
+
+    /// <summary>v7.81: o Windows criou (ou recriou) o botão da janela na barra de tarefas — os botões da miniatura
+    /// só podem ser adicionados depois disso, uma vez por botão. Ficam escondidos fora de chamada.</summary>
+    public static void OnTaskbarButtonCreated(Form form)
+    {
+        _thumbAdded.Remove(form.Handle);
+        Invalidate();
+    }
+
+    /// <summary>v7.81: mostra/atualiza (inCall) ou esconde os botões de microfone, fone e sair na miniatura.</summary>
+    public static void SetThumbButtons(Form form, bool inCall, bool micOff, bool deafened)
+    {
+        if (!form.IsHandleCreated || !form.Visible) return;
+        var key = $"{inCall}:{micOff}:{deafened}";
+        bool added = _thumbAdded.Contains(form.Handle);
+        if (added && key == _lastThumb) return;
+        if (!added && !inCall) return;   // só cria quando precisa
+        var list = List(); if (list == null) return;
+        _icMic ??= AppIcon.GlyphIcon(ModernTheme.Glyph.Mic, Color.White);
+        _icMicOff ??= AppIcon.GlyphIcon(ModernTheme.Glyph.MicOff, Color.FromArgb(240, 80, 85));
+        _icHead ??= AppIcon.GlyphIcon(ModernTheme.Glyph.Headphone, Color.White);
+        _icHeadOff ??= AppIcon.GlyphIcon(ModernTheme.Glyph.Headphone, Color.FromArgb(240, 80, 85));
+        _icLeave ??= AppIcon.GlyphIcon(ModernTheme.Glyph.HangUp, Color.FromArgb(240, 80, 85));
+        uint flags = inCall ? THBF_ENABLED : THBF_HIDDEN;
+        var buttons = new[]
+        {
+            new THUMBBUTTON { dwMask = THB_ICON | THB_TOOLTIP | THB_FLAGS, iId = ThumbMic, hIcon = (micOff ? _icMicOff : _icMic).Handle, szTip = micOff ? "Ativar microfone" : "Silenciar microfone", dwFlags = flags },
+            new THUMBBUTTON { dwMask = THB_ICON | THB_TOOLTIP | THB_FLAGS, iId = ThumbDeafen, hIcon = (deafened ? _icHeadOff : _icHead).Handle, szTip = deafened ? "Voltar a ouvir" : "Ensurdecer", dwFlags = flags },
+            new THUMBBUTTON { dwMask = THB_ICON | THB_TOOLTIP | THB_FLAGS, iId = ThumbLeave, hIcon = _icLeave.Handle, szTip = "Sair da chamada", dwFlags = flags },
+        };
+        int size = Marshal.SizeOf<THUMBBUTTON>();
+        var mem = Marshal.AllocHGlobal(size * buttons.Length);
+        try
+        {
+            for (int i = 0; i < buttons.Length; i++) Marshal.StructureToPtr(buttons[i], mem + i * size, false);
+            if (added) list.ThumbBarUpdateButtons(form.Handle, (uint)buttons.Length, mem);
+            else { list.ThumbBarAddButtons(form.Handle, (uint)buttons.Length, mem); _thumbAdded.Add(form.Handle); }
+            _lastThumb = key;
+        }
+        catch { }
+        finally
+        {
+            for (int i = 0; i < buttons.Length; i++) Marshal.DestroyStructure<THUMBBUTTON>(mem + i * size);
+            Marshal.FreeHGlobal(mem);
+        }
+    }
 
     // ── progresso de upload no botão da barra de tarefas ───────
     public static void SetProgress(Form form, int percent)

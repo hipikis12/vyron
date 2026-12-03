@@ -17,7 +17,13 @@ namespace Vyron.Server.Hubs;
 /// </summary>
 public static class VoiceSeats
 {
-    public sealed record ClientInfo(bool Web, Version? Version, bool Mobile = false);   // v6.41: Mobile = navegador de celular/tablet
+    public sealed record ClientInfo(bool Web, Version? Version, bool Mobile = false)   // v6.41: Mobile = navegador de celular/tablet
+    {
+        /// <summary>v7.81: "windows", "android", "web-celular", "web" ou "app" (outro sistema) — painel "Online agora".</summary>
+        public string Platform { get; init; } = "";
+        public string VersionText { get; init; } = "";
+        public DateTime Since { get; init; } = DateTime.UtcNow;
+    }
 
     /// <summary>A partir desta versão o app volta sozinho para a sala ao reconectar e informa a versão no tempo real.</summary>
     public static readonly Version SelfRejoins = new(5, 9, 2);
@@ -41,7 +47,11 @@ public static class VoiceSeats
         // v6.41: celular = a versão web aberta num navegador de celular/tablet (o app para Windows nunca é)
         var ua = http?.Request.Headers.UserAgent.ToString() ?? "";
         bool mobile = web && System.Text.RegularExpressions.Regex.IsMatch(ua, "Android|iPhone|iPad|iPod|Mobile|Windows Phone", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        Clients[connectionId] = new ClientInfo(web, ver, mobile);
+        // v7.81: plataforma para o painel (o app Android abre a página com "VYRON-Android/x.yy" no fim do navegador)
+        string platform = ua.Contains("VYRON-Android/", StringComparison.Ordinal) ? "android"
+            : web ? (mobile ? "web-celular" : "web")
+            : System.Text.RegularExpressions.Regex.IsMatch(ua, "Linux|Mac ?OS|Darwin", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? "app" : "windows";
+        Clients[connectionId] = new ClientInfo(web, ver, mobile) { Platform = platform, VersionText = v.Length > 24 ? v[..24] : v, Since = DateTime.UtcNow };
     }
 
     public static void Forget(string connectionId) { Clients.TryRemove(connectionId, out _); RestoredSeats.TryRemove(connectionId, out _); }
@@ -51,6 +61,8 @@ public static class VoiceSeats
     /// <summary>Lugar devolvido depois do reinício que ainda não foi confirmado pelo app nem visto no áudio.</summary>
     public static bool IsUnconfirmedRestore(string connectionId) => RestoredSeats.ContainsKey(connectionId);
     public static ClientInfo? Info(string connectionId) => Clients.TryGetValue(connectionId, out var c) ? c : null;
+    /// <summary>v7.81: todas as conexões conhecidas (painel "Online agora").</summary>
+    public static Dictionary<string, ClientInfo> Snapshot() => new(Clients);
     public static bool IsMobile(string connectionId) => Info(connectionId)?.Mobile == true;   // v6.41
     public static bool IsWeb(string connectionId) => Info(connectionId)?.Web == true;
 

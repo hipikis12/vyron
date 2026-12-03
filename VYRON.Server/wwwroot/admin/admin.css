@@ -158,3 +158,5 @@ code.secret{font-size:15px;letter-spacing:.06em;padding:3px 8px;border-radius:6p
 
 /* v7.43: jogos — caixas de marcar no formulário */
 .modal .check{display:flex;align-items:center;gap:8px;margin:6px 0;cursor:pointer}
+
+.pill.ok{background:rgba(35,165,90,.18);color:#5be39a}.pill.live{background:rgba(124,77,255,.22);color:#c9b8ff}.pill.off{background:rgba(218,55,60,.18);color:#ff9a9d}   /* v7.81: Online agora */

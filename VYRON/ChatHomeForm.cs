@@ -48,7 +48,11 @@ public sealed partial class ChatHomeForm : Form
 
     /// <summary>v5.1: sem a barra de título do Windows (a nossa fica no lugar), mantendo bordas, sombra e Aero Snap.</summary>
     CustomFrame.WndProcHandler? _baseProc;
-    protected override void WndProc(ref Message m) => CustomFrame.WndProc(this, ref m, _baseProc ??= base.WndProc, TitleBar.BarHeight);
+    protected override void WndProc(ref Message m)
+    {
+        if (HandleTaskbarMessage(ref m)) return;   // v7.81: botões da miniatura na barra de tarefas
+        CustomFrame.WndProc(this, ref m, _baseProc ??= base.WndProc, TitleBar.BarHeight);
+    }
 
     public ChatHomeForm()
     {
@@ -610,7 +614,7 @@ public sealed partial class ChatHomeForm : Form
         v.FormClosed += (_, __) => { if (ReferenceEquals(_voice, v)) { _voice = null; AfterVoiceClosed(); } };
         v.SpeakingChanged += ids => BeginInvoke(() => ApplySpeaking(ids));
         v.RemoteJoined += _ => BeginInvoke(new Action(async () => { await StopRinging(); if (v is P2PCallForm && !SoundsMuted) VoiceSounds.Join("otherJoin"); }));   // v5.3: atenderam a DM
-        v.MediaStateChanged += (video, streaming) => BeginInvoke(new Action(async () => { _video = video; _streaming = streaming; await PushVoiceState(); }));
+        v.MediaStateChanged += (video, streaming) => BeginInvoke(new Action(async () => { _video = video; _streaming = streaming; UpdateAttention(); await PushVoiceState(); }));
         if (v is IVoiceRelief vr) vr.ReliefChanged += (level, text) => BeginInvoke(new Action(async () => await OnRelief(v, level, text)));   // v6.39
         _video = _streaming = false; _serverMuted = _serverDeafened = false;
         _afkMuted = IsAfk(server, c);   // v5.2
@@ -634,6 +638,7 @@ public sealed partial class ChatHomeForm : Form
             if (!SoundsMuted) VoiceSounds.Join();
             if (c.Id > 0 && server != null) _ = LoadRoomPeople(server.Id, c.Id); else { _roomPeople.Clear(); _roomPeopleChannel = 0; }
         }   // v5.0: troca de modo da sala sem tirar você da tela em que está
+        UpdateAttention();   // v7.81: selo de chamada na barra de tarefas
     }
 
     void ShowVoiceSurface()
@@ -728,6 +733,7 @@ public sealed partial class ChatHomeForm : Form
         if (_voiceChannel != null && _sidebar.Channels.VoiceUsers.TryGetValue(_voiceChannel.Id, out var users))
             foreach (var u in users.Where(x => x.UserId == ClientSession.UserId)) { u.Muted = MicOff; u.Deafened = _deafened; u.Video = _video; u.Streaming = _streaming; }
         _sidebar.Channels.RefreshVoice();
+        UpdateAttention();   // v7.81: selo/botões da chamada na barra de tarefas
     }
 
     // ── v3.0: quem está em cada sala de voz ─────────────────────

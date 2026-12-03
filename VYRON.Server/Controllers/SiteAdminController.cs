@@ -299,6 +299,78 @@ public sealed class SiteAdminController(AppDbContext db, IConfiguration cfg, Mem
         });
     }
 
+    // ── v7.81: online agora — em que app cada pessoa está e o que transmite na voz ──
+    [HttpGet("online")]
+    public async Task<IActionResult> Online()
+    {
+        if (!await Allowed()) return Denied();
+        var clients = VoiceSeats.Snapshot();
+        var conns = ChatHub.AllConnections();
+        List<LiveKitService.MediaPresence> media = new();
+        bool mediaOk = true;
+        if (livekit.Enabled) { try { media = await livekit.MediaSnapshot(); } catch { mediaOk = false; } }
+        var voice = VoiceTracker.All().ToDictionary(v => v.UserId);
+        var mediaBy = media.GroupBy(m => m.UserId).ToDictionary(g => g.Key, g => g.ToList());
+        var ids = conns.Select(c => c.Uid).Concat(voice.Keys).Concat(mediaBy.Keys).Distinct().ToList();
+        var take = ids.Take(1000).ToList();
+        var users = await db.Users.AsNoTracking().Where(u => take.Contains(u.Id)).Select(u => new { u.Id, u.Username }).ToDictionaryAsync(u => u.Id, u => u.Username);
+        var profiles = await db.UserProfiles.AsNoTracking().Where(p => take.Contains(p.UserId)).Select(p => new { p.UserId, p.DisplayName, p.AvatarUrl }).ToDictionaryAsync(p => p.UserId);
+        var chIds = voice.Values.Select(v => v.ChannelId).Concat(media.Select(m => LiveKitService.ChannelOf(m.Room) ?? 0)).Where(x => x > 0).Distinct().ToList();
+        var channels = await db.Channels.AsNoTracking().Where(c => chIds.Contains(c.Id)).Select(c => new { c.Id, c.Name, c.ServerId }).ToDictionaryAsync(c => c.Id);
+        var srvIds = channels.Values.Select(c => c.ServerId).Distinct().ToList();
+        var servers = await db.Servers.AsNoTracking().Where(x => srvIds.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToDictionaryAsync(x => x.Id, x => x.Name);
+        var byUser = conns.GroupBy(c => c.Uid).ToDictionary(g => g.Key, g => g.Select(c => c.ConnectionId).ToList());
+
+        var rows = take.Select(uid =>
+        {
+            var apps = (byUser.TryGetValue(uid, out var cl) ? cl : new List<string>()).Select(c => clients.GetValueOrDefault(c)).Where(c => c != null)
+                .GroupBy(c => c!.Platform + "|" + c.VersionText)
+                .Select(g => new { platform = g.First()!.Platform, version = g.First()!.VersionText, since = g.Min(x => x!.Since), connections = g.Count() })
+                .OrderBy(a => a.since).ToList();
+            voice.TryGetValue(uid, out var v);
+            mediaBy.TryGetValue(uid, out var ml);
+            ml ??= new List<LiveKitService.MediaPresence>();
+            var roomOf = (string r) => LiveKitService.ChannelOf(r);
+            object? call = null;
+            int chId = v?.ChannelId ?? ml.Select(m => roomOf(m.Room) ?? 0).FirstOrDefault(x => x > 0);
+            bool dmCall = v == null && ml.Any(m => m.Room.StartsWith("call-", StringComparison.Ordinal));
+            if (chId > 0 || dmCall)
+            {
+                var chn = chId > 0 ? channels.GetValueOrDefault(chId) : null;
+                call = new
+                {
+                    kind = dmCall ? "dm" : "server",
+                    channelId = chId, channelName = chn?.Name ?? (dmCall ? "Chamada direta" : "#" + chId),
+                    serverName = chn != null ? servers.GetValueOrDefault(chn.ServerId, "") : "",
+                    since = v?.JoinedAt is DateTime j && j != default ? j : ml.Count > 0 ? ml.Min(m => m.JoinedAt).UtcDateTime : (DateTime?)null,
+                    // o que o app diz (lista da sala)
+                    muted = v?.Muted ?? false, deafened = v?.Deafened ?? false, serverMuted = v?.ServerMuted ?? false, serverDeafened = v?.ServerDeafened ?? false,
+                    video = v?.Video ?? false, streaming = v?.Streaming ?? false, mobile = v?.Mobile ?? false, hot = v?.Hot ?? false,
+                    // o que o servidor de voz vê publicado de verdade
+                    media = ml.Count == 0 ? null : new
+                    {
+                        mic = ml.Any(m => m.Mic), micMuted = ml.Where(m => m.Mic).All(m => m.MicMuted),
+                        camera = ml.Any(m => m.Camera), screen = ml.Any(m => m.Screen), screenAudio = ml.Any(m => m.ScreenAudio),
+                        node = string.Join(", ", ml.Select(m => m.Node).Distinct())
+                    }
+                };
+            }
+            var prof = profiles.GetValueOrDefault(uid);
+            var uname = users.GetValueOrDefault(uid, "#" + uid);
+            return new { userId = uid, username = uname, displayName = string.IsNullOrWhiteSpace(prof?.DisplayName) ? uname : prof!.DisplayName, avatarUrl = prof?.AvatarUrl ?? "", apps, call };
+        })
+        .OrderByDescending(r => r.call != null).ThenBy(r => r.displayName, StringComparer.OrdinalIgnoreCase).ToList();
+
+        int Count(string p) => rows.Count(r => r.apps.Any(a => a.platform == p));
+        return Ok(new
+        {
+            at = DateTime.UtcNow, total = rows.Count, more = Math.Max(0, ids.Count - take.Count), mediaOk = mediaOk && livekit.Enabled,
+            windows = Count("windows"), web = Count("web"), webMobile = Count("web-celular"), android = Count("android"), other = Count("app"),
+            inCall = rows.Count(r => r.call != null),
+            users = rows
+        });
+    }
+
     // ── usuários ───────────────────────────────────────────────
     [HttpGet("users")]
     public async Task<IActionResult> Users([FromQuery] string? q = null, [FromQuery] string? filter = null, [FromQuery] int skip = 0, [FromQuery] int take = 50)
