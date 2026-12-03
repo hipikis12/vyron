@@ -57,7 +57,14 @@ public sealed class TestDb : IAsyncDisposable
     public AppDbContext Context()
     {
         var o = new DbContextOptionsBuilder<AppDbContext>();
-        DbSetup.Configure(o, Cfg);
+        if (_pgDb != null)
+        {
+            // como o DbSetup.Configure (mesmas novas tentativas), mas sem o DbGate: ele é global do processo e um teste
+            // lento abrindo conexão faria todos os outros receberem "banco fora do ar"
+            o.UseNpgsql(Cfg.GetConnectionString("Default"), x => x.EnableRetryOnFailure(2, TimeSpan.FromSeconds(1), null));
+            o.ReplaceService<Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory, DbSetup.ProviderModelCacheKey>();
+        }
+        else DbSetup.Configure(o, Cfg);
         return new AppDbContext(o.Options);
     }
 
@@ -89,12 +96,11 @@ public sealed class TestDb : IAsyncDisposable
         }
         if (_pgDb != null && PgBase is { } pg)
         {
-            NpgsqlConnection.ClearAllPools();
             try
             {
                 await using var c = new NpgsqlConnection(pg + ";Database=postgres");
                 await c.OpenAsync();
-                await using var cmd = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{_pgDb}\" WITH (FORCE)", c);
+                await using var cmd = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{_pgDb}\" WITH (FORCE)", c);   // fecha as conexões que sobraram
                 await cmd.ExecuteNonQueryAsync();
             }
             catch { }

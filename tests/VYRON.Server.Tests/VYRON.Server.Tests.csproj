@@ -19,6 +19,10 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
   </ItemGroup>
   <ItemGroup>
+    <!-- uma classe de testes por vez: o paralelismo que importa (pedidos ao mesmo tempo) fica dentro de cada teste -->
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\VYRON.Server\VYRON.Server.csproj" />
   </ItemGroup>
 </Project>
