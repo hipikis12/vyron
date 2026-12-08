@@ -14,7 +14,7 @@ var md = pe.GetMetadataReader();
 int errors = 0, anon = 0, types = 0;
 
 static bool BadChar(char c) =>
-    char.IsWhiteSpace(c) || char.IsControl(c) || ",[]&*+\\=\"'".Contains(c) ||
+    char.IsWhiteSpace(c) || char.IsControl(c) || ",[]&*+\\\"'".Contains(c) ||   // '=' fica: o compilador usa em __StaticArrayInitTypeSize=N
     CharUnicodeInfo.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.SpaceSeparator or UnicodeCategory.LineSeparator
         or UnicodeCategory.ParagraphSeparator or UnicodeCategory.PrivateUse or UnicodeCategory.Surrogate or UnicodeCategory.OtherNotAssigned;
 
