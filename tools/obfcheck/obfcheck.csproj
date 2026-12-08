@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- v7.83: confere o VYRON.dll OFUSCADO (Obfuscar) sem carregar o app: nomes de tipo que o .NET consegue ler e
+       tipos anônimos com os nomes dos parâmetros (o System.Text.Json precisa deles). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>

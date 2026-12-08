@@ -182,7 +182,7 @@
   &lt;Var name="RenameProperties" value="false" /&gt;;
   &lt;Var name="RenameEvents" value="true" /&gt;;
   &lt;Var name="RenameFields" value="true" /&gt;;
-  &lt;Var name="UseUnicodeNames" value="true" /&gt;;
+  &lt;Var name="UseUnicodeNames" value="false" /&gt;;
   &lt;Var name="HideStrings" value="true" /&gt;;
   &lt;Var name="OptimizeMethods" value="true" /&gt;;
   &lt;Var name="SuppressIldasm" value="true" /&gt;;
@@ -191,6 +191,7 @@
     &lt;SkipNamespace name="trtc" /&gt;;
     &lt;SkipNamespace name="liteav" /&gt;;
     &lt;SkipNamespace name="tencentyun" /&gt;;
+    &lt;SkipType rx="f__AnonymousType" skipMethods="true" skipFields="true" skipProperties="true" skipStringHiding="true" /&gt;;
   &lt;/Module&gt;;
 &lt;/Obfuscator&gt;</_ObfConfig>
     </PropertyGroup>

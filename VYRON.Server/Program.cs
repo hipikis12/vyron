@@ -129,7 +129,9 @@ b.Services.AddHostedService(sp => sp.GetRequiredService<AiModeration>());
 b.Services.AddSingleton<Mailer>();                  // v6.4: e-mail (esqueci a senha) pelo Postfix local ou um serviço de envio
 b.Services.AddSingleton<SiteOps>();                 // v6.3: manutenção e avisos gerais (Data/site-ops.json)
 b.Services.AddScoped<VyronInbox>();                 // v6.3: mensagens do VYRON (caixa na barra de servidores)              // v6.3 passo 4: acolhimento (risco de suicídio/autolesão — nunca pune)
-b.Services.AddControllers(o => o.Filters.Add<InputSanitizer>());   // v6.2: tira caracteres de controle e de direção do texto
+b.Services.AddControllers(o => o.Filters.Add<InputSanitizer>())   // v6.2: tira caracteres de controle e de direção do texto
+    .AddJsonOptions(j => j.JsonSerializerOptions.Converters.Add(new UtcDateTimeConverter()));   // v7.83: datas sempre em UTC com "Z"
+b.Services.ConfigureHttpJsonOptions(j => j.SerializerOptions.Converters.Add(new UtcDateTimeConverter()));
 // v7.40: erros da API sem detalhes internos — sem o "type"/"traceId" do ASP.NET nas respostas 4xx e sem o texto do leitor de JSON
 b.Services.Configure<Microsoft.AspNetCore.Mvc.ApiBehaviorOptions>(o =>
 {
@@ -142,7 +144,7 @@ b.Services.AddSignalR(o =>
     o.EnableDetailedErrors = b.Environment.IsDevelopment();
     Microsoft.AspNetCore.SignalR.HubOptionsExtensions.AddFilter(o, new ErrorCaptureHubFilter());   // v5.6: erros inesperados nos métodos do tempo real viram relatório
     Microsoft.AspNetCore.SignalR.HubOptionsExtensions.AddFilter(o, new HubRateLimitFilter());     // v6.2: limite de chamadas por conexão
-});
+}).AddJsonProtocol(j => j.PayloadSerializerOptions.Converters.Add(new UtcDateTimeConverter()));   // v7.83: datas sempre em UTC com "Z"
 
 b.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
 {

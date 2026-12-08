@@ -132,8 +132,22 @@ internal static class ErrorReporter
         {
             Kind = root?.GetType().Name ?? kind, Area = area,
             Message = root?.Message ?? fallback ?? "erro desconhecido",
-            Stack = root?.ToString() ?? fallback ?? "",
+            Stack = SafeText(root) ?? fallback ?? "",
         }, kind);
+    }
+
+    /// <summary>v7.83: ex.ToString() pode quebrar ao montar a pilha (nome de tipo que o .NET não consegue ler de volta, ex.:
+    /// método async de uma classe ofuscada). Aí manda o tipo, a mensagem e a pilha "crua" — sem perder o relato.</summary>
+    static string? SafeText(Exception? ex)
+    {
+        if (ex == null) return null;
+        try { return ex.ToString(); }
+        catch (Exception inner)
+        {
+            string? raw = null;
+            try { raw = new System.Diagnostics.StackTrace(ex, false).GetFrames()?.Select(f => { var m = f.GetMethod(); return "   em " + (m?.DeclaringType?.Name ?? "?") + "." + (m?.Name ?? "?"); }) is { } fr ? string.Join("\n", fr) : null; } catch { }
+            return $"{ex.GetType().FullName}: {ex.Message}\n{raw ?? "(pilha indisponível: " + inner.GetType().Name + ")"}" + (ex.InnerException != null ? "\n---> " + SafeText(ex.InnerException) : "");
+        }
     }
 
     /// <summary>Um problema sem exceção (ex.: "o Tencent recusou a entrada na sala: -100018").</summary>

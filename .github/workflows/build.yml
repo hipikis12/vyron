@@ -63,6 +63,21 @@ jobs:
           echo "::notice::Estúdio: $([math]::Round($zip.Length / 1KB)) KB, SHA-256 $h; VYRON.dll: $([math]::Round($dll.Length / 1MB, 1)) MB"
           dotnet run --project tools/packcheck/packcheck.csproj -c Release -- "$env:RUNNER_TEMP\packcheck" $zip.FullName $h
           if ((Test-Path VYRON/studio-pack.zip) -or (Test-Path VYRON/StudioPack.g.cs) -or (Test-Path VYRON/studiopack)) { echo "::error::o complemento foi gerado na pasta do projeto (devia ficar em obj)"; exit 1 }
+      # v7.83: o app publicado é OFUSCADO (Obfuscar) — confere que a ofuscação não quebra o JSON dos tipos anônimos nem a
+      # pilha dos erros (nomes de tipo que o .NET lê de volta). Antes só a versão sem ofuscação passava pelo CI.
+      - name: Ofuscação (Obfuscar) não quebra JSON nem a pilha dos erros
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          dotnet tool update -g Obfuscar.GlobalTool
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $out = "$env:RUNNER_TEMP\obf"
+          dotnet publish VYRON/VYRON.csproj -c Release -r win-x64 --self-contained false -p:Obfuscate=true "-p:VyStudioPackOut=$env:RUNNER_TEMP\obf-pack.zip" -o $out -nologo -v:minimal
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          dotnet run --project tools/obfcheck/obfcheck.csproj -c Release -- "$out\VYRON.dll"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # a próxima compilação do mesmo job não pode reaproveitar o ofuscado
+          Remove-Item VYRON\bin\Release, VYRON\obj\Release -Recurse -Force -ErrorAction SilentlyContinue
       # v6.73: a publicação do jeito do publish-release.ps1: o .zip sai no lugar pedido, fora do instalador, e é o do app
       - name: Publicação do Estúdio (como o publish-release.ps1)
         shell: pwsh

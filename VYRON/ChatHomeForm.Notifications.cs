@@ -10,6 +10,7 @@ namespace Vyron;
 public sealed partial class ChatHomeForm
 {
     readonly NotifyIcon _tray = new() { Text = "VYRON" };
+    bool _trayGone;   // v7.83: ícone da bandeja já descartado
     ToolStripMenuItem? _trayMute;
     bool _exiting;
     List<ServerItem> _serverList = new();
@@ -75,7 +76,7 @@ public sealed partial class ChatHomeForm
                 var s = AppSettings.Current.Clone(); s.TrayHintShown = true; AppSettings.Save(s);
             }
         };
-        FormClosed += (_, _) => { _tray.Visible = false; _tray.Dispose(); SingleInstance.SetHandler(null); };
+        FormClosed += (_, _) => { _trayGone = true; _tray.Visible = false; _tray.Dispose(); SingleInstance.SetHandler(null); };
         // v7.38: abriram o VYRON de novo (atalho, menu Iniciar, ou o aviso clicado na central de notificações do Windows):
         // esta janela vem para a frente e abre o que o aviso mostrava, em vez de nascer uma segunda janela
         SingleInstance.SetHandler(args => BeginInvoke(new Action(async () => await OpenedAgain(args))));
@@ -184,6 +185,7 @@ public sealed partial class ChatHomeForm
     /// ganha os botões de microfone, fone e sair (ver ChatHomeForm.CallTaskbar.cs).</summary>
     void UpdateAttention()
     {
+        if (_trayGone || IsDisposed || Disposing) return;   // v7.83: o app está fechando (a janela da chamada fecha depois do ícone da bandeja)
         int count = _unread.Values.Sum(x => x.Mentions) + _dms.Sum(d => d.Unread);
         var call = CallTaskbarInfo();
         var title = (count > 0 ? $"({count}) " : "") + (call is { } ci ? $"🔊 {ci.Short} — VYRON" : "VYRON");
@@ -191,7 +193,7 @@ public sealed partial class ChatHomeForm
         TaskbarAttention.SetBadge(this, count, call?.Kind, call?.Long);
         TaskbarAttention.SetTooltip(this, call is { } c2 ? "VYRON — " + c2.Long + (count > 0 ? $" • {count} menç{(count == 1 ? "ão" : "ões")}" : "") : null);
         TaskbarAttention.SetThumbButtons(this, call != null, MicOff || _serverMuted, _deafened || _serverDeafened);
-        _tray.Icon = count > 0 ? AppIcon.Get(true) : AppIcon.Small();
+        try { _tray.Icon = count > 0 ? AppIcon.Get(true) : AppIcon.Small(); } catch (NullReferenceException) { return; } catch (ObjectDisposedException) { return; }
         var tray = call is { } c3 ? "VYRON — " + c3.Long : count > 0 ? $"VYRON — {count} menç{(count == 1 ? "ão" : "ões")} não lida{(count == 1 ? "" : "s")}" : "VYRON";
         _tray.Text = tray.Length > 120 ? tray[..119] + "…" : tray;
     }
