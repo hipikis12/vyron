@@ -2325,7 +2325,7 @@
     const speeds = [0.5, 1, 1.25, 1.5, 2];
     const sp = x => (x + "×").replace(".", ",");
     const items = [
-      ...(tempAtt(id) ? [] : [{ text: "⬇️ Baixar", onClick: () => download(id, sc, name) }]),   // v7.70
+      { text: "⬇️ Baixar", onClick: () => download(id, sc, name) },   // v7.83: temporária também baixa (antes de sumir)
       { text: "⏩ Velocidade (" + sp(v.playbackRate) + ")", sub: () => speeds.map(x => ({ text: (x === v.playbackRate ? "✓ " : "") + sp(x) + (x === 1 ? " normal" : ""), onClick: () => { v.playbackRate = x; } })) },
       { text: "⛶ Tela cheia", onClick: () => { const f = v.requestFullscreen || v.webkitRequestFullscreen || v.webkitEnterFullscreen; try { const p = f && f.call(v); if (p && p.catch) p.catch(() => {}); } catch (e) {} v.play().catch(() => {}); } },
       ...(document.pictureInPictureEnabled && !v.disablePictureInPicture ? [{ text: (document.pictureInPictureElement === v ? "🗗 Fechar a janelinha" : "🗗 Janelinha (continua vendo)"), onClick: () => { (document.pictureInPictureElement === v ? document.exitPictureInPicture() : v.requestPictureInPicture()).catch(() => toast("Este navegador não abriu a janelinha.")); } }] : []),
@@ -2339,14 +2339,13 @@
     const list = el.closest(".messages"); if (!list) return;
     if (list.scrollHeight - list.scrollTop - list.clientHeight < 500) list.scrollTop = list.scrollHeight;
   }
-  /** v7.70: arquivo de mensagem que some sozinha não é salvo no aparelho (dá para ver, não baixar) */
+  /** v7.70: arquivo de mensagem que some sozinha (v7.83: pode ser baixado; só a foto aberta continua sem print no Android) */
   function tempAtt(id) {
     const pool = S.messages.concat(S.thread && S.thread.messages || []);
     const m = pool.find(x => x && x.attachment && String(x.attachment.id) === String(id));
     return !!(m && m.expiresAt);
   }
   async function download(id, scope, name) {
-    if (tempAtt(id)) { toast("Arquivo de mensagem temporária: dá para ver aqui, mas não salvar no aparelho."); return; }
     try {
       if (window.VyNative && VyNative.canDirectDownload) {   // v7.62: o Android baixa direto do servidor para a pasta Downloads (aviso com o andamento)
         await VyNative.downloadFile({ id, name });
@@ -3535,9 +3534,9 @@
     const yt = t.closest(".lp[data-yt] .lp-media, .lp[data-yt] .lp-thumb"); if (yt) { e.preventDefault(); playYoutube(yt.closest(".lp")); return; }   // v7.38
     const img = t.closest("img.att-img"); if (img && img.dataset.state === "ok" && img.src.startsWith("blob:")) {
       // v6.11: abre já com a miniatura e troca pela original quando ela chegar
-      const tmp = tempAtt(img.dataset.att);   // v7.70: foto temporária — no app Android, sem print enquanto aberta; sem "salvar imagem"
-      const lb = document.createElement("div"); lb.className = "lightbox" + (tmp ? " temp" : ""); lb.innerHTML = '<img alt="" src="' + esc(img.src) + '"' + (tmp ? ' draggable="false"' : "") + ">";
-      if (tmp) { lb.addEventListener("contextmenu", ev => ev.preventDefault()); if (window.VyNative && VyNative.secure) VyNative.secure(true, "temp-media"); }
+      const tmp = tempAtt(img.dataset.att);   // v7.70: foto temporária — no app Android, sem print enquanto aberta (v7.83: "salvar imagem" liberado)
+      const lb = document.createElement("div"); lb.className = "lightbox" + (tmp ? " temp" : ""); lb.innerHTML = '<img alt="" src="' + esc(img.src) + '">';
+      if (tmp && window.VyNative && VyNative.secure) VyNative.secure(true, "temp-media");
       lb.onclick = () => { lb.remove(); if (tmp && window.VyNative && VyNative.secure) VyNative.secure(false, "temp-media"); }; document.body.appendChild(lb);
       attUrl(img.dataset.att, img.dataset.scope || "c", false).then(u => { const big = lb.querySelector("img"); if (big && lb.isConnected) big.src = u; }).catch(() => {});
       return; }

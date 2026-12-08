@@ -549,7 +549,7 @@ private fun ChatScreen(vm: NativeVm, me: NMe, openWeb: (String) -> Unit) {
     var pendingDl by remember { mutableStateOf<NAtt?>(null) }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> val a = pendingDl; pendingDl = null; if (ok && a != null) startDownload(ctx, vm, a) else if (!ok) vm.toast("Sem permissão para salvar em Downloads.") }
     val download: (NAtt) -> Unit = dl@{ a ->
-        if (a.temp) { vm.toast("Arquivo de mensagem temporária: dá para ver aqui, mas não salvar no celular."); return@dl }   // v7.70
+        // v7.83: arquivo de mensagem temporária também baixa (antes de sumir)
         if (Build.VERSION.SDK_INT < 29 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) { pendingDl = a; perm.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) }
         else startDownload(ctx, vm, a)
     }
@@ -783,7 +783,7 @@ private fun ImageViewer(a: NAtt, onClose: () -> Unit, onDownload: () -> Unit) {
             else CircularProgressIndicator(Modifier.align(Alignment.Center), color = Accent)
             Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
                 if (a.temp) Text("⌛ temporária", color = Color.White, fontSize = 13.sp, modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp))
-                else TextButton(onClick = onDownload) { Text("Baixar", color = Color.White) }
+                TextButton(onClick = onDownload) { Text("Baixar", color = Color.White) }   // v7.83: temporária também baixa
                 IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Fechar", tint = Color.White) }
             }
         }

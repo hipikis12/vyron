@@ -1,0 +1,18 @@
+VYRON v7.83
+===========
+
+Arquivos de mensagem temporária podem ser baixados (antes de sumir)
+- Desde a v7.70, arquivo de mensagem que some sozinha só podia ser visto, não baixado. Agora o "Baixar" volta
+  em todos os apps, enquanto a mensagem existir:
+  • Windows: botão/link "Baixar" do arquivo e "Baixar anexo" no menu da mensagem;
+  • Web e Android (página): "⬇️ Baixar" no menu do arquivo e "salvar imagem" na foto aberta;
+  • Android (telas nativas): "Baixar" na foto aberta e no menu da foto/figurinha.
+- Isso também corrige arquivos de servidores com prazo de guarda (que ficavam com data de vencimento e eram
+  tratados como temporários, sem download).
+- Continua igual: o arquivo some no vencimento; não fica guardado no cache do aparelho/navegador; no Android, a
+  foto temporária aberta continua sem print/gravação da tela.
+- Não muda: "visualização única" (foto/vídeo/áudio de uma vez só) e "apagar depois de baixado".
+
+Arquivos: VYRON/MessageView.cs, VYRON.Server/wwwroot/app/app.js, VYRON.Mobile/native/java/NativeHome.kt,
+VYRON.Mobile/native/java/NativeStickers.kt.
+Versões: 7.83.0 (Windows, servidor, Android, ?v=7830).

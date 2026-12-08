@@ -406,7 +406,7 @@ fun VideoCard(a: NAtt, onDownload: () -> Unit) {
             Box(Modifier.padding(6.dp).size(34.dp).clip(CircleShape).background(Color(0x99000000)).clickable { menu = true }, contentAlignment = Alignment.Center) { Text("⌄", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text("▶  Assistir") }, onClick = { menu = false; open = true })
-                if (!a.temp) DropdownMenuItem(text = { Text("⬇️  Baixar") }, onClick = { menu = false; onDownload() })   // v7.70
+                DropdownMenuItem(text = { Text("⬇️  Baixar") }, onClick = { menu = false; onDownload() })   // v7.70
             }
         }
     }
@@ -452,7 +452,7 @@ fun VideoPlayer(a: NAtt, close: () -> Unit, onDownload: () -> Unit) {
                 Box {
                     TextButton(onClick = { menu = true }) { Text("⌄", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
                     DropdownMenu(menu, { menu = false }) {
-                        if (!a.temp) DropdownMenuItem(text = { Text("⬇️  Baixar") }, onClick = { menu = false; onDownload() })
+                        DropdownMenuItem(text = { Text("⬇️  Baixar") }, onClick = { menu = false; onDownload() })
                         for (x in listOf(0.5f, 1f, 1.25f, 1.5f, 2f)) DropdownMenuItem(text = { Text((if (speed == x) "✓ " else "    ") + "Velocidade " + (if (x == x.toInt().toFloat()) x.toInt().toString() else x.toString().replace('.', ',')) + "×") },
                             onClick = { menu = false; speed = x; tune(mp) })
                         DropdownMenuItem(text = { Text((if (loop) "✓ " else "🔁 ") + "Repetir") }, onClick = { menu = false; loop = !loop; tune(mp) })

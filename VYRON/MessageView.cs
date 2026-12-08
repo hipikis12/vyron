@@ -88,13 +88,6 @@ internal sealed class MessageView : UserControl
     public event Action<long>? LoadOlderRequested;
     public event Action<AttachmentItem>? DownloadRequested;
 
-    /// <summary>v7.70: arquivo de mensagem que some sozinha — dá para ver no chat, mas não salvar no computador.</summary>
-    bool IsTemporary(long attachmentId) =>
-        _messages.Values.Concat(_side.Values).Any(m => m.Attachment?.Id == attachmentId && m.ExpiresAt != null);
-    void TempNotice()
-    {
-        try { var f = FindForm(); if (f != null) ModernDialog.ShowInfo(f, "Mensagem temporária", "Este arquivo é de uma mensagem que some sozinha: dá para ver aqui, mas não salvar no computador."); } catch { }
-    }
     public event Action<AttachmentItem>? OpenCodeRequested;
     public event Action<string>? JoinInviteRequested;
     public event Action<int>? UserClicked;
@@ -475,7 +468,7 @@ internal sealed class MessageView : UserControl
                 }
                 case "voiceCancelled": VoiceCancelled?.Invoke(); break;
                 case "toast": NoticeRequested?.Invoke(d.GetProperty("text").GetString() ?? ""); break;
-                case "download": if (_attachments.TryGetValue(d.GetProperty("attachmentId").GetInt64(), out var a1)) { if (IsTemporary(a1.Id)) TempNotice(); else DownloadRequested?.Invoke(a1); } break;   // v7.70
+                case "download": if (_attachments.TryGetValue(d.GetProperty("attachmentId").GetInt64(), out var a1)) DownloadRequested?.Invoke(a1); break;   // v7.83: temporária também baixa (antes de sumir)
                 case "openCode": if (_attachments.TryGetValue(d.GetProperty("attachmentId").GetInt64(), out var a2)) OpenCodeRequested?.Invoke(a2); break;
                 case "codePreview": await SendCodePreview(d.GetProperty("attachmentId").GetInt64()); break;
                 case "invitePreview": await SendInvitePreview(d.GetProperty("code").GetString() ?? ""); break;
@@ -592,7 +585,7 @@ internal sealed class MessageView : UserControl
         ModernTheme.Item(menu, "Citar", (_, _) => QuoteRequested?.Invoke(QuoteOf(m)));
         if (m.CanPin) ModernTheme.Item(menu, m.Pinned ? "Desafixar mensagem" : "Fixar mensagem", (_, _) => PinRequested?.Invoke(m, !m.Pinned));
         ModernTheme.Item(menu, "Copiar texto", (_, _) => Copy(m.Attachment?.OriginalName ?? m.Content));
-        if (m.Attachment != null && m.ExpiresAt == null) ModernTheme.Item(menu, "Baixar anexo", (_, _) => DownloadRequested?.Invoke(m.Attachment));   // v7.70: temporária não se salva
+        if (m.Attachment != null) ModernTheme.Item(menu, "Baixar anexo", (_, _) => DownloadRequested?.Invoke(m.Attachment));   // v7.83: temporária também baixa
         menu.Items.Add(new ToolStripSeparator());
         if (!m.Bot) ModernTheme.Item(menu, $"Mencionar @{m.Username}", (_, _) => TypeToComposer?.Invoke($"@{m.Username} "));
         ModernTheme.Item(menu, "Copiar ID da mensagem", (_, _) => Copy(m.Id.ToString()));
