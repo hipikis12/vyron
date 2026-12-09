@@ -558,7 +558,8 @@
   }
   let fastTick = 0, lastKind = "";
   if (canMedia) {
-    setInterval(mediaTick, 600);
+    // v7.84: sem o relógio de 600 ms — ele mandava o estado da sala inteira (com quem fala) para as telas nativas, que foram
+    // aposentadas na 7.79; era trabalho à toa o tempo todo (JSON + ponte com o Android a cada fala). Só os comandos ficam.
     if (Native.addListener) {
       try {
         Native.addListener("mediaCmd", d => {

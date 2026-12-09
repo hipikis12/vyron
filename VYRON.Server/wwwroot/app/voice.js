@@ -144,7 +144,7 @@
         })
         .on(E.TrackUnsubscribed, (track, pub, p) => {
           const S = LK.Track.Source;
-          if (track.kind === "video") { track.detach().forEach(x => x.remove()); if (pub.source === S.ScreenShare) { const sid = baseOf(p.identity); if (V.screens.get(sid) === track) V.screens.set(sid, null); } else V.cams.delete(p.identity); render(); return; }
+          if (track.kind === "video") { VVID.els.delete(track); track.detach().forEach(x => x.remove()); if (pub.source === S.ScreenShare) { const sid = baseOf(p.identity); if (V.screens.get(sid) === track) V.screens.set(sid, null); } else V.cams.delete(p.identity); render(); return; }
           if (pub.source === S.ScreenShareAudio) { track.detach().forEach(x => x.remove()); V.screenAudios.delete(p.identity); return; }
           if (track.kind === "audio") { track.detach().forEach(x => x.remove()); V.audios.delete(p.identity); if (pub.source === S.Microphone) talkUnwatch(p.identity); }
         })
@@ -458,6 +458,7 @@
     if (V.tvOn && window.VyNative && VyNative.tv) VyNative.tv.stop();   // v7.74: a TV para junto
     if (V.tvw && !V.nv) VyNative.nativeVoice.stop();
     V.tvOn = false; V.tvw = false; V.tvInfo = null;
+    for (const t of [...VVID.els.keys()]) vidDrop(t); VVID.last.clear();   // v7.84: os vídeos guardados saem junto
     V.camPub = V.screenPub = V.screenAudioPub = null; V.cams.clear(); V.screens.clear(); V.screenAudios.clear(); V.watching.clear(); V.focus = null; V.video = false; V.framed.clear(); V.screenStarting = false; if (V.solo) setSolo(null, true);
     try { if (V.room) V.room.disconnect(); } catch (e) {}
     for (const el of V.audios.values()) el.remove();
@@ -529,7 +530,8 @@
     const wantLow = layerPref === "low" || (layerPref === "auto" && layerAutoLow.has(sid));
     const target = V.watching.has(sid) ? (wantLow && L.low ? L.low : L.main || L.low) : null;
     if (target && !target.isSubscribed) { try { target.setSubscribed(true); } catch (e) {} }
-    const ready = !target || !!target.track;
+    // v7.84: a camada antiga só sai depois que a nova JÁ MOSTROU imagem (antes: sumia na hora → tela cinza até o 1º quadro)
+    const ready = !target || (!!target.track && VVID.shown.has(target.track));
     for (const pub of [L.main, L.low]) if (pub && pub !== target && pub.isSubscribed && ready) { try { pub.setSubscribed(false); } catch (e) {} }
   }
   function layerBtn(id) {
@@ -1329,6 +1331,30 @@
     N.pip.want("voice", true, w, h);
     if (!v._vyPip) { v._vyPip = 1; v.addEventListener("resize", () => syncPip()); }
   }
+  /*
+   * v7.84: os vídeos da sala NÃO são mais recriados a cada redesenho. Antes, cada render() (alguém mutou, entrou, começou a
+   * assistir, trocou a qualidade…) soltava todos os vídeos e criava elementos novos: o vídeo ficava sem imagem até chegar o
+   * próximo quadro-chave — no Android aparecia o quadro cinza padrão do WebView e dava um "tranco".
+   * Agora: cada trilha tem UM elemento de vídeo, guardado aqui; no redesenho ele vai para um cantinho escondido (continua
+   * tocando, sem perder o quadro) e volta para o bloco novo. Na troca de resolução/camada (outra trilha), a imagem antiga fica
+   * por cima até a nova mostrar o 1º quadro, e só então a camada antiga é solta.
+   */
+  const VVID = { els: new Map(), shown: new WeakSet(), last: new Map(), park: null };
+  function vidPark() {
+    if (!VVID.park || !VVID.park.isConnected) {
+      const d = document.createElement("div"); d.id = "vPark"; d.setAttribute("aria-hidden", "true"); d.className = "vpark";
+      document.body.appendChild(d); VVID.park = d;
+    }
+    return VVID.park;
+  }
+  function vidFor(track) {
+    let el = VVID.els.get(track);
+    if (el && !el.srcObject) { VVID.els.delete(track); el.remove(); el = null; }   // a trilha foi solta (TrackUnsubscribed)
+    if (!el) { el = track.attach(); el.muted = true; el.playsInline = true; el.autoplay = true; el.disablePictureInPicture = false; VVID.els.set(track, el); }
+    return el;
+  }
+  function vidDrop(track) { const el = VVID.els.get(track); VVID.els.delete(track); if (el) { try { track.detach(el); } catch (e) {} el.remove(); } }
+
   function render() {
     setTimeout(syncPip, 300);   // v7.24: depois que os vídeos foram colocados
     const grid = $("#vGrid");
@@ -1340,11 +1366,10 @@
     if (scr) { scr.classList.toggle("on", !!V.screenPub); scr.title = V.screenPub ? "Parar transmissão" : "Compartilhar tela"; }
     updatePip();   // v6.6: miniatura da tela quando você não está olhando a sala
     if (!grid) { syncVideoQuality(""); return; }
-    // v5.10: solta os vídeos antes de redesenhar (cada desenho cria os elementos de novo).
-    // v6.6: só os da grade — a miniatura e a janela flutuante têm os seus.
-    const old = [...grid.querySelectorAll("video")];
-    const tracks = [...V.cams.values(), ...V.screens.values(), V.camPub && V.camPub.track, V.screenPub && V.screenPub.track].filter(Boolean);
-    for (const t of tracks) for (const el of old) { try { t.detach(el); } catch (e) {} }
+    // v7.84: os vídeos da grade vão para o cantinho escondido (continuam tocando) e voltam no desenho novo — ver VVID
+    const park = vidPark();
+    grid.querySelectorAll("video").forEach(v => { v.classList.remove("vhold"); park.appendChild(v); });
+    const usedEls = new Set();
     const list = people();
     const nameOf = id => { const x = list.find(p => p.id === id); return x ? x.name : id; };
     // v6.8: cada bloco tem uma chave ("me", "s:ID" tela, "p:ID" pessoa) — o que está em foco ocupa a tela, o resto vira uma faixa
@@ -1405,7 +1430,28 @@
     }
     const flip = $("#vFlip"); if (flip) flip.hidden = !(V.camPub && (V.camCount > 1 || VyMedia.touch()));
     const gb = $("#vGridBtn"); if (gb) gb.hidden = !fk;
-    const putVideo = (tile, track, mirror) => { if (!tile || !track) return; const el = track.attach(); el.muted = true; el.playsInline = true; el.autoplay = true; if (mirror) el.style.transform = "scaleX(-1)"; tile.insertBefore(el, tile.firstChild); tile.classList.add("has-video"); };
+    const putVideo = (tile, track, mirror) => {
+      if (!tile || !track) return;
+      const key = tile.dataset.screen ? "s:" + tile.dataset.screen : "p:" + (tile.dataset.id || "");
+      const el = vidFor(track);
+      el.style.transform = mirror ? "scaleX(-1)" : "";
+      tile.insertBefore(el, tile.firstChild); tile.classList.add("has-video"); usedEls.add(el);
+      if (el.paused) el.play().catch(() => {});
+      const prev = VVID.last.get(key);
+      if (!VVID.shown.has(track)) {
+        // troca de trilha no mesmo bloco (camada leve ↔ normal, nova resolução): segura a imagem anterior por cima
+        const old = prev && prev.track !== track && VVID.els.get(prev.track);
+        if (old && VVID.shown.has(prev.track)) { old.classList.add("vhold"); tile.appendChild(old); usedEls.add(old); if (old.paused) old.play().catch(() => {}); }
+        const done = () => {
+          if (VVID.shown.has(track)) return;
+          VVID.shown.add(track);
+          if (old) { old.classList.remove("vhold"); if (old.parentNode === tile) park.appendChild(old); }
+          if (key.startsWith("s:")) applyLayer(key.slice(2));   // agora sim solta a camada antiga
+        };
+        firstFrame(el, done); setTimeout(done, 6000);   // se o 1º quadro não vier, não segura para sempre
+      }
+      VVID.last.set(key, { track });
+    };
     const me = V.trtc ? V.trtc.identity : V.room && myId();
     if (V.camPub && V.camPub.track) putVideo(grid.querySelector('.vtile[data-id="' + CSS.escape(me) + '"]'), V.camPub.track, V.facing !== "environment");   // v6.8: traseira não espelha
     for (const [id, t] of V.cams) putVideo(grid.querySelector('.vtile[data-id="' + CSS.escape(id) + '"]'), t);
@@ -1416,6 +1462,8 @@
       const v = tile && tile.querySelector("video");
       if (v && !V.framed.has(id)) firstFrame(v, () => { V.framed.add(id); const l = tile.querySelector(".vload"); if (l) l.remove(); });   // v7.03: só sai com imagem de verdade
     }
+    // v7.84: vídeos que não voltaram para a grade (parou de assistir, saiu, desligou a câmera…) são soltos de verdade
+    for (const [t, el] of [...VVID.els]) if (!usedEls.has(el) && el.parentNode === park) vidDrop(t);
     grid.querySelectorAll("[data-sz]").forEach(b => b.onclick = e => { e.stopPropagation(); setSize(b.dataset.sid, b.dataset.sz); });   // v7.12
     grid.querySelectorAll("[data-vopt]").forEach(b => { b.onpointerdown = e => e.stopPropagation(); b.onclick = e => { e.stopPropagation(); const r = b.getBoundingClientRect(); A().userMenu(+b.dataset.vopt, r.left, r.bottom + 4); }; });   // v7.36
     grid.querySelectorAll("[data-watch]").forEach(b => b.onclick = e => { e.stopPropagation(); setWatching(b.dataset.watch, true); });
@@ -1596,7 +1644,7 @@
       src.connect(an);   // só mede: não vai para a saída de som (quem toca é o elemento de áudio de sempre)
       TALK.an.set(id, { src, an, buf: new Float32Array(an.fftSize), alive: false });
     } catch (e) { return; }
-    if (!TALK.timer) TALK.timer = setInterval(talkTick, 60);
+    if (!TALK.timer) TALK.timer = setInterval(talkTick, VyMedia.touch() ? 100 : 60);   // v7.84: no celular 10×/s basta para o anel de fala (era 16×/s)
   }
   function talkUnwatch(id) { const a = TALK.an.get(id); if (a) { try { a.src.disconnect(); } catch (e) {} TALK.an.delete(id); } TALK.last.delete(id); }
   function talkReset() { for (const id of [...TALK.an.keys()]) talkUnwatch(id); TALK.server = new Set(); TALK.last.clear(); clearInterval(TALK.timer); TALK.timer = 0; }

@@ -1,0 +1,15 @@
+<pt-BR>
+• Transmissões na sala sem travadinhas e sem tela cinza ao mudar a qualidade
+• Tela do celular transmitida com resolução estável
+• App mais leve durante as chamadas
+</pt-BR>
+<en-US>
+• Room streams without stutters or grey screens when quality changes
+• Phone screen sharing with stable resolution
+• Lighter app during calls
+</en-US>
+<es-419>
+• Transmisiones en la sala sin trabas ni pantalla gris al cambiar la calidad
+• Pantalla del celular transmitida con resolución estable
+• App más liviana durante las llamadas
+</es-419>

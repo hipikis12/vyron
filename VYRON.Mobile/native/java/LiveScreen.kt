@@ -97,7 +97,9 @@ object LiveScreen {
                     videoEncoding = VideoEncoding(kbps.coerceIn(300, 8000) * 1000, f),
                     simulcast = false,
                     videoCodec = codec,
-                    degradationPreference = RtpParameters.DegradationPreference.BALANCED,
+                    // v7.84: segura a RESOLUÇÃO (diminui os quadros por segundo quando o celular/internet apertam). Antes (equilibrado)
+                    // a resolução mudava no meio da transmissão e quem assistia via um tranco a cada troca.
+                    degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION,
                 ),
             ),
             LiveKitOverrides(audioOptions = AudioOptions(audioHandler = NoAudioHandler())),

@@ -56,6 +56,18 @@ public class MainActivity extends BridgeActivity {
         CallNotifier.ensureChannels(this);
 
         WebView web = getBridge().getWebView();
+        // v7.84: o WebView do Android mostra um quadro CINZA (com um ícone de "play") enquanto um vídeo ainda não tem imagem —
+        // era o "tranco cinza" quando a transmissão trocava de resolução. Agora fica transparente (o fundo do bloco é preto).
+        // Continua sendo o cliente do Capacitor (permissões de câmera/microfone, escolher arquivo…), só com esse quadro trocado.
+        try {
+            com.getcapacitor.BridgeWebChromeClient chrome = new com.getcapacitor.BridgeWebChromeClient(getBridge()) {
+                @Override public android.graphics.Bitmap getDefaultVideoPoster() {
+                    return android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888);
+                }
+            };
+            try { getBridge().getClass().getMethod("setWebChromeClient", com.getcapacitor.BridgeWebChromeClient.class).invoke(getBridge(), chrome); }
+            catch (NoSuchMethodException e) { web.setWebChromeClient(chrome); }
+        } catch (Throwable ignored) { }
         WebSettings s = web.getSettings();
         // toque de chamada recebida e a voz da sala tocam sem precisar tocar na tela antes
         s.setMediaPlaybackRequiresUserGesture(false);

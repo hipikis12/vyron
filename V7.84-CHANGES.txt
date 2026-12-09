@@ -1,0 +1,26 @@
+VYRON 7.84 — sem o "tranco cinza" na transmissão da sala e app Android mais leve
+
+Transmissão na sala de voz (o tranco com tela cinza ao mudar de resolução)
+• Causa principal: a cada redesenho da sala (alguém mutou/desmutou, entrou, começou a assistir, mudou a qualidade…) TODOS
+  os vídeos eram soltos e criados de novo. O vídeo novo ficava sem imagem até chegar o próximo quadro-chave — no Android
+  aparecia o quadro cinza padrão do WebView e a imagem dava um tranco.
+• Agora cada trilha de vídeo tem UM elemento só, que é reaproveitado: no redesenho ele vai para um cantinho escondido
+  (continua tocando, sem perder o quadro) e volta para o bloco novo. Nada pisca.
+• Troca de camada (leve ↔ normal) e de resolução: a imagem antiga continua por cima até a nova mostrar o 1º quadro; só então
+  a camada antiga é solta (antes ela saía na hora e ficava cinza até chegar imagem).
+• App Android: o quadro cinza com o ícone de "play" que o WebView mostra quando um vídeo ainda não tem imagem virou
+  transparente (o fundo do bloco é preto).
+• Tela do celular transmitida pelo app: agora segura a RESOLUÇÃO e diminui os quadros por segundo quando o celular ou a
+  internet apertam (antes a resolução mudava no meio da transmissão e quem assistia via um tranco a cada troca).
+
+App Android mais leve
+• Sem o relógio de 600 ms que mandava o estado inteiro da sala (com quem está falando) para as telas nativas — que foram
+  aposentadas na 7.79. Era JSON + ponte com o Android o tempo todo, mesmo sem ninguém usar.
+• Anel de quem está falando: no celular, 10 vezes por segundo (era 16): o mesmo efeito, menos processamento.
+
+Verificação dos maiores gargalos (o que ficou para as próximas)
+• O app ainda carrega o código das telas nativas aposentadas (≈ 8 mil linhas de Kotlin + a biblioteca Compose): deixa o
+  instalador maior e mais lento de instalar/atualizar. Próximo passo: tirar, mantendo a TV, a voz nativa e o resto que a
+  página usa.
+• A página carrega ~1 MB de JavaScript ao abrir (25 arquivos); Arsenal, jogos, configurações do servidor e TV podem ser
+  carregados só quando abertos.
