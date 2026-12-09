@@ -13,8 +13,6 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.LruCache
 import android.webkit.CookieManager
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.getcapacitor.CapConfig
@@ -51,7 +49,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /*
- * VYRON v7.59 — base das telas nativas (HomeActivity): preferências, a API do servidor, o tempo real, imagens e downloads.
+ * VYRON v7.59 — preferências, a API do servidor e downloads do app • v7.85: sem as telas nativas (o tempo real e as imagens delas saíram).
  *
  * Segurança (a mesma regra do resto do app): nenhuma chave nem senha fica no app. A sessão é o MESMO cookie HttpOnly do
  * WebView (CookieManager) — a página e as telas nativas são uma conta só, entrar/sair numa vale para a outra. O cookie só vai
@@ -131,7 +129,6 @@ object NatCache {
     fun clear(c: Context) {
         try { dir(c).listFiles()?.forEach { VyCrypt.wipe(it) } } catch (e: Exception) { }
         VyDownloads.clearAudio(c)   // v7.70: sair da conta também apaga os áudios guardados
-        VyImages.clearDisk(c)       // v7.71: e as miniaturas guardadas
         VyCrypt.rotate()            // v7.71: e troca a chave de dados
     }
 }
@@ -320,8 +317,8 @@ private object WebCookies : CookieJar {
 }
 
 object VyHttp {
-    const val VERSION = "7.84.0-web"          // o servidor trata como a página (sessão por cookie, anti-CSRF por cabeçalho)
-    const val AGENT = "VYRON-Android/7.84 nativo"
+    const val VERSION = "7.85.0-web"          // o servidor trata como a página (sessão por cookie, anti-CSRF por cabeçalho)
+    const val AGENT = "VYRON-Android/7.85 nativo"
     private val JSON = "application/json; charset=utf-8".toMediaType()
     @Volatile private var base: String? = null
 
@@ -450,181 +447,6 @@ object VyHttp {
         cm.setCookie(o, "__Host-vyron=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Strict")
         cm.setCookie(o, "vyron_dev=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict")
         cm.flush()
-    }
-}
-
-/**
- * Tempo real (protocolo JSON do SignalR por WebSocket — o mesmo do shared/rt.js): eventos do servidor e chamadas ao hub.
- * Reconecta sozinho com espera aleatória (não derruba o servidor quando ele reinicia), ping a cada 15 s e vigia de 35 s.
- */
-class VyRealtime(private val ctx: Context, private val scope: CoroutineScope) {
-    private val RS = '\u001e'
-    val events = MutableSharedFlow<Pair<String, JSONArray>>(extraBufferCapacity = 512)
-    val state = MutableStateFlow("disconnected")    // disconnected | connecting | connected
-    var onReconnected: (() -> Unit)? = null
-    /** v7.63: toda conexão (a primeira também) — para entrar de novo nos grupos do canal/conversa aberto */
-    var onConnected: (() -> Unit)? = null
-    private var ws: WebSocket? = null
-    @Volatile private var stopped = true
-    private var attempt = 0
-    private var everConnected = false
-    private val ids = AtomicInteger(1)
-    private val pending = ConcurrentHashMap<String, CompletableDeferred<Any?>>()
-    @Volatile private var lastSeen = 0L
-    private var timers: Job? = null
-    private var retryJob: Job? = null
-
-    fun start() { if (!stopped && ws != null) return; stopped = false; connect() }
-
-    fun stop() {
-        stopped = true; timers?.cancel(); retryJob?.cancel()
-        ws?.close(1000, null); ws = null
-        failPending(); state.value = "disconnected"
-    }
-
-    private fun failPending() { for ((_, d) in pending) d.completeExceptionally(IOException("Conexão de tempo real caiu.")); pending.clear() }
-
-    private fun connect() {
-        val o = VyHttp.origin(ctx) ?: return
-        state.value = "connecting"
-        val url = o.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/hubs/chat?client=android&v=7.74.0"
-        var handshake = false
-        val buf = StringBuilder()
-        val socket = VyHttp.client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send("{\"protocol\":\"json\",\"version\":1}$RS") }
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                lastSeen = System.currentTimeMillis()
-                buf.append(text)
-                while (true) {
-                    val i = buf.indexOf(RS); if (i < 0) break
-                    val frame = buf.substring(0, i); buf.delete(0, i + 1)
-                    if (frame.isEmpty()) continue
-                    val msg = try { JSONObject(frame) } catch (e: Exception) { continue }
-                    if (!handshake) {
-                        handshake = true
-                        if (msg.has("error")) { webSocket.close(1000, null); return }
-                        val wasRetry = everConnected
-                        attempt = 0; everConnected = true; state.value = "connected"; startTimers(webSocket)
-                        scope.launch { onConnected?.invoke() }
-                        if (wasRetry) scope.launch { onReconnected?.invoke() }
-                        continue
-                    }
-                    dispatch(webSocket, msg)
-                }
-            }
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = gone(webSocket, code)
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = gone(webSocket, response?.code ?: 0)
-        })
-        ws = socket
-    }
-
-    private fun gone(s: WebSocket, code: Int) {
-        if (ws !== s) return
-        ws = null; timers?.cancel(); failPending()
-        if (stopped || code == 1008 || code == 4401 || code == 401) { state.value = "disconnected"; return }
-        state.value = "connecting"
-        val delays = longArrayOf(0, 2000, 5000, 10000, 15000, 30000)
-        val b = delays[minOf(attempt, delays.size - 1)]
-        val wait = if (attempt == 0) (Math.random() * 3000).toLong() else (b * (0.7 + Math.random() * 0.6)).toLong()
-        attempt++
-        retryJob = scope.launch { delay(wait); if (!stopped && ws == null) connect() }
-    }
-
-    private fun startTimers(s: WebSocket) {
-        timers?.cancel()
-        timers = scope.launch {
-            var n = 0
-            while (isActive) {
-                delay(5000); n++
-                if (n % 3 == 0) s.send("{\"type\":6}$RS")
-                if (System.currentTimeMillis() - lastSeen > 35000) { s.cancel(); break }
-            }
-        }
-    }
-
-    private fun dispatch(s: WebSocket, m: JSONObject) {
-        when (m.optInt("type")) {
-            1 -> events.tryEmit(m.optString("target").lowercase() to (m.optJSONArray("arguments") ?: JSONArray()))
-            3 -> pending.remove(m.optString("invocationId"))?.let { d ->
-                if (m.has("error")) d.completeExceptionally(ApiError(400, m.optString("error"))) else d.complete(if (m.isNull("result")) null else m.opt("result"))
-            }
-            7 -> s.close(if (m.optBoolean("allowReconnect")) 4000 else 1008, null)
-        }
-    }
-
-    /** Chama um método do hub e espera a resposta (até 15 s). */
-    suspend fun invoke(target: String, vararg args: Any?): Any? {
-        val s = ws ?: throw IOException("Sem tempo real agora.")
-        val id = ids.getAndIncrement().toString()
-        val d = CompletableDeferred<Any?>()
-        pending[id] = d
-        val a = JSONArray(); for (x in args) a.put(x ?: JSONObject.NULL)
-        val ok = s.send(JSONObject().put("type", 1).put("invocationId", id).put("target", target).put("arguments", a).toString() + RS)
-        if (!ok) { pending.remove(id); throw IOException("Sem tempo real agora.") }
-        return try { withTimeout(15000) { d.await() } } finally { pending.remove(id) }
-    }
-
-    /** Sem esperar resposta (digitando...). */
-    fun send(target: String, vararg args: Any?) {
-        val a = JSONArray(); for (x in args) a.put(x ?: JSONObject.NULL)
-        ws?.send(JSONObject().put("type", 1).put("target", target).put("arguments", a).toString() + RS)
-    }
-}
-
-/** Imagens (avatar, ícone, miniatura, foto inteira) com cache na memória; arquivos do servidor vão com a sessão. */
-object VyImages {
-    private val cache = object : LruCache<String, ImageBitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
-        override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
-    }
-    private val locks = ConcurrentHashMap<String, Mutex>()
-
-    fun cached(key: String, maxPx: Int): ImageBitmap? = cache.get("$key@$maxPx")
-
-    /*
-     * v7.71: as miniaturas de fotos das conversas (disk = true) ficam guardadas no celular CRIPTOGRAFADAS (VYE2) — reabrir a
-     * conversa mostra na hora, sem baixar de novo. As de mensagens temporárias nunca vão para o disco. Até ~50 MB.
-     */
-    private fun diskDir(c: Context) = File(c.applicationContext.cacheDir, "vyimg")
-    private fun diskFile(c: Context, key: String) = File(diskDir(c), "i-" + key.hashCode().toUInt() + "-" + key.length + ".v1")
-    fun clearDisk(c: Context) { try { diskDir(c).listFiles()?.forEach { VyCrypt.wipe(it) } } catch (e: Exception) { } }
-    fun forget(c: Context, key: String) { VyCrypt.wipe(diskFile(c, key)) }
-    @Volatile private var lastTrim = 0L
-    private fun trim(c: Context) {
-        if (System.currentTimeMillis() - lastTrim < 60_000) return
-        lastTrim = System.currentTimeMillis()
-        try {
-            val fs = diskDir(c).listFiles()?.sortedBy { it.lastModified() } ?: return
-            var total = fs.sumOf { it.length() }
-            for (f in fs) { if (total <= 50L * 1024 * 1024) break; total -= f.length(); VyCrypt.wipe(f) }
-        } catch (e: Exception) { }
-    }
-
-    suspend fun load(c: Context, key: String, maxPx: Int, disk: Boolean = false): ImageBitmap? {
-        val k = "$key@$maxPx"
-        cache.get(k)?.let { return it }
-        val lock = locks.getOrPut(k) { Mutex() }
-        return lock.withLock {
-            cache.get(k) ?: withContext(Dispatchers.IO) {
-                try {
-                    VyCrypt.init(c)
-                    val df = if (disk) diskFile(c, key) else null
-                    val bytes = df?.takeIf { it.exists() && it.length() > 0 }?.let { f -> VyCrypt.open(f.readBytes()).also { if (it == null) VyCrypt.wipe(f) else f.setLastModified(System.currentTimeMillis()) } }
-                        ?: VyHttp.open(c, key).use { r ->
-                            if (!r.isSuccessful) return@withContext null
-                            val len = r.body?.contentLength() ?: -1
-                            if (len > 40L * 1024 * 1024) return@withContext null
-                            r.body?.bytes() ?: return@withContext null
-                        }.also { b -> if (df != null && b.size in 1..(4 * 1024 * 1024)) try { diskDir(c).mkdirs(); df.writeBytes(VyCrypt.seal(b)); trim(c) } catch (e: Exception) { } }
-                    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-                    if (o.outWidth <= 0) return@withContext null
-                    var s = 1
-                    while (maxOf(o.outWidth, o.outHeight) / (s * 2) >= maxPx) s *= 2
-                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = s }) ?: return@withContext null
-                    bmp.asImageBitmap().also { cache.put(k, it) }
-                } catch (e: Exception) { null }
-            }
-        }.also { locks.remove(k) }
     }
 }
 

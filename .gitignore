@@ -29,3 +29,4 @@ __pycache__/
 *.pyc
 VYRON.Server/prints/
 __pycache__/
+VYRON.Server/prints-*/

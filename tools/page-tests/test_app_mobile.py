@@ -109,7 +109,7 @@ with sync_playwright() as p:
     # v7.26: logado, abre direto nos servidores (o primeiro, na 1ª vez) com a lista de servidores e canais aberta
     check(pg.evaluate("location.hash") == "#/s/5/11" and pg.evaluate("document.getElementById('app').classList.contains('show-side')"),
           "logado: abre direto no servidor (#/s/5/11) com a lista de servidores e canais (" + pg.evaluate("location.hash") + ")")
-    pg.evaluate("location.hash = '#/s/6/21'"); pg.reload(); pg.wait_for_selector("#tabbar .tb", timeout=15000); pg.wait_for_timeout(800)
+    pg.evaluate("location.hash = '#/s/6/21'"); pg.reload(); pg.wait_for_selector("#tabbar .tb", state="attached", timeout=15000); pg.wait_for_timeout(800)
     pg.goto(BASE + "/app/"); pg.wait_for_selector("#sideList", timeout=15000); pg.wait_for_timeout(800)
     check(pg.evaluate("location.hash") == "#/s/6/21", "da próxima vez abre no último servidor e canal (" + pg.evaluate("location.hash") + ")")
     pg.goto(BASE + "/app/#/inicio"); pg.reload(); pg.wait_for_selector("#tabbar .tb", timeout=15000); pg.wait_for_timeout(800)
@@ -230,6 +230,17 @@ with sync_playwright() as p:
     check(True, "tocar na DM abre a conversa")
 
     check(not errors, "sem erros de JavaScript: " + " | ".join(errors[:3]))
+
+    # v7.85: Arsenal, Jogos e TV não carregam ao abrir — só quando alguém abre (mesma versão ?v= dos outros scripts)
+    lazy0 = pg.evaluate("[!!window.VyArsenal, !!window.VyGames, !!window.VyTv, document.querySelectorAll('script[src*=\"/app/arsenal.js\"],script[src*=\"/app/games.js\"],script[src*=\"/app/tv.js\"]').length]")
+    check(lazy0 == [False, False, False, 0], "Arsenal, Jogos e TV não carregam ao abrir (%s)" % lazy0)
+    pg.evaluate("VyApp.openArsenal()")
+    pg.wait_for_function("!!window.VyArsenal", timeout=8000)
+    src = pg.evaluate("document.querySelector('script[src*=\"/app/arsenal.js\"]').src")
+    check(src.endswith("/app/arsenal.js?v=" + pg.evaluate("document.querySelector('script[src*=\"/app/app.js\"]').src.split('v=')[1]")), "abrir o Arsenal baixa o módulo com a mesma versão (%s)" % src.split("/")[-1])
+    pg.evaluate("VyApp.openGames()")
+    pg.wait_for_function("!!window.VyGames", timeout=8000)
+    check(pg.evaluate("location.hash") == "#/jogos", "abrir os Jogos baixa o módulo e abre o catálogo")
 
     # PC: nada muda (sem barra de baixo, servidores à esquerda)
     pc = b.new_context(viewport={"width": 1280, "height": 800})

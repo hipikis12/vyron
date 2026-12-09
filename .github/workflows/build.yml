@@ -844,9 +844,11 @@ jobs:
           test -f android/app/src/main/java/br/com/vyronbr/app/VyronNativePlugin.java
           # v6.94: tela nativa (SDK do LiveKit + Kotlin) e o JitPack preso ao grupo do audioswitch
           test -f android/app/src/main/java/br/com/vyronbr/app/LiveScreen.kt
-          test -f android/app/src/main/java/br/com/vyronbr/app/NativeHome.kt   # v7.59: telas nativas
-          grep -q 'androidx.compose:compose-bom' android/app/build.gradle || { echo "::error::faltou o Compose no app"; exit 1; }
-          grep -q '".HomeActivity"\|android:name=".HomeActivity"' android/app/src/main/AndroidManifest.xml || { echo "::error::HomeActivity fora do manifesto"; exit 1; }
+          test -f android/app/src/main/java/br/com/vyronbr/app/NativeBase.kt   # v7.85: o que sobrou das telas nativas
+          # v7.85: telas nativas (Compose) tiradas do app — nem a biblioteca nem a tela podem voltar por engano
+          if grep -q 'androidx.compose' android/app/build.gradle; then echo "::error::o Compose voltou para o app"; exit 1; fi
+          if grep -q 'HomeActivity' android/app/src/main/AndroidManifest.xml; then echo "::error::HomeActivity voltou para o manifesto"; exit 1; fi
+          grep -q 'com.squareup.okhttp3:okhttp' android/app/build.gradle || { echo "::error::faltou o OkHttp no app"; exit 1; }
           grep -q 'io.livekit:livekit-android:' android/app/build.gradle || { echo "::error::faltou o SDK do LiveKit no app"; exit 1; }
           grep -q "includeGroup 'com.github.davidliu'" android/build.gradle || { echo "::error::JitPack sem filtro de grupo"; exit 1; }
           # a conta de serviço (chave privada do Firebase) nunca entra no app
@@ -963,7 +965,7 @@ jobs:
             grep -q "br.com.vyronbr.app/.MainActivity" top-${{ matrix.api }}.txt || { echo "::error::Android ${{ matrix.api }}: a página não é a tela da frente"; grep -m3 "ACTIVITY" top-${{ matrix.api }}.txt; exit 1; }
             if adb shell dumpsys activity activities | grep -q "br.com.vyronbr.app/.HomeActivity"; then echo "::error::Android ${{ matrix.api }}: as telas nativas ainda abriram"; exit 1; fi
             echo "::notice::Android ${{ matrix.api }}: app de lançamento (R8) abriu e ficou rodando"
-            unzip -l r8/vyron-r8-teste.apk | grep -q "assets/vyitems-art.json" || { echo "::error::faltou o desenho dos itens do Arsenal (vyitems-art.json) no APK"; exit 1; }   # v7.73
+            ls -la r8/vyron-r8-teste.apk | awk '{ printf "::notice::Android ${{ matrix.api }}: tamanho do APK de lançamento: %.1f MB\n", $5/1048576 }'   # v7.85: sem o Compose
             # v7.78: o app aceita a volta do login com Google (vyron://google) só pelo VYRON — o endereço abre o app sem fechar
             adb shell am start -W -a android.intent.action.VIEW -d "vyron://google?r=cancel" br.com.vyronbr.app > gback-${{ matrix.api }}.txt 2>&1; cat gback-${{ matrix.api }}.txt
             grep -qiE "Status: ok|Complete" gback-${{ matrix.api }}.txt || { echo "::error::Android ${{ matrix.api }}: o endereço da volta do Google não abriu o app"; exit 1; }

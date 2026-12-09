@@ -57,33 +57,6 @@ const erro = join(assets, "public", "erro.html");
 if (existsSync(erro)) writeFileSync(erro, readFileSync(erro, "utf8").replace(/href="https:\/\/[^"]*"/, 'href="' + server + '/app/"'));
 ok("servidor: " + server + (process.env.VYRON_SERVER_URL ? " (VYRON_SERVER_URL)" : ""));
 
-// ── v7.73: desenhos dos itens do Arsenal para as telas nativas (o MESMO items.js da página → SVG prontos num JSON) ──
-{
-  const src = join(root, "..", "VYRON.Server", "wwwroot", "shared", "items.js");
-  if (!existsSync(src)) fail("Não achei VYRON.Server/wwwroot/shared/items.js (desenhos do Arsenal)");
-  const code = readFileSync(src, "utf8");
-  const vm = await import("node:vm");
-  const stub = { appendChild() {}, adoptedStyleSheets: [], createElement: () => ({}) };
-  const sandbox = { window: {}, document: Object.assign(stub, { head: stub, documentElement: stub }), CSSStyleSheet: class { replaceSync() {} }, Math, Object, String, Number, Array, JSON };
-  vm.runInNewContext(code, sandbox, { timeout: 5000 });
-  const I = sandbox.window.VyItems;
-  if (!I || typeof I.art !== "function") fail("items.js não expôs VyItems.art");
-  const ids = [...new Set([...code.matchAll(/"((?:frame|pet|banner|entry)\.[a-z0-9_]+)"/g)].map(m => m[1]))];
-  const art = {};
-  for (const id of ids) {
-    let svg = id.startsWith("frame.") ? I.frameSvg(id) : id.startsWith("pet.") ? I.petSvg(id, 96) : id.startsWith("banner.") ? I.bannerSvg(id) : I.art(id, 96);
-    const m = /<svg[\s\S]*<\/svg>/.exec(svg || ""); if (!m) continue;
-    svg = m[0].replace(/<svg /, '<svg xmlns="http://www.w3.org/2000/svg" ');
-    art[id] = svg;
-  }
-  const badges = {}; for (const [k, v] of Object.entries(I.BADGES || {})) badges[k] = { label: v.label, bg: v.bg, fg: v.fg };
-  const rar = {}; for (const [k, v] of Object.entries(I.RAR || {})) rar[k] = { label: v.label, color: v.color };
-  mkdirSync(assets, { recursive: true });
-  writeFileSync(join(assets, "vyitems-art.json"), JSON.stringify({ art, badges, rar }));
-  ok("desenhos do Arsenal para as telas nativas: " + Object.keys(art).length + " itens");
-  if (Object.keys(art).length < 10) fail("poucos desenhos do Arsenal gerados (" + Object.keys(art).length + ")");
-}
-
 // ── código nativo e XML ──
 const main = join(android, "app", "src", "main");
 const javaDir = join(main, "java", ...appId.split("."));
@@ -220,8 +193,6 @@ const comps = {
   // v7.78: volta do "Entrar com Google" (vyron://google) — só repassa para a página
   ".GoogleBackActivity": '<activity android:name=".GoogleBackActivity" android:exported="true" android:launchMode="singleTask" android:noHistory="true" android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar">\n            <intent-filter>\n                <action android:name="android.intent.action.VIEW" />\n                <category android:name="android.intent.category.DEFAULT" />\n                <category android:name="android.intent.category.BROWSABLE" />\n                <data android:scheme="vyron" android:host="google" />\n            </intent-filter>\n        </activity>',
   ".PermissionsActivity": '<activity android:name=".PermissionsActivity" android:exported="false" android:launchMode="singleTop" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />',
-  // v7.59: telas nativas (login, servidores, canais e chat) — a página continua viva por baixo (chamadas, salas, o resto)
-  ".HomeActivity": '<activity android:name=".HomeActivity" android:exported="false" android:launchMode="singleTop" android:supportsPictureInPicture="true" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />',
   // v7.54: o VYRON no "Compartilhar" do Android (fotos, vídeos, arquivos, links, texto). Tela invisível: copia e abre o app.
   ".ShareActivity": '<activity android:name=".ShareActivity" android:exported="true" android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="br.com.vyronbr.app.compartilhar" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:label="VYRON">\n' +
     '            <intent-filter>\n                <action android:name="android.intent.action.SEND" />\n                <category android:name="android.intent.category.DEFAULT" />\n                <data android:mimeType="*/*" />\n            </intent-filter>\n' +
@@ -314,34 +285,18 @@ dependencies {
 }
 `;
 }
-// v7.59: telas nativas (login, servidores/canais, chat) em Kotlin + Jetpack Compose; OkHttp para a API e o tempo real
-const COMPOSE_BOM = "2025.08.00", ACTIVITY_COMPOSE = "1.11.0", OKHTTP_VERSION = "4.12.0", NATIVE_MARK = "// VYRON: telas nativas (Compose)";
-if (!gradle.includes(NATIVE_MARK)) {
-  gradle = gradle.replace(/(apply plugin:\s*'kotlin-android'[^\n]*)/, "$1\napply plugin: 'org.jetbrains.kotlin.plugin.compose'   " + NATIVE_MARK);
-  if (!gradle.includes("org.jetbrains.kotlin.plugin.compose")) fail("Não consegui ligar o compilador do Compose no android/app/build.gradle");
-  gradle += `
-${NATIVE_MARK} (NativeHome.kt, NativeCore.kt)
-android {
-    buildFeatures { compose true }
-}
+// v7.59: OkHttp para a API (downloads, figurinhas) • v7.85: as telas nativas em Compose foram tiradas do app (aposentadas
+// na 7.79) — sem o Compose, o instalador fica menor e mais rápido de instalar e atualizar
+const OKHTTP_VERSION = "4.12.0", OKHTTP_MARK = "// VYRON: OkHttp no app";
+if (!gradle.includes(OKHTTP_MARK)) gradle += `
+${OKHTTP_MARK} (NativeCore.kt — downloads e figurinhas)
 dependencies {
-    implementation platform("androidx.compose:compose-bom:${COMPOSE_BOM}")
-    implementation "androidx.compose.ui:ui"
-    implementation "androidx.compose.foundation:foundation"
-    implementation "androidx.compose.material3:material3"
-    implementation "androidx.compose.material:material-icons-core"
-    implementation "androidx.activity:activity-compose:${ACTIVITY_COMPOSE}"
     implementation "com.squareup.okhttp3:okhttp:${OKHTTP_VERSION}"
 }
 `;
-}
 if (!gradle.includes("androidx.browser:browser")) gradle += `
 // VYRON v7.78: "Entrar com Google" numa aba do Chrome (Custom Tabs)
 dependencies { implementation "androidx.browser:browser:1.8.0" }
-`;
-if (!gradle.includes("com.caverock:androidsvg")) gradle += `
-// VYRON v7.73: desenhos dos itens do Arsenal (SVG) nas telas nativas
-dependencies { implementation "com.caverock:androidsvg-aar:1.4" }
 `;
 const rootGradlePath = join(android, "build.gradle");
 let rootGradle = readFileSync(rootGradlePath, "utf8");
@@ -355,10 +310,6 @@ if (!rootGradle.includes("jitpack.io")) {
   rootGradle = rootGradle.replace(m2[0], m2[0] + `
         // VYRON v6.94: só o audioswitch do LiveKit vem do JitPack (o resto, Google e Maven Central)
         maven { url 'https://jitpack.io'; content { includeGroup 'com.github.davidliu' } }`);
-}
-if (!rootGradle.includes("compose-compiler-gradle-plugin")) {   // v7.59: o compilador do Compose acompanha a versão do Kotlin
-  rootGradle = rootGradle.replace(/(classpath\s+'org\.jetbrains\.kotlin:kotlin-gradle-plugin:[^']+'[^\n]*)/, `$1\n        classpath 'org.jetbrains.kotlin:compose-compiler-gradle-plugin:${KOTLIN_VERSION}'   // VYRON v7.59`);
-  if (!rootGradle.includes("compose-compiler-gradle-plugin")) fail("Não consegui pôr o compilador do Compose em android/build.gradle");
 }
 writeFileSync(rootGradlePath, rootGradle);
 

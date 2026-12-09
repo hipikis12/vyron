@@ -395,6 +395,21 @@
   //    momento seguro: sem chamada/sala, sem envio em andamento, sem texto digitado e sem janela aberta. Antes, figurinha e
   //    outras novidades apareciam como texto até a pessoa sair e voltar. ──
   const MY_WEB = (((document.querySelector('script[src*="/app/app.js?v="]') || {}).src || "").split("v=")[1] || "").replace(/[^0-9A-Za-z._-]/g, "");
+  /** v7.85: módulos pesados (Arsenal, 🕹️ Jogos, TV) só baixam quando alguém abre — a página abre mais rápido (sobretudo no celular).
+   *  Mesmo endereço e a mesma versão (?v=) dos outros scripts: o CSP (script-src 'self') continua valendo. */
+  const LAZY = { VyArsenal: "arsenal", VyGames: "games", VyTv: "tv" }, lazyP = {};
+  function need(name) {
+    if (window[name]) return Promise.resolve(window[name]);
+    if (lazyP[name]) return lazyP[name];
+    return lazyP[name] = new Promise((ok, fail) => {
+      const sc = document.createElement("script");
+      sc.src = "/app/" + LAZY[name] + ".js" + (MY_WEB ? "?v=" + MY_WEB : "");
+      sc.onload = () => window[name] ? ok(window[name]) : fail(new Error("módulo"));
+      sc.onerror = () => { delete lazyP[name]; sc.remove(); fail(new Error("rede")); };
+      document.head.appendChild(sc);
+    });
+  }
+  const lazyFail = '<div class="empty">Não carregou. Confira a internet e tente de novo.</div>';
   let newWeb = "", updTimer = 0;
   function busyForUpdate() {
     if ((window.VyVoice && VyVoice.channelId) || (window.VyCall && VyCall.active) || (window.VyGroupCall && VyGroupCall.active)) return true;
@@ -486,7 +501,7 @@
       document.body.classList.add("embed");
       root.innerHTML = '<div id="app" class="embed-arsenal"><main class="main" id="main"></main></div>';
       const tab = (location.hash.match(/arsenal\/(loja|inventario|extrato)/) || [])[1];
-      if (window.VyArsenal) VyArsenal.open($("#main"), tab); else $("#main").innerHTML = '<div class="empty">Não carregou. Feche e abra de novo.</div>';
+      need("VyArsenal").then(m => m.open($("#main"), tab), () => { $("#main").innerHTML = lazyFail; });
       return;
     }
     const ej = /[?&]embed=jogos&s=(\d+)/.exec(location.search);
@@ -514,8 +529,7 @@
       document.body.classList.add("embed");
       root.innerHTML = '<div id="app" class="embed-games"><main class="main" id="main"></main></div>';
       const qs = new URLSearchParams(location.search), gs = qs.get("g"), gc = +(qs.get("c") || 0) || null;
-      if (!window.VyGames) { $("#main").innerHTML = '<div class="empty">Não carregou. Feche e abra de novo.</div>'; return; }
-      if (gs) VyGames.open($("#main"), gs, gc, { channelId: gc }); else VyGames.catalog($("#main"), { channelId: gc });
+      need("VyGames").then(m => { if (gs) m.open($("#main"), gs, gc, { channelId: gc }); else m.catalog($("#main"), { channelId: gc }); }, () => { $("#main").innerHTML = lazyFail; });
       return;
     }
     if (/[?&]embed=steam\b/.test(location.search)) {   // v7.15: Steam dentro do app para Windows (conectar e escolher o que aparece)
@@ -1714,7 +1728,8 @@
     renderRail(); renderDmList();
     location.hash = "#/arsenal";
     if (back) setTimeout(() => toast("Pagamento recebido! As pérolas entram assim que o Mercado Pago aprovar.", true), 800);
-    if (window.VyArsenal) VyArsenal.open($("#main"), tab); else $("#main").innerHTML = '<div class="empty">Carregando…</div>';
+    if (!window.VyArsenal) $("#main").innerHTML = '<div class="empty">Carregando…</div>';
+    need("VyArsenal").then(m => { if (S.view === "arsenal") m.open($("#main"), tab); }, () => { if (S.view === "arsenal") $("#main").innerHTML = lazyFail; });
   }
   /** v7.43: 🕹️ Jogos no meio do app (catálogo e o jogo aberto). channelId = jogar com a sala de voz em que você está. */
   function openGames(slug, channelId) {
@@ -1724,9 +1739,12 @@
     renderRail(); renderDmList();
     location.hash = "#/jogos";
     const room = channelId || (window.VyVoice && window.VyVoice.channelId) || null;
-    if (!window.VyGames) { $("#main").innerHTML = '<div class="empty">Carregando…</div>'; return; }
-    if (slug) VyGames.open($("#main"), slug, channelId || null, { channelId: room });
-    else VyGames.catalog($("#main"), { channelId: room });
+    if (!window.VyGames) $("#main").innerHTML = '<div class="empty">Carregando…</div>';
+    need("VyGames").then(m => {
+      if (S.view !== "games") return;
+      if (slug) m.open($("#main"), slug, channelId || null, { channelId: room });
+      else m.catalog($("#main"), { channelId: room });
+    }, () => { if (S.view === "games") $("#main").innerHTML = lazyFail; });
   }
   function openActivity() {
     leaveCurrent();
@@ -1832,7 +1850,7 @@
     if (window.VyNative && VyNative.isApp) VyNative.clearNotifications("ch-" + id);   // v6.82
     renderRail(); renderSidebar();
     chatLayout(c.name, c.type === "Tv" ? "📺" : "#", true);
-    if (c.type === "Tv" && window.VyTv) VyTv.mount(c);   // v6.23: faixa da TV (tocador completo no app para Windows)
+    if (c.type === "Tv") need("VyTv").then(m => { if (S.channelId === id && S.view === "chat") m.mount(c); }, () => {});   // v6.23: faixa da TV (tocador completo no app para Windows)
     if (rt) rt.invoke("JoinChannel", id).catch(() => {});
     await reloadHistory(around);
     if (!around) markRead();
@@ -2884,7 +2902,7 @@
                 .concat([{ text: "💛 Estou preocupado", cls: "link", onClick: () => { concern(uid, name); } }])   // v6.3 passo 4
                 .concat([{ text: "⚑ Denunciar", cls: "link", onClick: () => { openReport({ scope: "profile", userId: uid, who: name }); } }])   // v6.3
                 .concat([{ text: "Enviar mensagem", cls: "primary", onClick: async () => { await dmWith(uid); } }])), { cls: ban ? "has-banner" : "" });
-      $$("[data-cert]", back).forEach(btn => btn.onclick = () => { if (window.VyArsenal) VyArsenal.certificate(btn.dataset.cert, +btn.dataset.serial); });
+      $$("[data-cert]", back).forEach(btn => btn.onclick = () => need("VyArsenal").then(m => m.certificate(btn.dataset.cert, +btn.dataset.serial), () => toast("Não carregou. Tente de novo.")));
       if (steam) VySteam.bind(back);
       return back;
     } catch (e) { toast(e.message); }
@@ -3791,7 +3809,7 @@
     storeApp,   // v7.22
     S, openPremium, loadBilling, PERM, can, toast, modal, confirmBox, avatar, color, openCtx, closeCtx, userMenu, initials, skel, skelBlock, sectionNav,
     get rt() { return rt; },
-    decoChanged, decoOf, openArsenal, openSettings, openGames,   // v7.16: openSettings (Steam) • v7.43: openGames
+    decoChanged, decoOf, openArsenal, openSettings, openGames, need,   // v7.85: need = módulo sob demanda • v7.16: openSettings (Steam) • v7.43: openGames
     loadChannels, loadMembers, loadServers, loadEmojis, loadVoice, openServer, openChannel, openHome, showProfile, dmWith, renderSidebar, renderMembers
   };
   boot();

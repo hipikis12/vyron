@@ -16,8 +16,6 @@ import android.view.Gravity
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
-import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalContext
 
 /*
  * VYRON v7.68 — ver a sala na TV.
@@ -39,38 +37,6 @@ object TvCast {
     fun presentationDisplay(c: Context): Display? {
         val dm = c.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return null
         return dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull { it.isValid }
-    }
-}
-
-/** a TV ligada como segunda tela agora (ou null); acompanha quando liga/desliga */
-@Composable
-fun rememberTvDisplay(): Display? {
-    val ctx = LocalContext.current
-    var d by remember { mutableStateOf(TvCast.presentationDisplay(ctx)) }
-    DisposableEffect(Unit) {
-        val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
-        val l = object : DisplayManager.DisplayListener {
-            override fun onDisplayAdded(id: Int) { d = TvCast.presentationDisplay(ctx) }
-            override fun onDisplayRemoved(id: Int) { d = TvCast.presentationDisplay(ctx) }
-            override fun onDisplayChanged(id: Int) { d = TvCast.presentationDisplay(ctx) }
-        }
-        dm?.registerDisplayListener(l, Handler(Looper.getMainLooper()))
-        onDispose { dm?.unregisterDisplayListener(l) }
-    }
-    return d
-}
-
-private fun Context.activityOrNull(): Activity? { var c: Context? = this; while (c is ContextWrapper) { if (c is Activity) return c; c = c.baseContext }; return null }
-
-/** mostra a transmissão/câmera da pessoa na TV enquanto estiver na tela da sala */
-@Composable
-fun TvOut(display: Display, p: RPerson) {
-    val ctx = LocalContext.current
-    DisposableEffect(display.displayId, p.id, p.screen) {
-        val act = ctx.activityOrNull()
-        val pres = act?.let { TvPresentation(it, display, p.id, p.screen, p.name) }
-        try { pres?.show() } catch (e: Exception) { NativeMedia.toast("A TV não aceitou a imagem. Use \"Ver na TV\" para espelhar a tela.") }
-        onDispose { try { pres?.dismiss() } catch (e: Exception) { } }
     }
 }
 

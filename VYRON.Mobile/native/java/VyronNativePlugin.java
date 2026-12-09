@@ -681,8 +681,7 @@ public class VyronNativePlugin extends Plugin {
     @PluginMethod
     public void pagePrefs(PluginCall call) {
         JSObject o = call.getObject("prefs", null);
-        try { PagePrefs.set(getContext(), o == null ? null : new org.json.JSONObject(o.toString())); } catch (Exception ignored) { }
-        call.resolve();
+        call.resolve();   // v7.85: sem as telas nativas, não há onde usar (fica só para a página antiga não dar erro)
     }
 
     // ── v7.64: figurinha do WhatsApp que chegou pelo "Compartilhar" → minhas figurinhas (o Android envia o arquivo direto) ──
@@ -760,14 +759,7 @@ public class VyronNativePlugin extends Plugin {
 
     @PluginMethod
     public void openNative(PluginCall call) {
-        if (!NatPrefs.on(getContext())) { call.reject("Telas nativas desligadas.", "OFF"); return; }
-        Activity a = getActivity();
-        try {
-            if (Boolean.TRUE.equals(call.getBoolean("media", false))) NativeVm.Companion.openRoomOnShow();   // v7.61: começou uma chamada/sala com a página na frente
-            HomeActivity.Companion.open(a != null ? a : getContext(), call.getInt("serverId", 0), call.getInt("channelId", 0), call.getLong("dmId", 0L));
-            call.resolve();
-        }
-        catch (Exception e) { call.reject(String.valueOf(e.getMessage()), "OPEN"); }
+        call.reject("Telas nativas desligadas.", "OFF");   // v7.85: as telas nativas saíram do app
     }
 
     @PluginMethod

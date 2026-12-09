@@ -55,6 +55,7 @@ public class MainActivity extends BridgeActivity {
         getWindow().setBackgroundDrawable(new ColorDrawable(0xFF0A0B0E));
         CallNotifier.ensureChannels(this);
 
+        NativeMedia.init(this);   // v7.85: avisos curtos do Android (downloads, TV) aparecem de novo
         WebView web = getBridge().getWebView();
         // v7.84: o WebView do Android mostra um quadro CINZA (com um ícone de "play") enquanto um vídeo ainda não tem imagem —
         // era o "tranco cinza" quando a transmissão trocava de resolução. Agora fica transparente (o fundo do bloco é preto).
@@ -104,14 +105,7 @@ public class MainActivity extends BridgeActivity {
         // v7.44: autorizações do Android (1ª abertura e depois de cada atualização, só se faltar algo) — não na hora de atender
         Intent first = getIntent();
         boolean callIntent = first != null && (CallNotifier.ACTION_ANSWER.equals(first.getAction()) || CallNotifier.ACTION_RING.equals(first.getAction()));
-        // v7.59: telas nativas (login, servidores, canais e chat) por cima da página, que continua viva por baixo.
-        // Chamada, "Compartilhar", aviso de conversa e pedido da própria tela nativa abrem a página (não as telas nativas).
-        String fa = first == null ? null : first.getAction();
-        boolean opensWeb = callIntent || ShareActivity.isShare(first) || ACTION_NAVIGATE.equals(fa) || (AppAlerts.ACTION_OPEN.equals(fa) && nativeTarget(first) == null)
-            || pushKind(first, "voice", "call");   // v7.60: tocou no aviso (Firebase) de sala de voz/chamada → a página
-        if (!opensWeb && savedInstanceState == null && NatPrefs.on(this) && !AppAlerts.ACTION_OPEN.equals(fa) && nativeTarget(first) == null) {
-            try { HomeActivity.Companion.open(this, 0, 0); } catch (Exception ignored) { }
-        }
+        // v7.85: as telas nativas saíram do app (aposentadas na 7.79) — o app abre sempre a página
         handleCallIntent(getIntent());
         CrashLog.sendPending(this);   // v7.52
         if (!callIntent && savedInstanceState == null && PermissionsActivity.needed(this)) {
@@ -215,11 +209,6 @@ public class MainActivity extends BridgeActivity {
             whenUnlocked(() -> VyronNativePlugin.emit("navigate", d, true));
             setIntent(new Intent(this, MainActivity.class));
             return;
-        }
-        long[] nt = nativeTarget(i);
-        if (nt != null && NatPrefs.on(this)) {   // v7.59/v7.60: menção num canal ou mensagem direta → abre nas telas nativas
-            try { HomeActivity.Companion.open(this, (int) nt[0], (int) nt[1], nt[2]); } catch (Exception ignored) { }
-            if (AppAlerts.ACTION_OPEN.equals(a)) { setIntent(new Intent(this, MainActivity.class)); return; }
         }
         if (AppAlerts.ACTION_OPEN.equals(a)) {   // v6.86: tocou num aviso do próprio app → a página abre o lugar certo
             try {

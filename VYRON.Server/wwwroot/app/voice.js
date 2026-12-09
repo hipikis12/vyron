@@ -1206,7 +1206,7 @@
       (window.VyNative && VyNative.canAudioRoute ? '<button class="vbtn" id="vOut" title="Saída do som (alto-falante, fone, Bluetooth)">🔈</button>' : "") +   // v6.94
       '<button class="vbtn" id="vFlip" title="Trocar câmera (frente/traseira)" hidden>🔄</button>' +
       '<button class="vbtn" id="vGridBtn" title="Ver todos (grade)" hidden>⊞</button>' +
-      (window.VyGames ? '<button class="vbtn" id="vGames" title="Jogar com a sala">🕹️</button>' : "") +   // v7.43
+      '<button class="vbtn" id="vGames" title="Jogar com a sala">🕹️</button>' +   // v7.43 • v7.85: o módulo de jogos baixa quando abre
       (VyMedia.canFullscreen() ? '<button class="vbtn" id="vFull" title="Tela cheia">⛶</button>' : "") +
       (lean ? "</div>" : "") +
       '<button class="vbtn hang" id="vLeave" title="Sair da sala">📞</button></div></div>';
