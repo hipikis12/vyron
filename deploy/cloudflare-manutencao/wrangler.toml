@@ -1,0 +1,16 @@
+# VYRON — Worker da página de manutenção (opcional: publicar pela linha de comando com `npx wrangler deploy`).
+# O jeito mais simples é pelo painel da Cloudflare — veja MANUTENCAO-CLOUDFLARE.md.
+name = "vyron-manutencao"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+workers_dev = false
+routes = [
+  { pattern = "vyronbr.com.br/*", zone_name = "vyronbr.com.br" },
+  { pattern = "www.vyronbr.com.br/*", zone_name = "vyronbr.com.br" },
+]
+
+[vars]
+MANUTENCAO = "0"      # "1" = página de manutenção na hora (manutenção programada)
+MENSAGEM = ""         # texto da página (vazio = o padrão)
+PREVISAO = ""         # ex.: "2026-12-12T03:00:00Z" (mostra "Previsão de volta: 12/12 às 00:00 (Brasília)")
+# CHAVE_ADMIN é segredo: `npx wrangler secret put CHAVE_ADMIN` (não coloque aqui)

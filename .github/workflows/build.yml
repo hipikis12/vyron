@@ -296,6 +296,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
+      # v7.86: Worker da página de manutenção na Cloudflare (deploy/cloudflare-manutencao)
+      - name: Página de manutenção (Worker da Cloudflare)
+        run: node --test deploy/cloudflare-manutencao/worker.test.mjs
       - name: Versão da página = versão do servidor (senão a web fica recarregando)
         run: |
           set -e
