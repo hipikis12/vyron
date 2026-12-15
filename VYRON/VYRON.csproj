@@ -132,7 +132,7 @@
     <!-- v4.0: "manter conectado" — token salvo criptografado com o DPAPI do Windows -->
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <!-- v6.23: tocador do canal de TV (IPTV) — LibVLC toca TS/HLS/MP4/MKV, áudio AC3/MP2 e HEVC direto, inclusive http -->
-    <PackageReference Include="LibVLCSharp.WinForms" Version="3.9.*" />
+    <PackageReference Include="LibVLCSharp.WinForms" Version="3.10.*" />
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.*" />
     <!-- v6.44: laboratório da tela nativa — conversa com o livekit_ffi (LiveKit Rust SDK) em Protobuf.
          O C# do protocolo (NativeShare\Protocol\*.proto, livekit-ffi v0.12.83) é gerado na compilação. -->
