@@ -136,7 +136,7 @@
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.*" />
     <!-- v6.44: laboratório da tela nativa — conversa com o livekit_ffi (LiveKit Rust SDK) em Protobuf.
          O C# do protocolo (NativeShare\Protocol\*.proto, livekit-ffi v0.12.83) é gerado na compilação. -->
-    <PackageReference Include="Google.Protobuf" Version="3.28.3" />
+    <PackageReference Include="Google.Protobuf" Version="3.37.0" />
     <PackageReference Include="Grpc.Tools" Version="2.67.0" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
   </ItemGroup>
   <ItemGroup>
