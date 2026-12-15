@@ -126,7 +126,7 @@
     <PackageReference Include="System.Speech" Version="8.0.0" />   <!-- v6.61: voz do Windows que lê o chat no Estúdio -->
     <PackageReference Include="QRCoder" Version="1.6.0" />   <!-- v6.30: QR Code da câmera do celular no Estúdio -->
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="8.0.33" />   <!-- v6.98: correção de segurança (8.0.10 tinha falha grave) -->
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
     <!-- v3.4: instalador (Setup.exe) e atualização automática -->
     <PackageReference Include="Velopack" Version="0.0.*" />
     <!-- v4.0: "manter conectado" — token salvo criptografado com o DPAPI do Windows -->
