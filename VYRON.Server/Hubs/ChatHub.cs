@@ -70,7 +70,7 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
         var username=await db.Users.AsNoTracking().Where(x=>x.Id==Uid).Select(x=>x.Username).FirstOrDefaultAsync()??"";
         var mod=VoiceTracker.GetModeration(ch.ServerId,Uid);
         var m=new VoiceMember(ch.ServerId,ch.Id,Uid,string.IsNullOrWhiteSpace(p?.DisplayName)?username:p!.DisplayName,p?.AvatarUrl??"",false,false,false,false,mod.Mute,mod.Deaf){Mobile=VoiceSeats.IsMobile(Context.ConnectionId),JoinedAt=since??DateTime.UtcNow};   // v6.41 (v7.37: ordem de entrada)
-        VoiceTracker.Set(Context.ConnectionId,m);
+        m=VoiceTracker.Set(Context.ConnectionId,m);   // v7.87: com o início da sala (cronômetro)
         VoiceTracker.ResetMuted(Context.ConnectionId);
         // v6.18: a mesma conta fica numa sala de cada vez (como no Discord). O outro aparelho (app ↔ web, outro PC) é avisado e
         // sai sozinho — antes os dois ficavam se derrubando no servidor de voz (mesma identidade) e a sala ia para o Tencent à toa.
@@ -104,7 +104,7 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
             }
         }
         m=m with{Muted=muted,Deafened=deafened,Video=video,Streaming=streaming};
-        VoiceTracker.Set(Context.ConnectionId,m);
+        m=VoiceTracker.Set(Context.ConnectionId,m);
         await Broadcast(m,true);
         if(!streaming&&ScreenWatchers.ClearSharer(m.ChannelId,m.UserId))await SendViewers(m.ChannelId,m.UserId);   // v5.4: parou de transmitir
         VoiceModes.ScheduleBackToAudio(m.ChannelId);   // v5.0: desligou a câmera/tela → a sala pode voltar para só áudio
@@ -116,7 +116,7 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
     {
         var m=VoiceTracker.Get(Context.ConnectionId);if(m==null||m.Hot==on)return;
         m=m with{Hot=on};
-        VoiceTracker.Set(Context.ConnectionId,m);
+        m=VoiceTracker.Set(Context.ConnectionId,m);
         await Broadcast(m,true);
     }
 
@@ -189,7 +189,7 @@ public sealed class ChatHub(AppDbContext db, ServerPermissionService perms, Audi
         VoiceTracker.SetModeration(target.ServerId,targetUserId,mute,deafen);
         VoiceMember? last=null;
         foreach(var (conn,m) in VoiceTracker.ConnectionsOf(targetUserId).Where(x=>x.Member.ServerId==target.ServerId))
-        { last=m with{ServerMuted=mute,ServerDeafened=deafen}; VoiceTracker.Set(conn,last); }
+        { last=VoiceTracker.Set(conn,m with{ServerMuted=mute,ServerDeafened=deafen}); }
         if(last!=null)await Broadcast(last,true);
         // v5.0: vale no servidor de mídia (antes de avisar o app, para ele já encontrar a permissão nova). v5.2: na Ausente continua mudo
         bool inAfk=await db.Servers.AsNoTracking().AnyAsync(s=>s.AfkChannelId==target.ChannelId);

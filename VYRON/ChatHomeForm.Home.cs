@@ -179,6 +179,7 @@ public sealed partial class ChatHomeForm
         if (!_homeMode) await EnterHome(showFriends: false);
         _dmList.SelectDm(d.Id);
         _dm = d;
+        InAppToast.Dismiss($"dm-{d.Id}");   // v7.87: abriu → o aviso desta conversa some
         ShowSurface(Surface.Chat);
         _header.SetChannel(d.Name, false, "", "@");
         _header.SetMode(dm: true);

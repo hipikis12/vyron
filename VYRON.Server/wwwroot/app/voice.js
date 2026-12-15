@@ -773,6 +773,7 @@
     watchLoad(pub);   // v6.10
     let surface = ""; try { surface = vt.getSettings().displaySurface || ""; } catch (e) {}
     if (surface === "window") A().toast("Dica: se minimizar a janela transmitida, a imagem pausa para todos. Para nunca pausar, transmita a tela inteira ou uma aba.");
+    if (A().streamTip) A().streamTip(true);   // v7.87: de vez em quando, a dica do app (Windows/Android)
     await pushState(); render();
   }
   // ── v6.94: tela nativa do app Android ──
@@ -1169,6 +1170,7 @@
   }
 
   async function stopScreen() {
+    if (A().streamTip) A().streamTip(false);   // v7.87
     const pub = V.screenPub, apub = V.screenAudioPub; V.screenPub = V.screenAudioPub = null; V.screenPaused = false; V.liveQ = null; V.outDiag = "";
     try { if (pub && pub.track) { const m = pub.track.mediaStreamTrack; m.onended = m.onmute = m.onunmute = null; } } catch (e) {}
     if (V.focus === "me") V.focus = null;

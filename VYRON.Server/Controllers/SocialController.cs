@@ -187,7 +187,7 @@ public sealed class SocialController(AppDbContext db, IHubContext<ChatHub> hub, 
         }
         catch(InvalidOperationException ex){return BadRequest(ex.Message);}
     }
-    [HttpPost("dms/{id:long}/read")] public async Task<IActionResult> Read(long id){if(await Conversation(id)==null)return Forbid();var max=await db.DirectMessages.Where(x=>x.ConversationId==id).MaxAsync(x=>(long?)x.Id)??0;var rs=await db.DirectReadStates.SingleOrDefaultAsync(x=>x.ConversationId==id&&x.UserId==Uid);if(rs==null){rs=new DirectReadState{ConversationId=id,UserId=Uid};db.DirectReadStates.Add(rs);}rs.LastReadMessageId=max;rs.UpdatedAt=DateTime.UtcNow;await db.SaveChangesAsync();return Ok();}
+    [HttpPost("dms/{id:long}/read")] public async Task<IActionResult> Read(long id){if(await Conversation(id)==null)return Forbid();var max=await db.DirectMessages.Where(x=>x.ConversationId==id).MaxAsync(x=>(long?)x.Id)??0;var rs=await db.DirectReadStates.SingleOrDefaultAsync(x=>x.ConversationId==id&&x.UserId==Uid);if(rs==null){rs=new DirectReadState{ConversationId=id,UserId=Uid};db.DirectReadStates.Add(rs);}rs.LastReadMessageId=max;rs.UpdatedAt=DateTime.UtcNow;await db.SaveChangesAsync();try{await hub.Clients.User(Uid.ToString()).SendAsync("ReadSync","dm",id,max);}catch{}push.ClearApp(Uid,$"dm-{id}");/* v7.87: some nos outros aparelhos */return Ok();}
 
     // ── v3.3: notificação, anexos, fixadas e busca nas DMs ─────
     async Task Notify(int other,long conversationId,DirectMessage m)

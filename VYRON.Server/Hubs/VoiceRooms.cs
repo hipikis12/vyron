@@ -36,8 +36,7 @@ public static class VoiceRooms
                 // v7.37: a lista mostra a pessoa apagada enquanto espera ela voltar (some só se não voltar em 20 s)
                 if (!VoiceTracker.ConnectionsOf(m.UserId).Any(x => x.ConnectionId != connectionId && x.Member.ChannelId == m.ChannelId && !x.Member.Dropping))
                 {
-                    var dropping = m with { Dropping = true };
-                    VoiceTracker.Set(connectionId, dropping);
+                    var dropping = VoiceTracker.Set(connectionId, m with { Dropping = true });
                     await Announce(dropping, true);
                 }
                 await Task.Delay(Grace);

@@ -838,10 +838,11 @@
       u.count = Math.min(999, (u.count || 0) + 1);   // v7.78: número de não lidas no ícone do servidor
       S.unread.set(cid, u); renderRail(); if (S.serverId === sid) renderSidebar();
     });
+    on("ReadSync", (kind, id) => readSync(kind, +id));   // v7.87: lido em outro aparelho
     on("MentionNotification", n => {
       const title = (n.authorName || "Alguém") + " em #" + (n.channelName || "") + (n.serverName ? " • " + n.serverName : "");
       if (appBack()) { VyNative.alert("mensagens", "ch-" + n.channelId, title, n.preview || "", { kind: "mention", serverId: n.serverId, channelId: n.channelId, messageId: n.messageId }); return; }   // v6.86
-      if (!document.hasFocus() && window.VySound) VySound.play("notify"); notifyDesktop((n.authorName || "Alguém") + " em #" + (n.channelName || ""), n.preview || "");
+      if (!document.hasFocus() && window.VySound) VySound.play("notify"); notifyDesktop((n.authorName || "Alguém") + " em #" + (n.channelName || ""), n.preview || "", "ch-" + n.channelId);
     });
     on("ChannelTyping", (cid, uid, name, typing) => { if (cid !== S.channelId || uid === S.me.id) return; setTyper(uid, name, typing); });
     on("VoiceHeard", ev => { if (ev) voiceHeard(ev); });   // v6.21: alguém ouviu um áudio temporário
@@ -853,7 +854,7 @@
     on("DirectNotification", n => {
       loadDms();
       if (appBack()) { VyNative.alert("mensagens", "dm-" + n.conversationId, n.senderName || "Mensagem direta", n.preview || "", { kind: "dm", conversationId: n.conversationId, messageId: n.messageId }); return; }   // v6.86
-      if (n.conversationId !== S.dmId || !document.hasFocus()) { if (window.VySound) VySound.play("dm"); notifyDesktop(n.senderName || "Mensagem direta", n.preview || ""); }
+      if (n.conversationId !== S.dmId || !document.hasFocus()) { if (window.VySound) VySound.play("dm"); notifyDesktop(n.senderName || "Mensagem direta", n.preview || "", "dm-" + n.conversationId); }
     });
     on("PresenceChanged", (uid, status) => {
       const m = S.members.find(x => x.userId === uid); if (m) { m.status = status; renderMembers(); }
@@ -1166,10 +1167,43 @@
     return '<div class="deltag">⏱ ' + esc(what + st) + "</div>";
   }
 
-  function notifyDesktop(title, body) {
+  // v7.87: cada aviso do navegador tem a etiqueta da conversa ("ch-5", "dm-12") e some assim que ela é lida — aqui ou em
+  // outro aparelho (o servidor avisa com "ReadSync"). Antes ficava na central de notificações depois de lido.
+  const notices = new Map();   // etiqueta → avisos abertos
+  function notifyDesktop(title, body, tag) {
     if (document.hasFocus() || !("Notification" in window) || Notification.permission !== "granted") return;
-    try { new Notification(title, { body: String(body).slice(0, 140), silent: false }); } catch (e) {}
+    try {
+      const n = new Notification(title, tag ? { body: String(body).slice(0, 140), silent: false, tag, renotify: true } : { body: String(body).slice(0, 140), silent: false });
+      if (!tag) return;
+      if (!notices.has(tag)) notices.set(tag, new Set());
+      notices.get(tag).add(n);
+      n.onclose = () => { const s = notices.get(tag); if (s) { s.delete(n); if (!s.size) notices.delete(tag); } };
+      n.onclick = () => { try { window.focus(); } catch (e) {} n.close();
+        const m = /^(ch|dm)-(\d+)$/.exec(tag); if (!m) return;
+        if (m[1] === "dm") { const d = S.dms.find(x => x.id === +m[2]); if (d) openDm(d); else location.hash = "#/dm/" + m[2]; }
+        else { const u = S.unread.get(+m[2]); location.hash = "#/s/" + ((u && u.serverId) || S.serverId) + "/" + m[2]; } };
+    } catch (e) {}
   }
+  /** Tira os avisos desta conversa: do navegador, do service worker e da barra do Android. */
+  function clearNotices(tag) {
+    const s = notices.get(tag);
+    if (s) { for (const n of s) { try { n.close(); } catch (e) {} } notices.delete(tag); }
+    try { if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistration().then(r => r && r.getNotifications && r.getNotifications({ tag }).then(l => l.forEach(n => n.close()))).catch(() => {}); } catch (e) {}
+    if (window.VyNative && VyNative.isApp) VyNative.clearNotifications(tag);
+  }
+  /** v7.87: leu em outro aparelho (ou nesta mesma conta em outra aba) — o "não lida" e o aviso somem na hora. */
+  function readSync(kind, id) {
+    if (kind === "ch") {
+      clearNotices("ch-" + id);
+      if (S.unread.delete(id)) { renderRail(); if (S.serverId) renderSidebar(); }
+    } else if (kind === "dm") {
+      clearNotices("dm-" + id);
+      const d = S.dms.find(x => x.id === id);
+      if (d && d.unread) { d.unread = 0; renderRail(); if (S.serverId === null) renderDmList(); }
+    }
+  }
+  // v7.87: voltou para a janela com a conversa aberta → os avisos dela somem
+  window.addEventListener("focus", () => { if (S.view === "chat" && S.channelId) clearNotices("ch-" + S.channelId); else if (S.view === "dm" && S.dmId) clearNotices("dm-" + S.dmId); });
 
   // ── v6.19: celular — arrastar da borda esquerda abre a lista de canais; arrastar para a esquerda (ou tocar fora) fecha ──
   function sideSwipe() {
@@ -1430,10 +1464,13 @@
       for (const c of list) {
         const voice = c.type === "Voice";
         const un = S.unread.get(c.id);
+        const people = voice ? S.voice.filter(v => v.channelId === c.id) : [];
+        const since = voice ? roomSince(people) : 0;   // v7.87: cronômetro da sala (começa com o primeiro, some quando esvazia)
         h += '<div class="ch' + (c.id === S.channelId ? " active" : "") + (un && !voice ? " unread" : "") + '" data-act="' + (voice ? "voice" : "channel") + '" data-id="' + c.id + '">' +
-          '<span class="ico">' + (voice ? (c.id === afkId ? "🌙" : "🔊") : c.type === "Tv" ? "📺" : c.isPrivate ? "🔒" : "#") + '</span><span class="nm">' + esc(c.name) + "</span>" + (un && un.mentions ? '<span class="badge">' + un.mentions + "</span>" : "") + "</div>";
+          '<span class="ico">' + (voice ? (c.id === afkId ? "🌙" : "🔊") : c.type === "Tv" ? "📺" : c.isPrivate ? "🔒" : "#") + '</span><span class="nm">' + esc(c.name) + "</span>" +
+          (since ? '<span class="vtime" data-since="' + since + '" title="Tempo de conversa nesta sala">' + clock(since) + "</span>" : "") +
+          (un && un.mentions ? '<span class="badge">' + un.mentions + "</span>" : "") + "</div>";
         if (voice) {
-          const people = S.voice.filter(v => v.channelId === c.id);
           const dragOk = uid => uid === S.me.id || can(PERM.ModerateVoice);   // v6.11: arrastar para outra sala (o servidor confere o cargo)
           if (people.length) h += '<div class="voice-users">' + people.map(v => '<div class="voice-user' + (dragOk(v.userId) ? " drag" : "") + (v.dropping ? " dropping" : "") + '" data-act="vuser" data-uid="' + v.userId + '" data-from="' + c.id + '"' + (v.dropping ? ' title="A conexão caiu — esperando voltar (até 20 s)"' : dragOk(v.userId) ? ' title="Clique para ver as opções — arraste para outra sala de voz"' : ' title="Clique para ver as opções"') + ">" + avatar(v.userId, v.name, v.avatarUrl) + "<span>" + esc(v.name) + "</span>" + gameIcon(v.userId) + '<span class="flags">' +   // v7.38: jogo
             (v.mobile ? '<span title="No celular">📱</span>' : "") + (v.hot ? '<span title="PC no limite">⚠️</span>' : "") +   // v6.41
@@ -1445,6 +1482,25 @@
     if (can(PERM.ManageChannels)) h += '<button class="btn link sm" style="margin:12px 0 0 4px" data-act="newChannel">+ Criar canal</button>';
     el.innerHTML = h;
   }
+
+  // ── v7.87: cronômetro das salas de voz — começa quando o primeiro entra e some quando a sala esvazia ──
+  /** início da sala (ms): o que o servidor manda (roomSince); servidor antigo → a entrada mais antiga de quem está lá */
+  function roomSince(people) {
+    if (!people || !people.length) return 0;
+    let t = 0;
+    for (const v of people) { const s = Date.parse(v.roomSince || 0) || Date.parse(v.joinedAt || 0) || 0; if (s > 946684800000 && (!t || s < t)) t = s; }
+    return t;
+  }
+  function clock(since) {
+    let s = Math.max(0, Math.floor((Date.now() - since) / 1000));
+    const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; s %= 60;
+    const p = n => (n < 10 ? "0" : "") + n;
+    return h ? h + ":" + p(m) + ":" + p(s) : p(m) + ":" + p(s);
+  }
+  setInterval(() => {
+    if (document.visibilityState !== "visible") return;
+    document.querySelectorAll(".vtime[data-since]").forEach(el => { const t = clock(+el.dataset.since); if (el.textContent !== t) el.textContent = t; });
+  }, 1000);
 
   // ── v6.11: arrastar quem está numa sala de voz para outra (mouse: arrastar; dedo: segurar e arrastar) ──
   (function voiceDrag() {
@@ -1847,7 +1903,7 @@
     S.unread.delete(id);
     location.hash = "#/s/" + S.serverId + "/" + id;
     saveLast(S.serverId, id);   // v7.26: abre direto aqui da próxima vez
-    if (window.VyNative && VyNative.isApp) VyNative.clearNotifications("ch-" + id);   // v6.82
+    clearNotices("ch-" + id);   // v6.82 / v7.87: aviso do Android e do navegador some ao abrir
     renderRail(); renderSidebar();
     chatLayout(c.name, c.type === "Tv" ? "📺" : "#", true);
     if (c.type === "Tv") need("VyTv").then(m => { if (S.channelId === id && S.view === "chat") m.mount(c); }, () => {});   // v6.23: faixa da TV (tocador completo no app para Windows)
@@ -1861,7 +1917,7 @@
     if (S.serverId !== null) { S.serverId = null; S.members = []; S.emojis = new Map(); $("#sideHead").innerHTML = "<span>Mensagens diretas</span>"; }
     S.dmId = d.id; S.dm = d; S.view = "dm"; S.thread = null;
     location.hash = "#/dm/" + d.id;
-    if (window.VyNative && VyNative.isApp) VyNative.clearNotifications("dm-" + d.id);   // v6.82
+    clearNotices("dm-" + d.id);   // v6.82 / v7.87
     renderRail(); renderDmList();
     chatLayout(d.displayName || d.username, "@", false);
     if (rt) rt.invoke("JoinDirect", d.id).catch(() => {});
@@ -3124,6 +3180,40 @@
     bar.querySelector("button").onclick = () => { try { localStorage.setItem("vy.playHide", String(Date.now())); } catch (e) {} bar.remove(); };
     document.body.appendChild(bar);
   }
+  // v7.87: quem transmite a tela pelo navegador vê, de vez em quando, uma dica pequena (some sozinha em 12 s) de que o app do
+  // Windows ou do Android transmite com mais qualidade e menos peso. Primeira vez 15 s depois de começar; depois a cada
+  // 20 min de transmissão, no máximo 3 vezes por transmissão. ✕ esconde por 7 dias. Nunca no app (Android/Windows) nem no iPhone.
+  let tipOn = false, tipTimer = 0, tipHideT = 0, tipCount = 0;
+  function streamTip(on) {
+    clearTimeout(tipTimer);
+    if (!on) { tipOn = false; tipCount = 0; hideStreamTip(); return; }
+    if (tipOn) return;
+    tipOn = true; tipCount = 0;
+    if (window.VyNative && VyNative.isApp) return;
+    const ua = navigator.userAgent || "";
+    const win = /Windows/i.test(ua), android = /Android/i.test(ua);
+    if (!win && !android) return;   // iPhone, Mac e Linux: não há app para oferecer aqui
+    try { if (Date.now() - +(localStorage.getItem("vy.streamTipHide") || 0) < 7 * 86400000) return; } catch (e) {}
+    const show = () => {
+      if (!tipOn || document.getElementById("streamTip")) return;
+      tipCount++;
+      const el = document.createElement("div"); el.id = "streamTip"; el.className = "stream-tip"; el.setAttribute("role", "status");
+      el.innerHTML = '<span>💡 ' + (win ? "No app do Windows a transmissão fica mais leve e com mais qualidade." : "No app do Android a transmissão da tela fica mais estável.") + "</span>" +
+        '<a class="btn sm primary" href="' + (win ? STORE_URL : PLAY_URL) + '" target="_blank" rel="noopener">' + (win ? "Baixar" : "Google Play") + "</a>" +
+        '<button class="btn sm link" aria-label="Não mostrar por 7 dias" title="Não mostrar por 7 dias">✕</button>';
+      el.querySelector("button").onclick = () => { try { localStorage.setItem("vy.streamTipHide", String(Date.now())); } catch (e) {} tipOn = false; clearTimeout(tipTimer); hideStreamTip(); };
+      document.body.appendChild(el);
+      requestAnimationFrame(() => el.classList.add("on"));
+      clearTimeout(tipHideT); tipHideT = setTimeout(hideStreamTip, 12000);
+      if (tipCount < 3) tipTimer = setTimeout(show, 20 * 60000);
+    };
+    tipTimer = setTimeout(show, 15000);
+  }
+  function hideStreamTip() {
+    clearTimeout(tipHideT);
+    const el = document.getElementById("streamTip"); if (!el) return;
+    el.classList.remove("on"); setTimeout(() => el.remove(), 300);
+  }
   /** v7.77: Configurações › Minha conta — conectar/desconectar o Google (só na versão web) */
   async function googleAccount(box) {
     if (!box || (window.VyNative && VyNative.isApp && !gApp())) return;   // v7.78: no app Android também (aba do Chrome)
@@ -3807,6 +3897,7 @@
   window.addEventListener("vyron-consent", regSw);
   window.VyApp = {
     storeApp,   // v7.22
+    streamTip,   // v7.87: dica do app para quem transmite pelo navegador
     S, openPremium, loadBilling, PERM, can, toast, modal, confirmBox, avatar, color, openCtx, closeCtx, userMenu, initials, skel, skelBlock, sectionNav,
     get rt() { return rt; },
     decoChanged, decoOf, openArsenal, openSettings, openGames, need,   // v7.85: need = módulo sob demanda • v7.16: openSettings (Steam) • v7.43: openGames

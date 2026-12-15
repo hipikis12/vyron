@@ -448,6 +448,8 @@ internal sealed class VoiceUser
     /// <summary>v7.37: quando entrou na sala (a lista fica nesta ordem) e se a conexão caiu (aparece apagado até voltar).</summary>
     public DateTime JoinedAt { get; set; } = DateTime.MaxValue;
     public bool Dropping { get; set; }
+    /// <summary>v7.87: desde quando a sala tem gente (cronômetro ao lado do nome da sala).</summary>
+    public DateTime RoomSince { get; set; } = DateTime.MaxValue;
 }
 
 internal sealed class ChannelList : ScrollCanvas
@@ -514,8 +516,33 @@ internal sealed class ChannelList : ScrollCanvas
 
     /// <summary>v7.05: títulos de categoria com letras espaçadas (como "CANAIS DE TEXTO" no desenho da marca).</summary>
     static string Spaced(string t) => ModernTheme.Cosmic ? string.Join("\u200A", t.ToCharArray()) : t;
-    public ChannelList() { Dock = DockStyle.Fill; BackColor = ModernTheme.Panel; Resize += (_, _) => Build(); Activities.Changed += Invalidate; }
-    protected override void Dispose(bool disposing) { if (disposing) Activities.Changed -= Invalidate; base.Dispose(disposing); }
+    // v7.87: cronômetro das salas de voz (começa com o primeiro que entra, some quando a sala esvazia) — redesenha 1×/s
+    readonly System.Windows.Forms.Timer _clock = new() { Interval = 1000 };
+    public ChannelList()
+    {
+        Dock = DockStyle.Fill; BackColor = ModernTheme.Panel; Resize += (_, _) => Build(); Activities.Changed += Invalidate;
+        _clock.Tick += (_, _) => { if (Visible && VoiceUsers.Values.Any(l => l.Count > 0)) Invalidate(); };
+        _clock.Start();
+    }
+    protected override void Dispose(bool disposing) { if (disposing) { Activities.Changed -= Invalidate; _clock.Dispose(); } base.Dispose(disposing); }
+
+    /// <summary>v7.87: início da sala (o que o servidor manda; servidor antigo → a entrada mais antiga de quem está lá).</summary>
+    DateTime? RoomStart(int channelId)
+    {
+        if (!VoiceUsers.TryGetValue(channelId, out var list) || list.Count == 0) return null;
+        DateTime best = DateTime.MaxValue;
+        foreach (var u in list)
+        {
+            var t = u.RoomSince != DateTime.MaxValue ? u.RoomSince : u.JoinedAt;
+            if (t.Year > 2000 && t < best) best = t;
+        }
+        return best == DateTime.MaxValue ? null : best;
+    }
+    static string Clock(DateTime startUtc)
+    {
+        var s = DateTime.UtcNow - startUtc; if (s < TimeSpan.Zero) s = TimeSpan.Zero;
+        return s.TotalHours >= 1 ? $"{(int)s.TotalHours}:{s.Minutes:00}:{s.Seconds:00}" : $"{s.Minutes:00}:{s.Seconds:00}";
+    }
 
     public void SetChannels(IEnumerable<ChannelItem> channels) => SetLayout(_categories, channels);
 
@@ -856,6 +883,16 @@ internal sealed class ChannelList : ScrollCanvas
                         ModernTheme.FillRound(g, cosmic ? ModernTheme.Accent : ModernTheme.Red, br, br.Height / 2f);   // v7.05: contador no destaque
                         ModernTheme.DrawCenter(g, text, ModernTheme.Bold(8f), br, cosmic ? ModernTheme.AccentText : Color.White);
                         badgeW += 8;
+                    }
+                    if (voice && RoomStart(c.Id) is DateTime since)   // v7.87: cronômetro da sala
+                    {
+                        var clockText = Clock(since);
+                        var clockFont = ModernTheme.F(8.5f);
+                        int clockW = TextRenderer.MeasureText(clockText, clockFont).Width + 8;
+                        var clockRect = new Rectangle(r.Right - clockW - 8 - badgeW - (showInvite ? 28 : 0), r.Y + (r.Height - 18) / 2, clockW, 18);
+                        ModernTheme.FillRound(g, Color.FromArgb(40, 35, 165, 90), clockRect, 6);
+                        ModernTheme.DrawCenter(g, clockText, clockFont, clockRect, Color.FromArgb(91, 227, 154));
+                        badgeW += clockW + 6;
                     }
                     ModernTheme.DrawText(g, c.Name, sel || unread ? ModernTheme.Semibold(11f) : ModernTheme.F(11f), new Rectangle(r.X + 34, r.Y, r.Width - (showInvite ? 68 : 40) - badgeW, r.Height), nameColor);
                     if (showInvite)
