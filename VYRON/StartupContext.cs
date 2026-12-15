@@ -43,6 +43,9 @@ internal sealed class StartupContext : ApplicationContext
 
     async Task StartCore(bool auto, SplashForm splash)
     {
+        // v7.42: abriu sozinho com o Windows → carrega escondido e fica na bandeja (sem tela de carregamento)
+        bool tray = auto && AutoStart.StartedAtLogon;
+        if (tray) splash.Opacity = 0;
         splash.Show();
         splash.Refresh();
 
@@ -87,6 +90,7 @@ internal sealed class StartupContext : ApplicationContext
         var area = Screen.FromPoint(Cursor.Position).WorkingArea;
         int w = Math.Min(1280, area.Width), h = Math.Min(800, area.Height);
         main.Bounds = new Rectangle(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h);   // tamanho ao sair do maximizado
+        if (tray) { main.HideToTrayAtStartup(); splash.Close(); return; }   // v7.42
         main.WindowState = FormWindowState.Maximized;
         main.Activate();
         splash.Close();

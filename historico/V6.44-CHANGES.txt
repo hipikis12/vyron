@@ -1,0 +1,34 @@
+VYRON v6.44 — Laboratório da tela nativa (etapa 1 da saída do Tencent)
+
+O QUE É
+- Um teste, separado da transmissão normal (que continua igual): transmite o monitor numa sala de voz do servidor próprio
+  (LiveKit) SEM o navegador interno. A captura e o H.264 são feitos pela placa de vídeo e os quadros vão já codificados
+  para a sala ("vídeo pré-codificado" do LiveKit). Mede tudo a cada segundo para comparar com a transmissão de hoje.
+- Onde: botão direito no botão "Transmitir tela + câmera" (painel da voz, embaixo à esquerda) → "Laboratório: tela nativa
+  (teste)". Só nas salas do servidor próprio, com a tela liberada no plano e "vídeo no servidor próprio" ligado.
+- Quem está na sala vê a tela como "Nome (tela)" (sem quadradinho de voz e fora da contagem de pessoas).
+
+COMO FUNCIONA
+- Processo separado ("VYRON.exe --native-share"): se o código nativo falhar, o VYRON e a voz continuam.
+- livekit_ffi.dll (núcleo nativo oficial do LiveKit, v0.12.83, o mesmo dos SDKs de Python/Unity): baixado na primeira vez
+  do GitHub do LiveKit e só usado se o SHA-256 conferir. Fica em %LocalAppData%\VYRON\tools\livekit-ffi-0.12.83.
+- Etapa 1 usa o FFmpeg do Estúdio: ddagrab (Desktop Duplication, na placa) → NVENC (NVIDIA) ou AMF (AMD) → H.264.
+  Opções "AMD com cópia" (se a direta falhar) e "Processador (x264)" (só para comparar o uso do processador).
+- Mostra: resolução, quadros/s e Mbps saindo; a taxa que o LiveKit pede; quadros-chave pedidos; processador do FFmpeg e do
+  envio. Registro em %LocalAppData%\VYRON\logs\tela-nativa.log (sem passes nem chaves).
+- Limites desta etapa (a etapa 2 troca o FFmpeg pelo codificador dentro do app): a taxa não muda no meio (a pedida pelo
+  LiveKit só é mostrada) e o quadro-chave não é forçado — por isso sai um a cada 1 s.
+
+SERVIDOR
+- GET /api/voice/channels/{id}/native-screen: passe para "u12_ana.tela" — só quem está na sala, sala no modo áudio
+  (LiveKit), tela no plano, vídeo permitido na VPS, fora da Ausente e sem estar silenciado. Só publica "tela", não recebe
+  nada. Desligar: Voice__NativeScreenLab=false.
+- A tela nativa não conta como voz na conferência das salas; sai se a sala for para o Tencent, se a pessoa sair da sala,
+  ou se for silenciada/ensurdecida.
+
+TESTE AUTOMÁTICO (GitHub, Windows)
+- tools/nativecheck: com um livekit-server de verdade, publica H.264 pré-codificado pelo livekit_ffi.dll (o mesmo código
+  do app) e um segundo participante precisa decodificar os quadros na resolução certa; também confere o leitor de H.264.
+
+VERSÕES
+- App para Windows 6.44.0 • servidor 6.44.0 • web 6.44.0-web.

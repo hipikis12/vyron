@@ -1,0 +1,10 @@
+<pt-BR>
+• Topo da tela corrigido: sem faixa extra acima do app
+• Abre direto no último servidor e canal que você usou
+• Correções e melhorias
+</pt-BR>
+<en-US>
+• Fixed the top of the screen: no extra bar above the app
+• Opens straight into the last server and channel you used
+• Bug fixes and improvements
+</en-US>

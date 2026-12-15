@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0a0b0e">
+<title>Câmera do VYRON</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="/shared/vyron-logo.svg">
+<link rel="stylesheet" href="/shared/vyron.css?v=7740">
+<link rel="stylesheet" href="/cam/cam.css?v=7740">
+</head>
+<body>
+<div id="stage">
+  <video id="prev" muted playsinline autoplay></video>
+  <div id="badge" class="wait"><span><i></i><b id="state">Preparando…</b></span><small id="info"></small></div>
+  <div id="intro">
+    <img src="/shared/vyron-logo.svg" alt="">
+    <h1>Câmera do celular no VYRON</h1>
+    <p id="introMsg">A imagem vai direto para o VYRON no seu PC (Estúdio, sala de voz ou chamada). Dica: use o mesmo Wi-Fi do PC e deixe o celular na tomada.</p>
+    <button class="btn primary" id="go">Ligar a câmera</button>
+  </div>
+</div>
+<div id="bar" class="hide">
+  <button class="btn" id="flip">🔄 Trocar câmera</button>
+  <button class="btn hide" id="torch">🔦 Lanterna</button>
+  <select id="quality" aria-label="Qualidade"><option value="auto">Automático (melhor)</option><option value="1080-60">1080p • 60 quadros</option><option value="1080">1080p</option><option value="720">720p (mais leve)</option></select>
+  <button class="btn" id="stop">Parar</button>
+</div>
+<script src="/cam/cam.js?v=7740"></script>
+</body>
+</html>

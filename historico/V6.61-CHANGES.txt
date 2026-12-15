@@ -1,0 +1,46 @@
+VYRON 6.61 — Estúdio: live de "NPC da cidade" no TikTok (etapa 1)
+
+Formato em pé (TikTok)
+----------------------
+• Estúdio › Formato: "Deitado 16:9" ou "Em pé 9:16 (TikTok)". Em pé o vídeo sai 1080×1920 (ou 720×1280 na qualidade
+  720p), para gravar e para o ao vivo. A prévia fica em pé. Não troca durante a gravação/ao vivo.
+
+Vídeo de fundo (cena 5)
+-----------------------
+• Nova cena "Vídeo de fundo" (tecla 5 ou Ctrl+Shift+5): um vídeo do PC repetindo sem parar (ex.: você andando pela
+  cidade, gravado com o celular em pé).
+• O app entrega o arquivo à página só para leitura, sem copiar (vídeo de vários GB funciona) e lembra dele na próxima vez.
+• Encaixe: "Preencher a tela" (corta as bordas) ou "Inteiro, com o fundo desfocado".
+• Som do vídeo opcional, com volume, só na gravação/ao vivo (não toca nos alto-falantes). Fora da cena o vídeo pausa.
+• A câmera (telinha) também aparece por cima do vídeo de fundo.
+• Vídeo HEVC do iPhone pode não abrir: o Estúdio avisa como gravar em "Mais compatível".
+
+Chat do TikTok
+--------------
+• Estúdio › Chat do TikTok: escreva o seu @ e clique em "Ler o chat da live". Abre a janela "Chat do TikTok" com a
+  página da sua live (pode ficar atrás das outras). Se o TikTok pedir, entre na conta nessa janela (fica salvo).
+• Lê comentários, presentes (o combo vira um aviso só, com o total) e quem começou a seguir.
+• Caminho principal: o próprio cliente de mensagens da página do TikTok. Reserva: as linhas do chat na tela (só
+  comentários). O vídeo da live fica pausado nessa janela (economiza internet e processador) e sem som.
+• Segurança: navegador separado (o login do TikTok não se mistura com o VYRON), só abre tiktok.com, sem janelas novas,
+  downloads nem permissões; tudo que a página manda é conferido (tamanho, tipo, até 40 por segundo).
+• Não é um caminho oficial do TikTok: se a página mudar, a leitura pode parar — a live continua normal.
+  Registro em %LOCALAPPDATA%\VYRON\tiktok-chat.log (só a situação e os NOMES dos campos, nada do que foi escrito).
+• No vídeo (opcional): aviso de presente/novo seguidor no alto (abaixo da área do nome do TikTok) e os últimos
+  comentários à esquerda ou em cima. Botões "Simular comentário" e "Simular presente" para testar fora do ar.
+
+Voz que lê o chat
+-----------------
+• Vozes do próprio Windows (grátis, no PC, sem internet), em português primeiro. Entra na gravação e no ao vivo.
+• Escolhe: comentários (com ou sem o nome), presentes ("Fulano mandou Rosa, 5 vezes. Valeu!") e quem seguiu.
+• Velocidade, volume, no máximo 4/8/15/30 comentários por minuto (presente e seguidor passam na frente e não contam).
+• Filtro: pula palavrões, ofensas, ameaças e links (também escritos com números, letras repetidas ou separadas:
+  "c4r4lh0", "f d p"), mais uma lista própria de palavras. Emoji não é lido, "kkkkkkkk" vira "kkk", nome só de emoji
+  vira "alguém".
+• "Ouvir a voz e o vídeo aqui também (use fone)" e um campo para testar a voz.
+• Sem voz em português instalada, o Estúdio mostra onde instalar (Configurações › Hora e idioma › Fala).
+
+Testes automáticos
+------------------
+• Estúdio num Chromium (em pé, vídeo de fundo, cena, filtro, fila da voz, avisos no vídeo) e o leitor do TikTok com
+  um TikTok falso (comentário, combo de presente, seguidor, repetidos, leitura pela tela, não liga fora do tiktok.com).

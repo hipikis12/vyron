@@ -1,0 +1,29 @@
+VYRON 6.74 — Ao vivo mais leve: tamanho separado da gravação e "Leve automático"
+
+Tamanho e quadros do ao vivo
+----------------------------
+• Estúdio › Ao vivo, abaixo de "Qualidade do ao vivo":
+  - "Tamanho": igual à gravação, 720p (mais leve) ou 540p (bem leve).
+  - "Quadros": iguais à gravação ou 30 quadros.
+• A gravação continua no tamanho dela (ex.: grava em 1080p e transmite em 720p 30). O quadro pronto é copiado reduzido
+  só para o ao vivo, então o que você grava não perde qualidade.
+• "Vai sair em 720p 30 • 4,5 Mbps" mostra como o ao vivo vai sair; durante o ao vivo, "Saindo agora: …".
+• Em pé (TikTok) também vale: 720p vira 720×1280.
+
+Leve automático (ligado por padrão)
+-----------------------------------
+• Se a internet não estiver dando conta (o FFmpeg mais lento que o tempo real ou mais de 4 s de vídeo esperando para
+  sair, por uns 8 s) ou se o PC não conseguir desenhar os quadros (menos de 70% por 10 s), o ao vivo desce um degrau:
+  1º 720p 30 • 3,5 Mbps; 2º 540p 30 • 2 Mbps (só os degraus que são mais leves que o escolhido).
+• Para mudar, o ao vivo reconecta (alguns segundos de pausa para quem assiste) e avisa na tela do Estúdio o motivo.
+  O tempo do ao vivo continua contando e o botão "Encerrar" funciona durante a reconexão.
+• No máximo um degrau por minuto e nunca nos primeiros 15 s. No próximo ao vivo volta ao que você escolheu.
+• Sem gravar, no degrau mais leve o Estúdio também desenha menos quadros (alivia a placa de vídeo).
+• Dá para desligar ("Leve automático").
+
+Testes automáticos
+------------------
+• Degraus, como vai sair, 1080p gravando e 720p no ao vivo (cópia menor sendo mandada), tamanho travado durante o ao
+  vivo, internet acumulando → 3,5 Mbps e reconecta, botão durante a reconexão, tempo do ao vivo contínuo, fim da
+  conexão anterior não derruba a nova, PC sem dar conta → 540p 2 Mbps, não passa do último degrau, encerrar volta ao
+  normal, tamanho igual usa o mesmo vídeo.

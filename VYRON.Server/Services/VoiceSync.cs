@@ -41,6 +41,7 @@ public sealed class VoiceSync(LiveKitService livekit, IServiceProvider services,
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         while (!stop.IsCancellationRequested)
         {
             try { await Task.Delay(Every, stop); } catch (TaskCanceledException) { break; }
@@ -118,7 +119,14 @@ public sealed class VoiceSync(LiveKitService livekit, IServiceProvider services,
             var roomName = LiveKitService.RoomName(ch);
             var parts = rooms.Contains(roomName) ? await livekit.ListParticipants(roomName) : new();
             var inAudio = new Dictionary<int, (string Identity, DateTimeOffset JoinedAt)>();
-            foreach (var p in parts) if (UserIdOf(p.Identity) is int u) inAudio[u] = p;
+            var natives = new List<(string Identity, DateTimeOffset JoinedAt)>();   // v6.44: tela nativa ("u12_ana.tela") não conta como voz
+            foreach (var p in parts)
+            {
+                if (UserIdOf(p.Identity) is not int u) continue;
+                if (LiveKitService.IsNativeScreen(p.Identity)) natives.Add(p);
+                else if (LiveKitService.IsNativeViewer(p.Identity)) continue;   // v6.96: a página escondida da voz nativa não é a voz
+                else inAudio[u] = p;
+            }
 
             // gente da lista da sala (uma vez por pessoa)
             var members = VoiceTracker.ConnectionsIn(ch)
@@ -153,9 +161,12 @@ public sealed class VoiceSync(LiveKitService livekit, IServiceProvider services,
                     }
                     _strikes.Remove(sk);
                     log.LogInformation("Compatibilidade: usuário {Uid} na sala {Ch} não está no servidor de mídia próprio (app antigo?) — sala vai para o Tencent", uid, ch);
-                    ErrorSink.CaptureMessage("Compatibilidade", "voz:compat", $"Usuário {uid} ficou fora do áudio da sala {ch} (versão {VersionOf(live)}); a sala passou para o Tencent para todos se ouvirem");
+                    ErrorSink.CaptureMessage("Compatibilidade", "voz:compat", $"Usuário {uid} ficou fora do áudio da sala {ch} (versão {VersionOf(live)}); " + (VoiceModes.CanUseVyronTencent(ch) ? "a sala passou para o Tencent para todos se ouvirem" : "sem Tencent de reserva: a sala continua nas VPS"));
                     await VoiceModes.PinNetwork(ch, uid);
                 }
+                // v7.75: tela nativa ("….tela") de quem não está mais na sala sai (ficava transmitindo para os outros)
+                foreach (var p in natives)
+                    if (DateTimeOffset.UtcNow - p.JoinedAt >= Settle && UserIdOf(p.Identity) is int nu && !VoiceTracker.UserStillIn(nu, ch)) await livekit.RemoveFrom(roomName, p.Identity);
                 // no áudio sem estar na lista (app que não avisou a sala ao reconectar): devolve o lugar
                 foreach (var (uid, p) in inAudio)
                 {
@@ -165,6 +176,9 @@ public sealed class VoiceSync(LiveKitService livekit, IServiceProvider services,
             }
             else
             {
+                // v6.44: a sala foi para o Tencent — a tela nativa (que só existe no servidor próprio) sai
+                foreach (var p in natives)
+                    if (DateTimeOffset.UtcNow - p.JoinedAt >= Settle) await livekit.RemoveFrom(roomName, p.Identity);
                 // modo vídeo: ninguém deveria estar no áudio do servidor próprio
                 foreach (var (uid, p) in inAudio)
                 {

@@ -1,0 +1,4 @@
+VYRON 6.68 — Câmera de frente mais perto
+
+• Cidade 3D, câmera "de frente, corpo inteiro" (fixa ou automática quando ele responde): agora a 3 m do personagem
+  (antes 4,2 m). Continua mostrando o corpo inteiro, com a rua atrás; ele ocupa cerca de metade da altura do vídeo.

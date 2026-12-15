@@ -17,8 +17,7 @@
   // estilos próprios (iguais na web e no app; usam as cores do tema quando existem)
   (function css() {
     if (document.getElementById("vy-voice-css")) return;
-    const s = document.createElement("style"); s.id = "vy-voice-css";
-    s.textContent =
+    const css =
       ".vy-msg{display:inline-flex;align-items:center;gap:10px;max-width:min(440px,100%);padding:8px 12px;border-radius:18px;background:var(--panel,#2b2d31);margin:2px 0;flex-wrap:wrap}" +
       ".vy-msg.once{box-shadow:inset 0 0 0 1px rgba(250,168,26,.55)}" +
       ".vy-play{width:36px;height:36px;border-radius:50%;border:0;background:var(--accent,#e5222e);color:#fff;font-size:14px;cursor:pointer;flex:none;display:inline-flex;align-items:center;justify-content:center}" +
@@ -28,6 +27,7 @@
       ".vy-msg.sent .vy-wave,.vy-msg.heard .vy-wave{cursor:default;opacity:.45}" +
       ".vy-t{font-size:12px;color:var(--muted,#b5bac1);min-width:34px;font-variant-numeric:tabular-nums}" +
       ".vy-rate{border:0;background:rgba(255,255,255,.08);color:var(--text-normal,#dbdee1);border-radius:10px;font-size:11px;padding:2px 7px;cursor:pointer}" +
+      ".vy-rate.on{background:var(--accent,#22e4d6);color:#04201e;font-weight:700}" +
       ".vy-tag{flex-basis:100%;font-size:11.5px;color:#faa81a;margin-left:46px}" +
       ".vy-rec{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;background:var(--input,#383a40);min-height:44px;box-sizing:border-box;flex-wrap:wrap}" +
       ".vy-rec button{border:0;cursor:pointer;border-radius:16px;font-size:13px;height:32px;padding:0 12px;background:rgba(255,255,255,.08);color:var(--text-normal,#dbdee1)}" +
@@ -38,6 +38,16 @@
       ".vy-rec-lv{display:flex;align-items:center;gap:2px;height:26px;flex:1;min-width:60px;overflow:hidden}.vy-rec-lv i{width:3px;border-radius:2px;background:#f23f43;flex:none}" +
       "@keyframes vyblink{50%{opacity:.25}}" +
       "@media (max-width:640px){.vy-rec .vy-rec-once{font-size:12px;padding:0 9px}.vy-tag{margin-left:0}}";
+    // v6.95: folha de estilo "construída" (não é um <style> na página) — vale com a CSP sem estilo embutido
+    try {
+      if (window.CSSStyleSheet && "adoptedStyleSheets" in document) {
+        const sh = new CSSStyleSheet(); sh.replaceSync(css);
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh];
+        const mark = document.createElement("meta"); mark.id = "vy-voice-css"; (document.head || document.documentElement).appendChild(mark);
+        return;
+      }
+    } catch (e) {}
+    const s = document.createElement("style"); s.id = "vy-voice-css"; s.textContent = css;   // navegador antigo
     (document.head || document.documentElement).appendChild(s);
   })();
 
@@ -153,6 +163,17 @@
 
   // ── tocar ────────────────────────────────────────────────
   const players = new Map();   // id do anexo → { audio, url, once, played } (sobrevive aos redesenhos da lista)
+  // v7.65: velocidade dos áudios (1×, 1,5×, 2×) — escolhida uma vez, vale para todos os áudios e fica guardada neste aparelho
+  const RATES = [1, 1.5, 2];
+  let rate = 1;
+  try { const r = parseFloat(localStorage.getItem("vyron.voiceRate") || "1"); if (RATES.includes(r)) rate = r; } catch (e) {}
+  const rateText = r => String(r).replace(".", ",") + "×";
+  function setRate(r) {
+    rate = r;
+    try { localStorage.setItem("vyron.voiceRate", String(r)); } catch (e) {}
+    for (const [, p] of players) if (p.audio) { p.audio.playbackRate = r; try { p.audio.preservesPitch = true; } catch (e) {} }
+    for (const b of document.querySelectorAll(".vy-rate")) { b.textContent = rateText(r); b.classList.toggle("on", r !== 1); }
+  }
 
   /** Situação do áudio temporário para quem está vendo. */
   function stateOf(att, ctx) {
@@ -177,7 +198,7 @@
       : '<button type="button" class="vy-play" data-vy-play="' + att.id + '" title="' + (st === "ready" ? "Ouvir (uma vez só — depois some)" : "Tocar") + '">▶</button>';
     return '<div class="' + cls + '" data-vy="' + att.id + '" data-state="' + st + '">' + btn +
       '<div class="vy-wave" data-vy-seek="' + att.id + '">' + bars + '</div><span class="vy-t">' + label + "</span>" +
-      (st === "play" || st === "ready" ? '<button type="button" class="vy-rate" data-vy-rate="' + att.id + '" title="Velocidade">1×</button>' : "") + side + "</div>";
+      (st === "play" || st === "ready" ? '<button type="button" class="vy-rate' + (rate !== 1 ? " on" : "") + '" data-vy-rate="' + att.id + '" title="Velocidade (vale para todos os áudios)">' + rateText(rate) + "</button>" : "") + side + "</div>";
   }
 
   function paint(id) {
@@ -189,7 +210,7 @@
       bars.forEach((b, i) => b.classList.toggle("on", (i + 0.5) / bars.length <= frac));
       const t = el.querySelector(".vy-t");
       if (t && a) t.textContent = a.paused && !a.currentTime ? fmt(p.durMs || (isFinite(a.duration) ? a.duration * 1000 : 0)) : fmt(a.currentTime * 1000);
-      const r = el.querySelector(".vy-rate"); if (r && a) r.textContent = (a.playbackRate || 1) + "×";
+      const r = el.querySelector(".vy-rate"); if (r) r.textContent = rateText(rate);
     }
   }
 
@@ -214,6 +235,7 @@
       return;
     }
     const url = URL.createObjectURL(blob), audio = new Audio(url);
+    audio.playbackRate = rate; audio.defaultPlaybackRate = rate; try { audio.preservesPitch = true; } catch (e) {}   // v7.65
     p.loading = false; p.audio = audio; p.url = url;
     if (att.once) { att.heardBy = (att.heardBy || []).concat([ctx.me]); }   // o servidor já marcou como ouvido
     audio.ontimeupdate = () => paint(id);
@@ -240,7 +262,7 @@
         const c = ctxOf(id); if (!c || !c.att) return;
         if (ev.target.closest("[data-vy-play]")) { ev.stopPropagation(); toggle(c.att, c); return; }
         const r = ev.target.closest("[data-vy-rate]");
-        if (r) { ev.stopPropagation(); const p = players.get(id); if (!p || !p.audio) return; const next = { 1: 1.5, 1.5: 2, 2: 1 }[p.audio.playbackRate] || 1; p.audio.playbackRate = next; paint(id); return; }
+        if (r) { ev.stopPropagation(); setRate(RATES[(RATES.indexOf(rate) + 1) % RATES.length]); return; }   // v7.65: muda já (antes só depois de começar a tocar) e vale para todos
         const w = ev.target.closest("[data-vy-seek]");
         if (w) { ev.stopPropagation(); const p = players.get(id); if (!p || !p.audio || !p.audio.duration || !isFinite(p.audio.duration)) return; const b = w.getBoundingClientRect(); p.audio.currentTime = Math.max(0, Math.min(1, (ev.clientX - b.left) / b.width)) * p.audio.duration; paint(id); }
       });
@@ -251,5 +273,5 @@
   /** Trocou de conversa: para o que está tocando (o temporário que estava no meio já foi gasto). */
   function stopAll() { for (const [k, p] of players) { if (p.audio) { p.audio.pause(); if (p.once) { URL.revokeObjectURL(p.url); players.delete(k); } } } }
 
-  window.VyAudioMsg = { supported, record, cancel, busy, html, hydrate, stopAll, encodeWave, decodeWave, fmt };
+  window.VyAudioMsg = { get rate() { return rate; }, setRate, supported, record, cancel, busy, html, hydrate, stopAll, encodeWave, decodeWave, fmt };
 })();

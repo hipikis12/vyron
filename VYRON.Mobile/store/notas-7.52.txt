@@ -1,0 +1,10 @@
+<pt-BR>
+• Corrigido: o app fechava ao atender uma chamada com o app fechado ou a tela bloqueada
+• Corrigido: abrir pelo aviso de mensagem com o app fechado
+• Mais estabilidade nas chamadas e nas salas de voz
+</pt-BR>
+<en-US>
+• Fixed: the app closed when answering a call with the app closed or the screen locked
+• Fixed: opening from a message notification with the app closed
+• More stable calls and voice rooms
+</en-US>

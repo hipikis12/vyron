@@ -1,0 +1,35 @@
+VYRON v6.24 — TV no centro da tela, capas, player em tela cheia, transmitir na sala e som mais alto
+
+TV NO CENTRO
+- O canal 📺 agora abre a TV na área central do VYRON (no lugar das mensagens), com a lista de membros ao lado.
+  O botão 💬 no cabeçalho mostra o chat do canal; 📺 volta para a TV (app e web).
+- Em cima: a lista (sua ou as abertas do canal), ⋯ (adicionar/editar lista, +18, reforço de áudio, buffer,
+  configurar canal), abas Ao vivo / Filmes / Séries / ★ Favoritos, categorias e busca.
+
+CAPAS E LOGOS
+- Filmes e séries aparecem em grade, com a capa de cada um (vem da própria lista). Canais ao vivo com o logo.
+- As imagens são baixadas pelo seu computador, reduzidas e guardadas (abrem na hora das próximas vezes; até ~150 MB).
+
+PLAYER EM TELA CHEIA (janela própria)
+- Clicar num canal, filme ou episódio abre o player em tela cheia, no monitor onde o VYRON está.
+- Esc sai da tela cheia (fica numa janela normal); F, Enter ou dois cliques voltam. Barras somem sozinhas em 3 s.
+- Ao vivo: ⏮ ⏭ ou PageUp/PageDown trocam de canal. Filmes: ←/→ voltam/avançam 10 s, barra de tempo.
+- Embaixo, na TV do VYRON: "Assistindo: …" com Abrir player / Transmitir na sala / Parar.
+- O player roda num processo separado do VYRON: se um vídeo com defeito travar o player, o VYRON continua.
+
+TRANSMITIR NA SALA
+- "Transmitir na sala" (no player ou embaixo da TV) mostra o que você está assistindo para quem está na sala de voz.
+  Salas com vídeo (Tencent): começa direto, com o som do filme (só do player — a voz da sala não volta).
+  Servidor próprio: abre a transmissão da sala; escolha a janela "VYRON TV" no seletor.
+- Precisa estar numa sala de voz do servidor e ter a transmissão de tela liberada no plano.
+
+SOM MAIS ALTO
+- Reforço de áudio (⋯ no player ou na TV): Normal, Alto (padrão) ou Máximo. Puxa as falas baixas para cima sem
+  estourar as explosões (compressor + ganho). Volume do player até 200% (↑/↓ ou +/−). Se ficar alto, baixe o volume.
+
+WEB
+- A TV também fica no centro na web, com cartões e logos das listas abertas; clicar abre em tela cheia
+  (no iPhone, o player do próprio aparelho). ⏮ ⏭ trocam de canal, ✕ fecha.
+
+VERSÕES
+- App para Windows 6.24.0 • servidor 6.24.0 • web 6.24.0-web.

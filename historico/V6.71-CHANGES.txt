@@ -1,0 +1,30 @@
+VYRON 6.71 — Presentes que fazem ações e a tabela "presente = ação" no vídeo
+
+Presentes que fazem ações
+-------------------------
+• Personagem 3D › "Presentes que fazem ações": "＋ Adicionar presente", escreva o nome do presente igual aparece no
+  TikTok (ex.: Rosa) e escolha o que acontece: as ações do personagem (pular, dançar, girar, acenar…), os movimentos
+  .vrma, os movimentos do mascote .glb e, na Cidade 3D, fogos, festa (a rua toda pula), chuva, correr ou atravessar.
+  Até 12 presentes. ▶ testa, ✕ tira.
+• Os presentes que chegam na live entram numa lista para escolher (com o valor em moedas), então não precisa adivinhar
+  o nome certinho. O "+ Adicionar" já sugere um que chegou.
+• Maiúscula/minúscula, acento e espaço não atrapalham. Presente que não está na lista faz o de sempre (comemorar ou,
+  se for grande, dançar). Ação da cidade fora da Cidade 3D também faz o de sempre.
+• "Simular presente" usa o primeiro presente da lista.
+
+Tabela no vídeo
+---------------
+• "Mostrar a tabela 'presente = ação' no vídeo de vez em quando": um quadro do lado (direita ou esquerda) com
+  "Mande e veja:" e cada presente com a figurinha → a ação. Aparece a cada 1, 2, 3, 5 ou 10 minutos, por 8, 12 ou 20 s,
+  entrando e saindo deslizando. "Mostrar agora" mostra na hora.
+• Quando chega um presente da lista, a tabela aparece por 6 s com a linha dele acesa (no máximo uma vez a cada 30 s).
+• Figurinha: o endereço da imagem vem com o presente; quem baixa é o app, só dos servidores de imagem do TikTok
+  (https, lista fixa, sem redirecionamento, até 256 KB, só imagem de verdade, 60 por hora), e guarda no PC. Sem
+  figurinha, aparece 🎁.
+
+Testes automáticos
+------------------
+• Regras salvas (estragada fica de fora), Rosa faz a ação escolhida, nome com maiúscula/espaço, cidade fora da cidade e
+  presente sem regra fazem o de sempre, figurinha pedida uma vez só, figurinha de fora do TikTok ignorada, figurinha
+  não pedida ignorada, figurinha vira imagem, lista dos que chegaram, tabela aparece com a linha acesa, some, volta
+  sozinha no tempo certo, desligada não volta, "Mostrar agora", adicionar/escolher/tirar, lado, salvar.

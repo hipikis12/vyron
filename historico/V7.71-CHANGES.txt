@@ -1,0 +1,36 @@
+VYRON 7.71 — web sem ciclo de atualização e recarga mais leve para o servidor (sobre a 7.70)
+
+Corrigido: "Nova versão do VYRON — atualizando…" o tempo todo
+• Causa (v7.68): o servidor dizia 7680 (/api/version, do .csproj) e a página tinha app.js?v=7670 no index.html → toda recarga
+  continuava "diferente" e a página recarregava sem parar.
+• Agora a página recarrega no máximo UMA vez por versão nova em cada aba (sessionStorage "vy.updTried"). Se continuar
+  diferente, para de insistir (sem faixa, sem recarga).
+• CI (job web): falha se o app.js?v= do app/index.html não bater com a versão do VYRON.Server.csproj.
+
+Recarregar a web gasta menos do servidor
+• GET /api/boot: abrir/recarregar a página faz UMA requisição em vez de 12 (conta, perfil, limites, plano, tema, avisos,
+  servidores, não lidas, conversas, caixa do VYRON, respostas da equipe e pedidos de amizade). São as mesmas ações de
+  sempre, chamadas por dentro (mesmas regras); uma parte que falhar volta vazia e a página pede só ela.
+  A página guarda as respostas (Api.prime) e as funções de sempre as usam uma vez, nos primeiros 20 s.
+  Servidor antigo ou em manutenção: a página segue pedindo uma por uma, como antes. Janelas embutidas do app do Windows
+  (Arsenal, loja, jogos, Steam) não pedem o /api/boot.
+• Presença com espera: a última conexão caiu → o "Offline" só sai se a pessoa não voltar em 15 s. Recarregar a página não
+  manda mais "Offline" + "Online" para todos os amigos e servidores (e o app do Windows não recarrega a lista de amigos
+  duas vezes por recarga). Saída real continua aparecendo (15 s depois).
+• Tempo real (shared/rt.js): entrar no canal/conversa enquanto a conexão ainda está abrindo agora espera a conexão
+  (até 15 s) em vez de falhar calado. Com a abertura mais rápida (/api/boot) a página abria a conversa antes do tempo real
+  ligar e as mensagens novas não chegavam ao vivo (o teste das figurinhas pegou).
+• api.js com versão nova também no painel /admin (estava em ?v=6600).
+• Já estava certo e continua: scripts/estilos com ?v= guardados por 1 ano (+ service worker); tempo real direto por WebSocket.
+
+Cloudflare (opcional, no painel — reduz ainda mais)
+• Regra de cache: (http.request.uri.path wildcard "/app/*" or "/shared/*") and http.request.uri.query contains "v="
+  → Eligible for cache, Edge TTL: "Respect origin" (o servidor já manda max-age=1 ano, immutable). Esses arquivos deixam
+  de chegar ao servidor. NUNCA coloque cache em /api/* nem em /hubs/*.
+• Conferir que a API não fica em cache: curl -sI https://vyronbr.com.br/api/servers → cf-cache-status DYNAMIC ou BYPASS.
+
+Arquivos: VYRON.Server/Controllers/BootController.cs (novo), Hubs/PresenceGrace.cs (novo), Hubs/ChatHub.cs,
+wwwroot/shared/api.js (Api.prime), wwwroot/shared/rt.js (espera a conexão), wwwroot/app/app.js (boot + atualização uma vez), app/index.html e admin/index.html (?v=),
+.github/workflows/build.yml (checagem de versão), versões 7.71.0.
+
+Para publicar: -Version 7.71.0 (servidor, Windows e Android 7.71.0)

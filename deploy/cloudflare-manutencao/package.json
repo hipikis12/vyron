@@ -1,0 +1,1 @@
+{ "private": true, "type": "module", "description": "VYRON — Worker da página de manutenção (Cloudflare). Testes: node --test worker.test.mjs" }

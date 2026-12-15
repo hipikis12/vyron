@@ -1,0 +1,27 @@
+VYRON 7.12 — Três tamanhos para a tela assistida e controle da loja no painel
+
+Tela assistida: pequena, média e tela cheia (app para Windows e web)
+-------------------------------------------------------------------
+• Nos controles sobre a tela (passe o mouse): ▫ Pequena · ▣ Média · ⛶ Tela cheia (o tamanho atual fica aceso).
+  - Pequena: no meio das outras pessoas da sala.
+  - Média: a tela ocupa a sala toda (a div do meio), com a barra de controles embaixo — voltou.
+  - Tela cheia: o monitor inteiro, esticada até as bordas, como na 7.10.
+• 2 cliques na tela: pequena ↔ média (na tela cheia, 2 cliques voltam para a média).
+• Esc: tela cheia → média → pequena.
+
+Loja no painel (/admin › Pérolas e itens › 🛒 Loja)
+---------------------------------------------------
+• Tabela com todos os itens: preço de cada um, à venda ou não (itens de evento podem ir para a loja; os únicos nunca),
+  ⭐ destaque (aparece primeiro, com selo) e ✨ novo, quantas pessoas têm e vendas/pérolas dos últimos 30 dias.
+• Busca e filtros (espaço, à venda, fora da loja, mudados por você, edição limitada) e "Voltar tudo ao padrão".
+• Promoção em toda a loja: % de desconto, nome ("Semana do Carnaval") e data para acabar sozinha. Na loja aparece a
+  faixa da promoção e o preço antigo riscado.
+• Na loja: filtro "⭐ Destaques"; destaques e novidades vêm primeiro.
+• Tudo vale na hora; fica em Data/shop.json e entra no registro do painel.
+
+Publicar
+--------
+• .\publish-release.ps1 -Version 7.12.0 -NoObfuscate -Msix
+• .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases
+• O .msix vai pelo Partner Center.
+Web: ?v=7120.

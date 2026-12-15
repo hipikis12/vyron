@@ -1,0 +1,5 @@
+<!-- v6.82: confere o FCM do servidor (VYRON.Server/Services/FcmProtocol.cs) — assinatura RS256 e JSON da mensagem — com o Node (verify.mjs) na compilação do GitHub -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+  <ItemGroup><Compile Include="..\..\VYRON.Server\Services\FcmProtocol.cs" Link="FcmProtocol.cs" /></ItemGroup>
+</Project>

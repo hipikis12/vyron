@@ -1,0 +1,35 @@
+VYRON 7.31 — Lojas nos servidores (fase 1 de 4): vitrine com botões, ticket, avaliações, Minhas compras e termos opcionais
+
+O VYRON não cobra nem recebe nada das lojas: o pagamento é combinado direto com a loja, dentro do ticket.
+
+Para o dono (Configurações do servidor › 🛍️ Loja — na web; no app do Windows: menu do servidor › 🛍️ Loja do servidor)
+• Ligar a loja: nome, sobre, horário de atendimento, aberta/fechada. Ao ligar, o VYRON cria (se faltar) a categoria
+  "Tickets", o canal #vitrine e o canal #avaliações.
+• Produtos: nome, descrição, preço (só exibição), imagem e estoque (vazio = sem controle). "Publicar" põe o cartão do produto
+  num canal, com o botão Comprar. O cartão se atualiza sozinho (preço, imagem, estoque, "Esgotado", "Indisponível").
+• Item 17 — Termos de venda (OPCIONAL, desligado por padrão): modelo pronto com o direito de arrependimento de 7 dias
+  (CDC art. 49) e a privacidade (LGPD), editável. Aparece no botão "Termos da loja" dos cartões. Não é aconselhamento jurídico.
+
+Para quem compra
+• Comprar → abre um ticket: canal privado só com a pessoa e a equipe (moderadores / quem gerencia mensagens), com o cartão do
+  ticket (produto, valor, situação) e o aviso para não pagar fora do ticket. Comprar de novo volta para o mesmo ticket.
+  Máximo de 3 tickets abertos por pessoa em cada loja.
+• A equipe aperta "Marcar como vendido" (o estoque baixa sozinho). Qualquer um dos dois fecha o ticket: a conversa fica guardada
+  (transcrição) e o canal some.
+• Avaliações: só quem comprou (venda marcada) avalia, uma vez por compra, de 1 a 5 estrelas + comentário. A avaliação vai
+  para #avaliações como "Compra verificada". Ao fechar um ticket vendido, o app convida para avaliar.
+• 🛍️ Minhas compras (web: Configurações › Minhas compras; Windows: menu do perfil): todos os pedidos em todas as lojas,
+  com a conversa do ticket, a situação e o botão Avaliar.
+
+Cartões com botões
+• Mensagens agora podem ter cartão (título, preço, texto, campos, imagem e botões). Apps antigos mostram o texto do cartão.
+
+Próximas fases: 2) confiança (loja verificada, reputação que segue o dono, lista de golpistas, anti-golpe, disputa com prova);
+3) Pix da própria loja no ticket com entrega automática, entrega segura e "avise-me"; 4) chamada/tela no ticket, live de
+vendas, painel da loja, atendimento com IA, indicação, Steam e vitrine pública na web.
+
+Versões: app para Windows 7.31.0 • servidor 7.31.0 • web ?v=7310.
+
+Publicar
+1. App:       .\publish-release.ps1 -Version 7.31.0 -NoObfuscate -Msix   (o .msix vai pelo Partner Center)
+2. Servidor:  .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases

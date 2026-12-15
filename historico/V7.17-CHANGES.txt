@@ -1,0 +1,39 @@
+VYRON 7.17 — PC fraco transmite leve de novo + economia com o VYRON atrás do jogo (a voz não muda)
+
+1) PC fraco envia qualidade leve (transmissão de tela pela placa de vídeo)
+--------------------------------------------------------------------------
+O que estava acontecendo: desde a tela nativa (v6.55), só o PC SEM codificador na placa começava leve. Um PC simples
+COM codificador (ex.: Intel integrada, 4 núcleos) começava no limite do plano (até 1440p/60) e a qualidade automática só
+baixava os quadros/s — a resolução nunca caía, então travava.
+Agora (mesmos critérios da versão web — caps.js):
+  • Antes de transmitir, o VYRON olha núcleos, memória, codificador na placa e se a placa é integrada:
+      - PC forte (placa dedicada, 6+ núcleos): até o limite do plano, como antes;
+      - PC médio (integrada com 6+ núcleos, ou dedicada com 4): até 1080p/60;
+      - PC mais simples (integrada com até 4 núcleos, menos de 8 GB, ou dedicada com 2 núcleos): 720p, 30 quadros/s,
+        3,5 Mbps e SEM a camada extra (economiza a placa);
+      - PC bem simples (sem codificador na placa e até 4 núcleos ou menos de 6 GB): 540p, 20 quadros/s, 2 Mbps.
+  • Qualidade automática: se já está no ritmo mais leve e AINDA trava, agora diminui a resolução
+    (1440 → 1080 → 720 → 540) sem parar a transmissão. A internet ruim de quem assiste não derruba a sua resolução.
+  • Nova opção: Configurações › Voz e vídeo › "Transmitir mais leve (PC fraco)" — sempre 720p/30.
+  • O registro da tela (Diagnóstico) mostra o PC detectado e onde começou.
+
+2) Economia com o VYRON atrás de um jogo ou minimizado
+-------------------------------------------------------
+A VOZ NÃO MUDA: microfone, o som de quem fala, a prioridade da sala no Windows, o "quem está falando" e a sua
+transmissão de tela continuam exatamente iguais.
+  • Leve — o VYRON visível em outro monitor enquanto você joga, ou sem foco há mais de 1 minuto:
+      animações do chat (nomes, molduras, mascotes, fundo) e avatares animados param; a página do chat fica com
+      prioridade baixa no Windows (o jogo ganha o processador).
+  • Profunda — VYRON minimizado/na bandeja, ou um jogo em tela cheia por cima dele no mesmo monitor (depois de ~6 s):
+      tudo da leve + a imagem das telas e câmeras que chegam é pausada (o SOM da tela continua), as animações da sala
+      param e o chat usa menos memória.
+  • Volta na hora quando você abre o VYRON (a imagem da tela que você assistia volta em instantes).
+  • Configurações › Voz e vídeo › Desempenho nos jogos › "Economizar quando o VYRON estiver minimizado ou atrás de um jogo"
+    (ligado por padrão).
+
+Publicar
+--------
+  .\publish-release.ps1 -Version 7.17.0 -NoObfuscate -Msix
+  .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases
+  (o .msix vai pelo Partner Center)
+O servidor não mudou (só a versão).

@@ -8,7 +8,7 @@ namespace Vyron;
 // ════════════════════════════════════════════════════════════════════
 internal sealed class ServerRail : ScrollCanvas, ITooltipText
 {
-    enum Kind { Home, Inbox, Server, Add, Join, Premium }   // v6.3: Inbox = mensagens do VYRON
+    enum Kind { Home, Inbox, Server, Add, Join, Premium, Arsenal, Games }   // v7.06: Arsenal Abissal (loja de itens)   // v6.3: Inbox = mensagens do VYRON
     sealed record Slot(Kind Kind, ServerItem? Server, Rectangle Rect, string Key, string Tooltip);
 
     readonly List<Slot> _slots = new();
@@ -22,7 +22,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
 
     public event Action<ServerItem>? ServerSelected;
     public event Action<ServerItem, Point>? ServerContextRequested;
-    public event Action? HomeClicked, AddClicked, JoinClicked, PremiumClicked, InboxClicked;
+    public event Action? HomeClicked, AddClicked, JoinClicked, PremiumClicked, InboxClicked, ArsenalClicked, GamesClicked;
     int _inboxBadge; bool _inboxSelected;
     /// <summary>v6.3: mensagens do VYRON não lidas (contador vermelho no item 📣).</summary>
     public int InboxBadge { get => _inboxBadge; set { if (_inboxBadge == value) return; _inboxBadge = value; Invalidate(); } }
@@ -49,7 +49,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
 
     public ServerRail()
     {
-        Dock = DockStyle.Left; Width = 72; BackColor = ModernTheme.Rail;
+        Dock = DockStyle.Left; Width = ModernTheme.Cosmic ? 76 : 72; BackColor = ModernTheme.Rail;   // v7.05: 76 no Mergulho Cósmico
         _timer.Tick += (_, _) => Animate();
         Resize += (_, _) => BuildSlots();
         BuildSlots();
@@ -70,32 +70,38 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
     void BuildSlots()
     {
         _slots.Clear();
-        int x = (Width - 48) / 2, y = 12;
-        _slots.Add(new Slot(Kind.Home, null, new Rectangle(x, y, 48, 48), "home", "Mensagens diretas"));
-        y += 48 + 18; // separador
+        int S = Sz, step = S + (ModernTheme.Cosmic ? 12 : 8);   // v7.05: 50 px com 12 de espaço (Mergulho Cósmico)
+        int x = (Width - S) / 2, y = 12;
+        _slots.Add(new Slot(Kind.Home, null, new Rectangle(x, y, S, S), "home", "Mensagens diretas"));
+        y += S + (ModernTheme.Cosmic ? 26 : 18); // separador
         foreach (var s in _servers)
         {
-            _slots.Add(new Slot(Kind.Server, s, new Rectangle(x, y, 48, 48), "s" + s.Id, s.Name));
-            y += 56;
+            _slots.Add(new Slot(Kind.Server, s, new Rectangle(x, y, S, S), "s" + s.Id, s.Name));
+            y += step;
         }
-        _slots.Add(new Slot(Kind.Add, null, new Rectangle(x, y, 48, 48), "add", "Adicionar um servidor")); y += 56;
-        _slots.Add(new Slot(Kind.Join, null, new Rectangle(x, y, 48, 48), "join", "Entrar com convite")); y += 56;
-        if (_showPremium) { _slots.Add(new Slot(Kind.Premium, null, new Rectangle(x, y, 48, 48), "premium", _premiumActive ? "Seu Premium" : "Planos — Premium")); y += 56; }   // v6.0
+        _slots.Add(new Slot(Kind.Add, null, new Rectangle(x, y, S, S), "add", "Adicionar um servidor")); y += step;
+        _slots.Add(new Slot(Kind.Join, null, new Rectangle(x, y, S, S), "join", "Entrar com convite")); y += step;
+        _slots.Add(new Slot(Kind.Arsenal, null, new Rectangle(x, y, S, S), "arsenal", "Arsenal Abissal — itens e pérolas")); y += step;   // v7.06
+        _slots.Add(new Slot(Kind.Games, null, new Rectangle(x, y, S, S), "games", "Jogos — jogue sozinho ou com a sala de voz")); y += step;   // v7.45: à vista, como na web
+        if (_showPremium) { _slots.Add(new Slot(Kind.Premium, null, new Rectangle(x, y, S, S), "premium", _premiumActive ? "Seu Premium" : "Planos — Premium")); y += step; }   // v6.0
         // v6.3.1: novidades e promoções do VYRON no fim da barra (encostado embaixo quando sobra espaço)
-        y = Math.Max(y + 4, Height - 12 - 48);
-        _slots.Add(new Slot(Kind.Inbox, null, new Rectangle(x, y, 48, 48), "inbox", "VYRON — novidades e promoções")); y += 56;
+        y = Math.Max(y + 4, Height - 12 - S);
+        _slots.Add(new Slot(Kind.Inbox, null, new Rectangle(x, y, S, S), "inbox", "VYRON — novidades e promoções")); y += step;
         ContentHeight = y + 4;
         ClampScroll();
     }
 
+    static int Sz => ModernTheme.Cosmic ? 50 : 48;
     bool IsSelected(Slot s) => s.Kind == Kind.Server ? s.Server!.Id == _selectedServer : s.Kind == Kind.Inbox ? _inboxSelected : s.Kind == Kind.Home && _homeSelected;
 
     (float Radius, float Pill) Target(Slot s)
     {
         bool sel = IsSelected(s), hov = s.Key == _hoverKey;
-        float radius = sel || hov ? 16f : 24f;
         bool unread = (s.Kind == Kind.Server && _serverUnread.TryGetValue(s.Server!.Id, out var su) && su.Unread) || (s.Kind == Kind.Inbox && _inboxBadge > 0);
-        float pill = s.Kind is Kind.Add or Kind.Join or Kind.Premium ? 0 : sel ? 40f : hov ? 20f : unread ? 8f : 0f;
+        if (ModernTheme.Cosmic)   // v7.05: sempre redondo (o Início é um quadrado arredondado); o aberto ganha um anel em vez da pílula
+            return (s.Kind == Kind.Home ? 16f : Sz / 2f, sel ? 0f : unread ? 8f : 0f);
+        float radius = sel || hov ? 16f : 24f;
+        float pill = s.Kind is Kind.Add or Kind.Join or Kind.Premium or Kind.Arsenal or Kind.Games ? 0 : sel ? 40f : hov ? 20f : unread ? 8f : 0f;
         return (radius, pill);
     }
 
@@ -107,7 +113,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
         foreach (var s in _slots)
         {
             var t = Target(s);
-            var c = _anim.TryGetValue(s.Key, out var v) ? v : (24f, 0f);
+            var c = _anim.TryGetValue(s.Key, out var v) ? v : (Sz / 2f, 0f);
             float r = Step(c.Item1, t.Radius, 1.6f), p = Step(c.Item2, t.Pill, 4f);
             if (r != t.Radius || p != t.Pill) moving = true;
             _anim[s.Key] = (r, p);
@@ -162,6 +168,8 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
             case Kind.Add: AddClicked?.Invoke(); break;
             case Kind.Join: JoinClicked?.Invoke(); break;
             case Kind.Premium: PremiumClicked?.Invoke(); break;
+            case Kind.Arsenal: ArsenalClicked?.Invoke(); break;
+            case Kind.Games: GamesClicked?.Invoke(); break;   // v7.45
         }
         base.OnMouseClick(e);
     }
@@ -207,6 +215,21 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
         g.DrawArc(pen, x + 18 * s, y - 7 * s, 10 * s, 14 * s, -50, 100);               // som
     }
 
+    /// <summary>v7.06: tridente do Arsenal Abissal desenhado.</summary>
+    static void DrawTrident(Graphics g, Rectangle r, Color c)
+    {
+        float s = r.Width / 50f, cx = r.X + r.Width / 2f, top = r.Y + 12 * s, bot = r.Y + 39 * s, mid = r.Y + 22 * s;
+        using var pen = new Pen(c, 2.6f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        g.DrawLine(pen, cx, top - 1 * s, cx, bot);                              // cabo
+        using var arc = new GraphicsPath();
+        arc.AddBezier(cx - 9 * s, top + 2 * s, cx - 9 * s, mid + 2 * s, cx - 4 * s, mid + 4 * s, cx, mid + 4 * s);
+        arc.AddBezier(cx, mid + 4 * s, cx + 4 * s, mid + 4 * s, cx + 9 * s, mid + 2 * s, cx + 9 * s, top + 2 * s);
+        g.DrawPath(pen, arc);                                                   // garfo
+        using var b = new SolidBrush(c);
+        foreach (var px in new[] { cx - 9 * s, cx, cx + 9 * s })               // pontas
+            g.FillPolygon(b, new[] { new PointF(px, top - 4 * s), new PointF(px - 3 * s, top + 2 * s), new PointF(px + 3 * s, top + 2 * s) });
+    }
+
     /// <summary>v6.0: diamante do Premium desenhado (sem depender de fonte de emoji).</summary>
     static void DrawGem(Graphics g, Rectangle r, bool hover, bool active)
     {
@@ -235,7 +258,8 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
         g.TranslateTransform(0, -ScrollY);
 
         // separador sob o Home
-        ModernTheme.FillRound(g, ModernTheme.Separator, new RectangleF((Width - 32) / 2f, 12 + 48 + 8, 32, 2), 1);
+        ModernTheme.FillRound(g, ModernTheme.Separator, new RectangleF((Width - 32) / 2f, 12 + Sz + (ModernTheme.Cosmic ? 12 : 8), 32, 2), 1);
+        bool cosmic = ModernTheme.Cosmic;
 
         foreach (var s in _slots)
         {
@@ -244,7 +268,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
             var r = s.Rect;
 
             if (pill > 0.5f)
-                ModernTheme.FillRound(g, ModernTheme.Accent, new RectangleF(-4, r.Y + (48 - pill) / 2f, 8, pill), 4);   // v3.9: indicador na cor do tema
+                ModernTheme.FillRound(g, ModernTheme.Accent, new RectangleF(-4, r.Y + (r.Height - pill) / 2f, 8, pill), 4);   // v3.9: indicador na cor do tema
 
             Color bg, fg;
             switch (s.Kind)
@@ -254,6 +278,9 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
                     bg = hov ? ModernTheme.Green : ModernTheme.Bg; fg = hov ? Color.White : ModernTheme.Green; break;
                 case Kind.Premium:   // v6.0
                     bg = hov ? Color.FromArgb(123, 77, 255) : Color.FromArgb(38, 30, 62); fg = Color.White; break;
+                case Kind.Arsenal:   // v7.06
+                case Kind.Games:     // v7.45
+                    bg = hov ? ModernTheme.Accent : ModernTheme.Bg; fg = hov ? ModernTheme.AccentText : ModernTheme.Accent; break;
                 case Kind.Inbox:     // v6.3
                     bg = sel || hov ? ModernTheme.Accent : ModernTheme.Bg; fg = sel || hov ? Color.White : ModernTheme.TextNormal; break;
                 default:
@@ -262,14 +289,38 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
                     if (s.Kind == Kind.Server && AvatarCache.Get(s.Server!.IconUrl) is Image ic) bg = IconBack(s.Server.IconUrl, ic);
                     break;
             }
+            if (cosmic)   // v7.05: desenho da marca
+            {
+                switch (s.Kind)
+                {
+                    case Kind.Home: bg = hov && !sel ? ModernTheme.AccentHover : ModernTheme.Accent; fg = ModernTheme.AccentText; break;
+                    case Kind.Add: case Kind.Join: bg = hov ? ModernTheme.Ring : ModernTheme.Rail; fg = ModernTheme.Accent; break;
+                    case Kind.Arsenal: case Kind.Games: bg = hov ? ModernTheme.Accent : ModernTheme.Input; fg = hov ? ModernTheme.AccentText : ModernTheme.Accent; break;
+                    case Kind.Inbox: bg = sel ? ModernTheme.Accent : hov ? ModernTheme.Selected : ModernTheme.Input; fg = sel ? ModernTheme.AccentText : ModernTheme.Text; break;
+                    case Kind.Server:
+                        bg = sel || hov ? ModernTheme.Selected : ModernTheme.Input; fg = ModernTheme.Text;
+                        if (AvatarCache.Get(s.Server!.IconUrl) is Image ic2) bg = IconBack(s.Server.IconUrl, ic2);
+                        break;
+                }
+            }
             ModernTheme.FillRound(g, bg, r, radius);
+            if (cosmic && s.Kind is Kind.Add or Kind.Join)
+            {   // círculo tracejado
+                using var dash = new Pen(hov ? ModernTheme.Accent : ModernTheme.Separator, 2f) { DashStyle = DashStyle.Dash };
+                g.DrawEllipse(dash, r.X + 1, r.Y + 1, r.Width - 3, r.Height - 3);
+            }
+            if (cosmic && sel && s.Kind is Kind.Server or Kind.Inbox)
+            {   // anel do aberto: espaço da barra + anel no destaque
+                using var ring = new Pen(ModernTheme.Accent, 2.2f);
+                g.DrawEllipse(ring, r.X - 4, r.Y - 4, r.Width + 7, r.Height + 7);
+            }
 
             switch (s.Kind)
             {
                 case Kind.Home:
                 {   // v3.9: o V da VYRON no lugar do ícone de mensagens
                     var vr = new RectangleF(r.X + r.Width * .2f, r.Y + r.Height * .22f, r.Width * .6f, r.Height * .56f);
-                    if (sel || hov) VyronLogo.DrawMark(g, vr, flat: ModernTheme.AccentText);
+                    if (sel || hov || cosmic) VyronLogo.DrawMark(g, vr, flat: ModernTheme.AccentText);
                     else VyronLogo.DrawMark(g, vr);
                 }
                     if (_homeBadge > 0)
@@ -286,6 +337,8 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
                 case Kind.Add: ModernTheme.DrawCenter(g, ModernTheme.Glyph.Add, ModernTheme.Icon(15f), r, fg); break;
                 case Kind.Join: ModernTheme.DrawCenter(g, ModernTheme.Glyph.Compass, ModernTheme.Icon(17f), r, fg); break;
                 case Kind.Premium: DrawGem(g, r, hov, _premiumActive); break;
+                case Kind.Arsenal: DrawTrident(g, r, fg); break;
+                case Kind.Games: ModernTheme.DrawCenter(g, ModernTheme.Glyph.Game, ModernTheme.Icon(17f), r, fg); break;   // v7.45
                 case Kind.Inbox:   // v6.3: megafone desenhado + contador de não lidas
                     DrawMegaphone(g, r, fg);
                     if (_inboxBadge > 0)
@@ -356,7 +409,7 @@ internal sealed class ServerHeader : Control
     public ServerHeader()
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        Dock = DockStyle.Top; Height = 48;
+        Dock = DockStyle.Top; Height = ModernTheme.Cosmic ? 56 : 48;   // v7.05
     }
 
     protected override void OnMouseEnter(EventArgs e) { _hover = Interactive; Cursor = Interactive ? Cursors.Hand : Cursors.Default; Invalidate(); base.OnMouseEnter(e); }
@@ -366,10 +419,10 @@ internal sealed class ServerHeader : Control
     {
         var g = e.Graphics;
         g.Clear(_hover ? ModernTheme.Hover : ModernTheme.Panel);
-        ModernTheme.DrawText(g, _title, ModernTheme.Semibold(11.5f), new Rectangle(16, 0, Width - 48, Height - 1), ModernTheme.Text);
+        ModernTheme.DrawText(g, _title, ModernTheme.Cosmic ? ModernTheme.Display(10f) : ModernTheme.Semibold(11.5f), new Rectangle(16, 0, Width - 48, Height - 1), ModernTheme.Text);   // v7.05: Unbounded
         if (Interactive)
             ModernTheme.DrawCenter(g, ModernTheme.Glyph.ChevronDown, ModernTheme.Icon(9f), new Rectangle(Width - 34, 0, 20, Height - 1), ModernTheme.Text);
-        using var line = new Pen(ModernTheme.Divider);
+        using var line = new Pen(ModernTheme.Cosmic ? ModernTheme.Separator : ModernTheme.Divider);
         g.DrawLine(line, 0, Height - 1, Width, Height - 1);
     }
 }
@@ -385,9 +438,16 @@ internal sealed class VoiceUser
     public bool Speaking { get; set; }
     public bool Video { get; set; }
     public bool Streaming { get; set; }
+    /// <summary>v6.39: PC no limite (selo amarelo).</summary>
+    public bool Hot { get; set; }
+    /// <summary>v6.41: entrou pelo celular (📱 ao lado do nome).</summary>
+    public bool Mobile { get; set; }
     /// <summary>v3.1: silenciado / ensurdecido por um moderador (ícones em vermelho).</summary>
     public bool ServerMuted { get; set; }
     public bool ServerDeafened { get; set; }
+    /// <summary>v7.37: quando entrou na sala (a lista fica nesta ordem) e se a conexão caiu (aparece apagado até voltar).</summary>
+    public DateTime JoinedAt { get; set; } = DateTime.MaxValue;
+    public bool Dropping { get; set; }
 }
 
 internal sealed class ChannelList : ScrollCanvas
@@ -411,6 +471,39 @@ internal sealed class ChannelList : ScrollCanvas
     Action? _drop;
     // v6.11: arrastar quem está numa sala de voz para outra sala
     VoiceUser? _pressUser; ChannelItem? _pressUserFrom; int? _dropRoomId;
+    // v7.87: animação do arraste — um "cartão" da pessoa acompanha o mouse; ao soltar voa até a sala (ou volta se não soltou numa sala)
+    Point _dragPos, _grabOffset;
+    VoiceUser? _flyUser; RectangleF _flyFrom, _flyTo; long _flyStart; bool _flyBack;
+    System.Windows.Forms.Timer? _flyTimer;
+    long _dragEndedAt;
+    const int FlyMs = 220;
+
+    RectangleF GhostRect() => new(_dragPos.X - _grabOffset.X, _dragPos.Y - _grabOffset.Y, Math.Max(80, Width - 44), 30);
+
+    void StartFly(RectangleF from, RectangleF to, bool back)
+    {
+        _flyUser = _pressUser; _flyFrom = from; _flyTo = to; _flyBack = back; _flyStart = Environment.TickCount64;
+        _flyTimer ??= new System.Windows.Forms.Timer { Interval = 15 };
+        _flyTimer.Tick -= FlyTick; _flyTimer.Tick += FlyTick; _flyTimer.Start();
+    }
+
+    void FlyTick(object? s, EventArgs e)
+    {
+        if (Environment.TickCount64 - _flyStart >= FlyMs) { _flyTimer?.Stop(); _flyUser = null; }
+        Invalidate();
+    }
+
+    void DrawGhost(Graphics g, VoiceUser u, RectangleF r, int alpha)
+    {
+        // sombra, fundo arredondado com borda da cor do tema, avatar e nome
+        var shadow = new RectangleF(r.X + 1, r.Y + 3, r.Width, r.Height);
+        ModernTheme.FillRound(g, Color.FromArgb(alpha * 70 / 255, 0, 0, 0), shadow, 7f);
+        ModernTheme.FillRound(g, Color.FromArgb(alpha, ModernTheme.Selected), r, 7f);
+        using (var pen = new Pen(Color.FromArgb(alpha, ModernTheme.Accent), 1.5f)) g.DrawRectangle(pen, Rectangle.Round(r));
+        var av = new Rectangle((int)r.X + 4, (int)r.Y + 3, 24, 24);
+        Avatar.Draw(g, av, u.Name, u.Seed, u.AvatarUrl);
+        ModernTheme.DrawText(g, u.Name, ModernTheme.F(10f), new Rectangle((int)r.X + 34, (int)r.Y, Math.Max(10, (int)r.Width - 40), (int)r.Height), ModernTheme.Text);
+    }
 
     public Dictionary<int, List<VoiceUser>> VoiceUsers { get; } = new();
     /// <summary>v5.2: sala Ausente do servidor (desenhada com uma lua).</summary>
@@ -452,6 +545,8 @@ internal sealed class ChannelList : ScrollCanvas
     public event Action? FeedbackRequested;
     static readonly Font EmojiFont = new("Segoe UI Emoji", 11f);
 
+    /// <summary>v7.05: títulos de categoria com letras espaçadas (como "CANAIS DE TEXTO" no desenho da marca).</summary>
+    static string Spaced(string t) => ModernTheme.Cosmic ? string.Join("\u200A", t.ToCharArray()) : t;
     public ChannelList() { Dock = DockStyle.Fill; BackColor = ModernTheme.Panel; Resize += (_, _) => Build(); Activities.Changed += Invalidate; }
     protected override void Dispose(bool disposing) { if (disposing) Activities.Changed -= Invalidate; base.Dispose(disposing); }
 
@@ -529,7 +624,10 @@ internal sealed class ChannelList : ScrollCanvas
         _suppressClick = false;
         _pressUser = null; _pressUserFrom = null;
         if (e.Button == MouseButtons.Left && HitIndex(e.Location) is int ui && _rows[ui].Kind == RowKind.VoiceUser && _rows[ui].User is VoiceUser vu && CanDragUser?.Invoke(vu.UserId) == true)
-        { _pressIndex = ui; _pressPoint = e.Location; _pressUser = vu; _pressUserFrom = _rows[ui].Channel; _pressChannelId = _pressCategoryId = null; }
+        {
+            _pressIndex = ui; _pressPoint = e.Location; _pressUser = vu; _pressUserFrom = _rows[ui].Channel; _pressChannelId = _pressCategoryId = null;
+            var rr = _rows[ui].Rect; _grabOffset = new Point(e.X - rr.X, e.Y + ScrollY - rr.Y); _dragPos = e.Location;
+        }
         else if (e.Button == MouseButtons.Left && CanManage)
         {
             var i = HitIndex(e.Location);
@@ -546,6 +644,7 @@ internal sealed class ChannelList : ScrollCanvas
             if (!_dragging && (Math.Abs(e.X - _pressPoint.X) > 5 || Math.Abs(e.Y - _pressPoint.Y) > 5)) { _dragging = true; Cursor = Cursors.SizeAll; }
             if (_dragging)
             {
+                _dragPos = e.Location;
                 if (e.Y < 24) ScrollBy(-12); else if (e.Y > Height - 24) ScrollBy(12);
                 ComputeDrop(e.Y + ScrollY);
                 Invalidate();
@@ -563,8 +662,21 @@ internal sealed class ChannelList : ScrollCanvas
     {
         if (_dragging)
         {
-            _suppressClick = true;
+            _suppressClick = true; _dragEndedAt = Environment.TickCount64;
             var drop = _drop;
+            if (_pressUser != null)
+            {
+                // o cartão voa até a sala onde soltou; se soltou fora de uma sala, volta para o lugar de origem
+                var from = GhostRect();
+                var room = _rows.FirstOrDefault(r => r.Kind == RowKind.Channel && r.Channel?.Id == _dropRoomId);
+                var origin = _rows.FirstOrDefault(r => r.Kind == RowKind.VoiceUser && r.User == _pressUser);
+                var target = room ?? origin;
+                if (target != null)
+                {
+                    var tr = target.Rect;
+                    StartFly(from, new RectangleF(tr.X + (room != null ? 24 : 0), tr.Y - ScrollY, Math.Max(80, Width - 44), 30), room == null);
+                }
+            }
             EndDrag();
             drop?.Invoke();
         }
@@ -581,7 +693,10 @@ internal sealed class ChannelList : ScrollCanvas
 
     protected override void OnMouseClick(MouseEventArgs e)
     {
-        if (_suppressClick) { _suppressClick = false; return; }
+        // v7.87: no Windows Forms o Click chega ANTES do MouseUp (MouseDown → Click → MouseClick → MouseUp). Por isso a marca feita só
+        // no MouseUp chegava tarde: soltar uma pessoa sobre uma sala também "clicava" nela e levava quem arrastou junto.
+        // Agora, se ainda está arrastando quando o clique chega, ele é descartado aqui.
+        if (_dragging || _suppressClick || Environment.TickCount64 - _dragEndedAt < 300) { _suppressClick = false; return; }
         var i = HitIndex(e.Location);
         if (i == null) return;
         var row = _rows[i.Value];
@@ -719,6 +834,7 @@ internal sealed class ChannelList : ScrollCanvas
             return;
         }
         g.TranslateTransform(0, -ScrollY);
+        bool cosmic = ModernTheme.Cosmic;
         for (int i = 0; i < _rows.Count; i++)
         {
             var row = _rows[i];
@@ -754,7 +870,7 @@ internal sealed class ChannelList : ScrollCanvas
                     var color = beingDragged ? ModernTheme.Text : hov && !_hoverPlus ? ModernTheme.TextNormal : ModernTheme.Muted;
                     bool collapsed = _collapsed.Contains(cat.Id);
                     ModernTheme.DrawCenter(g, collapsed ? ModernTheme.Glyph.ChevronRight : ModernTheme.Glyph.ChevronDown, ModernTheme.Icon(7f), new Rectangle(4, r.Y + 18, 14, 18), color);
-                    ModernTheme.DrawText(g, cat.Name.ToUpperInvariant(), ModernTheme.Bold(8.25f), new Rectangle(18, r.Y + 16, Width - 56, 22), color);
+                    ModernTheme.DrawText(g, Spaced(cat.Name.ToUpperInvariant()), ModernTheme.Bold(ModernTheme.Cosmic ? 7.75f : 8.25f), new Rectangle(18, r.Y + 16, Width - 56, 22), color);
                     if (CanManage)
                         ModernTheme.DrawCenter(g, ModernTheme.Glyph.Add, ModernTheme.Icon(10f), new Rectangle(Width - 30, r.Y + 16, 20, 22), hov && _hoverPlus ? ModernTheme.TextNormal : ModernTheme.Muted);
                     break;
@@ -765,11 +881,13 @@ internal sealed class ChannelList : ScrollCanvas
                     bool voice = IsVoice(c), sel = c.Id == SelectedChannelId && !voice;
                     if (beingDragged) ModernTheme.FillRound(g, ModernTheme.Selected, r, 4);
                     else if (dropRoom) { ModernTheme.FillRound(g, ModernTheme.Selected, r, 4); using var pen = new Pen(ModernTheme.Accent, 1.5f); g.DrawRectangle(pen, r.X + 1, r.Y + 1, r.Width - 3, r.Height - 3); }
+                    else if (cosmic && (sel || hov)) ModernTheme.FillRound(g, sel ? ModernTheme.Input : ModernTheme.Hover, r, 8);   // v7.05: cantos de 8, sem barra
                     else if (sel || hov) ModernTheme.FillRound(g, sel ? ModernTheme.SelectedChannel : ModernTheme.Hover, r, 4);
-                    if (sel && !beingDragged) ModernTheme.FillRound(g, ModernTheme.Accent, new RectangleF(r.X, r.Y + 4, 3, r.Height - 8), 1.5f);   // v3.9: barra do tema
-                    var iconColor = sel ? ModernTheme.Accent : ModernTheme.Muted;   // v3.9: "#" na cor do tema
+                    if (sel && !beingDragged && !cosmic) ModernTheme.FillRound(g, ModernTheme.Accent, new RectangleF(r.X, r.Y + 4, 3, r.Height - 8), 1.5f);   // v3.9: barra do tema
+                    var iconColor = sel ? (cosmic ? ModernTheme.Text : ModernTheme.Accent) : ModernTheme.Muted;   // v3.9: "#" na cor do tema
                     var iconRect = new Rectangle(r.X + 6, r.Y, 24, r.Height);
                     if (voice) ModernTheme.DrawCenter(g, c.Id == AfkChannelId ? "\uE708" : ModernTheme.Glyph.Volume, ModernTheme.Icon(13f), iconRect, iconColor);   // v5.2: lua = sala Ausente
+                    else if (c.Type.Equals("Tv", StringComparison.OrdinalIgnoreCase)) ModernTheme.DrawCenter(g, ModernTheme.Glyph.Tv, ModernTheme.Icon(12f), iconRect, iconColor);   // v6.23
                     else ModernTheme.DrawCenter(g, "#", ModernTheme.F(15f), iconRect, iconColor);
                     if (c.IsPrivate)
                     {
@@ -787,9 +905,9 @@ internal sealed class ChannelList : ScrollCanvas
                     {
                         var text = mentions > 99 ? "99+" : mentions.ToString();
                         badgeW = Math.Max(16, TextRenderer.MeasureText(text, ModernTheme.Bold(8f)).Width + 6);
-                        var br = new Rectangle(r.Right - badgeW - 8, r.Y + (r.Height - 16) / 2, badgeW, 16);
-                        ModernTheme.FillRound(g, ModernTheme.Red, br, 8);
-                        ModernTheme.DrawCenter(g, text, ModernTheme.Bold(8f), br, Color.White);
+                        var br = new Rectangle(r.Right - badgeW - 8, r.Y + (r.Height - (cosmic ? 20 : 16)) / 2, badgeW, cosmic ? 20 : 16);
+                        ModernTheme.FillRound(g, cosmic ? ModernTheme.Accent : ModernTheme.Red, br, br.Height / 2f);   // v7.05: contador no destaque
+                        ModernTheme.DrawCenter(g, text, ModernTheme.Bold(8f), br, cosmic ? ModernTheme.AccentText : Color.White);
                         badgeW += 8;
                     }
                     ModernTheme.DrawText(g, c.Name, sel || unread ? ModernTheme.Semibold(11f) : ModernTheme.F(11f), new Rectangle(r.X + 34, r.Y, r.Width - (showInvite ? 68 : 40) - badgeW, r.Height), nameColor);
@@ -803,17 +921,24 @@ internal sealed class ChannelList : ScrollCanvas
                     if (beingDragged) ModernTheme.FillRound(g, ModernTheme.Selected, r, 4);
                     else if (hov) ModernTheme.FillRound(g, ModernTheme.Hover, r, 4);
                     var av = new Rectangle(r.X + 4, r.Y + 3, 24, 24);
+                    if (u.Speaking && cosmic)   // v7.05: anel de sonar (destaque + halo)
+                    {
+                        using (var halo = new SolidBrush(ModernTheme.Ring)) g.FillEllipse(halo, av.X - 6, av.Y - 6, av.Width + 12, av.Height + 12);
+                        using (var gap = new SolidBrush(hov || beingDragged ? ModernTheme.Hover : ModernTheme.Panel)) g.FillEllipse(gap, av.X - 3, av.Y - 3, av.Width + 6, av.Height + 6);
+                    }
                     Avatar.Draw(g, av, u.Name, u.Seed, u.AvatarUrl);
-                    if (u.Speaking) { using var ring = new Pen(ModernTheme.Green, 2f); g.DrawEllipse(ring, av.X - 1, av.Y - 1, av.Width + 1, av.Height + 1); }
+                    if (u.Speaking) { using var ring = new Pen(cosmic ? ModernTheme.Accent : ModernTheme.Green, 2f); g.DrawEllipse(ring, av.X - 2, av.Y - 2, av.Width + 3, av.Height + 3); }
                     bool showMute = u.Muted || u.ServerMuted, showDeaf = u.Deafened || u.ServerDeafened;
-                    int badges = (u.Streaming ? 44 : 0) + (u.Video ? 20 : 0) + (showMute ? 20 : 0) + (showDeaf ? 20 : 0);
+                    int badges = (u.Streaming ? 44 : 0) + (u.Video ? 20 : 0) + (showMute ? 20 : 0) + (showDeaf ? 20 : 0) + (u.Hot ? 20 : 0);
                     var game = Activities.Of(u.UserId);   // v5.1: ícone do jogo ao lado do nome
-                    int nameMax = r.Width - 40 - badges - (game != null ? 20 : 0);
+                    int nameMax = r.Width - 40 - badges - (game != null ? 20 : 0) - (u.Mobile ? 18 : 0);
                     ModernTheme.DrawText(g, u.Name, ModernTheme.F(10f), new Rectangle(r.X + 34, r.Y, nameMax, r.Height), u.Speaking || hov ? ModernTheme.TextNormal : ModernTheme.Muted);
-                    if (game != null)
+                    if (game != null || u.Mobile)
                     {
                         int nw = Math.Min(nameMax, TextRenderer.MeasureText(u.Name, ModernTheme.F(10f), new Size(nameMax, r.Height), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis).Width);
-                        Activities.DrawIcon(g, game, new Rectangle(r.X + 34 + nw + 4, r.Y + (r.Height - 16) / 2, 16, 16));
+                        int ix = r.X + 34 + nw + 4;
+                        if (u.Mobile) { ModernTheme.DrawCenter(g, ModernTheme.Glyph.Phone, ModernTheme.Icon(10f), new Rectangle(ix, r.Y, 16, r.Height), ModernTheme.Muted); ix += 18; }   // v6.41: no celular
+                        if (game != null) Activities.DrawIcon(g, game, new Rectangle(ix, r.Y + (r.Height - 16) / 2, 16, 16));
                     }
                     int gx = r.Right - 22;
                     if (u.Streaming)
@@ -823,10 +948,13 @@ internal sealed class ChannelList : ScrollCanvas
                         ModernTheme.DrawCenter(g, "AO VIVO", ModernTheme.Bold(6.5f), live, Color.White);
                         gx -= 44;
                     }
+                    if (u.Hot) { ModernTheme.DrawCenter(g, "⚠", ModernTheme.F(10f), new Rectangle(gx, r.Y, 18, r.Height), ModernTheme.Yellow); gx -= 20; }   // v6.39: PC no limite
                     if (u.Video) { ModernTheme.DrawCenter(g, ModernTheme.Glyph.Video, ModernTheme.Icon(10f), new Rectangle(gx, r.Y, 18, r.Height), ModernTheme.Interactive); gx -= 20; }
                     // servidor (moderador) = vermelho; o próprio usuário = cinza, como no Discord
                     if (showDeaf) { ModernTheme.DrawCenter(g, ModernTheme.Glyph.Headphone, ModernTheme.Icon(10f), new Rectangle(gx, r.Y, 18, r.Height), u.ServerDeafened ? ModernTheme.Red : ModernTheme.Interactive); gx -= 20; }
                     if (showMute) ModernTheme.DrawCenter(g, ModernTheme.Glyph.MicOff, ModernTheme.Icon(10f), new Rectangle(gx, r.Y, 18, r.Height), u.ServerMuted ? ModernTheme.Red : ModernTheme.Interactive);
+                    if (u.Dropping) { using var veil = new SolidBrush(Color.FromArgb(160, hov ? ModernTheme.Hover : ModernTheme.Panel)); g.FillRectangle(veil, r); }   // v7.37: caiu, esperando voltar
+                    if (beingDragged) { using var veil = new SolidBrush(Color.FromArgb(150, ModernTheme.Panel)); g.FillRectangle(veil, r); }   // v7.87: o lugar de origem fica apagado enquanto o cartão está no ar
                     break;
                 }
             }
@@ -839,6 +967,17 @@ internal sealed class ChannelList : ScrollCanvas
             g.FillEllipse(dot, _dropIndent - 3, _dropY - 4, 8, 8);
         }
         g.ResetTransform();
+        if (_dragging && _pressUser != null) DrawGhost(g, _pressUser, GhostRect(), 235);
+        else if (_flyUser != null)
+        {
+            double t = Math.Clamp((Environment.TickCount64 - _flyStart) / (double)FlyMs, 0, 1);
+            double k = 1 - Math.Pow(1 - t, 3);   // desacelera ao chegar
+            float x = (float)(_flyFrom.X + (_flyTo.X - _flyFrom.X) * k), y = (float)(_flyFrom.Y + (_flyTo.Y - _flyFrom.Y) * k);
+            float w = _flyFrom.Width, h = _flyFrom.Height;
+            if (!_flyBack) { float s = (float)(1 - 0.3 * k); x += w * (1 - s) / 2; y += h * (1 - s) / 2; w *= s; h *= s; }   // entra na sala encolhendo e sumindo
+            int alpha = _flyBack ? 235 : (int)(235 * (1 - k * 0.95));
+            DrawGhost(g, _flyUser, new RectangleF(x, y, w, h), Math.Clamp(alpha, 0, 255));
+        }
         DrawScrollThumb(g);
     }
 }
@@ -850,15 +989,32 @@ internal sealed class VoiceStatusPanel : Panel
     readonly LinkLabel _where = new() { AutoSize = false, BackColor = Color.Transparent, LinkBehavior = LinkBehavior.HoverUnderline, AutoEllipsis = true };
     readonly Label _signal = new() { Text = ModernTheme.Glyph.Signal, AutoSize = false, ForeColor = ModernTheme.Green, BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleCenter };
     readonly IconButton _hangup = new(ModernTheme.Glyph.HangUp, "Desconectar") { GlyphSize = 14f, HoverColor = ModernTheme.Text, HoverBack = ModernTheme.Selected };
+    readonly IconButton _phone = new(ModernTheme.Glyph.Phone, "Usar o celular como câmera") { GlyphSize = 13f, HoverColor = ModernTheme.Text, HoverBack = ModernTheme.Selected };   // v6.31
+    readonly IconButton _screenCam = new(ModernTheme.Glyph.Screen, "Transmitir tela + câmera no canto (câmera do PC ou do celular)") { GlyphSize = 13f, HoverColor = ModernTheme.Text, HoverBack = ModernTheme.Selected };   // v6.34
 
-    public event Action? ReturnClicked, DisconnectClicked;
+    readonly IconButton _games = new(ModernTheme.Glyph.Game, "Jogar com a sala") { GlyphSize = 13f, HoverColor = ModernTheme.Text, HoverBack = ModernTheme.Selected, Visible = false };   // v7.45
+    readonly IconButton _addPerson = new(ModernTheme.Glyph.AddFriend, "Adicionar pessoa à chamada") { GlyphSize = 13f, HoverColor = ModernTheme.Text, HoverBack = ModernTheme.Selected, Visible = false };   // v7.39
+    public event Action? ReturnClicked, DisconnectClicked, PhoneCamClicked, ScreenCamClicked, AddPersonClicked, GamesClicked;
+    /// <summary>v6.44: botão direito na tela + câmera → "Laboratório: tela nativa (teste)".</summary>
+    public event Action? NativeLabClicked;
 
     public VoiceStatusPanel()
     {
-        Dock = DockStyle.Bottom; Height = 56; BackColor = ModernTheme.UserBar; Visible = false;
+        Dock = DockStyle.Bottom; Height = 56; BackColor = ModernTheme.Cosmic ? ModernTheme.Rail : ModernTheme.UserBar; Visible = false;   // v7.05
         _status.Font = ModernTheme.Semibold(10f); _signal.Font = ModernTheme.Icon(12f);
         _where.Font = ModernTheme.F(9f); _where.LinkColor = _where.ActiveLinkColor = _where.VisitedLinkColor = ModernTheme.Muted;
-        Controls.AddRange(new Control[] { _signal, _status, _where, _hangup });
+        Controls.AddRange(new Control[] { _signal, _status, _where, _games, _addPerson, _screenCam, _phone, _hangup });
+        _games.Click += (_, _) => GamesClicked?.Invoke();
+        _addPerson.Click += (_, _) => AddPersonClicked?.Invoke();
+        _phone.Click += (_, _) => PhoneCamClicked?.Invoke();
+        _screenCam.Click += (_, e) => { if (e is MouseEventArgs { Button: not MouseButtons.Left }) return; ScreenCamClicked?.Invoke(); };   // v6.46: o botão direito abria o Estúdio junto com o menu
+        _screenCam.MouseUp += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Right || NativeLabClicked == null) return;
+            var m = ModernTheme.Menu(); m.MinimumSize = new Size(250, 0);
+            ModernTheme.Item(m, "Laboratório: tela nativa (teste)", (_, _) => NativeLabClicked?.Invoke());
+            m.Show(_screenCam, e.Location);
+        };
         _where.LinkClicked += (_, _) => ReturnClicked?.Invoke();
         _hangup.Click += (_, _) => DisconnectClicked?.Invoke();
         Resize += (_, _) => DoLayout(); DoLayout();
@@ -867,12 +1023,21 @@ internal sealed class VoiceStatusPanel : Panel
     void DoLayout()
     {
         _signal.SetBounds(8, 9, 20, 20);
-        _status.SetBounds(30, 9, Width - 80, 20);
-        _where.SetBounds(10, 29, Width - 60, 18);
+        int extra = (_addPerson.Visible ? 36 : 0) + (_games.Visible ? 36 : 0);   // v7.39 / v7.45
+        _status.SetBounds(30, 9, Width - 152 - extra, 20);
+        _where.SetBounds(10, 29, Width - 132 - extra, 18);
+        _addPerson.Location = new Point(Width - 150, 12);
+        _games.Location = new Point(Width - 150 - (_addPerson.Visible ? 36 : 0), 12);
+        _screenCam.Location = new Point(Width - 114, 12);
+        _phone.Location = new Point(Width - 78, 12);
         _hangup.Location = new Point(Width - 42, 12);
     }
 
     public void Show(string channel, string server) { _where.Text = $"{channel} / {server}"; Visible = true; }
+    /// <summary>v7.39: ➕ só nas chamadas (a dois ou em grupo).</summary>
+    public void SetAddPerson(bool on) { if (_addPerson.Visible == on) return; _addPerson.Visible = on; DoLayout(); }
+    /// <summary>v7.45: 🕹️ "Jogar com a sala" (só quando há jogos ligados).</summary>
+    public void SetGames(bool on) { if (_games.Visible == on) return; _games.Visible = on; DoLayout(); }
 
     System.Windows.Forms.Timer? _noteTimer;
     /// <summary>v5.2: aviso rápido no lugar de "Voz conectada" (ex.: "Fulano moveu você para Ausente").</summary>
@@ -899,11 +1064,12 @@ internal sealed class UserPanel : Panel
     readonly IconButton _settings = new(ModernTheme.Glyph.Settings, "Configurações de usuário") { GlyphSize = 13f };
     readonly IconButton _deafen = new(ModernTheme.Glyph.Headphone, "Desativar áudio") { GlyphSize = 13f };
     readonly IconButton _mic = new(ModernTheme.Glyph.Mic, "Silenciar") { GlyphSize = 13f };
+    readonly IconButton _studio = new(ModernTheme.Glyph.Video, "Estúdio — gravar a tela com a câmera") { GlyphSize = 13f };   // v6.26
     readonly ToolTip _tip = ModernTheme.Tooltip();
     string _name = ClientSession.Username, _status = "Online", _avatar = "";
     bool _hover;
 
-    public event Action? MicClicked, DeafenClicked, SettingsClicked;
+    public event Action? MicClicked, DeafenClicked, SettingsClicked, StudioClicked;
     public event Action<Point>? ProfileClicked;
 
     // Mantido para compatibilidade com a v2.7.
@@ -912,9 +1078,10 @@ internal sealed class UserPanel : Panel
     public UserPanel()
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        Dock = DockStyle.Bottom; Height = 52; BackColor = ModernTheme.UserBar;
-        foreach (var b in new[] { _mic, _deafen, _settings }) b.HoverBack = ModernTheme.Selected;
-        Controls.AddRange(new Control[] { _mic, _deafen, _settings });
+        Dock = DockStyle.Bottom; Height = ModernTheme.Cosmic ? 60 : 52; BackColor = Back;   // v7.05: 60 px na cor da barra de servidores
+        foreach (var b in new[] { _mic, _deafen, _settings, _studio }) b.HoverBack = ModernTheme.Selected;
+        Controls.AddRange(new Control[] { _mic, _deafen, _settings, _studio });
+        _studio.Click += (_, _) => StudioClicked?.Invoke();
         _mic.Click += (_, _) => MicClicked?.Invoke();
         _deafen.Click += (_, _) => DeafenClicked?.Invoke();
         _settings.Click += (_, _) => SettingsClicked?.Invoke();
@@ -923,13 +1090,16 @@ internal sealed class UserPanel : Panel
         AvatarCache.Tick += OnAvatarTick;
     }
 
+    static Color Back => ModernTheme.Cosmic ? ModernTheme.Rail : ModernTheme.UserBar;
     void OnAvatarTick() { if (_hover && AvatarCache.IsAnimated(_avatar)) Invalidate(new Rectangle(ProfileRect.X, ProfileRect.Y, 44, 44)); }   // v4.1
 
     void DoLayout()
     {
-        _settings.Location = new Point(Width - 40, 10);
-        _deafen.Location = new Point(Width - 72, 10);
-        _mic.Location = new Point(Width - 104, 10);
+        int y = (Height - 32) / 2;
+        _settings.Location = new Point(Width - 40, y);
+        _deafen.Location = new Point(Width - 72, y);
+        _mic.Location = new Point(Width - 104, y);
+        _studio.Location = new Point(Width - 136, y);
     }
 
     public void SetUser(string displayName, string status, string? avatarUrl)
@@ -946,7 +1116,7 @@ internal sealed class UserPanel : Panel
         _deafen.SetTooltip(deafened ? "Reativar áudio" : "Desativar áudio");
     }
 
-    Rectangle ProfileRect => new(4, 6, Math.Max(40, Width - 112), 40);
+    Rectangle ProfileRect => new(4, (Height - 44) / 2, Math.Max(40, Width - 144), 44);
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
@@ -964,14 +1134,22 @@ internal sealed class UserPanel : Panel
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(ModernTheme.UserBar);
+        g.Clear(Back);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var pr = ProfileRect;
-        if (_hover) ModernTheme.FillRound(g, ModernTheme.Selected, pr, 4);
-        Avatar.Draw(g, new Rectangle(pr.X + 4, pr.Y + 4, 32, 32), _name, ClientSession.UserId, _avatar, _status, _hover ? ModernTheme.Selected : ModernTheme.UserBar, animate: _hover);
-        ModernTheme.DrawText(g, _name, ModernTheme.Semibold(10f), new Rectangle(pr.X + 44, pr.Y + 3, pr.Width - 48, 18), ModernTheme.Text);
-        ModernTheme.DrawText(g, _hover ? ClientSession.Username : ModernTheme.StatusLabel(_status), ModernTheme.F(8.5f), new Rectangle(pr.X + 44, pr.Y + 20, pr.Width - 48, 16), ModernTheme.Muted);
+        if (_hover) ModernTheme.FillRound(g, ModernTheme.Selected, pr, ModernTheme.Cosmic ? 8 : 4);
+        int a = ModernTheme.Cosmic ? 36 : 32;
+        Avatar.Draw(g, new Rectangle(pr.X + 4, pr.Y + (pr.Height - a) / 2, a, a), _name, ClientSession.UserId, _avatar, _status, _hover ? ModernTheme.Selected : Back, animate: _hover);
+        int tx = pr.X + a + 12;
+        ModernTheme.DrawText(g, _name, ModernTheme.Semibold(10f), new Rectangle(tx, pr.Y + 4, pr.Right - tx, 18), ModernTheme.Text);
+        ModernTheme.DrawText(g, _hover ? ClientSession.Username : ModernTheme.Cosmic ? CosmicStatus(_status) : ModernTheme.StatusLabel(_status), ModernTheme.F(8.5f), new Rectangle(tx, pr.Y + 22, pr.Right - tx, 16), ModernTheme.Muted);
     }
+
+    /// <summary>v7.05: o status com as palavras da marca.</summary>
+    internal static string CosmicStatus(string? st) => (st ?? "").ToLowerInvariant() switch
+    {
+        "online" => "em órbita", "away" => "ausente", "busy" => "não perturbe", _ => "invisível"
+    };
 
     protected override void Dispose(bool disposing) { if (disposing) { AvatarCache.Loaded -= Invalidate; AvatarCache.Tick -= OnAvatarTick; _tip.Dispose(); } base.Dispose(disposing); }
 }
@@ -986,7 +1164,7 @@ internal sealed class ChannelSidebar : Panel
 
     public ChannelSidebar()
     {
-        Dock = DockStyle.Left; Width = 240; BackColor = ModernTheme.Panel;
+        Dock = DockStyle.Left; Width = ModernTheme.Cosmic ? 248 : 240; BackColor = ModernTheme.Panel;   // v7.05
         Controls.Add(Channels); Controls.Add(Voice); Controls.Add(User); Controls.Add(Header);
     }
 }
@@ -1003,7 +1181,9 @@ internal sealed class ChannelHeader : Panel
     public IconButton CallButton { get; } = new("\uE717", "Iniciar chamada de voz") { GlyphSize = 14f, Visible = false };
     /// <summary>v3.3: mensagens fixadas e campo de busca (como no canto direito do Discord).</summary>
     public IconButton PinsButton { get; } = new("\uE718", "Mensagens fixadas") { GlyphSize = 14f, Visible = false };
-    public InputBox Search { get; } = new("Buscar") { Visible = false };
+    public InputBox Search { get; } = new(ModernTheme.Cosmic ? "Buscar no abismo" : "Buscar") { Visible = false };   // v7.05
+    /// <summary>v6.24: canal de TV — alterna entre a TV e o chat do canal.</summary>
+    public IconButton TvToggle { get; } = new(ModernTheme.Glyph.Tv, "Ver a TV") { GlyphSize = 14f, Visible = false };
     readonly Label _searchIcon = new() { Text = ModernTheme.Glyph.Search, Font = ModernTheme.Icon(9f), ForeColor = ModernTheme.Muted, AutoSize = false, Size = new Size(18, 18), TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand };
     public event Action<string>? SearchSubmitted;
     public event Action? SearchCleared;
@@ -1012,13 +1192,15 @@ internal sealed class ChannelHeader : Panel
     public ChannelHeader()
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        Dock = DockStyle.Top; Height = 48; BackColor = ModernTheme.Bg;
+        Dock = DockStyle.Top; Height = ModernTheme.Cosmic ? 56 : 48; BackColor = ModernTheme.Bg;   // v7.05
         MembersToggle.HoverBack = ModernTheme.Bg; MembersToggle.GlyphColor = ModernTheme.Interactive;
         CallButton.HoverBack = ModernTheme.Bg;
         PinsButton.HoverBack = ModernTheme.Bg; PinsButton.GlyphColor = ModernTheme.Interactive;
-        Search.Fill = ModernTheme.Rail; Search.Height = 28; Search.LeftInset = 8;
+        TvToggle.HoverBack = ModernTheme.Bg; TvToggle.GlyphColor = ModernTheme.AccentLight;
+        Search.Fill = ModernTheme.Cosmic ? ModernTheme.Panel : ModernTheme.Rail; Search.Height = SearchH; Search.LeftInset = ModernTheme.Cosmic ? 12 : 8;
+        if (ModernTheme.Cosmic) Search.Radius = 10;   // v7.05: "Buscar no abismo"
         Search.Box.Font = ModernTheme.F(9.5f);
-        _searchIcon.BackColor = ModernTheme.Rail;
+        _searchIcon.BackColor = Search.Fill;
         Search.SetTrailing(_searchIcon);
         _searchIcon.Click += (_, _) => { if (Search.Text.Length > 0) { Search.Text = ""; SearchCleared?.Invoke(); } else Search.Box.Focus(); };
         Search.Box.TextChanged += (_, _) => _searchIcon.Text = Search.Text.Length > 0 ? ModernTheme.Glyph.Close : ModernTheme.Glyph.Search;
@@ -1028,21 +1210,23 @@ internal sealed class ChannelHeader : Panel
             else if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; Search.Text = ""; SearchCleared?.Invoke(); }
         };
         Search.Box.GotFocus += (_, _) => { if (Search.Width < 240) { Search.Width = 240; LayoutButtons(); } };
-        Search.Box.LostFocus += (_, _) => { if (Search.Text.Length == 0 && Search.Width != 160) { Search.Width = 160; LayoutButtons(); } };
-        Search.Width = 160;
-        Controls.Add(MembersToggle); Controls.Add(CallButton); Controls.Add(PinsButton); Controls.Add(Search);
+        Search.Box.LostFocus += (_, _) => { if (Search.Text.Length == 0 && Search.Width != SearchW) { Search.Width = SearchW; LayoutButtons(); } };
+        Search.Width = SearchW;
+        Controls.Add(MembersToggle); Controls.Add(CallButton); Controls.Add(PinsButton); Controls.Add(Search); Controls.Add(TvToggle);
         Resize += (_, _) => LayoutButtons();
     }
 
+    static int SearchW => ModernTheme.Cosmic ? 200 : 160;
+    static int SearchH => ModernTheme.Cosmic ? 34 : 28;
     /// <summary>Encaixa da direita para a esquerda: busca, membros, fixadas, chamada.</summary>
     void LayoutButtons()
     {
-        int x = Width - 12;
-        if (Search.Visible) { Search.SetBounds(x - Search.Width, 10, Search.Width, 28); x -= Search.Width + 8; }
-        foreach (var b in new[] { MembersToggle, PinsButton, CallButton })
+        int x = Width - (ModernTheme.Cosmic ? 20 : 12);
+        if (Search.Visible) { Search.SetBounds(x - Search.Width, (Height - SearchH) / 2, Search.Width, SearchH); x -= Search.Width + 8; }
+        foreach (var b in new[] { MembersToggle, PinsButton, CallButton, TvToggle })
         {
             if (!b.Visible) continue;
-            b.Location = new Point(x - b.Width, 8); x -= b.Width + 8;
+            b.Location = new Point(x - b.Width, (Height - b.Height) / 2); x -= b.Width + 8;
         }
         _rightEdge = x;
         Invalidate();
@@ -1053,6 +1237,15 @@ internal sealed class ChannelHeader : Panel
     {
         Search.Visible = search; PinsButton.Visible = pins;
         if (!search) Search.Text = "";
+        LayoutButtons();
+    }
+
+    /// <summary>v6.24: mostra o botão TV/chat (canal de TV). showingTv = a TV está na tela (o botão leva ao chat).</summary>
+    public void SetTvToggle(bool visible, bool showingTv)
+    {
+        TvToggle.Visible = visible;
+        TvToggle.Glyph = showingTv ? ModernTheme.Glyph.Message : ModernTheme.Glyph.Tv;
+        TvToggle.SetTooltip(showingTv ? "Ver o chat do canal" : "Ver a TV");
         LayoutButtons();
     }
 
@@ -1086,24 +1279,30 @@ internal sealed class ChannelHeader : Panel
     {
         var g = e.Graphics;
         g.Clear(ModernTheme.Bg);
-        int x = 16;
+        bool cosmic = ModernTheme.Cosmic;
+        int x = cosmic ? 20 : 16;
         if (_hasChannel)
         {
             if (_voice) ModernTheme.DrawCenter(g, ModernTheme.Glyph.Volume, ModernTheme.Icon(14f), new Rectangle(x, 0, 24, Height - 1), ModernTheme.Muted);
+            else if (_prefix == "tv") ModernTheme.DrawCenter(g, ModernTheme.Glyph.Tv, ModernTheme.Icon(14f), new Rectangle(x, 0, 24, Height - 1), ModernTheme.Muted);   // v6.24
             else ModernTheme.DrawCenter(g, _prefix, ModernTheme.F(17f), new Rectangle(x, 0, 24, Height - 1), ModernTheme.Muted);
             x += 30;
         }
-        var nameFont = ModernTheme.Semibold(11.5f);
+        var nameFont = cosmic ? ModernTheme.Bold(12f) : ModernTheme.Semibold(11.5f);
         var w = TextRenderer.MeasureText(_name, nameFont).Width;
         int right = _rightEdge > 0 ? _rightEdge : Width - 60;
         ModernTheme.DrawText(g, _name, nameFont, new Rectangle(x, 0, Math.Max(0, Math.Min(w + 4, right - x - 8)), Height - 1), _hasChannel ? ModernTheme.Text : ModernTheme.Muted);
         x += w + 10;
         if (_topic.Length > 0 && x < right - 60)
         {
-            using (var sep = new Pen(ModernTheme.Separator)) g.DrawLine(sep, x, 16, x, Height - 17);
-            ModernTheme.DrawText(g, _topic, ModernTheme.F(10f), new Rectangle(x + 10, 0, right - x - 18, Height - 1), ModernTheme.Muted);
+            if (cosmic) ModernTheme.DrawText(g, "· " + _topic, ModernTheme.F(10.5f), new Rectangle(x, 0, right - x - 8, Height - 1), ModernTheme.Muted);   // v7.05
+            else
+            {
+                using (var sep = new Pen(ModernTheme.Separator)) g.DrawLine(sep, x, 16, x, Height - 17);
+                ModernTheme.DrawText(g, _topic, ModernTheme.F(10f), new Rectangle(x + 10, 0, right - x - 18, Height - 1), ModernTheme.Muted);
+            }
         }
-        using var line = new Pen(ModernTheme.Divider);
+        using var line = new Pen(cosmic ? ModernTheme.Separator : ModernTheme.Divider);
         g.DrawLine(line, 0, Height - 1, Width, Height - 1);
     }
 }
@@ -1129,11 +1328,21 @@ internal sealed class MemberSidebar : ScrollCanvas
 
     public MemberSidebar()
     {
-        Dock = DockStyle.Right; Width = 240; BackColor = ModernTheme.Panel;
+        Dock = DockStyle.Right; Width = ModernTheme.Cosmic ? 220 : 240; BackColor = ModernTheme.Panel;   // v7.05
         Resize += (_, _) => Build();
         AvatarCache.Loaded += Invalidate;
         Activities.Changed += Invalidate;   // v5.1
         AvatarCache.Tick += OnAvatarTick;
+        ItemArt.Loaded += Invalidate;   // v7.13: molduras do Arsenal
+    }
+
+    /// <summary>v7.13: a pessoa trocou de item (moldura, nome…) — a lista muda na hora.</summary>
+    public void SetDeco(int userId, ItemDeco? deco)
+    {
+        var i = _members.FindIndex(m => m.UserId == userId);
+        if (i < 0) return;
+        _members[i] = _members[i] with { Deco = deco };
+        Build(); Invalidate();
     }
 
     /// <summary>v4.1: avatar animado toca na linha com o mouse em cima.</summary>
@@ -1179,9 +1388,17 @@ internal sealed class MemberSidebar : ScrollCanvas
         foreach (var g in hoisted.GroupBy(x => x.Group!.Value.Title).OrderByDescending(g => g.First().Group!.Value.Rank))
             group(g.Key.ToUpperInvariant(), g.Select(x => x.Member));
         var placed = hoisted.Select(x => x.Member.UserId).ToHashSet();
-        foreach (var role in new[] { "Owner", "Admin", "Moderator", "Member" })
-            group(ModernTheme.RoleGroup(role), online.Where(m => !placed.Contains(m.UserId) && m.Role.Equals(role, StringComparison.OrdinalIgnoreCase)));
-        group("OFFLINE", _members.Where(IsOffline));
+        if (ModernTheme.Cosmic)   // v7.05: "EM ÓRBITA" e "NO FUNDO" (a cor do nome continua mostrando o cargo)
+        {
+            group("EM ÓRBITA", online.Where(m => !placed.Contains(m.UserId)));
+            group("NO FUNDO", _members.Where(IsOffline));
+        }
+        else
+        {
+            foreach (var role in new[] { "Owner", "Admin", "Moderator", "Member" })
+                group(ModernTheme.RoleGroup(role), online.Where(m => !placed.Contains(m.UserId) && m.Role.Equals(role, StringComparison.OrdinalIgnoreCase)));
+            group("OFFLINE", _members.Where(IsOffline));
+        }
         ContentHeight = y + 8;
         ClampScroll();
     }
@@ -1229,16 +1446,17 @@ internal sealed class MemberSidebar : ScrollCanvas
             var row = _rows[i]; var r = row.Rect;
             if (row.Header != null)
             {
-                ModernTheme.DrawText(g, row.Header, ModernTheme.Bold(8.25f), new Rectangle(16, r.Y + 18, Width - 32, 20), ModernTheme.Muted);
+                ModernTheme.DrawText(g, ModernTheme.Cosmic ? string.Join("\u200A", row.Header.ToCharArray()) : row.Header, ModernTheme.Bold(ModernTheme.Cosmic ? 7.75f : 8.25f), new Rectangle(16, r.Y + 18, Width - 32, 20), ModernTheme.Muted);
                 continue;
             }
             var m = row.Member!;
             bool hov = _hover == i, off = IsOffline(m);
             var back = hov ? ModernTheme.Hover : ModernTheme.Panel;
-            if (hov) ModernTheme.FillRound(g, back, r, 4);
+            if (hov) ModernTheme.FillRound(g, back, r, ModernTheme.Cosmic ? 8 : 4);
             var av = new Rectangle(r.X + 8, r.Y + 5, 32, 32);
             Avatar.Draw(g, av, m.Name, m.UserId, m.AvatarUrl, off ? null : m.Status, back, animate: hov);
-            var nameColor = NameColor?.Invoke(m) ?? ModernTheme.RoleColor(m.Role);
+            ItemArt.DrawFrame(g, m.Deco?.Frame, av);   // v7.13: moldura do Arsenal
+            var nameColor = ItemArt.NameColor(m.Deco?.Name) ?? NameColor?.Invoke(m) ?? ModernTheme.RoleColor(m.Role);
             if (off && !hov)
             {
                 using var veil = new SolidBrush(Color.FromArgb(150, ModernTheme.Panel));
@@ -1246,18 +1464,25 @@ internal sealed class MemberSidebar : ScrollCanvas
                 nameColor = ModernTheme.Blend(nameColor, ModernTheme.Panel, .55f);
             }
             var game = off ? null : Activities.Of(m.UserId);   // v5.1: jogando agora
+            var st = (m.Status ?? "").ToLowerInvariant();
+            if (game == null && ModernTheme.Cosmic && !off && st is "away" or "busy")   // v7.05: "ausente" / "não perturbe" embaixo do nome
+            {
+                ModernTheme.DrawText(g, m.Name, ModernTheme.Semibold(10.5f), new Rectangle(r.X + 50, r.Y + 2, r.Width - 56, 20), nameColor);
+                ModernTheme.DrawText(g, UserPanel.CosmicStatus(m.Status), ModernTheme.F(8.5f), new Rectangle(r.X + 50, r.Y + 21, r.Width - 56, 18), ModernTheme.Muted);
+                continue;
+            }
             if (game == null) { ModernTheme.DrawText(g, m.Name, ModernTheme.Semibold(10.5f), new Rectangle(r.X + 50, r.Y, r.Width - 56, r.Height), nameColor); continue; }
             int maxW = r.Width - 56 - 20;
             ModernTheme.DrawText(g, m.Name, ModernTheme.Semibold(10.5f), new Rectangle(r.X + 50, r.Y + 2, maxW, 20), nameColor);
             int nw = Math.Min(maxW, TextRenderer.MeasureText(m.Name, ModernTheme.Semibold(10.5f), new Size(maxW, 20), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis).Width);
             Activities.DrawIcon(g, game, new Rectangle(r.X + 50 + nw + 4, r.Y + 4, 16, 16));
-            ModernTheme.DrawText(g, "Jogando " + game.Name, ModernTheme.F(8.5f), new Rectangle(r.X + 50, r.Y + 21, r.Width - 56, 18), ModernTheme.Muted);
+            ModernTheme.DrawText(g, (ModernTheme.Cosmic ? "jogando " : "Jogando ") + game.Name, ModernTheme.F(8.5f), new Rectangle(r.X + 50, r.Y + 21, r.Width - 56, 18), ModernTheme.Cosmic ? ModernTheme.Accent : ModernTheme.Muted);
         }
         g.ResetTransform();
         DrawScrollThumb(g);
     }
 
-    protected override void Dispose(bool disposing) { if (disposing) { AvatarCache.Loaded -= Invalidate; AvatarCache.Tick -= OnAvatarTick; Activities.Changed -= Invalidate; } base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { AvatarCache.Loaded -= Invalidate; AvatarCache.Tick -= OnAvatarTick; Activities.Changed -= Invalidate; ItemArt.Loaded -= Invalidate; } base.Dispose(disposing); }
 }
 
 // ════════════════════════════════════════════════════════════════════
@@ -1300,7 +1525,10 @@ internal sealed class Composer : Panel
     readonly Panel _box = new();
     readonly IconButton _attach = new(ModernTheme.Glyph.Add, "Enviar arquivo", 28) { GlyphSize = 11f };
     readonly IconButton _emoji = new("\uE76E", "Emojis", 28) { GlyphSize = 13f };   // v5.7: emojis (inclui os do servidor)
+    readonly IconButton _sticker = new("\uE8EC", "Figurinhas", 28) { GlyphSize = 13f };   // v7.68: figurinhas
     readonly IconButton _mic = new(ModernTheme.Glyph.Mic, "Mensagem de áudio (dá para escolher \"temporário\" antes de enviar)", 28) { GlyphSize = 12f, Visible = false };   // v6.21
+    /// <summary>v7.05: botão "Enviar" no destaque (desenho Mergulho Cósmico).</summary>
+    readonly IconButton _send = new("\uE724", "Enviar (Enter)", 34) { GlyphSize = 12f, Visible = ModernTheme.Cosmic };
     /// <summary>v6.21: clicou no 🎙 (gravar mensagem de áudio).</summary>
     public event Action? VoiceRequested;
     /// <summary>v6.21: mostra o botão de áudio (só onde o envio de áudio está ligado).</summary>
@@ -1308,6 +1536,8 @@ internal sealed class Composer : Panel
     public TextBox Input { get; } = new() { BorderStyle = BorderStyle.None, Multiline = true, AcceptsReturn = true, WordWrap = true };
     /// <summary>v5.7: clicou no botão de emojis (o controle serve de âncora para o menu).</summary>
     public event Action<Control>? EmojiRequested;
+    /// <summary>v7.68: botão de figurinhas.</summary>
+    public event Action<Control>? StickerRequested;
 
     public event Action<string>? SendRequested;
     public event Action? AttachRequested;
@@ -1322,25 +1552,41 @@ internal sealed class Composer : Panel
 
     public Composer()
     {
-        Dock = DockStyle.Bottom; BackColor = ModernTheme.Bg; Padding = new Padding(16, 0, 16, 22);
+        bool cosmic = ModernTheme.Cosmic;
+        Dock = DockStyle.Bottom; BackColor = ModernTheme.Bg; Padding = cosmic ? new Padding(24, 0, 24, 22) : new Padding(16, 0, 16, 22);
         _box.Dock = DockStyle.Fill; _box.BackColor = ModernTheme.Bg;
         _box.Paint += (_, e) =>
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            ModernTheme.FillRound(e.Graphics, ModernTheme.Input, new RectangleF(0, 0, _box.Width - 1, _box.Height - 1), 8);
+            ModernTheme.FillRound(e.Graphics, ModernTheme.Input, new RectangleF(0, 0, _box.Width - 1, _box.Height - 1), cosmic ? 14 : 8);
+            if (cosmic)   // v7.05: cantos de 14 com contorno fino
+            {
+                using var path = ModernTheme.RoundRect(new RectangleF(.5f, .5f, _box.Width - 2, _box.Height - 2), 14);
+                using var pen = new Pen(ModernTheme.Separator, 1f);
+                e.Graphics.DrawPath(pen, path);
+            }
         };
         _box.Resize += (_, _) => { _box.Invalidate(); LayoutBox(); };
         Input.BackColor = ModernTheme.Input; Input.ForeColor = ModernTheme.TextNormal; Input.Font = ModernTheme.F(11f);
         _attach.Back = ModernTheme.Input; _attach.HoverBack = ModernTheme.Selected; _attach.GlyphColor = ModernTheme.Interactive;
         _emoji.Back = ModernTheme.Input; _emoji.HoverBack = ModernTheme.Selected; _emoji.GlyphColor = ModernTheme.Interactive;
+        _sticker.Back = ModernTheme.Input; _sticker.HoverBack = ModernTheme.Selected; _sticker.GlyphColor = ModernTheme.Interactive;
         _mic.Back = ModernTheme.Input; _mic.HoverBack = ModernTheme.Selected; _mic.GlyphColor = ModernTheme.Interactive;
-        _box.Controls.Add(Input); _box.Controls.Add(_attach); _box.Controls.Add(_emoji); _box.Controls.Add(_mic);
+        if (cosmic)
+        {
+            _attach.Fill = ModernTheme.Muted; _attach.GlyphColor = ModernTheme.Input; _attach.HoverColor = ModernTheme.Input; _attach.HoverBack = ModernTheme.Text; _attach.Radius = 14; _attach.GlyphSize = 10f;
+            _send.Back = ModernTheme.Input; _send.Fill = ModernTheme.Accent; _send.HoverBack = ModernTheme.AccentHover; _send.GlyphColor = ModernTheme.AccentText; _send.HoverColor = ModernTheme.AccentText; _send.Radius = 10;
+            _send.Click += (_, _) => { if (Input.ReadOnly) return; var t = Input.Text.Trim(); if (t.Length > 0) SendRequested?.Invoke(t); Input.Focus(); };
+        }
+        _box.Controls.Add(Input); _box.Controls.Add(_attach); _box.Controls.Add(_emoji); _box.Controls.Add(_sticker); _box.Controls.Add(_mic); _box.Controls.Add(_send);
         _mic.Click += (_, _) => { if (!Input.ReadOnly) VoiceRequested?.Invoke(); };
         _emoji.Click += (_, _) => { if (!Input.ReadOnly) EmojiRequested?.Invoke(_emoji); };
+        _sticker.Click += (_, _) => { if (!Input.ReadOnly) StickerRequested?.Invoke(_sticker); };
         Controls.Add(_box); Controls.Add(_reply);
         _reply.Closed += () => { HideReply(); ReplyCancelled?.Invoke(); };
         Input.KeyDown += (_, e) =>
         {
+            if (Mentions?.Open == true && e.KeyCode is Keys.Enter or Keys.Tab or Keys.Up or Keys.Down or Keys.Escape) return;   // v6.60: a lista de "@" cuida
             if (e.KeyCode == Keys.Enter && !e.Shift)
             {
                 e.SuppressKeyPress = true;
@@ -1353,7 +1599,7 @@ internal sealed class Composer : Panel
         };
         Input.TextChanged += (_, _) => Grow();
         _attach.Click += (_, _) => AttachRequested?.Invoke();
-        Height = 44 + Padding.Vertical;
+        Height = MinBox + Padding.Vertical;
         foreach (var c in new Control[] { this, _box, Input }) HookDrop(c);
     }
 
@@ -1364,8 +1610,14 @@ internal sealed class Composer : Panel
         c.DragDrop += (_, e) => { if (e.Data?.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0) FilesDropped?.Invoke(files.ToList()); };
     }
 
+    /// <summary>v6.60: lista de "@" (quem tem acesso ao canal). Ligada uma vez pela janela principal.</summary>
+    public MentionPopup? Mentions { get; private set; }
+    public void EnableMentions(Func<int> channel, Func<int, Task<List<MentionUser>>> loader) => Mentions ??= new MentionPopup(Input, channel, loader);
+
     public void SetPlaceholder(string text, bool enabled, bool attach = true)
     {
+        if (ModernTheme.Cosmic && text.StartsWith("Conversar em ", StringComparison.Ordinal)) text = "Mandar um sinal para " + text[13..];   // v7.05
+        _send.Enabled = enabled;
         Input.PlaceholderText = text; Input.ReadOnly = !enabled; Input.TabStop = enabled; _attach.Enabled = enabled && attach; _attach.Visible = attach; Input.BackColor = ModernTheme.Input;
         _mic.Enabled = enabled && attach;   // v6.21: onde não dá para mandar arquivo, também não dá para mandar áudio
     }
@@ -1391,18 +1643,32 @@ internal sealed class Composer : Panel
     {
         int w = Math.Max(50, Input.Width);
         int h = TextRenderer.MeasureText(Input.Text.Length == 0 ? "A" : Input.Text + "A", Input.Font, new Size(w, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl).Height;
-        int target = Math.Clamp(h + 22, 44, LineHeight * 8 + 22) + Padding.Vertical + (_reply.Visible ? _reply.Height : 0);
+        int target = Math.Clamp(h + 22, MinBox, LineHeight * 8 + 22) + Padding.Vertical + (_reply.Visible ? _reply.Height : 0);
         Input.ScrollBars = h > LineHeight * 8 ? ScrollBars.Vertical : ScrollBars.None;
         if (Height != target) Height = target;
     }
 
+    static int MinBox => ModernTheme.Cosmic ? 52 : 44;
     void LayoutBox()
     {
+        if (ModernTheme.Cosmic)   // v7.05: [+] texto [😊][🎙][enviar]
+        {
+            int cy = Math.Min(12, (_box.Height - 28) / 2);
+            _attach.Location = new Point(12, cy);
+            _send.Location = new Point(_box.Width - 34 - 9, Math.Min(9, (_box.Height - 34) / 2));
+            _emoji.Location = new Point(_send.Left - 34, cy);
+            _sticker.Location = new Point(_emoji.Left - 32, cy);
+            _mic.Location = new Point(_sticker.Left - 32, cy);
+            int th = Math.Max(LineHeight, _box.Height - 28);
+            Input.SetBounds(52, 14, _box.Width - 52 - (_box.Width - (_mic.Visible ? _mic.Left : _sticker.Left)) - 6, th);
+            return;
+        }
         _attach.Location = new Point(10, Math.Min(8, (_box.Height - 28) / 2));
         _emoji.Location = new Point(_box.Width - 38, Math.Min(8, (_box.Height - 28) / 2));
-        _mic.Location = new Point(_box.Width - 70, Math.Min(8, (_box.Height - 28) / 2));
+        _sticker.Location = new Point(_box.Width - 70, Math.Min(8, (_box.Height - 28) / 2));
+        _mic.Location = new Point(_box.Width - 102, Math.Min(8, (_box.Height - 28) / 2));
         int textH = Math.Max(LineHeight, _box.Height - 22);
-        Input.SetBounds(50, 11, _box.Width - 66 - 34 - (_mic.Visible ? 32 : 0), textH);
+        Input.SetBounds(50, 11, _box.Width - 66 - 34 - 32 - (_mic.Visible ? 32 : 0), textH);
     }
 }
 

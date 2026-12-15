@@ -1,0 +1,40 @@
+VYRON v7.83
+===========
+
+Arquivos de mensagem temporária podem ser baixados (antes de sumir)
+- Desde a v7.70, arquivo de mensagem que some sozinha só podia ser visto, não baixado. Agora o "Baixar" volta
+  em todos os apps, enquanto a mensagem existir:
+  • Windows: botão/link "Baixar" do arquivo e "Baixar anexo" no menu da mensagem;
+  • Web e Android (página): "⬇️ Baixar" no menu do arquivo e "salvar imagem" na foto aberta;
+  • Android (telas nativas): "Baixar" na foto aberta e no menu da foto/figurinha.
+- Isso também corrige arquivos de servidores com prazo de guarda (que ficavam com data de vencimento e eram
+  tratados como temporários, sem download).
+- Continua igual: o arquivo some no vencimento; não fica guardado no cache do aparelho/navegador; no Android, a
+  foto temporária aberta continua sem print/gravação da tela.
+- Não muda: "visualização única" (foto/vídeo/áudio de uma vez só) e "apagar depois de baixado".
+
+Correções dos erros que apareceram em /admin › Erros (app Windows)
+- "The deserialization constructor for type ... contains parameters with null names": a ofuscação (Obfuscar) apagava
+  os nomes dos parâmetros dos tipos anônimos (new { type, on }) e o JSON para a página do chat falhava — por exemplo
+  ao focar/desfocar a janela (a página não sabia se a janela estava ativa). Agora os tipos anônimos ficam fora da
+  ofuscação.
+- "Value does not fall within the expected range (typeName@5)": os nomes ofuscados usavam espaços e símbolos Unicode
+  que o .NET não consegue ler de volta ao montar a pilha de um erro de método async — o próprio relator de erros
+  quebrava. Agora os nomes ofuscados são simples (UseUnicodeNames=false), e o relator nunca quebra ao montar a pilha
+  (se falhar, manda tipo, mensagem e a pilha básica).
+- "NullReferenceException em NotifyIcon.UpdateIcon" (erro da v7.81): ao fechar o app com uma chamada aberta, a janela
+  da chamada fechava depois do ícone da bandeja já descartado. Agora não mexe mais no ícone nesse momento.
+- CI: novo passo que publica o app OFUSCADO e confere (tools/obfcheck) os nomes de tipo e os tipos anônimos — antes só
+  a versão sem ofuscação passava pelo CI.
+
+Horário das mensagens (web e Android)
+- O banco devolve a data sem o fuso e a API mandava "2026-12-05T23:14:00" (sem o "Z"): o navegador lia como horário
+  local e as mensagens antigas (histórico) apareciam adiantadas (4 h em Boa Vista/Cuiabá). Agora toda data sai da API
+  e do tempo real em UTC com "Z" (Services/UtcDateTimeConverter.cs). O app Windows e as telas nativas do Android já
+  entendiam os dois formatos.
+
+Arquivos: VYRON/MessageView.cs, VYRON/ErrorReporter.cs, VYRON/ChatHomeForm.Notifications.cs, VYRON/VYRON.csproj,
+VYRON.Server/Program.cs, VYRON.Server/Services/UtcDateTimeConverter.cs (novo), VYRON.Server/wwwroot/app/app.js,
+VYRON.Mobile/native/java/NativeHome.kt, VYRON.Mobile/native/java/NativeStickers.kt, tools/obfcheck (novo),
+tests/VYRON.Server.Tests/UtcDateTimeTests.cs (novo), .github/workflows/build.yml.
+Versões: 7.83.0 (Windows, servidor, Android, ?v=7830).

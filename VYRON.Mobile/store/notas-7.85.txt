@@ -1,0 +1,15 @@
+<pt-BR>
+• App menor: instala e atualiza mais rápido
+• Abre mais rápido — Arsenal, Jogos e TV carregam só quando você abre
+• Avisos de download e TV voltaram a aparecer
+</pt-BR>
+<en-US>
+• Smaller app: installs and updates faster
+• Opens faster — Arsenal, Games and TV load only when you open them
+• Download and TV notices show up again
+</en-US>
+<es-419>
+• App más pequeña: se instala y actualiza más rápido
+• Abre más rápido — Arsenal, Juegos y TV cargan solo cuando los abres
+• Los avisos de descarga y TV vuelven a aparecer
+</es-419>

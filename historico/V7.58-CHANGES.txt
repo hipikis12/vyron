@@ -1,0 +1,27 @@
+VYRON v7.58 — envio direto para o Cloudflare R2
+===============================================
+
+Arquivos grandes (8 MB ou mais; vídeos, zips, documentos — NÃO imagens nem áudio) agora saem do app direto para o R2, em partes de 16 MB,
+sem passar pelo servidor. O servidor só abre o envio, dá os links assinados, confere o resultado e manda o R2 juntar.
+É o que tira de vez a internet de envio do servidor. DESLIGADO se o R2 não estiver configurado (como na v7.57).
+
+Como funciona
+  • O app pergunta ao servidor (POST /api/uploads, direct: true). O servidor devolve um link assinado por parte (valem 2 horas).
+  • Cada parte vai por PUT direto para o R2 (3 ao mesmo tempo na web/Android, uma por vez no Windows), com até 4 tentativas e
+    renovação do link se vencer. Se cair a conexão, retoma só o que faltou (GET /api/uploads/{id} diz o que o R2 já tem).
+  • POST /api/uploads/{id}/complete: o servidor lista as partes no R2, confere NÚMERO e TAMANHO de cada uma e o total combinado,
+    manda juntar e confere o tamanho final. Parte com tamanho errado ou a mais cancela o envio inteiro.
+  • Depois, a mensagem é criada como sempre ("staged"): limite do plano, espaço do servidor, tipos proibidos, quem pode ver.
+    O arquivo já está no R2 com o nome final; baixar usa o mesmo link assinado da v7.57.
+  • Se o navegador não conseguir falar com o R2 (CORS ainda sem PUT, rede bloqueando), o app volta sozinho para o envio pelo servidor.
+  • Ficam pelo servidor: imagens (miniatura e conferência), áudio (áudio temporário), arquivos pequenos e apps antigos (sem direct).
+
+Para ligar (o R2 da v7.57 já ligado)
+  1) No bucket vyron-arquivos › Settings › CORS Policy, troque a regra por:
+     [{"AllowedOrigins":["https://vyronbr.com.br"],"AllowedMethods":["GET","HEAD","PUT"],"AllowedHeaders":["*"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3600}]
+  2) Nada mais: vale para quem usar a v7.58. Ajustes opcionais no /etc/vyron.env: R2__DirectMinBytes (8388608; 0 desliga), R2__PartBytes (16777216).
+  3) Dica: no bucket, regra de ciclo de vida para "abortar envios em partes incompletos após 1 dia" (Settings › Object lifecycle rules).
+
+Também: o servidor avisa os apps de quando usar o envio direto em /api/config (directUploadMB).
+Testes: tools/servercheck/test_r2.py (envio direto, retomada, partes erradas, cancelar) com o S3 de mentira que confere as assinaturas.
+Para publicar: -Version 7.58.0

@@ -1,0 +1,27 @@
+VYRON 6.50 — Laboratório da tela nativa: separar os suspeitos da tela azul (RX 5600 XT)
+======================================================================================
+
+Resultado da v6.49
+------------------
+• NVIDIA (Delta Force, processador no limite): de ~16 para 60 quadros/s, nenhum quadro pulado, ~2,6% do processador.
+  A captura bloqueada pelo Windows por 36 s voltou sozinha, sem fechar o programa.
+• AMD RX 5700 (CS2): 60 quadros/s o teste todo, nenhum pulado, ~0,4% do processador, taxa seguindo a rede.
+• AMD RX 5600 XT: a janela do VYRON ficou azul e o PC travava e voltava — sinal de o Windows reiniciando o driver
+  da placa. Sem registro (o PC travou antes de salvar).
+
+Mudanças
+--------
+• "Prioridade na placa" virou opção do laboratório e agora começa em "Normal" (desligada). Era a principal suspeita:
+  mexe na placa para o sistema todo e estava ligada nos três PCs.
+• Opção "Se a resolução mudar": "Encaixar" (padrão, como na v6.49) ou "Refazer o codificador" (como na v6.48, agora
+  com o fechamento seguro). É a segunda suspeita (o CS2 trocava a resolução nesse PC).
+• O registro (tela-nativa.log) é salvo a cada 15 s durante o teste — se o PC travar, fica o que aconteceu até ali.
+• O começo de cada teste mostra as opções usadas.
+
+Como testar no PC da RX 5600 XT (um de cada vez)
+-------------------------------------------------
+1. Prioridade "Normal" + resolução "Encaixar" (padrão), com o CS2. Se não travar → a culpada era a prioridade.
+2. Se travar mesmo assim: Prioridade "Normal" + "Refazer o codificador". Se não travar → a culpada era o encaixe.
+3. Mandar o tela-nativa.log de cada teste. Se travar, ver no Visualizador de Eventos → Logs do Windows → Sistema,
+   filtrar pela fonte "Display" (ID 4101) ou "amdkmdag", e mandar o que aparecer no horário.
+4. NVIDIA (opcional): repetir o Delta Force com prioridade "Normal" e com "Alta (teste)" para ver se ela ajudava.

@@ -16,7 +16,8 @@ public enum Perm : long
     ModerateVoice = 16,      // silenciar/ensurdecer/desconectar na voz
     ManageRoles = 32,        // criar/editar cargos abaixo do seu e dar/tirar cargos
     ManageServer = 64,       // nome e ícone do servidor
-    All = 127
+    UseTv = 128,             // v6.25: escolher canais/filmes no canal de TV (app para Windows) e transmitir na sala
+    All = 255
 }
 
 public sealed class ServerPermissionService(AppDbContext db)
@@ -96,7 +97,10 @@ public sealed class ServerPermissionService(AppDbContext db)
     /// v3.8: quem do servidor pode ver o canal (mesma regra do CanAccessChannel, em lote).
     /// Usado para que quem está numa sala de voz PRIVADA não apareça para quem não tem acesso a ela.
     /// </summary>
-    public async Task<List<int>> ChannelAudience(int channelId)
+    /// <summary>v7.40: guardado na memória (HotCache) até mudar membro, cargo, canal ou acesso — a voz chamava isto a cada evento.</summary>
+    public Task<List<int>> ChannelAudience(int channelId) => HotCache.Audience(channelId, () => ChannelAudienceFromDb(channelId));
+
+    async Task<List<int>> ChannelAudienceFromDb(int channelId)
     {
         var c = await db.Channels.AsNoTracking().FirstOrDefaultAsync(x => x.Id == channelId);
         if (c == null) return new();

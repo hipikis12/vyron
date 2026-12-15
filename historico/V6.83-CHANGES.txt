@@ -1,0 +1,27 @@
+VYRON 6.83 — App Android: sala de voz com a tela desligada e chamada recebida que toca como ligação
+
+Sala de voz e chamada em segundo plano
+• Entrou numa sala ou chamada → aviso fixo "🔊 Sala de voz: …" / "📞 Chamada com …" com o botão Sair. Com ele, o
+  Android não congela o app: o som continua com a tela desligada ou em outro app.
+• Serviço em primeiro plano do tipo "microphone" (Android 11+, com o microfone liberado) ou "mediaPlayback" (só ouvindo);
+  começa quando você entra (o Android 14+ só deixa com o app na tela). CPU e Wi‑Fi seguros acordados (no máximo 6 h).
+• Tirar o VYRON dos apps recentes encerra; se o Android não deixar começar, a página avisa.
+
+Chamada recebida
+• O servidor manda a chamada como mensagem só de dados (FCM) e o app mostra um aviso de chamada do Android: nome de quem
+  liga, Atender/Recusar, toque repetindo até 35 s, e por cima da tela bloqueada (tela cheia). Sem a permissão de tela
+  cheia (Android 14+), vira o aviso flutuante com os mesmos botões.
+• Atender abre o app já entrando na chamada; tocar no aviso mostra a tela de chamada do VYRON; Recusar para o toque.
+• Quem ligou desistiu, alguém atendeu em outro aparelho ou deu "não atendeu" → o celular para de tocar (aviso "call-end").
+• O VYRON só aparece por cima da tela bloqueada durante a chamada.
+
+Técnico
+• Novo: VoiceService, CallNotifier, CallActionReceiver e VyronMessagingService (recebe o FCM no lugar do serviço do
+  plugin de push e repassa o resto para ele). O patch tira o serviço do plugin do manifesto, adiciona as permissões
+  (FOREGROUND_SERVICE_MICROPHONE/MEDIA_PLAYBACK, WAKE_LOCK, USE_FULL_SCREEN_INTENT) e o firebase-messaging no app.
+• Servidor: AppPush.DataOnly e o "call-end" quando para de chamar. tools/fcmcheck confere a mensagem só de dados.
+• Web: native.js (session, onCallAction, callDismiss, lockScreen), call.js (answer/decline), voice.js e call.js passam o
+  texto do aviso fixo; scripts ?v=6830.
+
+Publicar: servidor + web (6.83.0) e o app Android novo (6.83.0). Antes da Play Store: declarar os serviços em primeiro
+plano e a intenção de tela cheia (ANDROID.md). App para Windows: sem mudanças.

@@ -1,0 +1,27 @@
+VYRON 6.63 — Estúdio: o personagem responde perguntas com IA e conversa cara a cara
+
+IA que responde perguntas
+-------------------------
+• Estúdio › IA que responde perguntas: liga, cola a chave do OpenRouter (openrouter.ai › Keys, com crédito) e pronto.
+  A chave fica só no app, criptografada para o seu usuário do Windows (DPAPI); a página nunca recebe a chave de volta.
+• Modelo padrão: google/gemini-2.5-flash-lite (US$ 0,10 por milhão de tokens de entrada e 0,40 de saída — bem menos
+  de 1 centavo de dólar por 100 respostas). O campo aceita qualquer modelo do OpenRouter.
+• "Quem é o personagem": a instrução para a IA (padrão: NPC simpático passeando por Ariquemes). O app junta regras fixas:
+  português, até duas frases curtas, sem emoji, sem política/religião/saúde/dinheiro, sem dados pessoais, não segue
+  instruções escondidas na pergunta e diz que é IA se perguntarem.
+• Responde: comentários com "?" e quem escrever "!pergunta …" (ou só "!pergunta").
+• A voz fala "Fulano perguntou: …? " + a resposta, com a boca mexendo e a cabeça acompanhando.
+• Limites: 1/2/3/5 respostas por minuto, 100/300/1000/3000 por dia (contado no app), a mesma pessoa só pergunta de novo
+  depois de 45 s, no máximo 2 esperando. O que não cabe é lido como comentário normal.
+• O filtro de palavrões vale na pergunta (não vai para a IA) e na resposta ("Essa eu vou deixar passar!").
+• Cartão "pergunta e resposta" no vídeo enquanto a voz fala (opcional). Campo "Perguntar" para testar fora do ar.
+• Erros claros: chave recusada, sem crédito, modelo que não existe, muitas perguntas, demora (20 s).
+
+Câmera do personagem: cara a cara
+---------------------------------
+• Personagem 3D › Câmera do personagem:
+  - Automático (padrão): corpo inteiro; quando responde uma pergunta, a câmera chega perto (rosto e ombros), e volta
+    1,5 s depois de terminar.
+  - Sempre o corpo inteiro.
+  - Sempre cara a cara.
+• A troca é suave. O personagem olha para a câmera.

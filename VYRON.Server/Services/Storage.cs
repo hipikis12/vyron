@@ -1,9 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats;
-using SixLabors.ImageSharp.Formats.Webp;
-using SixLabors.ImageSharp.Processing;
+using SkiaSharp;
 using Vyron.Server.Data;
 
 namespace Vyron.Server.Services;
@@ -36,22 +33,73 @@ public static class Thumbs
         try
         {
             if (File.Exists(dst)) return dst;
-            var info = await Image.IdentifyAsync(src, ct);
-            if ((long)info.Width * info.Height > 60_000_000) { Failed[stored] = 1; return null; }   // gigante: não abre (memória)
-            if (info.Width <= Max && info.Height <= Max && size < 400 * 1024) return null;
-            var opts = new DecoderOptions { TargetSize = new Size(Max, Max), MaxFrames = 1 };
-            using var img = await Image.LoadAsync(opts, src, ct);
-            img.Mutate(x => x.AutoOrient().Resize(new ResizeOptions { Size = new Size(Max, Max), Mode = ResizeMode.Max }));
-            img.Metadata.ExifProfile = null; img.Metadata.XmpProfile = null; img.Metadata.IccProfile = null;   // sem dados da câmera/GPS
+            // v6.98: SkiaSharp (MIT) no lugar do ImageSharp — a 3.1 tinha falha grave e a 3.2 exige licença paga
+            var data = await File.ReadAllBytesAsync(src, ct);
+            var bytes = Thumb(data);
+            if (bytes == null) { Failed[stored] = 1; return null; }
+            if (bytes.Length == 0) return null;   // já é pequena: a original serve
             Directory.CreateDirectory(Dir(root));
             var tmp = dst + ".tmp";
-            await img.SaveAsWebpAsync(tmp, new WebpEncoder { Quality = 75 }, ct);
+            await File.WriteAllBytesAsync(tmp, bytes, ct);
             File.Move(tmp, dst, true);
             return dst;
         }
         catch (OperationCanceledException) { throw; }
         catch { Failed[stored] = 1; return null; }
         finally { Gate.Release(); }
+    }
+
+    /// <summary>
+    /// WebP de até Max px, girada como a câmera mandou (EXIF), sem os dados da câmera/GPS (o WebP novo não leva EXIF).
+    /// null = não abriu / grande demais; vazio = já é pequena (use a original).
+    /// </summary>
+    public static byte[]? Thumb(byte[] data, long? sizeHint = null)
+    {
+        using var codec = SKCodec.Create(new SKMemoryStream(data));
+        if (codec == null) return null;
+        var w = codec.Info.Width; var h = codec.Info.Height;
+        if (w <= 0 || h <= 0 || (long)w * h > 60_000_000) return null;   // gigante: não abre (memória)
+        if (w <= Max && h <= Max && (sizeHint ?? data.Length) < 400 * 1024) return Array.Empty<byte>();
+        // decodifica já reduzida quando o formato deixa (JPEG), depois redimensiona com qualidade
+        var scale = Math.Min(1f, (float)Max / Math.Max(w, h));
+        var sd = codec.GetScaledDimensions(scale);
+        var info = new SKImageInfo(sd.Width, sd.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using var decoded = new SKBitmap(info);
+        var r = codec.GetPixels(info, decoded.GetPixels());
+        if (r != SKCodecResult.Success && r != SKCodecResult.IncompleteInput) return null;
+        int tw = Math.Max(1, (int)Math.Round(w * scale)), th = Math.Max(1, (int)Math.Round(h * scale));
+        using var resized = (sd.Width == tw && sd.Height == th) ? decoded.Copy() : decoded.Resize(new SKImageInfo(tw, th, SKColorType.Rgba8888, SKAlphaType.Premul), new SKSamplingOptions(SKCubicResampler.Mitchell));
+        if (resized == null) return null;
+        using var oriented = Orient(resized, codec.EncodedOrigin);
+        using var img = SKImage.FromBitmap(oriented);
+        using var webp = img.Encode(SKEncodedImageFormat.Webp, 75);
+        return webp?.ToArray();
+    }
+
+    /// <summary>gira/espelha conforme a orientação EXIF (foto de celular "deitada")</summary>
+    static SKBitmap Orient(SKBitmap src, SKEncodedOrigin o)
+    {
+        if (o == SKEncodedOrigin.TopLeft || o == SKEncodedOrigin.Default) return src.Copy();
+        bool swap = o is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
+        var dst = new SKBitmap(swap ? src.Height : src.Width, swap ? src.Width : src.Height, src.ColorType, src.AlphaType);
+        using var c = new SKCanvas(dst);
+        float W = src.Width, H = src.Height;
+        // (x, y) da foto → (x', y') na miniatura: x' = a·x + b·y + tx ; y' = c·x + d·y + ty
+        var m = o switch
+        {
+            SKEncodedOrigin.TopRight => new SKMatrix(-1, 0, W, 0, 1, 0, 0, 0, 1),     // espelhada
+            SKEncodedOrigin.BottomRight => new SKMatrix(-1, 0, W, 0, -1, H, 0, 0, 1), // 180°
+            SKEncodedOrigin.BottomLeft => new SKMatrix(1, 0, 0, 0, -1, H, 0, 0, 1),   // de cabeça para baixo espelhada
+            SKEncodedOrigin.LeftTop => new SKMatrix(0, 1, 0, 1, 0, 0, 0, 0, 1),       // transposta
+            SKEncodedOrigin.RightTop => new SKMatrix(0, -1, H, 1, 0, 0, 0, 0, 1),     // 90° (celular em pé)
+            SKEncodedOrigin.RightBottom => new SKMatrix(0, -1, H, -1, 0, W, 0, 0, 1), // transversa
+            SKEncodedOrigin.LeftBottom => new SKMatrix(0, 1, 0, -1, 0, W, 0, 0, 1),   // 270°
+            _ => SKMatrix.Identity
+        };
+        c.SetMatrix(m);
+        c.DrawBitmap(src, 0, 0);
+        c.Flush();
+        return dst;
     }
 }
 
@@ -116,6 +164,7 @@ public sealed class StorageJanitor(IServiceProvider services, IConfiguration cfg
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         try { await Task.Delay(TimeSpan.FromMinutes(10), stop); } catch (TaskCanceledException) { return; }
         while (!stop.IsCancellationRequested)
         {

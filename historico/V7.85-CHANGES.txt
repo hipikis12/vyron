@@ -1,0 +1,19 @@
+VYRON 7.85 — app Android menor e página abrindo mais rápido
+
+App Android sem as telas nativas aposentadas
+• As telas em Compose (início, conversa, configurações, loja, gerenciar servidor, figurinhas, mensagem de voz…) estavam
+  desligadas desde a 7.79 — o app usa só a página — mas o código continuava no instalador: ≈ 6,5 mil linhas de Kotlin e a
+  biblioteca Compose inteira. Saíram. O instalador fica menor e mais rápido de baixar, instalar e atualizar, e o app abre
+  com menos coisa para carregar na memória.
+• Continuam no app (a página usa): voz nativa (LiveKit), tela do celular, TV (espelhar na TV), chamadas do Android,
+  downloads, figurinhas recebidas pelo "Compartilhar", notificações e o login do Google.
+• Avisos curtos do Android (download salvo, TV) agora aparecem como aviso normal do sistema — antes iam para as telas
+  nativas e ninguém via.
+• A CI confere que o Compose e a tela antiga não voltaram e mostra o tamanho do APK.
+
+Página abrindo mais rápido
+• Arsenal, 🕹️ Jogos e TV (≈ 55 KB de JavaScript) não carregam mais ao abrir: baixam na primeira vez que alguém abre
+  (Arsenal, catálogo/jogo, canal de TV, certificado de item, "Configurar TV"). Mesma versão e mesmo endereço dos outros
+  arquivos — a regra de segurança da página (só scripts do próprio VYRON) continua igual.
+• O botão 🕹️ da sala de voz aparece sempre (antes dependia do módulo já carregado).
+• Sem internet na hora de abrir: aviso "Não carregou" e dá para tentar de novo (antes pedia para fechar e abrir o app).

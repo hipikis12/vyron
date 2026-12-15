@@ -20,6 +20,8 @@ public sealed partial class ChatHomeForm
     Panel? _maint, _maintCard;
     System.Windows.Forms.Timer? _maintTimer;
     bool _isStaff;
+    /// <summary>v7.80: equipe do site (admin) — só ela vê o uso do processador (avisos e "Ver o que está pesando").</summary>
+    internal static bool StaffView { get; private set; }
     JsonNode? _inbox;
 
     void InitOps()
@@ -47,6 +49,7 @@ public sealed partial class ChatHomeForm
     async Task WaitWhileMaintenance()
     {
         try { _isStaff = (await _api.Account()).IsAdmin; } catch { }
+        StaffView = _isStaff;
         if (_isStaff) return;
         while (!_appClosing)
         {

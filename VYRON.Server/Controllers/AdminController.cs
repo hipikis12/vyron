@@ -3,12 +3,12 @@ namespace Vyron.Server.Controllers;
 [Authorize,ApiController,Route("api")] public class AdminController(AppDbContext db,ServerPermissionService perms,ServerEvents events,AuditLog audit,Membership membership):ControllerBase
 {
  int Uid=>int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
- [HttpGet("servers/{serverId:int}/members")] public async Task<IActionResult> Members(int serverId){if(await perms.Role(serverId,Uid)==null)return Forbid();var q=from m in db.ServerMembers join u in db.Users on m.UserId equals u.Id join p in db.UserProfiles on u.Id equals p.UserId into pj from p in pj.DefaultIfEmpty() where m.ServerId==serverId orderby m.Role,u.Username select new{m.UserId,u.Username,m.Role,DisplayName=p!=null&&p.DisplayName!=""?p.DisplayName:u.Username,AvatarUrl=p!=null?p.AvatarUrl:"",ProfileStatus=p!=null?p.Status:"Online"};var rows=await q.ToListAsync();
+ [HttpGet("servers/{serverId:int}/members")] public async Task<IActionResult> Members(int serverId){if(await perms.Role(serverId,Uid)==null)return Forbid();var q=from m in db.ServerMembers join u in db.Users on m.UserId equals u.Id join p in db.UserProfiles on u.Id equals p.UserId into pj from p in pj.DefaultIfEmpty() where m.ServerId==serverId orderby m.Role,u.Username select new{m.UserId,u.Username,m.Role,DisplayName=p!=null&&p.DisplayName!=""?p.DisplayName:u.Username,AvatarUrl=p!=null?p.AvatarUrl:"",ProfileStatus=p!=null?p.Status:"Online",F=p!=null?p.EquipFrame:"",N=p!=null?p.EquipName:"",B=p!=null?p.EquipBadge:"",Bu=p!=null?p.EquipBubble:"",Pe=p!=null?p.EquipPet:"",En=p!=null?p.EquipEntry:""};var rows=await q.ToListAsync();
   // v3.4: cargos personalizados de cada um e permissões efetivas
   var roles=await db.ServerRoles.AsNoTracking().Where(r=>r.ServerId==serverId).ToDictionaryAsync(r=>r.Id);
   var links=(await db.MemberRoles.AsNoTracking().Where(m=>m.ServerId==serverId).ToListAsync()).GroupBy(m=>m.UserId).ToDictionary(g=>g.Key,g=>g.Select(m=>m.RoleId).Where(roles.ContainsKey).ToList());
   return Ok(rows.Select(x=>{var ids=links.TryGetValue(x.UserId,out var l)?l:new List<int>();var p=ServerPermissionService.BasePermissions(x.Role);foreach(var id in ids)p|=(Perm)roles[id].Permissions;
-   return new{x.UserId,x.Username,x.Role,x.DisplayName,x.AvatarUrl,Status=Vyron.Server.Hubs.PresenceTracker.Visible(x.UserId,x.ProfileStatus),RoleIds=ids,Permissions=(long)(p&Perm.All)};}));}
+   return new{x.UserId,x.Username,x.Role,x.DisplayName,x.AvatarUrl,Status=Vyron.Server.Hubs.PresenceTracker.Visible(x.UserId,x.ProfileStatus),RoleIds=ids,Permissions=(long)(p&Perm.All),Deco=Vyron.Server.Services.ItemCatalog.DecoOf(x.F,x.N,x.B,x.Bu,x.Pe,x.En)};}));}   // v7.04: itens (moldura, nome, selo...)
  [HttpPatch("servers/{serverId:int}/members/{userId:int}/role")] public async Task<IActionResult> Role(int serverId,int userId,ChangeRoleRequest r){if(!await perms.CanManageRoles(serverId,Uid))return Forbid();if(!ServerPermissionService.Roles.Contains(r.Role,StringComparer.OrdinalIgnoreCase)||r.Role.Equals("Owner",StringComparison.OrdinalIgnoreCase))return BadRequest("Cargo inválido.");var actor=await perms.Role(serverId,Uid);var target=await db.ServerMembers.FirstOrDefaultAsync(x=>x.ServerId==serverId&&x.UserId==userId);if(target==null)return NotFound();if(target.Role=="Owner"||(!ServerPermissionService.AtLeast(actor,"Owner")&&target.Role=="Admin"))return Forbid();if(r.Role.Equals("Admin",StringComparison.OrdinalIgnoreCase)&&!ServerPermissionService.AtLeast(actor,"Owner"))return StatusCode(403,"Só o dono pode tornar alguém Admin.");   /* v5.6.1 */var old=target.Role;target.Role=ServerPermissionService.Roles.First(x=>x.Equals(r.Role,StringComparison.OrdinalIgnoreCase));await db.SaveChangesAsync();await audit.Add(serverId,Uid,"Mudou cargo base",userId,$"{old} → {target.Role}");await events.RolesChanged(serverId);return Ok();}
  [HttpDelete("servers/{serverId:int}/members/{userId:int}")] public async Task<IActionResult> Kick(int serverId,int userId){if(!await perms.Has(serverId,Uid,Perm.KickMembers))return Forbid();var target=await db.ServerMembers.FirstOrDefaultAsync(x=>x.ServerId==serverId&&x.UserId==userId);if(target==null)return NotFound();if(!await perms.Outranks(serverId,Uid,userId))return StatusCode(403,"Você só pode expulsar pessoas com cargo abaixo do seu.");db.ServerMembers.Remove(target);db.MemberRoles.RemoveRange(db.MemberRoles.Where(m=>m.ServerId==serverId&&m.UserId==userId));await db.SaveChangesAsync();await audit.Add(serverId,Uid,"Expulsou membro",userId);await membership.Detach(serverId,userId,notifyRemoved:true);await events.RolesChanged(serverId);return NoContent();}   // v5.6.1: sai dos canais e da voz na hora
  [HttpPost("servers/{serverId:int}/bans/{userId:int}")] public async Task<IActionResult> Ban(int serverId,int userId,BanRequest r){if(!await perms.Has(serverId,Uid,Perm.BanMembers))return Forbid();var target=await db.ServerMembers.FirstOrDefaultAsync(x=>x.ServerId==serverId&&x.UserId==userId);if(target==null)return NotFound();if(!await perms.Outranks(serverId,Uid,userId))return StatusCode(403,"Você só pode banir pessoas com cargo abaixo do seu.");db.MemberRoles.RemoveRange(db.MemberRoles.Where(m=>m.ServerId==serverId&&m.UserId==userId));if(!await db.ServerBans.AnyAsync(x=>x.ServerId==serverId&&x.UserId==userId))db.ServerBans.Add(new ServerBan{ServerId=serverId,UserId=userId,BannedByUserId=Uid,Reason=(r.Reason??"").Trim()});db.ServerMembers.Remove(target);await db.SaveChangesAsync();await audit.Add(serverId,Uid,"Baniu membro",userId,(r.Reason??"").Trim());await membership.Detach(serverId,userId,notifyRemoved:true);await events.RolesChanged(serverId);return Ok();}   // v5.6.1
@@ -48,14 +48,24 @@ namespace Vyron.Server.Controllers;
   var i=await db.ServerInvites.FirstOrDefaultAsync(x=>x.Code==code);
   if(i==null||i.Revoked||(i.ExpiresAt!=null&&i.ExpiresAt<DateTime.UtcNow)||(i.MaxUses>0&&i.Uses>=i.MaxUses))return BadRequest("Convite inválido ou expirado.");
   if(await db.ServerBans.AnyAsync(x=>x.ServerId==i.ServerId&&x.UserId==Uid))return StatusCode(403,"Usuário banido deste servidor.");
-  if(!await db.ServerMembers.AnyAsync(x=>x.ServerId==i.ServerId&&x.UserId==Uid)){db.ServerMembers.Add(new ServerMember{ServerId=i.ServerId,UserId=Uid,Role="Member"});i.Uses++;}
+  bool newMember=false;   // v7.40: o uso do convite é somado direto no banco (dois entrando juntos no último uso não passam do limite)
+  if(!await db.ServerMembers.AnyAsync(x=>x.ServerId==i.ServerId&&x.UserId==Uid)){db.ServerMembers.Add(new ServerMember{ServerId=i.ServerId,UserId=Uid,Role="Member"});newMember=true;
+   // v7.34: entrou pelo convite de indicação de um cliente da loja (a primeira compra dá pérolas para quem indicou)
+   if(i.Code.StartsWith("ind-")&&i.CreatedByUserId!=Uid&&!await db.ShopReferrals.AnyAsync(x=>x.ServerId==i.ServerId&&x.ReferredUserId==Uid))db.ShopReferrals.Add(new ShopReferral{ServerId=i.ServerId,ReferrerUserId=i.CreatedByUserId,ReferredUserId=Uid});}
+  PublicServer.MarkBack(i.ServerId,Uid);   // v7.30: voltou ao servidor geral pelo convite
   Channel? channel=null;
   if(i.ChannelId!=null)
   {
    channel=await db.Channels.FirstOrDefaultAsync(x=>x.Id==i.ChannelId&&x.ServerId==i.ServerId);
    if(channel!=null&&channel.IsPrivate&&!await db.ChannelAccesses.AnyAsync(x=>x.ChannelId==channel.Id&&x.UserId==Uid))db.ChannelAccesses.Add(new ChannelAccess{ChannelId=channel.Id,UserId=Uid});
   }
-  await db.SaveChangesAsync();
+  bool full=false;
+  await DbTx.Run(db,async()=>
+  {
+   if(newMember&&await db.ServerInvites.Where(x=>x.Id==i.Id&&(x.MaxUses==0||x.Uses<x.MaxUses)).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Uses,x=>x.Uses+1))==0){full=true;return;}
+   await db.SaveChangesAsync();
+  });
+  if(full){db.ChangeTracker.Clear();return BadRequest("Convite inválido ou expirado.");}
   await events.RolesChanged(i.ServerId);   // a lista de membros mudou
   return Ok(new{i.ServerId,ChannelId=channel?.Id,ChannelType=channel?.Type});
  }
@@ -63,7 +73,7 @@ namespace Vyron.Server.Controllers;
   // v5.6.1: quem está na sala sai, e mensagens/arquivos do canal são apagados (antes ficavam esquecidos no disco)
   await membership.KickFromVoice(serverId,new[]{channelId},null,"um moderador (a sala foi excluída)");
   var srv=await db.Servers.FirstOrDefaultAsync(x=>x.Id==serverId);if(srv!=null&&srv.AfkChannelId==channelId)srv.AfkChannelId=null;
-  db.Channels.Remove(c);await db.SaveChangesAsync();await membership.DeleteChannelContent(new[]{channelId});await audit.Add(serverId,Uid,"Excluiu canal",null,(c.Type=="Voice"?"🔊 ":"#")+c.Name);await events.ChannelsChanged(serverId);return NoContent();}
+  db.Channels.Remove(c);await db.SaveChangesAsync();await membership.DeleteChannelContent(new[]{channelId});await audit.Add(serverId,Uid,"Excluiu canal",null,(c.Type=="Voice"?"🔊 ":c.Type=="Tv"?"📺 ":"#")+c.Name);await events.ChannelsChanged(serverId);return NoContent();}
  [HttpPost("servers/{serverId:int}/channels/{channelId:int}/access")] public async Task<IActionResult> Access(int serverId,int channelId,ChannelAccessRequest r){if(!await perms.CanManageChannels(serverId,Uid))return Forbid();var c=await db.Channels.AnyAsync(x=>x.Id==channelId&&x.ServerId==serverId);if(!c)return NotFound();var row=await db.ChannelAccesses.FirstOrDefaultAsync(x=>x.ChannelId==channelId&&x.UserId==r.UserId);if(r.Allowed&&row==null)db.ChannelAccesses.Add(new ChannelAccess{ChannelId=channelId,UserId=r.UserId});else if(!r.Allowed&&row!=null)db.ChannelAccesses.Remove(row);await db.SaveChangesAsync();
   // v5.6.1: perdeu o acesso ao canal privado → para de receber as mensagens dele e sai da sala na hora
   if(!r.Allowed&&!await perms.CanAccessChannel(channelId,r.UserId))await membership.Detach(serverId,r.UserId,new[]{channelId},by:"um moderador (acesso removido)");

@@ -7,6 +7,8 @@
 #                                                                          # (token USB ou nuvem tipo SimplySign/eSigner)
 #   .\publish-release.ps1 -Version 3.7.0 -PfxPath .\teste.pfx              # arquivo .pfx (só para TESTE; senha em TRTC_SIGN_PFX_PASSWORD)
 #   .\publish-release.ps1 -Version 3.7.0 -AzureMetadata .\azure-signing.json   # Azure Artifact Signing
+#   .\publish-release.ps1 -Version 6.93.0 -Msix                           # v6.93: também o pacote da Microsoft Store (publish\store)
+#   .\publish-release.ps1 -Version 6.93.0 -Msix -MsixTestSign             #        ...assinado com certificado de teste (instalar no seu PC)
 #
 # Veja ASSINATURA.md para comprar/instalar o certificado e conferir o resultado.
 #
@@ -22,7 +24,9 @@ param(
     [string]$CertThumbprint = "",
     [string]$PfxPath = "",
     [string]$AzureMetadata = "",
-    [string]$TimestampUrl = "http://timestamp.digicert.com"
+    [string]$TimestampUrl = "http://timestamp.digicert.com",
+    [switch]$Msix,          # v6.93: gera também o .msix da Microsoft Store com esta MESMA compilação
+    [switch]$MsixTestSign
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -70,8 +74,35 @@ foreach ($d in @("bin\Release", "obj\Release")) { $p = Join-Path $clientDir $d; 
 
 Write-Host "==> Publicando o cliente $Version (win-x64, .NET embutido, ReadyToRun, ofuscado=$obfuscate)"
 if (Test-Path $publish) { Remove-Item $publish -Recurse -Force }
-dotnet publish $proj -c Release -r win-x64 --self-contained true -p:Version=$Version -p:PublishReadyToRun=true -p:Obfuscate=$obfuscate -o $publish
+$packOutFile = Join-Path $root "publish\studio-pack.zip"   # v6.73: a compilação deixa aqui o complemento do Estúdio dela
+if (Test-Path $packOutFile) { Remove-Item $packOutFile -Force }
+dotnet publish $proj -c Release -r win-x64 --self-contained true -p:Version=$Version -p:PublishReadyToRun=true -p:Obfuscate=$obfuscate "-p:VyStudioPackOut=$packOutFile" -o $publish
 if ($LASTEXITCODE -ne 0) { throw "A publicação falhou (veja o erro acima)." }
+
+# -- v6.72: o complemento do Estúdio (fora do instalador) ----------
+# O .zip é o MESMO desta compilação (o app tem o SHA-256 dele gravado). Vai para Releases\studio\studio-<id>.zip,
+# que o servidor entrega em /updates/studio/. Os antigos ficam (quem ainda não atualizou o app usa o dele).
+if (-not (Test-Path $packOutFile)) { throw "A compilação não deixou o studio-pack.zip em $packOutFile. O Estúdio não vai poder ser baixado." }
+$pack = Get-Item $packOutFile
+if (Test-Path (Join-Path $publish "studio-pack.zip")) { throw "O studio-pack.zip entrou na pasta publicada (deveria ficar de fora do instalador)." }
+$packHash = (Get-FileHash $pack.FullName -Algorithm SHA256).Hash.ToLower()
+if ($NoObfuscate) {   # sem ofuscação dá para conferir: o app publicado tem que ter o SHA-256 deste .zip
+    $b = [System.IO.File]::ReadAllBytes((Join-Path $publish "VYRON.dll"))
+    $u0 = [System.Text.Encoding]::Unicode.GetString($b); $u1 = [System.Text.Encoding]::Unicode.GetString($b, 1, $b.Length - 1)
+    if (-not ($u0.Contains($packHash) -or $u1.Contains($packHash))) { throw "O VYRON.dll publicado não tem o SHA-256 do studio-pack.zip ($packHash)." }
+}
+$packDir = Join-Path $releases "studio"; New-Item -ItemType Directory -Force $packDir | Out-Null
+$packOut = Join-Path $packDir ("studio-" + $packHash.Substring(0, 16) + ".zip")
+Copy-Item $pack.FullName $packOut -Force
+Write-Host "==> Complemento do Estúdio: $packOut ($([math]::Round($pack.Length / 1KB)) KB, SHA-256 $packHash)"
+
+# -- v6.93: pacote MSIX da Microsoft Store (antes do vpk, com a pasta publicada intacta) --
+if ($Msix -or $MsixTestSign) {
+    $msixArgs = @{ Version = $Version; PublishDir = $publish }
+    if ($MsixTestSign) { $msixArgs.TestSign = $true }
+    & (Join-Path $root "make-msix.ps1") @msixArgs
+}
+
 
 # v3.7: o vpk precisa ser da MESMA versão do pacote Velopack usado pelo app (recomendação do Velopack)
 $assets = Join-Path $clientDir "obj\project.assets.json"
@@ -92,7 +123,11 @@ Write-Host "==> Gerando Setup.exe e pacotes de atualização em $releases ($sign
 $vpkArgs = @("pack", "--packId", "VYRON", "--packVersion", $Version, "--packDir", $publish,
              "--mainExe", "VYRON.exe", "--packTitle", "VYRON", "--outputDir", $releases,
              "--icon", (Join-Path $clientDir "app.ico")) + $signArgs   # v3.8: icone do Setup.exe
-& vpk @vpkArgs
+# v7.53: se o Windows (Controle de Aplicativo / Smart App Control) bloquear o vpk.exe, roda o mesmo programa pelo "dotnet" (que é assinado)
+$vpkDll = Get-ChildItem (Join-Path $env:USERPROFILE ".dotnet\tools\.store\vpk") -Recurse -Filter vpk.dll -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
+$ranVpk = $false
+try { & vpk @vpkArgs; $ranVpk = ($LASTEXITCODE -eq 0) } catch { Write-Warning "vpk.exe bloqueado ou indisponível: $($_.Exception.Message)" }
+if (-not $ranVpk -and $vpkDll) { Write-Host "==> Rodando o vpk pelo dotnet ($($vpkDll.FullName))"; dotnet $vpkDll.FullName @vpkArgs }
 if ($LASTEXITCODE -ne 0) { throw "O vpk pack falhou (veja o erro acima)." }
 
 # -- conferência da assinatura -----------------------------------
@@ -114,4 +149,5 @@ Write-Host ""
 $vyronSetup = Join-Path $root "VYRON-Setup.exe"
 if (Test-Path $setup) { Copy-Item $setup $vyronSetup -Force }
 Write-Host "Pronto. Envie para os usuários: $vyronSetup"
-Write-Host "Copie TODO o conteúdo de $releases para a pasta Releases do servidor."
+Write-Host "Copie TODO o conteúdo de $releases para a pasta Releases do servidor (inclusive a pasta studio\ — sem ela o Estúdio não baixa)."
+if ($Msix -or $MsixTestSign) { Write-Host "Microsoft Store: o .msix está em $(Join-Path $root 'publish\store') — publique o servidor ANTES de enviar à Store (o Estúdio dessa versão baixa de lá)." }

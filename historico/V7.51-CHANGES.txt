@@ -1,0 +1,34 @@
+VYRON 7.51 — Documentação e testes (para outras pessoas entenderem e mexerem no código)
+
+Sem mudança para quem usa o Estúdio. Esta versão arruma a casa.
+
+Documentação nova (em português)
+• docs/ARQUITETURA.md — as peças (cliente, servidor, páginas, Android), como conversam, onde fica cada coisa, versões e regras de segurança.
+• docs/ESTUDIO.md — o Estúdio por dentro: mapa dos arquivos, caminho de um comentário até a voz, TODAS as mensagens
+  página ⇄ app (tiradas do código), como acrescentar uma plataforma de chat, como a IA monta o que fala, como os jogos entram.
+• docs/TESTES.md — o que cada teste protege, como rodar no seu PC, como escrever um teste bom, o que ainda não é testado.
+• CONTRIBUINDO.md — do "baixei o código" ao "passou no GitHub": ambiente, passo a passo, convenções, versões, commits.
+• README.md — links para os guias no topo.
+• studio.html — mapa do arquivo no começo do script (o que tem em cada bloco e o fluxo de um comentário).
+• StudioForm.cs — comentários nos pontos de entrada (Post, OnWebMessage, SourceConnect, SourceStop).
+
+Testes novos
+• tests/VYRON.Tests (xUnit, C#) — roda com `dotnet test tests/VYRON.Tests -c Release` e no job "servidor-e-app" do GitHub.
+  Usa os MESMOS arquivos do app (sem WinForms):
+  – StudioPromptsTests: ordem do prompt (regras fixas sempre por último), limpeza de nomes/pedido extra/canal, boas-vindas
+    até 5 nomes, agradecimento, piada sem repetir, regras de segurança presentes em todos os tipos.
+  – StudioAiTests: marca de emoção ([feliz]…), nome de modelo, chave do YouTube recusada quando não parece chave.
+  – TwitchChatTests: comentário, ação (/me), bits, inscrição por plano, presente em massa, limite de 40 por segundo, nome do canal.
+  – YouTubeChatTests: link/id/@, Super Chat (valor mínimo e máximo), Super Sticker, membros, itens sem nada para mostrar.
+  – KickChatTests: comentário com emotes, inscrições, Kicks, mensagens ruins, número da sala, nome do canal.
+• tools/page-tests/test_studio_units.py — funções puras da página do Estúdio, uma a uma: filtro de palavrão (incluindo
+  números no lugar de letras e letras soltas), nome falado, texto da voz, o que é pergunta para a IA, configuração da
+  apresentadora e dos canais. Roda no job "web".
+
+Pequenas mudanças no código (para poder testar)
+• O prompt da IA saiu de StudioAI.cs para StudioPrompts.cs (arquivo sem dependências do Windows). O texto enviado é o
+  mesmo da v7.50, com uma melhora: nova linha/tab no pedido extra e nos nomes viram espaço (antes eram apagados) e o
+  nome de quem pergunta também é limpo.
+• Kick: número de sala "0" não vale mais (antes podia tentar a sala 0).
+• Alguns métodos dos leitores de chat (Handle, Item, ChatroomId) e StudioAI.ValidModel passaram de privados para internos,
+  só para os testes alcançarem. Nada muda em quem usa.

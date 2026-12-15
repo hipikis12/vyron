@@ -10,10 +10,26 @@ namespace Vyron;
 public sealed partial class ChatHomeForm
 {
     readonly NotifyIcon _tray = new() { Text = "VYRON" };
+    bool _trayGone;   // v7.83: ícone da bandeja já descartado
     ToolStripMenuItem? _trayMute;
     bool _exiting;
     List<ServerItem> _serverList = new();
     Func<Task>? _toastAction;
+    DateTime _toastAt;   // v7.38: quando o último aviso apareceu (clicado depois, pela central de notificações)
+
+    /// <summary>
+    /// v7.38: o Windows abriu o VYRON de novo. Traz esta janela; com um convite no comando, entra nele; e se o último aviso
+    /// do Windows é recente (até 30 min — o clique veio da central de notificações), abre o que ele mostrava.
+    /// </summary>
+    async Task OpenedAgain(string[] args)
+    {
+        if (IsDisposed) return;
+        RestoreFromTray();
+        var invite = args.Select(a => a.Contains("convite", StringComparison.OrdinalIgnoreCase) ? InviteBus.ParseCode(a) : null).FirstOrDefault(c => c != null);
+        if (invite != null) { await JoinByCode(invite); return; }
+        var go = _toastAction;
+        if (go != null && DateTime.UtcNow - _toastAt < TimeSpan.FromMinutes(30)) { _toastAction = null; try { await go(); } catch { } }
+    }
 
     void InitNotifications()
     {
@@ -60,7 +76,11 @@ public sealed partial class ChatHomeForm
                 var s = AppSettings.Current.Clone(); s.TrayHintShown = true; AppSettings.Save(s);
             }
         };
-        FormClosed += (_, _) => { _tray.Visible = false; _tray.Dispose(); };
+        FormClosed += (_, _) => { _trayGone = true; _tray.Visible = false; _tray.Dispose(); SingleInstance.SetHandler(null); };
+        // v7.38: abriram o VYRON de novo (atalho, menu Iniciar, ou o aviso clicado na central de notificações do Windows):
+        // esta janela vem para a frente e abre o que o aviso mostrava, em vez de nascer uma segunda janela
+        SingleInstance.SetHandler(args => BeginInvoke(new Action(async () => await OpenedAgain(args))));
+        Resize += (_, _) => { if (WindowState != FormWindowState.Minimized) _restoreState = WindowState; };   // v7.13
         Activated += (_, _) => TaskbarAttention.StopFlash(this);
         VisibleChanged += (_, _) => { TaskbarAttention.Invalidate(); if (Visible) BeginInvoke(new Action(UpdateAttention)); };
     }
@@ -73,12 +93,25 @@ public sealed partial class ChatHomeForm
     bool WindowFocused => Visible && WindowState != FormWindowState.Minimized && (Form.ActiveForm == this || ContainsFocus);
     bool DoNotDisturb => _myStatus.Equals("Busy", StringComparison.OrdinalIgnoreCase);
 
+    FormWindowState _restoreState = FormWindowState.Maximized;
     void RestoreFromTray()
     {
         if (!Visible) Show();
-        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Maximized;
+        if (WindowState == FormWindowState.Minimized) WindowState = _restoreState;   // v7.13: volta do jeito que estava (antes sempre maximizava)
         Activate();
         TaskbarAttention.StopFlash(this);
+    }
+
+    /// <summary>v7.42: abriu com o Windows — fica só na bandeja (as chamadas tocam e a janela abre por cima).</summary>
+    internal void HideToTrayAtStartup()
+    {
+        _restoreState = FormWindowState.Maximized;
+        Hide();
+        if (!AppSettings.Current.TrayStartHintShown)
+        {
+            _tray.ShowBalloonTip(6000, "O VYRON abriu com o Windows", "Ele fica aqui na bandeja para tocar nas chamadas e avisar de mensagens. Dá para desligar em Configurações › Notificações.", ToolTipIcon.Info);
+            var s = AppSettings.Current.Clone(); s.TrayStartHintShown = true; AppSettings.Save(s);
+        }
     }
 
     void ExitApp()
@@ -114,23 +147,24 @@ public sealed partial class ChatHomeForm
                 await LoadDms();
                 var d = _dms.FirstOrDefault(x => x.Id == n.ConversationId);
                 if (d != null) { await OpenDm(d); await JumpToMessage(n.MessageId, null); }
-            });
+            }, "dm");
         }
         _ = LoadDms();
     }
 
     /// <summary>Som + aviso do Windows + piscar, conforme as configurações e o status.</summary>
-    void Alert(string title, string text, bool sameConversation, Func<Task> open)
+    void Alert(string title, string text, bool sameConversation, Func<Task> open, string sound = "notify")
     {
         var s = AppSettings.Current;
         if (DoNotDisturb) return;
         bool focused = WindowFocused;
-        if (s.NotificationSound && (!focused || !sameConversation)) NotifySound.Play();
-        if (focused) return;
+        if (s.NotificationSound && (!focused || !sameConversation)) NotifySound.Play(sound);   // v6.22: som escolhido no painel
+        // v7.13: com o VYRON na frente, mas em outra conversa: aviso dentro do app (antes só tocava o som)
+        if (focused) { if (!sameConversation && s.DesktopNotifications) InAppToast.Show(this, title, text, open); return; }
         if (s.TaskbarFlash) TaskbarAttention.Flash(this);
         if (s.DesktopNotifications)
         {
-            _toastAction = open;
+            _toastAction = open; _toastAt = DateTime.UtcNow;
             _tray.ShowBalloonTip(6000, title, string.IsNullOrWhiteSpace(text) ? " " : text, ToolTipIcon.None);
         }
     }
@@ -146,15 +180,22 @@ public sealed partial class ChatHomeForm
         await JumpToMessage(messageId, channelId);
     }
 
-    /// <summary>Contador de menções (canais + DMs): título da janela, selo na barra de tarefas e ícone da bandeja.</summary>
+    /// <summary>Contador de menções (canais + DMs): título da janela, selo na barra de tarefas e ícone da bandeja.
+    /// v7.81: em chamada, o título, o selo, o texto da miniatura e o da bandeja mostram a sala, e a miniatura
+    /// ganha os botões de microfone, fone e sair (ver ChatHomeForm.CallTaskbar.cs).</summary>
     void UpdateAttention()
     {
+        if (_trayGone || IsDisposed || Disposing) return;   // v7.83: o app está fechando (a janela da chamada fecha depois do ícone da bandeja)
         int count = _unread.Values.Sum(x => x.Mentions) + _dms.Sum(d => d.Unread);
-        var title = count > 0 ? $"({count}) VYRON" : "VYRON";
+        var call = CallTaskbarInfo();
+        var title = (count > 0 ? $"({count}) " : "") + (call is { } ci ? $"🔊 {ci.Short} — VYRON" : "VYRON");
         if (Text != title) Text = title;
-        TaskbarAttention.SetBadge(this, count);
-        _tray.Icon = count > 0 ? AppIcon.Get(true) : AppIcon.Small();
-        _tray.Text = count > 0 ? $"VYRON — {count} menç{(count == 1 ? "ão" : "ões")} não lida{(count == 1 ? "" : "s")}" : "VYRON";
+        TaskbarAttention.SetBadge(this, count, call?.Kind, call?.Long);
+        TaskbarAttention.SetTooltip(this, call is { } c2 ? "VYRON — " + c2.Long + (count > 0 ? $" • {count} menç{(count == 1 ? "ão" : "ões")}" : "") : null);
+        TaskbarAttention.SetThumbButtons(this, call != null, MicOff || _serverMuted, _deafened || _serverDeafened);
+        try { _tray.Icon = count > 0 ? AppIcon.Get(true) : AppIcon.Small(); } catch (NullReferenceException) { return; } catch (ObjectDisposedException) { return; }
+        var tray = call is { } c3 ? "VYRON — " + c3.Long : count > 0 ? $"VYRON — {count} menç{(count == 1 ? "ão" : "ões")} não lida{(count == 1 ? "" : "s")}" : "VYRON";
+        _tray.Text = tray.Length > 120 ? tray[..119] + "…" : tray;
     }
 
     // ── configurações ──────────────────────────────────────────
@@ -164,6 +205,7 @@ public sealed partial class ChatHomeForm
         _exiting = true; _keepVoiceOnRestart = true;   // v6.14: volta para a sala depois de reiniciar
         try { CloseVoice(); } catch { }
         _tray.Visible = false;
+        SingleInstance.Release();   // v7.38: a cópia nova precisa poder abrir
         Application.Restart();
     }
 
@@ -181,7 +223,7 @@ public sealed partial class ChatHomeForm
         }
         if (result != DialogResult.OK && result != DialogResult.Retry) return;
         var oldTheme = ModernTheme.CurrentTheme;
-        if (result == DialogResult.OK) AppSettings.Save(chosen);   // a sala de voz (embutida ou em outra janela) reaplica pelo evento AppSettings.Changed
+        if (result == DialogResult.OK) { AppSettings.Save(chosen); AutoStart.Apply(); }   // v7.42: abrir junto com o Windows   // a sala de voz (embutida ou em outra janela) reaplica pelo evento AppSettings.Changed
         if (result == DialogResult.OK && chosen.HideIpAlways != PrivacyState.HideIp)   // v6.3: ocultar IP fica na conta (o servidor confere o plano)
             BeginInvoke(new Action(async () => { if (await PrivacyState.SetAsync(_api, chosen.HideIpAlways) is string err) ModernDialog.ShowError(this, "Ocultar meu IP", err); }));
         // v3.9: tema novo só vale depois de reiniciar (as cores são lidas quando as janelas são criadas)

@@ -1,0 +1,32 @@
+VYRON 6.57 — Etapa 3 (parte 2): cursor do mouse, janela pela placa de vídeo e regra no firewall
+
+Cursor do mouse
+---------------
+• Configurações › Voz e vídeo › "Mostrar o cursor do mouse na transmissão" (ligado por padrão).
+• Na tela nativa o cursor é desenhado pelo app em cima da imagem (o Windows entrega o cursor à parte): setas
+  coloridas, com sombra e as invertidas (texto, redimensionar) como o Windows desenha.
+
+Janela pela placa de vídeo
+--------------------------
+• O seletor da transmissão tem as abas "Telas" e "Janelas". Escolhendo uma janela, só ela é transmitida — mesmo com
+  outra janela por cima — pela captura do próprio Windows (Windows 10 2004+), com o mesmo codificador da placa e a
+  qualidade automática. O som vai só desse programa.
+• Se a janela mudar de tamanho, a imagem se encaixa no tamanho do começo (quem assiste não recomeça).
+• Fechou a janela transmitida: a transmissão para e avisa.
+• Observação do Windows 10: a janela transmitida ganha uma borda amarela enquanto está sendo capturada (é do
+  Windows; no Windows 11 ela pode não aparecer).
+• "Jeito antigo (navegador)" continua no seletor, como reserva.
+
+Firewall
+--------
+• Na instalação e nas atualizações, o VYRON cria a regra no Firewall do Windows (pede permissão de administrador
+  UMA vez; se a regra já existe para o app, não pede de novo). Negando, tudo funciona igual — só volta a aparecer
+  a pergunta do Windows na primeira transmissão. Desinstalar tira a regra.
+
+Como testar
+-----------
+1. Transmitir um monitor e mexer o mouse (setas, texto, redimensionar janela): quem assiste vê o cursor.
+2. Desligar o cursor nas Configurações e transmitir de novo: sem cursor.
+3. Aba "Janelas": escolher um jogo/navegador; abrir outra janela por cima — quem assiste continua vendo só a escolhida.
+4. Fechar a janela transmitida: a transmissão para com aviso.
+5. Instalar/atualizar pelo Setup: deve aparecer a janela de administrador do Windows uma vez.

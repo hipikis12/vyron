@@ -1,0 +1,6 @@
+<pt-BR>
+• O site e a versão web agora levam direto ao app na Google Play
+</pt-BR>
+<en-US>
+• The website and web version now link straight to the app on Google Play
+</en-US>

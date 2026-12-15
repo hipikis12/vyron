@@ -147,3 +147,16 @@ code.secret{font-size:15px;letter-spacing:.06em;padding:3px 8px;border-radius:6p
 .fb-text{white-space:pre-wrap;word-break:break-word;line-height:1.45}
 .fb-reply textarea{width:100%;resize:vertical}
 @media (max-width:900px){.fb-wrap{grid-template-columns:1fr}.fb-list{max-height:40vh}}
+/* v6.22: sons */
+.snd select{min-width:220px}.snd td{vertical-align:middle}.pill{font-size:11px;padding:1px 6px;border-radius:8px;background:rgba(255,255,255,.08);color:var(--muted)}
+.snd-up{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 14px}.snd-up .input{max-width:240px}.nowrap{white-space:nowrap}
+.input.sm{height:30px;padding:0 8px;font-size:13px}
+.pill.good{background:rgba(35,165,90,.18);color:#5be39a}.pill.bad{background:rgba(240,178,50,.18);color:#ffd27a}   /* v7.16 */
+
+/* v7.40: botão da largura toda (porta de entrada do painel) */
+.auth-card .btn.wide{width:100%}
+
+/* v7.43: jogos — caixas de marcar no formulário */
+.modal .check{display:flex;align-items:center;gap:8px;margin:6px 0;cursor:pointer}
+
+.pill.ok{background:rgba(35,165,90,.18);color:#5be39a}.pill.live{background:rgba(124,77,255,.22);color:#c9b8ff}.pill.off{background:rgba(218,55,60,.18);color:#ff9a9d}   /* v7.81: Online agora */

@@ -1,0 +1,14 @@
+{
+  "name": "vyron-vrm-bundle",
+  "private": true,
+  "description": "v6.62 — pacote 3D do Estúdio (personagem VRM): three.js + three-vrm num arquivo só (VYRON/Web/vendor3d.js). Gerado pelo workflow 'Pacote 3D do Estúdio'. v6.65: + three-vrm-animation (movimentos .vrma).",
+  "license": "MIT",
+  "dependencies": {
+    "three": "0.180.0",
+    "@pixiv/three-vrm": "3.5.5",
+    "@pixiv/three-vrm-animation": "3.5.5"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.0"
+  }
+}

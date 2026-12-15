@@ -30,11 +30,16 @@ public sealed partial class ChatHomeForm
 
     void ShowAfkInfo() => ModernDialog.ShowInfo(this, "Sala Ausente", "Na sala Ausente ninguém fala. Entre em outra sala de voz para conversar.");
 
+    long _lastMoveOtherAt;   // v7.87: quando soltei outra pessoa numa sala (arraste)
+
     void RegisterAfkHandlers(HubConnection hub)
     {
         hub.On<int, int, string, string>("VoiceMoveTo", (serverId, channelId, name, by) => BeginInvoke(new Action(async () =>
         {
+            ErrorReporter.Crumb("voz", $"aviso VoiceMoveTo recebido: servidor {serverId}, sala {channelId}, por '{by}' (eu sou '{_myName}'/'{ClientSession.Username}')");
             if (_voice == null || _voiceServer?.Id != serverId || _voiceChannel == null || _voiceChannel.Id == channelId) return;
+            // v7.87: acabei de arrastar outra pessoa e o aviso de "movido por mim" chegou para mim mesmo → não me move
+            if (by == _myName && Environment.TickCount64 - _lastMoveOtherAt < 3000) return;
             var server = _voiceServer; var where = _voiceServerName;
             var target = (_server?.Id == serverId ? _sidebar.Channels.Items.FirstOrDefault(x => x.Id == channelId) : null)
                          ?? new ChannelItem(channelId, serverId, name, "Voice");
@@ -51,6 +56,8 @@ public sealed partial class ChatHomeForm
     async Task DropVoiceUser(VoiceUser u, ChannelItem to)
     {
         if (u.UserId == ClientSession.UserId) { await OpenVoice(to); return; }
+        _lastMoveOtherAt = Environment.TickCount64;   // v7.87: mover OUTRA pessoa não pode levar quem arrastou junto
+        ErrorReporter.Crumb("voz", $"arraste: movendo {u.Name} (id {u.UserId}) para a sala {to.Id}");
         try
         {
             if (_hub == null) return;

@@ -1,0 +1,23 @@
+VYRON 7.76 — links oficiais: app Android na Google Play e endereço novo na Microsoft Store
+
+Links
+• Google Play: https://play.google.com/store/apps/details?id=br.com.vyronbr.app
+• Microsoft Store (novo, ID 9NKD5NVW05XS): https://apps.microsoft.com/detail/9NKD5NVW05XS — substitui o antigo
+  (9n2lmbhth9zr) em todo o site e na versão web.
+
+Onde aparecem
+• Página /baixar: selo "Baixe na Microsoft Store" aponta para o app novo; o card do Android ganhou o botão
+  "▶ Baixar na Google Play" (a instalação pelo navegador continua como alternativa) e o texto de "Outros aparelhos" cita a Play.
+• Página inicial: card "Android — App na Google Play" (separado do iPhone), "Windows — Microsoft Store ou app próprio" vai direto
+  para a loja; a pergunta "Em quais aparelhos o VYRON funciona?" com os dois links.
+• Ajuda: instalação no Android (Play) e no Windows (Store ou instalador).
+• Versão web: "Primeiros passos" com o botão da Microsoft Store novo e "📱 Android na Google Play" (não aparece dentro do app
+  Android); no navegador de um celular Android, uma faixa discreta embaixo oferece o app da Play (✕ esconde por 30 dias;
+  nunca aparece dentro do app).
+• README: links das lojas no topo.
+• Sem mudança no servidor nem nos apps (Windows/Android) além das versões 7.76.0.
+
+Teste
+• tools/page-tests/test_steam_web.py: o botão dos primeiros passos leva para a Microsoft Store nova.
+
+Para publicar: -Version 7.76.0 (servidor, Windows e Android 7.76.0). Para só o site: deploy-server basta.

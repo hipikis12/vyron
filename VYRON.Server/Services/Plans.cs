@@ -72,13 +72,17 @@ public sealed record PlanSettings(
     int TencentMonthlyCapMinutes = 0, bool TencentCapBlocksVideo = true,
     double PriceAudio = 0.99, double PriceSD = 3.99, double PriceHD = 8.99, double PriceFHD = 15.99, string PriceCurrency = "USD",
     bool TrtcStrict = false,   // v6.1: controle avançado de permissões ligado no console do TRTC do VYRON
-    bool Fps60 = false);       // v6.9: já passou pela troca "Premium 1080p30 → 1080p60" (só uma vez; depois vale o que o painel escolher)
+    bool Fps60 = false,        // v6.9: já passou pela troca "Premium 1080p30 → 1080p60" (só uma vez; depois vale o que o painel escolher)
+    bool Free720p60 = false,   // v6.55: já passou pela troca "Grátis 720p30 → 720p60" (tela nativa automática; só uma vez)
+    int NativeMaxHeight = 1440);   // v6.58: limite da tela nativa no Premium (e com planos desligados): 1080, 1440 ou 2160 (4K)
 
 public sealed class PlanConfig
 {
     // v6.9: 60 fps no fim da lista (a ordem é a do "até": quem pode 1080p30 não pode 60 fps)
     public static readonly string[] Qualities = { "540p30", "720p15", "720p30", "1080p15", "1080p30", "720p60", "1080p60" };
-    public static readonly Tier DefaultFree = new(true, true, "720p30", false, 0, false, false, 2048);        // v6.11: 2 GB por servidor
+    // v6.55: Grátis até 720p 60 fps (a tela nativa escolhe sozinha, dentro do que o PC aguenta). Premium "1080p60" = o máximo
+    // da lista; na tela nativa isso quer dizer "o máximo que o PC permitir" (resolução do monitor, 60 fps).
+    public static readonly Tier DefaultFree = new(true, true, "720p60", false, 0, false, false, 2048);        // v6.11: 2 GB por servidor
     public static readonly Tier DefaultPremium = new(true, true, "1080p60", true, 0, true, true, 20480);    // v6.11: 20 GB por servidor
     public static readonly Tier DefaultServer = new(true, true, "1080p30", true, 0, false, false, 0);
 
@@ -93,6 +97,17 @@ public sealed class PlanConfig
         try { if (File.Exists(FilePath) && JsonSerializer.Deserialize<PlanSettings>(File.ReadAllText(FilePath), Json) is { } s) _v = Clean(s); }
         catch (Exception ex) { log.LogWarning("Planos: arquivo inválido ignorado ({Error})", ex.Message); }
         // v6.9: o Premium que estava no máximo antigo (1080p30) passa a ter 60 fps — uma vez só
+        // v6.55: o Grátis que estava no padrão antigo (720p30) passa a 720p60 — uma vez só
+        if (!_v.Free720p60)
+        {
+            try
+            {
+                var free = _v.Free!;
+                Save(_v with { Free = free.MaxQuality == "720p30" ? free with { MaxQuality = "720p60" } : free });
+                log.LogInformation("Planos: Grátis com transmissão de tela até 720p 60 fps");
+            }
+            catch (Exception ex) { log.LogWarning("Planos: não deu para gravar a troca para 720p60 ({Error})", ex.Message); }
+        }
         if (!_v.Fps60)
         {
             try
@@ -123,12 +138,13 @@ public sealed class PlanConfig
         Free = CleanTier(s.Free, DefaultFree), Premium = CleanTier(s.Premium, DefaultPremium), ServerTencent = CleanTier(s.ServerTencent, DefaultServer),
         TencentMonthlyCapMinutes = Math.Clamp(s.TencentMonthlyCapMinutes, 0, 100_000_000),
         PriceAudio = Math.Clamp(s.PriceAudio, 0, 1000), PriceSD = Math.Clamp(s.PriceSD, 0, 1000), PriceHD = Math.Clamp(s.PriceHD, 0, 1000), PriceFHD = Math.Clamp(s.PriceFHD, 0, 1000),
+        NativeMaxHeight = s.NativeMaxHeight is 1080 or 1440 or 2160 ? s.NativeMaxHeight : 1440,
         PriceCurrency = string.IsNullOrWhiteSpace(s.PriceCurrency) ? "USD" : s.PriceCurrency.Trim().ToUpperInvariant()[..Math.Min(3, s.PriceCurrency.Trim().Length)]
     };
 
     public PlanSettings Save(PlanSettings s)
     {
-        s = Clean(s) with { Fps60 = true };
+        s = Clean(s) with { Fps60 = true, Free720p60 = true };
         lock (_gate)
         {
             Directory.CreateDirectory("Data");
@@ -145,9 +161,10 @@ public sealed class PlanConfig
 
 /// <summary>v6.0: o que a pessoa pode fazer agora (plano dela + servidor com Tencent próprio).</summary>
 public sealed record Entitlement(string Plan, bool Camera, bool Screen, string MaxQuality, bool WatchHQ, int MaxUploadMB,
-    bool CanUseVyronTencent, bool Premium, DateTime? PremiumUntil, bool PlansOn, bool Themes = false, bool HideIp = false)
+    bool CanUseVyronTencent, bool Premium, DateTime? PremiumUntil, bool PlansOn, bool Themes = false, bool HideIp = false, int NativeMax = 1440)
 {
-    public object ToClient() => new { plan = Plan, camera = Camera, screen = Screen, maxQuality = MaxQuality, watchHQ = WatchHQ, maxUploadMB = MaxUploadMB, canUseVyronTencent = CanUseVyronTencent, premium = Premium, premiumUntil = PremiumUntil, plansOn = PlansOn, themes = Themes, hideIp = HideIp };
+    /// <param name="NativeMax">v6.58: limite (altura) da tela nativa quando o plano vai "até o máximo" (Premium ou planos desligados).</param>
+    public object ToClient() => new { plan = Plan, camera = Camera, screen = Screen, maxQuality = MaxQuality, watchHQ = WatchHQ, maxUploadMB = MaxUploadMB, canUseVyronTencent = CanUseVyronTencent, premium = Premium, premiumUntil = PremiumUntil, plansOn = PlansOn, themes = Themes, hideIp = HideIp, nativeMax = NativeMax };
 
     /// <summary>v6.1: o que a pessoa pode enviar numa sala do Tencent (vai no PrivateMapKey).</summary>
     public uint TrtcPrivileges(bool ownTencent, bool afk)
@@ -194,7 +211,7 @@ public sealed class Entitlements(AppDbContext db, PlanConfig plans, SiteConfig s
         }
         bool canTencent = serverTencent || !p.PremiumEnabled || premium || p.FreeCanUseVyronTencent;
         if (canTencent && !serverTencent && await trtc.CapBlocksVideo()) canTencent = false;   // limite do mês do Tencent do VYRON
-        return new Entitlement(name, tier.Camera, tier.Screen, tier.MaxQuality, tier.WatchHQ, tier.MaxUploadMB, canTencent, premium || !p.PremiumEnabled, until, p.PremiumEnabled, tier.Themes == true, tier.HideIp == true);
+        return new Entitlement(name, tier.Camera, tier.Screen, tier.MaxQuality, tier.WatchHQ, tier.MaxUploadMB, canTencent, premium || !p.PremiumEnabled, until, p.PremiumEnabled, tier.Themes == true, tier.HideIp == true, p.NativeMaxHeight);
     }
 
     public async Task<int?> ServerOfChannel(int channelId) =>
@@ -218,6 +235,8 @@ public static class TencentServers
     static readonly ConcurrentDictionary<int, int> ForcedChannels = new();   // canal → servidor
 
     public static bool IsForced(int channelId) => ForcedChannels.ContainsKey(channelId);
+    /// <summary>v7.40: algum servidor usa Tencent próprio (a página do app precisa liberar os endereços do Tencent)</summary>
+    public static bool Any => !ForcedChannels.IsEmpty;
     public static int? ServerOf(int channelId) => ForcedChannels.TryGetValue(channelId, out var s) ? s : null;
     public static void Mark(int channelId, int serverId) => ForcedChannels[channelId] = serverId;
     public static void Unmark(int channelId) => ForcedChannels.TryRemove(channelId, out _);

@@ -1,0 +1,46 @@
+VYRON 7.11 — Pagamentos mais blindados e a página inicial do VYRON (buscadores e IAs)
+
+Segurança dos pagamentos (Mercado Pago) — revisão completa
+----------------------------------------------------------
+O que JÁ estava certo (e continua): o aviso do Mercado Pago e a volta do checkout ("#premium-ok") NUNCA liberam nada
+sozinhos. O servidor sempre busca o pagamento direto na API do Mercado Pago com o token secreto e confere referência
+(aleatória, "vy-…"), valor e moeda antes de dar Premium ou pérolas. Forjar a resposta de "pago" não adianta: um aviso
+falso só faz o servidor perguntar ao Mercado Pago, que responde a verdade.
+Melhorias desta versão:
+• Sem dar duas vezes: o aviso do Mercado Pago e o "Já paguei" chegando ao mesmo tempo (ou dois avisos repetidos juntos)
+  podiam dar o Premium/as pérolas em dobro. Agora a troca para "aprovado" é atômica no banco (UPDATE … WHERE
+  Status <> 'approved'): só um pedido passa. O estorno também só é aplicado uma vez.
+• Um aviso atrasado ("em análise") não apaga mais um "aprovado" que chegou no mesmo instante.
+• Confere que o pagamento foi recebido pela conta do VYRON (collector_id = dono do token) e que é de produção
+  (live_mode) quando o token é de produção.
+• Id do aviso só com números (o que não for pagamento de verdade é ignorado sem chamar a API).
+• O endereço do aviso e da volta (notification_url/back_urls) vem da configuração (Billing:PublicUrl ou App:PublicUrl),
+  não do cabeçalho Host do pedido.
+Recomendado no servidor (/etc/vyron.env):
+  MercadoPago__WebhookSecret=…   (Mercado Pago › Suas integrações › Webhooks › assinatura secreta) — sem ela os avisos
+  não são assinados (continuam conferidos na API, mas qualquer um pode "cutucar" o endereço).
+  App__PublicUrl=https://vyronbr.com.br
+
+Página inicial (https://vyronbr.com.br/)
+----------------------------------------
+• "/" agora é a página do VYRON (antes ia direto para /app/): o que é, recursos, voz e tela, Arsenal (com os mascotes de
+  verdade), plataformas, segurança, perguntas frequentes e botões "Abrir no navegador" / "Baixar".
+• Para buscadores: título e descrição, endereço canônico, Open Graph/Twitter com imagem de prévia (shared/og-vyron.png),
+  dados estruturados (SoftwareApplication, Organization, WebSite e FAQPage), sitemap.xml e robots.txt com o sitemap.
+• Para IAs: /llms.txt com o resumo do VYRON em texto simples (o que faz, plataformas, preço, privacidade).
+• Leve (sem bibliotecas de fora), no tema Mergulho Cósmico, funciona no celular, e acessível (pular para o conteúdo,
+  cabeçalhos em ordem, respeita "menos movimento").
+• As páginas Baixar, Ajuda e Termos levam para a página inicial pelo logo.
+
+Testes (CI)
+-----------
+• tools/page-tests/check_landing.py: título, descrição, canônico, Open Graph, JSON-LD válido com as perguntas visíveis na
+  página, robots/sitemap/llms.txt e a imagem de prévia.
+
+Publicar
+--------
+• .\publish-release.ps1 -Version 7.11.0 -NoObfuscate -Msix
+• .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases
+• O .msix vai pelo Partner Center.
+• Depois: Google Search Console › adicionar vyronbr.com.br › Sitemaps › enviar https://vyronbr.com.br/sitemap.xml
+Web: ?v=7110.

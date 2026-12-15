@@ -1,0 +1,31 @@
+VYRON 7.50 — Estúdio: a IA vira uma apresentadora animada (boas-vindas, agradecimentos e piadas)
+
+Estúdio › aba Personagem › "IA que responde perguntas"
+• Texto padrão novo: apresentadora animada, que fala em frases curtas (a voz é lida em voz alta).
+  Se você nunca mudou o texto, ele troca sozinho; se escreveu o seu, o seu fica.
+• Jeito da apresentadora: calma e simpática, animada ou festiva (muita energia).
+• Boas-vindas: no primeiro comentário de cada pessoa a IA dá boas-vindas pelo nome. Quem chega junto é
+  saudado numa frase só (até 5 nomes), esperando uns 6 s para juntar o grupo. Nos primeiros 8 s depois de
+  conectar o chat ninguém é saudado (quem já estava lá não vira "novo"). Mínimo de 20 s entre falas dela.
+• Agradecimento: seguidor novo e quem manda presente ganham um agradecimento diferente da boas-vindas
+  (o nome do presente vai junto). Se a IA falhar, a fala fixa de antes cobre.
+• Piadas: uma piada ou anedota curta quando o chat está quieto (45 s sem comentário), a cada 3, 5 ou 10
+  minutos. Ela lembra das últimas e a IA é avisada para não repetir; cada piada sorteia um tema (bichos,
+  comida, jogos, tecnologia, futebol…). Piada com palavrão é descartada.
+• Nome do canal e "jeito extra" (ex.: "fale como narrador de futebol") entram no prompt.
+• Botões "Testar boas-vindas" e "Testar piada".
+• Aparece no vídeo um cartão "👋 Boas-vindas!", "🎉 Valeu!" ou "😄 Hora da piada" (some junto com a opção
+  "Mostrar a pergunta e a resposta no vídeo"); o rosto acompanha a emoção.
+• Só funciona com a IA ligada, a chave do OpenRouter salva e o chat da live conectado.
+
+Segurança e regras (valem sempre, por último no prompt, acima de qualquer "jeito extra")
+• Nunca pede presente, curtida ou seguidor e nunca promete prêmio por presente.
+• Piada nunca com religião, política, aparência, etnia, nacionalidade, doença, sexualidade, nem sobre
+  pessoas do chat; nada de política, saúde ou dinheiro; diz que é inteligência artificial se perguntarem.
+• Nomes de quem chega são limpos no app (só letras, números, espaço . _ -) e o prompt avisa que são só
+  nomes — ninguém consegue dar ordem à IA pelo nome. Canal e jeito extra: sem quebras de linha, tamanho limitado.
+• Tudo passa pelo mesmo limite de "Respostas por dia" (cada boas-vindas, agradecimento ou piada conta 1).
+  Para gastar menos: desligue as piadas e/ou "Dar boas-vindas".
+
+Testes de página novos (host:): troca do texto antigo, boas-vindas em grupo, quem já foi saudado, seguidor e
+presente, falha da IA, piada só com chat quieto, piadas sem repetir, palavrão descartado, controles, chat desconectado.

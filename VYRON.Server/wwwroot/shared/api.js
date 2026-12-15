@@ -8,7 +8,7 @@
     try { const s = JSON.parse(localStorage.getItem(KEY) || sessionStorage.getItem(KEY) || "null"); return s && (s.token || s.cookie) ? s : null; } catch (e) { return null; }
   }
   let session = load();
-  const VERSION = "6.21.0-web";
+  const VERSION = "6.60.0-web";
 
   const Session = {
     /** só sessões antigas (de antes da 6.2) ainda têm token aqui */
@@ -100,6 +100,8 @@
     if (body instanceof FormData) payload = body;
     else if (body !== undefined && body !== null) { headers["Content-Type"] = "application/json"; payload = JSON.stringify(body); }
     let r;
+    // v7.58.1: arquivo no R2 → o servidor devolve {url} (em vez de redirecionar) e o app baixa direto, sem cabeçalhos extras (sem preflight/CORS)
+    if ((opts.blob || opts.stream) && method === "GET" && path.startsWith("/api/files/")) path += (path.includes("?") ? "&" : "?") + "link=1";
     try { r = await fetch(path, { method, headers, body: payload, cache: "no-store", credentials: "same-origin" }); }
     catch (e) { throw new ApiError(0, "Sem conexão com o servidor. Confira sua internet."); }
     if (r.status === 401 && Session.active() && !opts.noLogout && onUnauthorized) onUnauthorized();
@@ -109,19 +111,40 @@
       if (r.status === 503 && r.headers.get("X-Vyron-Maintenance") && onMaintenance) onMaintenance(err.message);   // v6.3: VYRON em manutenção
       throw err;
     }
-    if (opts.blob) return await r.blob();
+    if (opts.blob || opts.stream) {
+      if ((r.headers.get("content-type") || "").includes("json")) {
+        let j = null; try { j = await r.json(); } catch (e) { }
+        if (j && j.url) {
+          let r2; try { r2 = await fetch(j.url, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" }); }
+          catch (e) { throw new ApiError(0, "Sem conexão com o servidor de arquivos. Confira sua internet."); }
+          if (!r2.ok) throw new ApiError(r2.status, "Arquivo indisponível (" + r2.status + ").");
+          return opts.stream ? r2 : await r2.blob();
+        }
+      }
+      return opts.stream ? r : await r.blob();
+    }
     if (r.status === 204) return null;
     const ct = r.headers.get("content-type") || "";
     return ct.includes("json") ? await r.json() : await r.text();
   }
 
+  // v7.71: respostas já trazidas pelo /api/boot (uma ida só ao abrir a página). Cada uma é usada UMA vez, nos primeiros 20 s.
+  const primed = new Map();
   const Api = {
-    get: (p, o) => request("GET", p, null, o),
+    get: (p, o) => {
+      const hit = primed.get(p);
+      if (hit) { primed.delete(p); if (Date.now() - hit.at < 20000) return Promise.resolve(hit.v); }
+      return request("GET", p, null, o);
+    },
+    /** v7.71: guarda as respostas do /api/boot ({ "/api/servers": [...], ... }) para as próximas chamadas. */
+    prime: (map) => { primed.clear(); const at = Date.now(); for (const k of Object.keys(map || {})) if (map[k] !== null && map[k] !== undefined) primed.set(k, { v: map[k], at }); },
     post: (p, b, o) => request("POST", p, b === undefined ? null : b, o),
     put: (p, b) => request("PUT", p, b),
     patch: (p, b) => request("PATCH", p, b),
     del: (p) => request("DELETE", p),
+    del2: (p, b) => request("DELETE", p, b),   // v6.22: DELETE com corpo
     blob: (p) => request("GET", p, null, { blob: true }),
+    fileStream: (p) => request("GET", p, null, { stream: true }),   // v7.58.2: a resposta (para gravar aos poucos)
     set onUnauthorized(fn) { onUnauthorized = fn; },
     set onLocked(fn) { onLocked = fn; },
     set onMaintenance(fn) { onMaintenance = fn; },
@@ -135,7 +158,12 @@
         x.upload.onprogress = e => { if (e.lengthComputable && onProgress) onProgress(Math.round(e.loaded * 100 / e.total)); };
         x.onload = () => {
           if (x.status >= 200 && x.status < 300) { try { resolve(x.responseText ? JSON.parse(x.responseText) : null); } catch (e) { resolve(null); } }
-          else reject(new ApiError(x.status, x.responseText && x.responseText.length < 400 && !x.responseText.startsWith("<") ? x.responseText : "Falha no envio (" + x.status + ")."));
+          else {
+            // v7.54: o erro pode vir como texto, "texto entre aspas" ou { error } — a pessoa vê só a frase
+            let t = x.responseText || "";
+            try { const j = JSON.parse(t); t = typeof j === "string" ? j : (j && (j.error || j.message || j.title)) || ""; } catch (e) {}
+            reject(new ApiError(x.status, t && t.length < 400 && !t.startsWith("<") ? t : "Falha no envio (" + x.status + ")."));
+          }
         };
         x.onerror = () => reject(new ApiError(0, "Sem conexão com o servidor."));
         x.send(form);
@@ -149,15 +177,27 @@
     async uploadFile(path, file, fields, onProgress, opts) {
       fields = fields || {}; opts = opts || {};
       const addFields = form => { for (const k in fields) if (fields[k] !== undefined && fields[k] !== null && fields[k] !== "") form.append(k, String(fields[k])); };
-      if (file.size <= (opts.chunkAbove || 32 * 1048576)) {
+      // v7.58: servidor com R2: arquivos grandes (não imagem/áudio) vão DIRETO para o armazenamento, em partes, sem passar pelo servidor
+      const dAbove = opts.directAbove != null ? opts.directAbove : (Api.directAbove || 0);
+      const wantDirect = dAbove > 0 && file.size >= dAbove && !/^(image|audio)\//.test(file.type || "");
+      if (!wantDirect && file.size <= (opts.chunkAbove || 32 * 1048576)) {
         const form = new FormData(); form.append("file", file, file.name); addFields(form);
         return Api.upload(path, form, onProgress);
       }
-      const st = await doRequest("POST", "/api/uploads", { fileName: file.name, size: file.size, contentType: file.type || "application/octet-stream", channelId: opts.channelId || null });
+      const startBody = direct => ({ fileName: file.name, size: file.size, contentType: file.type || "application/octet-stream", channelId: opts.channelId || null, direct });
+      let st = await doRequest("POST", "/api/uploads", startBody(wantDirect));
+      if (st.direct) {
+        try { await directUpload(file, st, onProgress); }
+        catch (e) {
+          doRequest("DELETE", "/api/uploads/" + st.id, null, { noLogout: true }).catch(() => {});
+          if (!(e && e.fallback)) throw e;
+          st = await doRequest("POST", "/api/uploads", startBody(false));   // o navegador não conseguiu falar com o armazenamento: volta para o jeito pelo servidor
+        }
+      }
       const id = st.id, chunk = st.chunkSize || 8388608;
       let offset = st.received || 0, fails = 0;
       const pct = n => onProgress && onProgress(Math.min(99, Math.round(n * 100 / file.size)));
-      try {
+      if (!st.direct) try {
         while (offset < file.size) {
           const end = Math.min(file.size, offset + chunk);
           try {
@@ -178,6 +218,65 @@
       return res;
     }
   };
+
+  /**
+   * v7.58: envio DIRETO para o R2. O servidor deu um link assinado por parte; cada parte vai por PUT (3 ao mesmo tempo, cada uma com
+   * até 4 tentativas, e o link é renovado se vencer). No fim o servidor confere tudo e manda o R2 juntar (POST .../complete).
+   * Se nenhuma parte chegar por falha de rede/CORS, devolve erro com fallback=true e o envio segue pelo servidor, como antes.
+   */
+  async function directUpload(file, st, onProgress) {
+    const id = st.id, ps = st.partSize, n = st.parts;
+    let urls = st.urls || {}, have = new Set(st.have || []);
+    const sentBytes = {};   // parte → bytes já enviados (para a barra de progresso)
+    const partSize = i => (i === n ? file.size - (n - 1) * ps : ps);
+    const paint = () => { if (!onProgress) return; let t = 0; for (const i of have) t += partSize(i); for (const i in sentBytes) if (!have.has(+i)) t += sentBytes[i]; onProgress(Math.min(99, Math.round(t * 100 / file.size))); };
+    let anyOk = have.size > 0, netFails = 0;
+    for (let round = 0; round < 4; round++) {
+      const todo = []; for (let i = 1; i <= n; i++) if (!have.has(i)) todo.push(i);
+      if (!todo.length) break;
+      let stop = null;
+      const worker = async () => {
+        while (todo.length && !stop) {
+          const i = todo.shift();
+          for (let tr = 1; ; tr++) {
+            try {
+              await putPart(urls[i], file.slice((i - 1) * ps, (i - 1) * ps + partSize(i)), loaded => { sentBytes[i] = loaded; paint(); });
+              have.add(i); anyOk = true; sentBytes[i] = partSize(i); paint(); break;
+            } catch (e) {
+              if (!anyOk && e.status === 0 && ++netFails >= 2) { stop = Object.assign(new ApiError(0, "Sem acesso direto ao armazenamento."), { fallback: true }); return; }
+              if (tr >= 4) { stop = stop || e; return; }
+              await new Promise(r => setTimeout(r, 800 * tr));
+              if (e.status === 403) { try { const s2 = await doRequest("GET", "/api/uploads/" + id, null, { noLogout: true }); urls = Object.assign({}, urls, s2.urls || {}); } catch (x) {} }   // link vencido: pede outro
+            }
+          }
+        }
+      };
+      await Promise.all([worker(), worker(), worker()]);
+      if (stop) throw stop;
+      try { await doRequest("POST", "/api/uploads/" + id + "/complete", null, { noLogout: true }); return; }
+      catch (e) {
+        if (e.status !== 409) throw e;   // 400 = não confere; 5xx = o R2 não juntou
+        const s2 = await doRequest("GET", "/api/uploads/" + id, null, { noLogout: true });   // faltou parte: vê o que chegou e manda o resto
+        have = new Set(s2.have || []); urls = Object.assign({}, urls, s2.urls || {});
+      }
+    }
+    throw new ApiError(0, "Não deu para terminar o envio. Tente de novo.");
+  }
+
+  /** v7.58: uma parte direto para o R2 (PUT sem cabeçalhos nossos — o link já leva a assinatura). */
+  function putPart(url, blob, onLoaded) {
+    return new Promise((resolve, reject) => {
+      if (!url) return reject(new ApiError(400, "Link da parte não veio."));
+      const x = new XMLHttpRequest();
+      x.open("PUT", url);
+      x.upload.onprogress = e => { if (e.lengthComputable && onLoaded) onLoaded(e.loaded); };
+      x.onload = () => (x.status >= 200 && x.status < 300) ? resolve() : reject(new ApiError(x.status, "Falha no envio (" + x.status + ")."));
+      x.onerror = () => reject(new ApiError(0, "Sem conexão com o armazenamento."));
+      x.ontimeout = () => reject(new ApiError(0, "O envio demorou demais."));
+      x.timeout = 300000;
+      x.send(blob);
+    });
+  }
 
   /** v6.18: um pedaço do envio em partes (PUT com o pedaço cru). Erro traz status e até onde o servidor já recebeu. */
   function putChunk(id, offset, blob, onLoaded) {

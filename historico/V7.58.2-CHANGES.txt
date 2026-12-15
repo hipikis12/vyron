@@ -1,0 +1,5 @@
+v7.58.2 — Android: arquivos vão direto para Downloads
+- Antes: o app baixava o arquivo inteiro na memória do WebView (blob) e só depois gravava; arquivo grande dava "Failed to fetch".
+- Agora: o download é gravado aos poucos (stream → saveStart/saveChunk), sem juntar tudo na memória. Funciona sem atualizar o APK.
+- APK novo: salva na pasta Downloads principal (antes Downloads/VYRON). Precisa regerar o APK (VyronNativePlugin.java).
+- v7.58.1 (incluída): arquivo no R2 → servidor devolve {url} (?link=1) e o app baixa direto, sem CORS/preflight.

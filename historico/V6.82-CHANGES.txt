@@ -1,0 +1,28 @@
+VYRON 6.82 — Avisos no celular com o app Android fechado (Firebase Cloud Messaging)
+
+• Mensagem direta, menção (e resposta/tópico), chamada recebida e aviso de sala de voz chegam pelo sistema do Android
+  mesmo com o VYRON fechado. Tocar no aviso abre a conversa, o canal já na mensagem ou entra na sala.
+  Com o app aberto na tela o Android não mostra (o próprio app avisa); abrir a conversa tira os avisos dela da barra.
+• Três canais no Android: Mensagens e menções, Chamadas (toque de chamada), Salas de voz — cada um liga/desliga nas
+  configurações do Android. Ícone próprio na barra de status. Na 1ª vez o app pergunta se quer os avisos.
+• App: Configurações › Notificações › Ligar neste celular / Mandar um teste / Desligar.
+
+Segurança
+• A conta de serviço do Firebase (chave privada) fica só no servidor (Data/fcm-service-account.json, 600). O app usa só o
+  google-services.json (identificadores públicos), fora do Git (Secret GOOGLE_SERVICES_JSON_B64 no GitHub). O script do
+  app recusa a conta de serviço se ela for colocada no lugar errado; o CI confere que ela nunca entra no APK.
+• Sem biblioteca do Google no servidor: JWT RS256 próprio (FcmProtocol), endereços do Google fixos no código (o arquivo
+  da conta de serviço não escolhe para onde mandar), token de acesso em memória e renovado sozinho.
+• Cada celular fica preso à sessão de login: sair, encerrar a sessão, trocar a senha, "sair de todos" ou a sessão vencer
+  → para de receber na hora. Celular trocado de conta passa para quem entrou.
+• Tela bloqueada com senha: conteúdo oculto. Fcm__Previews=false manda avisos sem o texto da mensagem.
+• Termos (seção 8): Google/Firebase na lista de compartilhamento (Legal:TermsVersion não foi alterado).
+
+Servidor: FcmSender/FcmProtocol, PushSubs.SessionId (criada sozinha no SQLite e no PostgreSQL), rotas GET/POST/DELETE
+/api/push/app, avisos de DM, menção e chamada para o app; o aviso de sala (v6.22) chega também no app.
+Web: native.js (avisos), app.js (tela de Notificações do app, abrir pelo aviso), scripts ?v=6820.
+GitHub Actions: tools/fcmcheck (assinatura e JSON conferidos pelo Node), job push-app (servidor de verdade com conta
+de serviço falsa) e o job android com o google-services.json dos Secrets.
+
+Publicar: servidor + web (versão 6.82.0) e o app Android novo (6.82.0). App para Windows: sem mudanças.
+Como ligar o Firebase: ANDROID.md › "Ligar os avisos (Firebase)".

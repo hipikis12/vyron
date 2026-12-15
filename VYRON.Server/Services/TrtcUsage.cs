@@ -25,6 +25,7 @@ public sealed class TrtcUsage(IServiceProvider services, IConfiguration cfg, Pla
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         while (!stop.IsCancellationRequested)
         {
             try { await Task.Delay(TimeSpan.FromMinutes(1), stop); } catch (TaskCanceledException) { break; }

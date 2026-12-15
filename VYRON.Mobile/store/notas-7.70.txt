@@ -1,0 +1,10 @@
+<pt-BR>
+• Conversas e áudios guardados no celular agora criptografados
+• Fotos e vídeos de mensagens temporárias não podem ser salvos nem printados
+• Gerencie o servidor direto no app: convites, canais e membros
+</pt-BR>
+<en-US>
+• Conversations and voice messages stored on the phone are now encrypted
+• Photos and videos from disappearing messages can't be saved or screenshotted
+• Manage your server right in the app: invites, channels and members
+</en-US>

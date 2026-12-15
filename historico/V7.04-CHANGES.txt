@@ -1,0 +1,49 @@
+VYRON 7.04 — Arsenal Abissal: pérolas, itens e itens únicos (tema Mergulho Cósmico)
+
+Pérolas (a moeda do Arsenal)
+----------------------------
+• Ganha usando o VYRON, com limite por dia (horário de Brasília):
+  - entrada do dia: 20 pérolas (botão "Pegar pérolas do dia" no Arsenal);
+  - sala de voz: 5 a cada 10 min, até 60 por dia — só conta com 2+ pessoas na sala, sem ensurdecer e fora da sala Ausente;
+  - mensagens: 1 por mensagem (no máximo 1 por minuto), até 15 por dia.
+• Comprar pérolas pelo Mercado Pago (pacotes 500 / 1200 / 3000): DESLIGADO por padrão. Liga em /admin › Pérolas e itens.
+  Só maiores de 18 anos (data de nascimento da conta); estorno no Mercado Pago tira as pérolas de volta.
+• Sem caixas de prêmio pagas: quem compra sabe exatamente o que leva. Itens únicos não se compram (nem com pérolas).
+• Extrato de pérolas no Arsenal; tudo entra na exportação de dados (LGPD) e é apagado com a conta.
+
+Arsenal Abissal (versão web: botão 🔱 na barra da esquerda; app para Windows: menu do seu status › Arsenal Abissal)
+------------------------------------------------------------------------------------------------------------------
+• Loja por espaço: Moldura, Banner, Efeito no nome, Mascote, Selo, Entrada na sala e Bolha de chat — 22 itens com
+  raridade (Comum, Raro, Épico, Lendário, Único).
+• Inventário: equipar/tirar com prévia ao vivo (banner, moldura, nome, selo, mascote e a bolha) e a Vitrine do perfil
+  (até 3 itens).
+• Itens únicos (1 de 1), como a Coroa de Tritão Estelar: certificado com número de série, dona/dono e a história
+  (forjado, entregue, presenteado). Quem tem pode presentear outra pessoa (uma vez a cada 7 dias por item).
+
+Onde os itens aparecem
+----------------------
+• Mensagens dos canais (moldura no avatar, efeito no nome, selo e bolha) — web e app para Windows.
+• Lista de membros (moldura, nome e mascote) e perfil (banner, moldura, nome, selos, mascote, vitrine e certificados).
+• Salas de voz: moldura no bloco da pessoa e o efeito de entrada quando ela chega (web e app; vai no passe da sala).
+• Trocou de item: quem está vendo atualiza na hora (web).
+
+Painel (/admin › 🔱 Pérolas e itens, função Planos e promoções)
+--------------------------------------------------------------
+• Quanto cada atividade rende e os limites por dia, ligar/desligar o Arsenal e a venda de pérolas, pacotes e idade mínima.
+• Entregar item (inclusive os únicos e os de evento, como Fundador e Campeão) ou pérolas (pode ser negativo) para uma
+  pessoa, com motivo. Tudo vai para o registro do painel.
+
+Testes (CI)
+-----------
+• tools/servercheck/test_items.py: pérolas do dia uma vez só, compra sem saldo/com saldo/repetida, único e evento fora
+  da loja, equipar só o que é seu e no espaço certo, moldura/nome nas mensagens, na lista e no perfil, entrega com
+  número de série (sem segunda cópia do único), certificado, presente e a espera de 7 dias, recompensa por mensagem com
+  limite, vitrine, extrato, pacotes desligados, configuração do painel e a exportação.
+• items.js é o mesmo na web e dentro do app (o CI confere).
+
+Publicar
+--------
+• Primeiro o app (gera a pasta Releases):   .\publish-release.ps1 -Version 7.4.0 -NoObfuscate -Msix
+• Depois o servidor com as atualizações:     .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases
+• O .msix novo (publish\store) vai pelo Partner Center.
+Web: ?v=7040. O banco ganha as tabelas UserItems, PearlEntries, PearlDays e ItemEvents (criadas sozinhas ao subir).

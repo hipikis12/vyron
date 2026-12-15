@@ -21,7 +21,13 @@ internal sealed record ViewMessage(long Id, int UserId, string AuthorName, strin
     // v5.5: mensagem temporária
     DateTime? ExpiresAt = null,
     // v5.7: tópicos (ThreadId = resposta dentro do tópico da mensagem informada) e mensagens de bots/webhooks
-    long? ThreadId = null, int ThreadCount = 0, DateTime? ThreadLastAt = null, bool Bot = false);
+    long? ThreadId = null, int ThreadCount = 0, DateTime? ThreadLastAt = null, bool Bot = false,
+    // v7.04: itens do Arsenal (moldura, efeito no nome, selo, bolha)
+    ItemDeco? Deco = null,
+    // v7.31: cartão com botões (loja: produto, ticket, avaliação)
+    System.Text.Json.JsonElement? Card = null,
+    // v7.64: figurinha
+    StickerItem? Sticker = null);
 
 /// <summary>Ajudantes de arquivos de código / tipos de mídia (compartilhados entre canal e DM).</summary>
 internal static class CodeFiles
@@ -81,9 +87,12 @@ internal sealed class MessageView : UserControl
 
     public event Action<long>? LoadOlderRequested;
     public event Action<AttachmentItem>? DownloadRequested;
+
     public event Action<AttachmentItem>? OpenCodeRequested;
     public event Action<string>? JoinInviteRequested;
     public event Action<int>? UserClicked;
+    /// <summary>v7.31: botão de um cartão (loja) — id da mensagem e a ação (buy, sold, close, terms).</summary>
+    public event Action<long, string>? CardActionRequested;
     public event Action<string>? MentionClicked;
     public event Action<string>? QuoteRequested;
     public event Action<string>? TypeToComposer;
@@ -114,6 +123,9 @@ internal sealed class MessageView : UserControl
     public event Action<long>? ThreadClosed;
     /// <summary>v5.7.2: emoji escolhido no seletor aberto pelo botão do campo de mensagem.</summary>
     public event Action<string>? EmojiInsertRequested;
+    // v7.68: figurinhas
+    public event Action<string>? StickerPicked, StickerSaveRequested, StickerRemoveRequested;
+    public event Action<StickerDraft>? StickerCreateRequested;
     /// <summary>v6.21: áudio gravado na página (bytes, tipo, extensão, duração em ms, ondas, temporário).</summary>
     public event Action<byte[], string, string, int, string, bool>? VoiceRecorded;
     public event Action? VoiceCancelled;
@@ -136,18 +148,24 @@ internal sealed class MessageView : UserControl
         return _env ??= Create();
         static async Task<CoreWebView2Environment> Create()
         {
-            var data = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "VYRON", "WebView2");
+            var data = Path.Combine(AppPaths.LocalAppData, "VYRON", "WebView2");
             Directory.CreateDirectory(data);
             // v4.1: áudio da chamada P2P toca sem precisar de clique (a página é do próprio app)
             // v5.0.1: a sala de voz continua em tempo real mesmo escondida (você no chat de texto): sem "economia" do navegador
             // v6.9: e sem "janela coberta = escondida" (outro programa por cima do VYRON pausava a tela que você assistia)
-            var args = "--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --disable-features=CalculateNativeWinOcclusion";
+            var args = "--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows" +
+                // v7.42: Chromium enxuto — sem os serviços do Edge que o VYRON não usa (tradutor, sincronização, atualização de
+                // componentes, autopreenchimento, dicas de otimização, transmitir para TV, verificações em segundo plano):
+                // menos processos e memória. As páginas são todas do próprio app.
+                " --disable-features=CalculateNativeWinOcclusion,Translate,msEdgeTranslate,OptimizationHints,OptimizationGuideModelDownloading,MediaRouter,AutofillServerCommunication,msSmartScreenProtection,msEdgeShoppingAssistant,msEdgeCollections" +
+                " --disable-background-networking --disable-component-update --disable-sync --disable-default-apps --disable-extensions --no-pings --disable-domain-reliability --disable-client-side-phishing-detection";
             // v6.13: se o DNS do Windows não achar o servidor (ou o de voz), o navegador embutido usa o endereço que o DNS seguro achou
             await NetFix.WaitWarm(TimeSpan.FromSeconds(3), new Uri(ServerConfig.Primary).Host, new Uri(ServerConfig.Media).Host);
             var rules = string.Join(",", NetFix.DohOnlyHosts.Select(h => "MAP " + h.Host + " " + (h.Addr.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? "[" + h.Addr + "]" : h.Addr.ToString())));
             if (rules.Length > 0) args += " --host-resolver-rules=\"" + rules + "\"";
             var options = new CoreWebView2EnvironmentOptions(args);
-            options.Language = "pt-BR";   // v6.3: janelas do próprio navegador (escolher a tela a transmitir) em português
+            options.Language = "pt-BR";
+            options.EnableTrackingPrevention = false;   // v7.42: a lista de rastreadores (componente do Edge) não é carregada — as páginas são do app   // v6.3: janelas do próprio navegador (escolher a tela a transmitir) em português
             return await CoreWebView2Environment.CreateAsync(null, data, options);
         }
     }
@@ -155,8 +173,9 @@ internal sealed class MessageView : UserControl
     internal static string WebDir()
     {
         if (_webDir != null) return _webDir;
-        var dir = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "VYRON", "web");
+        var dir = Path.Combine(AppPaths.LocalAppData, "VYRON", "web");
         Directory.CreateDirectory(dir);
+        CopyWebFonts(dir);   // v7.03: Outfit e Unbounded para as páginas do app (servidas pelo mesmo endereço local)
         using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("chat.html")
             ?? throw new InvalidOperationException("Recurso chat.html não encontrado no executável.");
         using var r = new StreamReader(s, Encoding.UTF8);
@@ -164,19 +183,95 @@ internal sealed class MessageView : UserControl
         // v6.21: mensagem de áudio — o mesmo voicemsg.js da versão web, dentro da página (o CSP dela só aceita script embutido)
         using (var vs = Assembly.GetExecutingAssembly().GetManifestResourceStream("voicemsg.js"))
             if (vs != null) { using var vr = new StreamReader(vs, Encoding.UTF8); raw = raw.Replace("<script>/*VYVOICE*/</script>", "<script>\n" + vr.ReadToEnd().Replace("</script", "<\\/script") + "\n</script>"); }
-        var html = Themed(raw);
+        var html = Themed(WithItems(raw));
         var path = Path.Combine(dir, "chat.html");
         try { if (!File.Exists(path) || File.ReadAllText(path, Encoding.UTF8) != html) File.WriteAllText(path, html, Encoding.UTF8); }
         catch (IOException) { /* outra janela acabou de gravar o mesmo arquivo */ }
         return _webDir = dir;
     }
 
+    /// <summary>v7.04: itens (molduras, efeitos no nome, selos, bolhas, entrada) — o mesmo items.js da versão web, embutido.</summary>
+    internal static string WithItems(string html)
+    {
+        const string slot = "<script>/*VYITEMS*/</script>";
+        if (!html.Contains(slot)) return html;
+        using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("items.js");
+        if (s == null) return html.Replace(slot, "");
+        using var r = new StreamReader(s, Encoding.UTF8);
+        return html.Replace(slot, "<script>\n" + r.ReadToEnd().Replace("</script", "<\\/script") + "\n</script>");
+    }
+
+    /// <summary>
+    /// v6.42: troca a dica nativa do navegador (atributo title) por uma desenhada na própria página (Web/tips.js).
+    /// A nativa é uma janela do Windows por cima de tudo e podia ficar presa no canto da tela (com o seu nome de usuário,
+    /// por exemplo) — até dentro da transmissão de tela. Vai em todas as páginas que passam por Themed().
+    /// </summary>
+    internal static string WithTips(string html)
+    {
+        if (html.Contains("window.__vyTips", StringComparison.Ordinal)) return html;
+        // v6.43: no fim do <head> (antes do conteúdo): o observador já vigia a página desde o primeiro elemento
+        var i = html.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
+        if (i < 0) i = html.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
+        if (i < 0) return html;
+        using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("tips.js");
+        if (s == null) return html;
+        using var r = new StreamReader(s, Encoding.UTF8);
+        return html.Insert(i, "<script>\n" + r.ReadToEnd().Replace("</script", "<\\/script") + "\n</script>\n");
+    }
+
+    /// <summary>v6.31: põe o módulo da câmera do celular (Web/phonecam.js) dentro da página (o CSP só aceita script embutido).</summary>
+    internal static string WithPhoneCam(string html)
+    {
+        using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("phonecam.js");
+        if (s == null) return html;
+        using var r = new StreamReader(s, Encoding.UTF8);
+        html = html.Replace("<script>/*VYPHONECAM*/</script>", "<script>\n" + r.ReadToEnd().Replace("</script", "<\\/script") + "\n</script>");
+        // v6.39: escada para proteger a voz (Web/relief.js)
+        using var rs = Assembly.GetExecutingAssembly().GetManifestResourceStream("relief.js");
+        if (rs != null) { using var rr = new StreamReader(rs, Encoding.UTF8); html = html.Replace("<script>/*VYRELIEF*/</script>", "<script>\n" + rr.ReadToEnd().Replace("</script", "<\\/script") + "\n</script>"); }
+        return html;
+    }
+
     /// <summary>
     /// v3.9: troca as cores originais da página (paleta do Discord) pelas do tema VYRON atual.
     /// Uma passada só (Regex), para uma cor trocada não ser trocada de novo.
     /// </summary>
+    /// <summary>v7.03: as fontes da marca ao lado das páginas (fonts/…), tiradas de dentro do VYRON.exe.</summary>
+    static void CopyWebFonts(string dir)
+    {
+        try
+        {
+            var fd = Path.Combine(dir, "fonts"); Directory.CreateDirectory(fd);
+            foreach (var name in new[] { "outfit.woff2", "unbounded.woff" })
+            {
+                using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("fonts/" + name);
+                if (s == null) continue;
+                var path = Path.Combine(fd, name);
+                if (File.Exists(path) && new FileInfo(path).Length == s.Length) continue;
+                var tmp = path + "." + Environment.ProcessId + ".tmp";
+                using (var f = File.Create(tmp)) s.CopyTo(f);
+                try { File.Move(tmp, path, true); } catch (IOException) { try { File.Delete(tmp); } catch { } }
+            }
+        }
+        catch { /* sem as fontes a página usa a do Windows */ }
+    }
+
+    const string BrandFontFaces = "<style>@font-face{font-family:\"Outfit\";src:url(fonts/outfit.woff2) format(\"woff2\");font-weight:100 900;font-display:swap}" +
+        "@font-face{font-family:\"Unbounded\";src:url(fonts/unbounded.woff) format(\"woff\");font-weight:400 800;font-display:swap}</style>";
+
     internal static string Themed(string html)
     {
+        html = WithTips(html);   // v6.42: dicas dentro da página (a nativa do navegador ficava presa no canto da tela)
+        if (ModernTheme.Cosmic)   // v7.05: desenho Mergulho Cósmico nas páginas (html[data-cosmic] no CSS de cada uma)
+        {
+            int hi = html.IndexOf("<html", StringComparison.OrdinalIgnoreCase);
+            if (hi >= 0) html = html.Insert(hi + 5, ModernTheme.IsLight ? " data-cosmic data-light" : " data-cosmic");
+        }
+        if (ModernTheme.Family == "Outfit")   // v7.03: tema Mergulho Cósmico — a fonte vem junto com a página
+        {
+            int head = html.IndexOf("<head>", StringComparison.OrdinalIgnoreCase);
+            if (head >= 0) html = html.Insert(head + 6, BrandFontFaces);
+        }
         static string Hex(Color c) => $"#{c.R:x2}{c.G:x2}{c.B:x2}";
         var t = ModernTheme.Accent;
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -195,8 +290,9 @@ internal sealed class MessageView : UserControl
             // v6.1: texto (o visual Premium troca também; nos temas padrão continua igual) e texto sobre os botões cinza
             ["#f2f3f5"] = Hex(ModernTheme.Text), ["#dbdee1"] = Hex(ModernTheme.TextNormal), ["#b5bac1"] = Hex(ModernTheme.Interactive),
             ["#fefefe"] = Hex(ModernTheme.OnSecondary),
+            ["--onacc:#fff"] = "--onacc:" + Hex(ModernTheme.AccentText),   // v7.03: texto sobre o destaque (escuro quando o destaque é claro)
         };
-        if (ModernTheme.PremiumActive && ModernTheme.Family is not ("gg sans" or "Segoe UI"))
+        if (ModernTheme.Family is not ("gg sans" or "Segoe UI"))   // v6.1: fonte do visual Premium • v7.03: ou a do tema (Outfit)
         {
             map["font-family:\"gg sans\""] = $"font-family:\"{ModernTheme.Family}\",\"gg sans\"";   // v6.1: fonte do visual Premium (chat)
             map["font-family:\"Segoe UI\",\"Noto Sans\""] = $"font-family:\"{ModernTheme.Family}\",\"Segoe UI\",\"Noto Sans\"";   // sala e chamada
@@ -298,6 +394,18 @@ internal sealed class MessageView : UserControl
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ClientSession.Token);
                 once = true;
             }
+            else if (System.Text.RegularExpressions.Regex.Match(uri.AbsolutePath, "^/sticker/([a-f0-9]{32})/(img|snd)$") is { Success: true } sm)
+            {
+                // v7.64: figurinha (imagem animada) e o som dela
+                req = new HttpRequestMessage(HttpMethod.Get, ClientSession.ServerUrl.TrimEnd('/') + "/api/stickers/" + sm.Groups[1].Value + "/" + sm.Groups[2].Value);
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ClientSession.Token);
+            }
+            else if (uri.AbsolutePath.Equals("/embed", StringComparison.OrdinalIgnoreCase))
+            {
+                // v7.01: imagem da prévia de link — regravada e assinada pelo servidor (só serve o que a prévia trouxe)
+                req = new HttpRequestMessage(HttpMethod.Get, ClientSession.ServerUrl.TrimEnd('/') + "/api/embeds/img" + uri.Query);
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ClientSession.Token);
+            }
             else if (uri.AbsolutePath.Equals("/proxy", StringComparison.OrdinalIgnoreCase))
             {
                 var target = System.Web.HttpUtility.ParseQueryString(uri.Query)["url"];
@@ -360,10 +468,11 @@ internal sealed class MessageView : UserControl
                 }
                 case "voiceCancelled": VoiceCancelled?.Invoke(); break;
                 case "toast": NoticeRequested?.Invoke(d.GetProperty("text").GetString() ?? ""); break;
-                case "download": if (_attachments.TryGetValue(d.GetProperty("attachmentId").GetInt64(), out var a1)) DownloadRequested?.Invoke(a1); break;
+                case "download": if (_attachments.TryGetValue(d.GetProperty("attachmentId").GetInt64(), out var a1)) DownloadRequested?.Invoke(a1); break;   // v7.83: temporária também baixa (antes de sumir)
                 case "openCode": if (_attachments.TryGetValue(d.GetProperty("attachmentId").GetInt64(), out var a2)) OpenCodeRequested?.Invoke(a2); break;
                 case "codePreview": await SendCodePreview(d.GetProperty("attachmentId").GetInt64()); break;
                 case "invitePreview": await SendInvitePreview(d.GetProperty("code").GetString() ?? ""); break;
+                case "linkPreview": await SendLinkPreview(d.GetProperty("url").GetString() ?? ""); break;   // v7.01
                 case "joinInvite": JoinInviteRequested?.Invoke(d.GetProperty("code").GetString() ?? ""); break;
                 case "openUrl": OpenExternal(d.GetProperty("url").GetString() ?? ""); break;
                 case "user": UserClicked?.Invoke(d.GetProperty("userId").GetInt32()); break;
@@ -380,6 +489,20 @@ internal sealed class MessageView : UserControl
                 case "reply": if (Lookup(d.GetProperty("id").GetInt64()) is { } mr) Reply(mr); break;
                 case "edit": EditRequested?.Invoke(d.GetProperty("id").GetInt64(), d.GetProperty("content").GetString() ?? ""); break;
                 case "delete": if (Lookup(d.GetProperty("id").GetInt64()) is { } md) DeleteRequested?.Invoke(md); break;
+                case "stickerPick": StickerPicked?.Invoke(d.GetProperty("key").GetString() ?? ""); break;   // v7.68
+                case "stickerSave": StickerSaveRequested?.Invoke(d.GetProperty("key").GetString() ?? ""); break;
+                case "stickerRemove": StickerRemoveRequested?.Invoke(d.GetProperty("key").GetString() ?? ""); break;
+                case "stickerCreate":
+                {
+                    static string S(JsonElement e, string n) => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+                    byte[] img, snd = Array.Empty<byte>();
+                    try { img = Convert.FromBase64String(S(d, "image")); var s64 = S(d, "sound"); if (s64.Length > 0) snd = Convert.FromBase64String(s64); }
+                    catch { SetStickers(null, error: "Arquivo inválido."); break; }
+                    int ms = d.TryGetProperty("soundMs", out var msv) && msv.ValueKind == JsonValueKind.Number ? msv.GetInt32() : 0;
+                    bool sendNow = d.TryGetProperty("send", out var sv) && sv.ValueKind == JsonValueKind.True;
+                    StickerCreateRequested?.Invoke(new StickerDraft(img, S(d, "imageName"), S(d, "imageType"), snd.Length > 0 ? snd : null, S(d, "soundName"), S(d, "soundType"), ms, sendNow));
+                    break;
+                }
                 case "react": ReactRequested?.Invoke(d.GetProperty("id").GetInt64(), d.GetProperty("emoji").GetString() ?? ""); break;
                 case "jumpMissing":
                 case "jumpTo": if (d.TryGetProperty("id", out var jid)) JumpRequested?.Invoke(jid.GetInt64()); break;
@@ -396,6 +519,7 @@ internal sealed class MessageView : UserControl
                 case "closeResults": ResultsClosed?.Invoke(); break;
                 // v5.7: tópicos
                 case "openThread": ThreadRequested?.Invoke(d.GetProperty("id").GetInt64()); break;
+                case "cardAction": CardActionRequested?.Invoke(d.GetProperty("id").GetInt64(), d.GetProperty("action").GetString() ?? ""); break;   // v7.31
                 case "insertEmoji": { var em = d.GetProperty("text").GetString() ?? ""; if (em.Length is > 0 and <= 40) EmojiInsertRequested?.Invoke(em); break; }
                 case "threadSend":
                     var tc = d.GetProperty("content").GetString() ?? "";
@@ -461,7 +585,7 @@ internal sealed class MessageView : UserControl
         ModernTheme.Item(menu, "Citar", (_, _) => QuoteRequested?.Invoke(QuoteOf(m)));
         if (m.CanPin) ModernTheme.Item(menu, m.Pinned ? "Desafixar mensagem" : "Fixar mensagem", (_, _) => PinRequested?.Invoke(m, !m.Pinned));
         ModernTheme.Item(menu, "Copiar texto", (_, _) => Copy(m.Attachment?.OriginalName ?? m.Content));
-        if (m.Attachment != null) ModernTheme.Item(menu, "Baixar anexo", (_, _) => DownloadRequested?.Invoke(m.Attachment));
+        if (m.Attachment != null) ModernTheme.Item(menu, "Baixar anexo", (_, _) => DownloadRequested?.Invoke(m.Attachment));   // v7.83: temporária também baixa
         menu.Items.Add(new ToolStripSeparator());
         if (!m.Bot) ModernTheme.Item(menu, $"Mencionar @{m.Username}", (_, _) => TypeToComposer?.Invoke($"@{m.Username} "));
         ModernTheme.Item(menu, "Copiar ID da mensagem", (_, _) => Copy(m.Id.ToString()));
@@ -498,6 +622,20 @@ internal sealed class MessageView : UserControl
         Post(new { type = "invite", code, data = p });
     }
 
+    // v7.01: prévia de links (o servidor busca a página; aqui só guardamos para não pedir de novo a cada mensagem)
+    readonly Dictionary<string, JsonElement?> _linkCache = new();
+    async Task SendLinkPreview(string url)
+    {
+        if (url.Length is < 10 or > 2048 || !(url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))) return;
+        if (!_linkCache.TryGetValue(url, out var p))
+        {
+            try { p = await _api.LinkPreview(url); } catch { p = null; }
+            if (_linkCache.Count > 600) _linkCache.Clear();
+            _linkCache[url] = p;
+        }
+        Post(new { type = "linkPreview", url, data = p });
+    }
+
     /// <summary>Esquece a prévia de um convite (ex.: depois de entrar, para o botão virar "Abrir").</summary>
     public void RefreshInvite(string code) { _inviteCache.Remove(code); _ = SendInvitePreview(code); }
 
@@ -516,9 +654,55 @@ internal sealed class MessageView : UserControl
         Post(new { type = "voiceHeard", attachmentId, userId, gone });
     }
 
+    /// <summary>v6.22: alguém baixou um arquivo "apagar depois de baixado" — atualiza o "baixado por N".</summary>
+    public void FileDownloaded(long attachmentId, int userId)
+    {
+        if (_attachments.TryGetValue(attachmentId, out var a))
+            _attachments[attachmentId] = a with { DownloadedBy = (a.DownloadedBy ?? new List<int>()).Where(x => x != userId).Append(userId).ToList() };
+        foreach (var dict in new[] { _messages, _thread, _side })
+            foreach (var m in dict.Values.Where(x => x.Attachment?.Id == attachmentId).ToList())
+                dict[m.Id] = m with { Attachment = _attachments.GetValueOrDefault(attachmentId, m.Attachment!) };
+        Post(new { type = "fileDownloaded", attachmentId, userId });
+    }
+
     // ── API para as janelas ─────────────────────────────────────
     /// <summary>v5.5: janela em primeiro plano? (a menção só conta como vista com a janela ativa)</summary>
     public void SetWindowActive(bool on) => Post(new { type = "active", on });
+
+    /// <summary>v7.17: economia (0 normal, 1 leve: animações paradas, 2 profunda: e menos memória). Volta na hora.</summary>
+    /// <param name="minimized">v7.17.1: a janela está minimizada/na bandeja — a página do chat é "adormecida" (TrySuspend:
+    /// para scripts, animações e o processador dela; o Windows pode reaproveitar a memória). Acorda sozinha ao aparecer.</param>
+    public void SetSaver(int level, bool minimized = false)
+    {
+        Post(new { type = "eco", level });
+        try
+        {
+            if (_web.CoreWebView2 is { } core)
+            {
+                core.MemoryUsageTargetLevel = level >= 2 ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
+                if (level >= 2 && minimized && _ready && !_asleep)
+                {
+                    _asleep = true;
+                    _web.Visible = false;   // TrySuspend só funciona com a página escondida
+                    _ = SuspendSoon(core);
+                }
+                else if (_asleep && (level < 2 || !minimized)) Wake();
+            }
+        }
+        catch { }
+    }
+    bool _asleep;
+    async Task SuspendSoon(CoreWebView2 core)
+    {
+        try { await Task.Delay(1500); if (_asleep && !_web.Visible && !core.IsSuspended) await core.TrySuspendAsync(); } catch { }
+    }
+    /// <summary>v7.17.1: a janela voltou — mostra e acorda a página do chat na hora.</summary>
+    public void Wake()
+    {
+        if (!_asleep) return;
+        _asleep = false;
+        try { _web.Visible = true; if (_web.CoreWebView2?.IsSuspended == true) _web.CoreWebView2.Resume(); } catch { }
+    }
 
     void Post(object payload)
     {
@@ -541,7 +725,8 @@ internal sealed class MessageView : UserControl
             _attachments[a.Id] = a;
             att = new { id = a.Id, name = a.OriginalName, size = a.Size, contentType = CodeFiles.ContentType(a), isCode = CodeFiles.IsCode(a.OriginalName),
                 lang = CodeFiles.Language(a.OriginalName), ext = Path.GetExtension(a.OriginalName).TrimStart('.'),
-                durationMs = a.DurationMs, waveform = a.Waveform ?? "", once = a.Once, gone = a.Gone, heardBy = a.HeardBy ?? new List<int>() };   // v6.21: áudio
+                durationMs = a.DurationMs, waveform = a.Waveform ?? "", once = a.Once, gone = a.Gone, heardBy = a.HeardBy ?? new List<int>(),   // v6.21: áudio
+                deleteMode = a.DeleteMode ?? "", downloadedBy = a.DownloadedBy ?? new List<int>() };   // v6.22: apagar depois de baixado
         }
         var utc = m.CreatedAt.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(m.CreatedAt, DateTimeKind.Utc) : m.CreatedAt.ToUniversalTime();
         return new { id = m.Id, userId = m.UserId, authorName = m.AuthorName, username = m.Username, avatarUrl = ClientSession.MediaUrl(m.AvatarUrl), color = m.Color,
@@ -550,7 +735,15 @@ internal sealed class MessageView : UserControl
             edited = m.Edited, canEdit = m.CanEdit, canDelete = m.CanDelete, reactions = ReactionsDto(m.Reactions),
             pinned = m.Pinned, canPin = m.CanPin, channelId = m.ChannelId,
             expiresAt = m.ExpiresAt is DateTime ex ? Utc(ex).ToString("o") : null,
-            threadId = m.ThreadId, threadCount = m.ThreadCount, threadLastAt = m.ThreadLastAt is DateTime tl ? Utc(tl).ToString("o") : null, bot = m.Bot };
+            threadId = m.ThreadId, threadCount = m.ThreadCount, threadLastAt = m.ThreadLastAt is DateTime tl ? Utc(tl).ToString("o") : null, bot = m.Bot,
+            deco = DecoDto(m.Deco), card = m.Card, cardImg = CardImage(m.Card),
+            sticker = m.Sticker is StickerItem sk && System.Text.RegularExpressions.Regex.IsMatch(sk.Key ?? "", "^[a-f0-9]{32}$") ? new { key = sk.Key, animated = sk.Animated, sound = sk.Sound, soundMs = sk.SoundMs } : null };   // v7.64   // v7.31: cartão (a imagem com o endereço completo do servidor)
+    }
+
+    static string CardImage(System.Text.Json.JsonElement? c)
+    {
+        try { if (c is { ValueKind: System.Text.Json.JsonValueKind.Object } o && o.TryGetProperty("image", out var i) && i.ValueKind == System.Text.Json.JsonValueKind.String) return ClientSession.MediaUrl(i.GetString()); } catch { }
+        return "";
     }
 
     static DateTime Utc(DateTime d) => d.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(d, DateTimeKind.Utc) : d.ToUniversalTime();
@@ -560,6 +753,17 @@ internal sealed class MessageView : UserControl
         emoji = r.Emoji, count = r.Count, me = r.UserIds.Contains(ClientSession.UserId),
         title = string.Join(", ", r.UserIds.Take(5).Select(u => u == ClientSession.UserId ? "Você" : NameOf?.Invoke(u) ?? $"Usuário {u}")) + (r.UserIds.Count > 5 ? $" e mais {r.UserIds.Count - 5}" : "")
     }).ToList();
+
+    static object? DecoDto(ItemDeco? d) => d is null ? null : new { frame = d.Frame, name = d.Name, badge = d.Badge, bubble = d.Bubble };
+
+    /// <summary>v7.13: alguém trocou de moldura/nome/selo/bolha — as mensagens dele já na tela mudam na hora.</summary>
+    public void SetDeco(int userId, ItemDeco? deco)
+    {
+        foreach (var dict in new[] { _messages, _thread })
+            foreach (var id in dict.Where(kv => kv.Value.UserId == userId).Select(kv => kv.Key).ToList())
+                dict[id] = dict[id] with { Deco = deco };
+        Post(new { type = "deco", userId, deco = DecoDto(deco) });
+    }
 
     // ── v3.2: atualizações ao vivo ─────────────────────────────
     public void UpdateMessage(ViewMessage m)
@@ -610,6 +814,10 @@ internal sealed class MessageView : UserControl
     }
     /// <summary>v5.7.2: abre/fecha o seletor de emojis da página (cores de verdade, mesmo visual das reações).</summary>
     public void ToggleEmojiPicker() => Post(new { type = "emojiPicker" });
+    /// <summary>v7.68: manda a coleção de figurinhas para a página (open = abre/fecha o painel; error = falha ao criar; created = criou).</summary>
+    public void SetStickers(IEnumerable<StickerItem>? list, bool open = false, string? error = null, bool created = false, bool refresh = false) =>
+        Post(new { type = "stickers", open, error, created, refresh,
+            list = list?.Where(s => System.Text.RegularExpressions.Regex.IsMatch(s.Key ?? "", "^[a-f0-9]{32}$")).Select(s => new { key = s.Key, animated = s.Animated, sound = s.Sound, soundMs = s.SoundMs }).ToList() });
     public void SetEmojis(IEnumerable<EmojiItem> emojis) =>
         Post(new { type = "emojis", list = emojis.Select(e => new { name = e.Name, url = ClientSession.MediaUrl(e.Url) }).ToList() });
     public void SetReplying(long? id) => Post(new { type = "replying", id });

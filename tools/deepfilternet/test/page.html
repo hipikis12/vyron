@@ -1,0 +1,14 @@
+<!doctype html><html><body><script src="deepfilter.js"></script><script>
+window.run = async () => {
+  const ctx = new AudioContext({ sampleRate: 48000 });
+  const node = await VyDeepFilter.create(ctx, "vendor/deepfilter/", "df-worker.js", () => { window.__slow = 1; });
+  const osc = ctx.createOscillator(); osc.frequency.value = 300; const g = ctx.createGain(); g.gain.value = 0.5;
+  osc.connect(g); g.connect(node); const an = ctx.createAnalyser(); an.fftSize = 2048; node.connect(an);
+  const an2 = ctx.createAnalyser(); an2.fftSize = 2048; g.connect(an2);
+  osc.start();
+  await new Promise(r => setTimeout(r, 2500));
+  const a = new Float32Array(2048), b = new Float32Array(2048); an.getFloatTimeDomainData(a); an2.getFloatTimeDomainData(b);
+  const rms = x => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length);
+  return { out: rms(a), inp: rms(b), slow: !!window.__slow };
+};
+</script></body></html>

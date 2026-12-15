@@ -11,9 +11,10 @@
   let roles = new Set();
   const ROLE_LABEL = { owner: "Dono", mod: "Moderação de conteúdo", sales: "Planos e promoções", tech: "Suporte técnico" };
   const can = (...a) => roles.has("owner") || a.some(x => roles.has(x));
-  const PAGES = [["overview", "📊 Visão geral", []], ["users", "👤 Usuários", []], ["servers", "🗂️ Servidores", []], ["moderation", "🛡️ Moderação", ["mod"]], ["feedback", "💬 Opiniões", []],
-    ["plans", "💎 Planos", ["sales"]], ["messages", "📣 Mensagens e avisos", ["sales", "tech"]], ["errors", "⚠️ Erros", ["tech"]], ["usage", "📈 Uso das VPS", ["tech"]],
-    ["settings", "⚙️ Configurações", ["tech"]], ["maintenance", "🛠️ Manutenção", ["tech"]], ["security", "🔐 Segurança", []], ["audit", "📜 Registro", ["owner"]]];
+  const PAGES = [["overview", "📊 Visão geral", []], ["users", "👤 Usuários", []], ["online", "🟢 Online agora", []], ["servers", "🗂️ Servidores", []], ["moderation", "🛡️ Moderação", ["mod"]], ["feedback", "💬 Opiniões", []],
+    ["plans", "💎 Planos", ["sales"]], ["pearls", "🔱 Pérolas e itens", ["sales"]], ["steam", "🎮 Steam", ["tech"]], ["emails", "📧 E-mails", ["mod", "tech"]], ["messages", "📣 Mensagens e avisos", ["sales", "tech"]], ["errors", "⚠️ Erros", ["tech"]], ["usage", "📈 Uso das VPS", ["tech"]], ["calls", "📞 Chamadas", ["tech"]], ["perf", "⏱️ Desempenho", ["tech"]], ["games", "🕹️ Jogos", ["tech"]],
+    ["settings", "⚙️ Configurações", ["tech"]], ["sounds", "🔔 Sons", ["tech"]], ["maintenance", "🛠️ Manutenção", ["tech"]], ["security", "🔐 Segurança", []], ["audit", "📜 Registro", ["owner"]]];
+  let onlineTimer = 0, onlineQ = "", onlineFilter = "";   // v7.81
   const st = { users: { q: "", filter: "", skip: 0 }, servers: { q: "", skip: 0 }, errors: { days: 7, source: "", q: "" } };
 
   function toast(text, ok) { const t = document.createElement("div"); t.className = "toast" + (ok ? " ok" : ""); t.textContent = text; $("#toasts").appendChild(t); setTimeout(() => t.remove(), 4500); }
@@ -423,11 +424,296 @@
     $$("[data-page]").forEach(b => b.classList.toggle("active", b.dataset.page === p));
     clearTimeout(usageTimer);
     clearTimeout(fbTimer);
-    ({ overview, users, servers, errors, plans, usage, settings, moderation, security, audit, messages, maintenance, feedback })[p]();
+    clearTimeout(onlineTimer);
+    ({ overview, users, online, servers, errors, plans, pearls, steam, emails, usage, calls, perf, games, settings, moderation, security, audit, messages, maintenance, feedback, sounds })[p]();
+  }
+
+  // ── v7.81: 🟢 Online agora — em que app cada pessoa está e o que transmite na voz ──
+  async function online() {
+    const pg = $("#pg");
+    const head = "<h1>Online agora</h1><p class='lead'>Quem está conectado, em qual app (Windows, web, Android) e, em chamada, o que está transmitindo: só áudio, tela ou câmera. Atualiza sozinho a cada 10 s. Só a situação de agora — nada do conteúdo do áudio ou da tela.</p>";
+    if (!$("#onList", pg)) pg.innerHTML = head + "<p class='muted'>Carregando...</p>";
+    let d;
+    try { d = await Api.get("/api/admin/online"); } catch (e) { pg.innerHTML = head + '<p class="error-text">' + esc(e.message) + "</p>"; return; }
+    if (page !== "online") return;
+    const PL = { windows: "🖥️ Windows", web: "🌐 Web", "web-celular": "📱 Web no celular", android: "🤖 Android", app: "💻 App (outro sistema)" };
+    const ver = v => (v || "").replace(/-web$/i, "");
+    const dur = t => { if (!t) return ""; const s = Math.max(0, (Date.now() - new Date(t)) / 1000); return s < 60 ? Math.round(s) + " s" : s < 3600 ? Math.round(s / 60) + " min" : Math.floor(s / 3600) + " h " + Math.round((s % 3600) / 60) + " min"; };
+    const pill = (t, cls) => '<span class="pill' + (cls ? " " + cls : "") + '">' + t + "</span>";
+    const what = c => {
+      const m = c.media, out = [];
+      const screen = m ? m.screen : c.streaming, cam = m ? m.camera : c.video;
+      const micOff = c.deafened || c.serverMuted || c.serverDeafened || c.muted || (m && (!m.mic || m.micMuted));
+      if (screen) out.push(pill("🖥️ tela" + (m && m.screenAudio ? " + som" : ""), "live"));
+      if (cam) out.push(pill("📷 câmera", "live"));
+      out.push(micOff ? pill(c.deafened || c.serverDeafened ? "🔇 ensurdecido" : "🎙️ mudo", "off") : pill("🎤 áudio", "ok"));
+      if (!screen && !cam) out.push("<span class='muted small'>só áudio</span>");
+      if (c.serverMuted || c.serverDeafened) out.push("<span class='muted small'>(pelo moderador)</span>");
+      if (c.hot) out.push(pill("🔥 PC no limite", "off"));
+      if (!m) out.push("<span class='muted small' title='O servidor de voz não mostrou essa pessoa agora (pode estar conectando, ou é uma sala no Tencent). Vale o que o app informou.'>conforme o app</span>");
+      return out.join(" ");
+    };
+    const rows = d.users.filter(u => {
+      if (onlineFilter === "call" && !u.call) return false;
+      if (onlineFilter && onlineFilter !== "call" && !u.apps.some(a => a.platform === onlineFilter)) return false;
+      if (onlineQ && !(u.username + " " + u.displayName).toLowerCase().includes(onlineQ)) return false;
+      return true;
+    });
+    const card = (n, t, f) => '<button class="btn sm' + (onlineFilter === f ? " primary" : "") + '" data-of="' + f + '">' + t + " <b>" + num(n) + "</b></button>";
+    const scroll = $("#onList", pg) ? $("#onList", pg).scrollTop : 0;
+    pg.innerHTML = head +
+      '<div class="toolbar">' + card(d.total, "Todos", "") + card(d.inCall, "📞 Em chamada", "call") + card(d.windows, PL.windows, "windows") + card(d.web, PL.web, "web") +
+      card(d.webMobile, PL["web-celular"], "web-celular") + card(d.android, PL.android, "android") + (d.other ? card(d.other, PL.app, "app") : "") +
+      '<input class="input sm" id="onQ" placeholder="Buscar pessoa" value="' + esc(onlineQ) + '" style="max-width:200px"></div>' +
+      (d.mediaOk ? "" : "<p class='muted small'>O servidor de voz não respondeu agora: o que cada um transmite vem do que o app informou.</p>") +
+      '<div class="panel"><div class="scroll-x" id="onList"><table class="grid"><thead><tr><th>Pessoa</th><th>App</th><th>Chamada</th><th>Transmitindo</th></tr></thead><tbody>' +
+      (rows.length ? rows.map(u => "<tr><td><div style='display:flex;gap:8px;align-items:center'>" + avatar(u.userId, u.displayName, u.avatarUrl) + "<div><b>" + esc(u.displayName) + "</b><div class='muted small'>@" + esc(u.username) + "</div></div></div></td>" +
+        "<td>" + (u.apps.length ? u.apps.map(a => esc(PL[a.platform] || a.platform || "?") + (ver(a.version) ? " <span class='muted small'>v" + esc(ver(a.version)) + "</span>" : "") + (a.connections > 1 ? " <span class='muted small'>×" + a.connections + "</span>" : "") +
+          "<div class='muted small'>há " + esc(dur(a.since)) + "</div>").join("") : "<span class='muted small'>sem conexão em tempo real</span>") + "</td>" +
+        "<td>" + (u.call ? (u.call.kind === "dm" ? "📞 Chamada direta" : "🔊 " + esc(u.call.channelName) + "<div class='muted small'>" + esc(u.call.serverName) + "</div>") +
+          (u.call.since ? "<div class='muted small'>há " + esc(dur(u.call.since)) + (u.call.media && u.call.media.node ? " · VPS " + esc(u.call.media.node) : "") + "</div>" : "") : "<span class='muted'>—</span>") + "</td>" +
+        "<td>" + (u.call ? what(u.call) : "<span class='muted'>—</span>") + "</td></tr>").join("")
+        : '<tr><td colspan="4" class="muted">Ninguém' + (onlineFilter || onlineQ ? " com esse filtro" : " online agora") + ".</td></tr>") +
+      "</tbody></table></div>" + (d.more ? "<p class='muted small'>E mais " + num(d.more) + " pessoas (a lista mostra as primeiras 1000).</p>" : "") + "</div>";
+    $("#onList", pg).scrollTop = scroll;
+    $$("[data-of]", pg).forEach(b => b.onclick = () => { onlineFilter = b.dataset.of; online(); });
+    const q = $("#onQ", pg); let qt = 0;
+    q.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { onlineQ = q.value.trim().toLowerCase(); online().then(() => { const n = $("#onQ"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); }, 300); };
+    clearTimeout(onlineTimer);
+    onlineTimer = setTimeout(() => { if (page === "online" && !(document.activeElement && document.activeElement.id === "onQ")) online(); else if (page === "online") onlineTimer = setTimeout(online, 10000); }, 10000);
+  }
+
+  // ── v6.22: sons do VYRON (app e web) ─────────────────────
+  let sndAudio = null;
+  function sndPlay(url) { try { if (sndAudio) sndAudio.pause(); sndAudio = new Audio(url); sndAudio.play().catch(() => toast("O navegador não tocou o som.")); } catch (e) {} }
+  async function sounds() {
+    const pg = $("#pg");
+    pg.innerHTML = "<h1>Sons</h1><p class='lead'>O som de cada evento no app para Windows e na versão web. Ouça, escolha e salve: vale para todo mundo na hora.</p><p class='muted'>Carregando...</p>";
+    let d;
+    try { d = await Api.get("/api/admin/sounds"); } catch (e) { pg.innerHTML += '<p class="error-text">' + esc(e.message) + "</p>"; return; }
+    if (page !== "sounds") return;
+    const lib = d.library, byId = new Map(lib.map(x => [x.id, x]));
+    const opt = (cur) => '<option value=""' + (cur === "" ? " selected" : "") + ">— Sem som —</option>" +
+      '<optgroup label="Sons do VYRON">' + lib.filter(x => x.builtin).map(x => '<option value="' + esc(x.id) + '"' + (x.id === cur ? " selected" : "") + ">" + esc(x.name) + "</option>").join("") + "</optgroup>" +
+      (lib.some(x => !x.builtin) ? '<optgroup label="Enviados pela equipe">' + lib.filter(x => !x.builtin).map(x => '<option value="' + esc(x.id) + '"' + (x.id === cur ? " selected" : "") + ">" + esc(x.name) + "</option>").join("") + "</optgroup>" : "");
+    pg.innerHTML = "<h1>Sons</h1><p class='lead'>O som de cada evento no app para Windows e na versão web. Ouça, escolha e salve: vale para todo mundo na hora.</p>" +
+      '<div class="panel"><h2>Eventos</h2><div class="scroll-x"><table class="grid snd"><thead><tr><th>Evento</th><th>Som</th><th></th></tr></thead><tbody>' +
+      d.events.map(ev => '<tr data-slot="' + esc(ev.key) + '"><td><b>' + esc(ev.label) + "</b>" + (ev.loop ? ' <span class="pill">repete</span>' : "") + '<div class="muted small">' + esc(ev.hint) + "</div></td>" +
+        '<td><select class="input">' + opt(d.slots[ev.key] ?? ev.default) + '</select></td><td><button class="btn sm" data-play>▶ Ouvir</button></td></tr>').join("") +
+      '</tbody></table></div><div class="error-text" id="sndErr"></div><button class="btn primary" id="sndSave">Salvar escolhas</button></div>' +
+      '<div class="panel"><h2>Biblioteca</h2><p class="muted">Os sons do VYRON são gerados pelo próprio servidor. Envie os seus em <b>MP3 ou WAV, até ' + Math.round(d.maxBytes / 1024) + ' KB</b> (curtos; para os que repetem, deixe um silêncio no fim).</p>' +
+      '<div class="snd-up"><input class="input" id="sndName" maxlength="40" placeholder="Nome do som"><input type="file" id="sndFile" accept=".mp3,.wav,audio/mpeg,audio/wav"><button class="btn primary" id="sndUp">Enviar som</button></div>' +
+      '<div class="scroll-x"><table class="grid"><thead><tr><th>Som</th><th>Tipo</th><th></th></tr></thead><tbody>' +
+      lib.map(x => '<tr data-id="' + esc(x.id) + '"><td>' + (x.builtin ? esc(x.name) : '<input class="input sm" value="' + esc(x.name) + '" maxlength="40" data-name>') + "</td><td class='muted small'>" + (x.builtin ? "VYRON" : esc(x.ext.toUpperCase()) + " • " + Math.max(1, Math.round(x.size / 1024)) + " KB") +
+        '</td><td class="nowrap"><button class="btn sm" data-play>▶</button>' + (x.builtin ? "" : ' <button class="btn sm" data-ren>Salvar nome</button> <button class="btn sm danger" data-del>Apagar</button>') + "</td></tr>").join("") +
+      "</tbody></table></div></div>";
+    $$("tr[data-slot] [data-play]", pg).forEach(b => b.onclick = () => { const v = b.closest("tr").querySelector("select").value; if (!v) { toast("Sem som escolhido."); return; } const x = byId.get(v); if (x) sndPlay(x.url); });
+    $$("tr[data-id] [data-play]", pg).forEach(b => b.onclick = () => { const x = byId.get(b.closest("tr").dataset.id); if (x) sndPlay(x.url); });
+    $("#sndSave", pg).onclick = async () => {
+      const slots = {}; $$("tr[data-slot]", pg).forEach(r => slots[r.dataset.slot] = r.querySelector("select").value);
+      try { await Api.put("/api/admin/sounds/slots", { slots }); toast("Sons salvos: o app e a web já usam os novos.", true); } catch (e) { $("#sndErr", pg).textContent = e.message; }
+    };
+    $("#sndUp", pg).onclick = async () => {
+      const f = $("#sndFile", pg).files[0]; if (!f) { toast("Escolha um arquivo MP3 ou WAV."); return; }
+      if (f.size > d.maxBytes) { toast("O som precisa ter até " + Math.round(d.maxBytes / 1024) + " KB."); return; }
+      const form = new FormData(); form.append("file", f, f.name); form.append("name", $("#sndName", pg).value.trim());
+      try { await Api.upload("/api/admin/sounds", form); toast("Som enviado.", true); sounds(); } catch (e) { toast(e.message); }
+    };
+    $$("[data-ren]", pg).forEach(b => b.onclick = async () => { const r = b.closest("tr"); try { await Api.patch("/api/admin/sounds/" + r.dataset.id, { name: r.querySelector("[data-name]").value.trim() }); toast("Nome salvo.", true); sounds(); } catch (e) { toast(e.message); } });
+    $$("[data-del]", pg).forEach(b => b.onclick = async () => { const r = b.closest("tr"); if (!confirm("Apagar este som? Os eventos que usam voltam para o som padrão.")) return; try { await Api.del("/api/admin/sounds/" + r.dataset.id); toast("Som apagado.", true); sounds(); } catch (e) { toast(e.message); } });
   }
 
   // ── v6.0: planos ───────────────────────────────────────────
   const brl = v => (+v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+  // ── v7.12: controle da loja — preço de cada item, à venda ou não, destaque, novo e promoção geral ──
+  const SLOT_PT = { frame: "Moldura", banner: "Banner", name: "Nome", pet: "Mascote", badge: "Selo", entry: "Entrada", bubble: "Bolha" };
+  const RAR_PT = { comum: "Comum", raro: "Raro", epico: "Épico", lendario: "Lendário", unico: "Único" };
+  async function shopAdmin() {
+    const box = $("#shopAdm"); if (!box) return;
+    let d;
+    try { d = await Api.get("/api/admin/shop"); } catch (e) { box.innerHTML = '<h2>🛒 Loja</h2><p class="error-text">' + esc(e.message) + "</p>"; return; }
+    const s = d.settings, f = { q: "", slot: "", only: "" };
+    const until = s.saleUntil ? new Date(s.saleUntil) : null;
+    const local = dt => { const p = n => String(n).padStart(2, "0"); return dt.getFullYear() + "-" + p(dt.getMonth() + 1) + "-" + p(dt.getDate()) + "T" + p(dt.getHours()) + ":" + p(dt.getMinutes()); };
+    box.innerHTML = '<h2>🛒 Loja: itens, preços e promoção</h2>' +
+      '<p class="muted small">Mude o preço, tire ou coloque à venda, marque ⭐ destaque (aparece primeiro, com selo) ou ✨ novo. Itens únicos nunca vão à venda. As edições limitadas mantêm o número de cópias. Vale na hora para todo mundo.</p>' +
+      '<div class="form-grid"><div class="field"><label>Promoção em toda a loja</label><div class="unit"><input class="input" type="number" min="0" max="90" id="shSale" value="' + (s.salePercent || 0) + '"><span>% de desconto</span></div></div>' +
+      '<div class="field"><label>Termina em (vazio = até desligar)</label><input class="input" type="datetime-local" id="shUntil" value="' + (until ? local(until) : "") + '"></div>' +
+      '<div class="field"><label>Nome da promoção</label><input class="input" id="shTitle" maxlength="60" placeholder="Semana do Carnaval" value="' + esc(s.saleTitle || "") + '"></div></div>' +
+      (d.saleNow ? '<div class="banner good">Promoção valendo agora: ' + d.saleNow + "% de desconto.</div>" : "") +
+      '<div class="form-grid" style="margin-top:8px"><div class="field"><label>Buscar</label><input class="input" id="shQ" placeholder="nome ou id"></div>' +
+      '<div class="field"><label>Espaço</label><select class="input" id="shSlot"><option value="">Todos</option>' + Object.keys(SLOT_PT).map(k => '<option value="' + k + '">' + SLOT_PT[k] + "</option>").join("") + "</select></div>" +
+      '<div class="field"><label>Mostrar</label><select class="input" id="shOnly"><option value="">Todos</option><option value="sale">À venda</option><option value="off">Fora da loja</option><option value="custom">Mudados por você</option><option value="limited">Edição limitada</option></select></div></div>' +
+      '<div style="overflow:auto"><table class="grid" id="shTbl"><thead><tr><th>Item</th><th>Espaço</th><th>Raridade</th><th>Preço (pérolas)</th><th>À venda</th><th>⭐</th><th>✨</th><th>Com quem</th><th>Vendas 30 dias</th></tr></thead><tbody></tbody></table></div>' +
+      '<div class="error-text" id="shErr"></div><div style="display:flex;gap:8px;margin-top:10px"><button class="btn primary" id="shSave">Salvar a loja</button><button class="btn" id="shReset">Voltar tudo ao padrão</button></div>';
+    const state = new Map(d.items.map(i => [i.id, { price: i.price, shop: i.shop, featured: i.featured, isNew: i.isNew }]));
+    const paint = () => {
+      const q = f.q.toLowerCase();
+      const rows = d.items.filter(i => (!f.slot || i.slot === f.slot) && (!q || i.name.toLowerCase().includes(q) || i.id.includes(q)) &&
+        (!f.only || (f.only === "sale" ? state.get(i.id).shop : f.only === "off" ? !state.get(i.id).shop : f.only === "custom" ? i.custom : i.limited)));
+      $("#shTbl tbody").innerHTML = rows.map(i => { const st = state.get(i.id);
+        return '<tr data-id="' + esc(i.id) + '"><td><b>' + esc(i.name) + '</b><div class="muted small">' + esc(i.id) + (i.tag ? " · " + esc(i.tag) : "") + (i.limited ? " · " + i.maxCopies + " cópias" : "") + "</div></td><td>" + esc(SLOT_PT[i.slot] || i.slot) + "</td><td>" + esc(RAR_PT[i.rarity] || i.rarity) + "</td>" +
+          '<td><input class="input" type="number" min="1" style="width:110px" data-k="price" value="' + (st.price || 0) + '"' + (i.unique ? " disabled" : "") + '>' + (st.price !== i.defaultPrice && !i.unique ? '<div class="muted small">padrão ' + num(i.defaultPrice) + "</div>" : "") + "</td>" +
+          '<td><input type="checkbox" data-k="shop"' + (st.shop ? " checked" : "") + (i.unique ? " disabled title=\"Item único: só a equipe entrega\"" : "") + "></td>" +
+          '<td><input type="checkbox" data-k="featured"' + (st.featured ? " checked" : "") + '></td><td><input type="checkbox" data-k="isNew"' + (st.isNew ? " checked" : "") + "></td>" +
+          "<td>" + num(i.owned) + "</td><td>" + num(i.sales30) + (i.pearls30 ? '<div class="muted small">' + num(i.pearls30) + " pérolas</div>" : "") + "</td></tr>"; }).join("") || '<tr><td colspan="9" class="muted">Nenhum item.</td></tr>';
+      $$("#shTbl [data-k]").forEach(inp => inp.onchange = () => { const st = state.get(inp.closest("tr").dataset.id); const k = inp.dataset.k; st[k] = inp.type === "checkbox" ? inp.checked : Math.max(1, +inp.value || 1); });
+    };
+    $("#shQ").oninput = e => { f.q = e.target.value.trim(); paint(); };
+    $("#shSlot").onchange = e => { f.slot = e.target.value; paint(); };
+    $("#shOnly").onchange = e => { f.only = e.target.value; paint(); };
+    paint();
+    const save = async items => {
+      const u = $("#shUntil").value;
+      try {
+        const r = await Api.put("/api/admin/shop", { salePercent: +$("#shSale").value || 0, saleUntil: u ? new Date(u).toISOString() : null, saleTitle: $("#shTitle").value.trim(), items });
+        toast("Loja salva (" + r.items + " itens com regra própria" + (r.saleNow ? ", promoção de " + r.saleNow + "% valendo" : "") + ").", true); shopAdmin();
+      } catch (ex) { $("#shErr").textContent = ex.message; }
+    };
+    $("#shSave").onclick = () => save(d.items.map(i => { const st = state.get(i.id); return { id: i.id, price: st.price, shop: st.shop, featured: st.featured, new: st.isNew }; }));
+    $("#shReset").onclick = async () => { if (!(await confirmBox("Loja", "Voltar todos os itens ao preço e à situação padrão (e tirar destaques)? A promoção continua como estiver nos campos acima.", "Voltar ao padrão"))) return; save([]); };
+  }
+
+  // ── v7.04: pérolas (ganhos por atividade, pacotes à venda) e entrega de itens (inclusive os únicos) ──
+  // ── v7.16: e-mails — conferir os cadastrados (domínio que não recebe, digitação, descartável) e a confirmação ──
+  const em = { filter: "problem", q: "", skip: 0 };
+  async function emails() {
+    const pg = $("#pg");
+    const head = "<h1>E-mails</h1><p class='lead'>Confira os e-mails das contas: os que não recebem e-mail (domínio não existe), com erro de digitação (gmial.com), descartáveis e os que ainda não foram confirmados pelo link.</p>";
+    pg.innerHTML = head + "<p class='muted'>Carregando...</p>";
+    let d;
+    try { d = await Api.get("/api/admin/emails?filter=" + em.filter + "&q=" + encodeURIComponent(em.q) + "&skip=" + em.skip); } catch (e) { pg.innerHTML += '<p class="error-text">' + esc(e.message) + "</p>"; return; }
+    if (page !== "emails") return;
+    const s = d.stats, st = d.settings;
+    const pct = (a, b) => b ? Math.round(a * 100 / b) + "%" : "—";
+    const F = [["problem", "Com problema (" + num(s.problems) + ")"], ["unconfirmed", "Não confirmados (" + num(s.withEmail - s.confirmed) + ")"], ["noemail", "Sem e-mail (" + num(s.noEmail) + ")"], ["all", "Todos"]];
+    pg.innerHTML = head +
+      '<div class="cards"><div class="stat"><div class="k">Contas</div><div class="v">' + num(s.total) + '</div></div><div class="stat good"><div class="k">E-mail confirmado</div><div class="v">' + num(s.confirmed) + " <small>" + pct(s.confirmed, s.withEmail) + "</small></div></div>" +
+      '<div class="stat ' + (s.problems ? "bad" : "good") + '"><div class="k">Com problema</div><div class="v">' + num(s.problems) + '</div></div><div class="stat"><div class="k">Cadastros na semana (confirmados)</div><div class="v">' + num(s.newWeek) + " <small>(" + num(s.newWeekConfirmed) + ")</small></div></div>" +
+      '<div class="stat ' + (d.mailConfigured ? "good" : "bad") + '"><div class="k">Envio de e-mail</div><div class="v">' + (d.mailConfigured ? "Ligado" : "Falta Mail__From") + "</div></div></div>" +
+      '<div class="panel"><h2>Regras no cadastro</h2><form id="emf">' +
+      '<label class="check"><input type="checkbox" name="checkDomain"' + (st.checkDomain ? " checked" : "") + "> Recusar domínio que não recebe e-mail (confere o DNS/MX na hora)</label>" +
+      '<label class="check"><input type="checkbox" name="blockDisposable"' + (st.blockDisposable ? " checked" : "") + "> Recusar e-mails descartáveis (mailinator, 10minutemail, yopmail...)</label>" +
+      '<label class="check"><input type="checkbox" name="sendConfirmation"' + (st.sendConfirmation ? " checked" : "") + "> Mandar o link “confirme o seu e-mail” (no cadastro e ao trocar o e-mail)</label>" +
+      '<p class="muted small">Erros de digitação nos provedores comuns (gmial.com, hotmial.com, gmail.com.br, .con) são sempre recusados com a sugestão do certo. Quem não confirma vê uma faixa pedindo para confirmar; a conta continua funcionando.</p>' +
+      '<button class="btn primary" type="submit">Salvar regras</button> <button class="btn" type="button" id="emScan">🔎 Conferir todos os e-mails agora</button> <span class="muted small" id="emScanOut"></span></form></div>' +
+      '<div class="panel"><div class="toolbar">' + F.map(([k, t]) => '<button class="btn sm' + (em.filter === k ? " primary" : "") + '" data-emf="' + k + '">' + esc(t) + "</button>").join(" ") +
+      '<input class="input" id="emQ" placeholder="buscar usuário ou e-mail" value="' + esc(em.q) + '" style="max-width:260px;margin-left:auto"></div>' +
+      '<table class="grid"><tr><th>Usuário</th><th>E-mail</th><th>Situação</th><th>Criada</th><th>Último acesso</th><th></th></tr>' +
+      (d.rows.map(r => "<tr><td>@" + esc(r.username) + "</td><td>" + esc(r.email || "—") + "</td><td>" +
+        (r.issue ? '<span class="pill bad">⚠ ' + esc(r.issueLabel) + "</span>" : r.confirmed ? '<span class="pill good">✓ confirmado</span>' : r.email ? '<span class="pill">não confirmado</span>' : '<span class="pill">sem e-mail</span>') + "</td><td>" +
+        esc(new Date(r.createdAt).toLocaleDateString("pt-BR")) + "</td><td>" + (r.lastLoginAt ? esc(new Date(r.lastLoginAt).toLocaleDateString("pt-BR")) : "—") + "</td><td>" +
+        (r.email && !r.confirmed ? '<button class="btn sm" data-emr="' + r.id + '">Mandar link</button> ' : "") + (r.issue ? '<button class="btn sm" data-emok="' + r.id + '">Está certo</button>' : "") + "</td></tr>").join("") || '<tr><td colspan="6" class="muted">Nenhuma conta aqui.</td></tr>') +
+      "</table>" + (d.count > em.skip + 50 || em.skip ? '<div class="toolbar">' + (em.skip ? '<button class="btn sm" id="emPrev">‹ Anteriores</button>' : "") + '<span class="muted small">' + num(em.skip + 1) + "–" + num(Math.min(d.count, em.skip + 50)) + " de " + num(d.count) + "</span>" + (d.count > em.skip + 50 ? '<button class="btn sm" id="emNext">Próximos ›</button>' : "") + "</div>" : "") +
+      '<p class="muted small">Contas com e-mail errado: a pessoa vê uma faixa “Corrija o seu e-mail” ao entrar. Se for conta falsa/robô, desative em 👤 Usuários.</p></div>';
+    $$("[data-emf]").forEach(b => b.onclick = () => { em.filter = b.dataset.emf; em.skip = 0; emails(); });
+    let qt; $("#emQ").oninput = e => { clearTimeout(qt); qt = setTimeout(() => { em.q = e.target.value.trim(); em.skip = 0; emails(); }, 400); };
+    if ($("#emPrev")) $("#emPrev").onclick = () => { em.skip = Math.max(0, em.skip - 50); emails(); };
+    if ($("#emNext")) $("#emNext").onclick = () => { em.skip += 50; emails(); };
+    $$("[data-emr]").forEach(b => b.onclick = async () => { try { await Api.post("/api/admin/emails/" + b.dataset.emr + "/resend"); toast("Link de confirmação enviado.", true); } catch (e) { toast(e.message); } });
+    $$("[data-emok]").forEach(b => b.onclick = async () => { try { await Api.post("/api/admin/emails/" + b.dataset.emok + "/ok"); toast("Marcado como certo.", true); emails(); } catch (e) { toast(e.message); } });
+    $("#emf").onsubmit = async e => {
+      e.preventDefault(); const f = e.target;
+      try { await Api.put("/api/admin/emails/settings", { checkDomain: f.elements.checkDomain.checked, blockDisposable: f.elements.blockDisposable.checked, sendConfirmation: f.elements.sendConfirmation.checked }); toast("Regras salvas.", true); } catch (ex) { toast(ex.message); }
+    };
+    $("#emScan").onclick = async () => {
+      const b = $("#emScan"); b.disabled = true; $("#emScanOut").textContent = "Conferindo (pode levar um minuto)...";
+      try { const r = await Api.post("/api/admin/emails/scan"); toast("Conferidos " + num(r.checkedCount) + " e-mails (" + num(r.domains) + " domínios): " + num(r.problems) + " com problema.", true); em.filter = "problem"; em.skip = 0; emails(); }
+      catch (e) { $("#emScanOut").textContent = e.message; b.disabled = false; }
+    };
+  }
+
+  // ── v7.15: Steam (fase 1) — ligar/desligar; a chave fica só no servidor (Steam__ApiKey no /etc/vyron.env) ──
+  async function steam() {
+    const pg = $("#pg");
+    const head = "<h1>Steam</h1><p class='lead'>As pessoas conectam a conta da Steam (entrando pelo site da Steam) e mostram no perfil o nível, os jogos mais jogados, as horas e as conquistas. Cada pessoa escolhe o que aparece; desconectar apaga tudo.</p>";
+    pg.innerHTML = head + "<p class='muted'>Carregando...</p>";
+    let d;
+    try { d = await Api.get("/api/admin/steam"); } catch (e) { pg.innerHTML += '<p class="error-text">' + esc(e.message) + "</p>"; return; }
+    if (page !== "steam") return;
+    const s = d.settings;
+    pg.innerHTML = head +
+      '<div class="cards"><div class="stat ' + (d.active ? "good" : "bad") + '"><div class="k">Situação</div><div class="v">' + (d.active ? "Ligada" : s.enabled ? "Falta a chave" : "Desligada") + "</div></div>" +
+      '<div class="stat ' + (d.hasKey ? "good" : "bad") + '"><div class="k">Chave da Steam Web API</div><div class="v">' + (d.hasKey ? "Configurada" : "Falta") + "</div></div>" +
+      '<div class="stat"><div class="k">Contas conectadas</div><div class="v">' + num(d.linked) + '</div></div><div class="stat"><div class="k">Atualizadas em 24 h</div><div class="v">' + num(d.updated24h) + "</div></div>" +
+      '<div class="stat"><div class="k">Perfis privados</div><div class="v">' + num(d.privateProfiles) + '</div></div><div class="stat"><div class="k">Pedidos à Steam hoje</div><div class="v">' + num(d.callsToday) + " / " + num(s.dailyCallCap) + "</div></div></div>" +
+      (d.lastError ? '<p class="error-text">Último problema com a Steam: ' + esc(d.lastError) + "</p>" : "") +
+      (!d.hasKey ? '<div class="panel"><h2>Como configurar a chave</h2><ol class="muted" style="line-height:1.8"><li>Entre em <b>steamcommunity.com/dev/apikey</b> com uma conta da Steam (domínio: <b>vyronbr.com.br</b>).</li>' +
+        "<li>Na VPS do app, coloque no <code>/etc/vyron.env</code>: <code>Steam__ApiKey=SUA_CHAVE</code> (e, se ainda não tiver, <code>App__PublicUrl=https://vyronbr.com.br</code>).</li>" +
+        "<li>Reinicie: <code>systemctl restart vyron</code>. A chave nunca vai para o app nem para a página.</li></ol></div>" : "") +
+      (!d.publicUrl ? '<p class="muted small">Recomendado: <code>App__PublicUrl=https://vyronbr.com.br</code> no /etc/vyron.env (o endereço de volta da Steam não depende do cabeçalho do pedido).</p>' : "") +
+      '<form id="stf"><div class="panel"><h2>Integração</h2><label class="check"><input type="checkbox" name="enabled"' + (s.enabled ? " checked" : "") + "> Steam ligada (\"Conectar a Steam\" nas configurações e o cartão Steam no perfil)</label>" +
+      '<div class="form-grid" style="margin-top:12px"><div class="field"><label>Ler os dados de novo a cada</label><div class="unit"><input class="input" type="number" min="1" max="48" name="refreshHours" value="' + s.refreshHours + '"><span>horas</span></div></div>' +
+      '<div class="field"><label>Limite de pedidos à Steam por dia (a Steam permite 100.000)</label><input class="input" type="number" min="100" max="100000" name="dailyCallCap" value="' + s.dailyCallCap + '"></div></div>' +
+      '<p class="muted small">Desligada: ninguém vê nada da Steam e ninguém conecta (os dados de quem já conectou ficam guardados até a pessoa desconectar ou excluir a conta).</p></div>' +
+      // v7.16: fases 2, 3 e 4 — cada uma liga/desliga
+      '<div class="panel"><h2>Fase 2 — Quem joga o quê</h2><label class="check"><input type="checkbox" name="finder"' + (s.finder ? " checked" : "") + "> Em cada servidor, “🎮 Jogos e ranking › Quem joga o quê”: os jogos das pessoas e quem está jogando agora, com o botão Chamar</label></div>" +
+      '<div class="panel"><h2>Fase 3 — Ranking dos servidores (temporada do mês)</h2><label class="check"><input type="checkbox" name="ranking"' + (s.ranking ? " checked" : "") + "> Ranking ligado (o dono de cada servidor também pode desligar no servidor dele)</label>" +
+      '<div class="form-grid" style="margin-top:12px"><div class="field"><label>Mínimo de pessoas pontuando para ter prêmio</label><input class="input" type="number" min="2" max="1000" name="rankingMinPlayers" value="' + s.rankingMinPlayers + '"></div>' +
+      '<div class="field"><label>🥇 1º lugar</label><div class="unit"><input class="input" type="number" min="0" name="prize1" value="' + s.prize1 + '"><span>pérolas</span></div></div>' +
+      '<div class="field"><label>🥈 2º lugar</label><div class="unit"><input class="input" type="number" min="0" name="prize2" value="' + s.prize2 + '"><span>pérolas</span></div></div>' +
+      '<div class="field"><label>🥉 3º lugar</label><div class="unit"><input class="input" type="number" min="0" name="prize3" value="' + s.prize3 + '"><span>pérolas</span></div></div></div>' +
+      '<p class="muted small">Pontos: 1 por hora jogada na temporada (até 6 h por dia) + conquistas da temporada (comum 10 · rara 40 · muito rara 120). No fim do mês o pódio vira selo no perfil e as pérolas caem sozinhas. Cada pessoa ganha prêmio de no máximo 1 servidor por temporada (o melhor lugar) — servidor pequeno criado só para ganhar não leva nada abaixo do mínimo.</p></div>' +
+      '<div class="panel"><h2>Fase 4 — Desafios da semana</h2><label class="check"><input type="checkbox" name="challenges"' + (s.challenges ? " checked" : "") + "> Desafios da semana (3 por semana, trocam toda segunda)</label>" +
+      '<div class="form-grid" style="margin-top:12px"><div class="field"><label>Máximo por pessoa por semana</label><div class="unit"><input class="input" type="number" min="0" max="10000" name="challengeWeeklyCap" value="' + s.challengeWeeklyCap + '"><span>pérolas</span></div></div></div></div>' +
+      '<div class="error-text" id="stErr"></div><button class="btn primary" type="submit">Salvar</button></form>';
+    $("#stf").onsubmit = async e => {
+      e.preventDefault(); const f = e.target;
+      const g = n => f.elements[n];
+      const body = { enabled: g("enabled").checked, refreshHours: +g("refreshHours").value || 3, dailyCallCap: +g("dailyCallCap").value || 90000,
+        finder: g("finder").checked, ranking: g("ranking").checked, rankingMinPlayers: +g("rankingMinPlayers").value || 10, prize1: +g("prize1").value || 0, prize2: +g("prize2").value || 0, prize3: +g("prize3").value || 0,
+        challenges: g("challenges").checked, challengeWeeklyCap: +g("challengeWeeklyCap").value || 0 };
+      try { const r = await Api.put("/api/admin/steam", body); toast(r.active ? "Steam ligada." : body.enabled ? "Salvo — falta a chave da Steam no servidor." : "Steam desligada.", true); steam(); } catch (ex) { $("#stErr").textContent = ex.message; }
+    };
+  }
+
+  async function pearls() {
+    const pg = $("#pg");
+    const head = "<h1>Pérolas e itens</h1><p class='lead'>Arsenal Abissal: as pessoas ganham pérolas usando o VYRON e trocam por molduras, banners, efeitos no nome, mascotes e mais. Itens únicos (1 de 1) só a equipe entrega — não se compram.</p>";
+    pg.innerHTML = head + "<p class='muted'>Carregando...</p>";
+    let d;
+    try { d = await Api.get("/api/admin/pearls"); } catch (e) { pg.innerHTML += '<p class="error-text">' + esc(e.message) + "</p>"; return; }
+    if (page !== "pearls") return;
+    const s = d.settings, cnt = new Map((d.owned || []).map(x => [x.itemId, x.n]));
+    const ck = (name, v, txt) => '<label class="check"><input type="checkbox" name="' + name + '"' + (v ? " checked" : "") + "> " + esc(txt) + "</label>";
+    const nf = (name, v, label, unit) => '<div class="field"><label>' + esc(label) + '</label><div class="unit"><input class="input" type="number" min="0" step="1" name="' + name + '" value="' + (+v || 0) + '">' + (unit ? "<span>" + esc(unit) + "</span>" : "") + "</div></div>";
+    const packs = (s.packs || []).map((p, i) => '<tr><td><input class="input" name="pk' + i + '.id" value="' + esc(p.id) + '" maxlength="20"></td><td><input class="input" type="number" min="1" name="pk' + i + '.pearls" value="' + p.pearls + '"></td><td><input class="input" type="number" min="0.5" step="0.01" name="pk' + i + '.price" value="' + p.price + '"></td></tr>').join("");
+    pg.innerHTML = head +
+      '<div class="cards"><div class="stat"><div class="k">Pérolas com as pessoas</div><div class="v">' + num(d.totalPearls) + '</div></div><div class="stat"><div class="k">Itens entregues/comprados</div><div class="v">' + num([...cnt.values()].reduce((a, b) => a + b, 0)) + "</div></div>" +
+      '<div class="stat ' + (d.mercadoPago ? "good" : "bad") + '"><div class="k">Mercado Pago</div><div class="v">' + (d.mercadoPago ? "Ligado" : "Falta") + "</div></div></div>" +
+      '<form id="pef"><div class="panel"><h2>Ganhar pérolas</h2>' + ck("enabled", s.enabled, "Pérolas e Arsenal ligados") +
+      '<div class="form-grid" style="margin-top:12px">' + nf("dailyLogin", s.dailyLogin, "Entrada do dia", "pérolas") + nf("voicePer10Min", s.voicePer10Min, "A cada 10 min em sala de voz (com 2+ pessoas, sem ensurdecer)", "pérolas") +
+      nf("voiceDailyCap", s.voiceDailyCap, "Limite por dia (voz)", "pérolas") + nf("messageReward", s.messageReward, "Por mensagem (no máximo 1 por minuto)", "pérolas") + nf("messageDailyCap", s.messageDailyCap, "Limite por dia (mensagens)", "pérolas") + "</div></div>" +
+      '<div class="panel"><h2>Vender pérolas (Mercado Pago)</h2>' + ck("shopEnabled", s.shopEnabled, "Pacotes de pérolas à venda") +
+      '<div class="form-grid" style="margin-top:12px">' + nf("buyMinAge", s.buyMinAge, "Idade mínima para comprar", "anos") +
+      nf("premiumPearls30", s.premiumPearls30, "Premium de 30 dias com pérolas (0 = desligado)", "pérolas") + nf("giftsPerDay", s.giftsPerDay, "Presentes por pessoa por dia (itens e Premium)", "presentes") + "</div>" +
+      '<table class="grid"><tr><th>Pacote</th><th>Pérolas</th><th>Preço (R$)</th></tr>' + packs + "</table>" +
+      '<p class="muted small">Sem caixas de prêmio pagas: quem compra sabe exatamente o que leva. A pessoa precisa ter a data de nascimento na conta e a idade mínima. Estorno no Mercado Pago tira as pérolas de volta.</p></div>' +
+      '<div class="error-text" id="peErr"></div><button class="btn primary" type="submit">Salvar</button></form>' +
+      '<div class="panel" style="margin-top:16px"><h2>Entregar item ou pérolas</h2><form id="paw"><div class="form-grid">' +
+      '<div class="field"><label>Usuário</label><input class="input" name="username" maxlength="40" placeholder="@usuario" required></div>' +
+      '<div class="field"><label>Item (opcional)</label><select class="input" name="itemId"><option value="">— nenhum —</option>' +
+      d.items.map(i => '<option value="' + esc(i.id) + '">' + esc(i.name) + " · " + esc(i.rarity) + (i.unique ? " · ÚNICO" : "") + (!i.shop ? " · só evento" : "") + " (" + (cnt.get(i.id) || 0) + ")</option>").join("") + "</select></div>" +
+      '<div class="field"><label>Pérolas (pode ser negativo)</label><input class="input" type="number" name="pearls" value="0" step="1"></div>' +
+      '<div class="field"><label>Motivo / recado</label><input class="input" name="note" maxlength="120" placeholder="Campeão do torneio de outubro"></div></div>' +
+      '<div class="error-text" id="pawErr"></div><button class="btn primary" type="submit">Entregar</button></form></div>' +
+      '<div class="panel" style="margin-top:16px" id="shopAdm"><h2>🛒 Loja: itens, preços e promoção</h2><p class="muted">Carregando...</p></div>';
+    shopAdmin();
+    $("#pef").onsubmit = async e => {
+      e.preventDefault(); const f = e.target, g = n => f.elements[n];
+      const body = { enabled: g("enabled").checked, shopEnabled: g("shopEnabled").checked };
+      for (const k of ["dailyLogin", "voicePer10Min", "voiceDailyCap", "messageReward", "messageDailyCap", "buyMinAge", "premiumPearls30", "giftsPerDay"]) body[k] = +g(k).value || 0;
+      body.packs = (s.packs || []).map((p, i) => ({ id: g("pk" + i + ".id").value.trim(), pearls: +g("pk" + i + ".pearls").value || 0, price: +g("pk" + i + ".price").value || 0 })).filter(p => p.id && p.pearls > 0 && p.price > 0);
+      try { await Api.put("/api/admin/pearls", body); toast("Pérolas salvas.", true); pearls(); } catch (ex) { $("#peErr").textContent = ex.message; }
+    };
+    $("#paw").onsubmit = async e => {
+      e.preventDefault(); const f = e.target;
+      const body = { username: f.elements.username.value.trim(), itemId: f.elements.itemId.value || null, pearls: +f.elements.pearls.value || 0, note: f.elements.note.value.trim() };
+      if (!body.itemId && !body.pearls) { $("#pawErr").textContent = "Escolha um item ou um número de pérolas."; return; }
+      try { const r = await Api.post("/api/admin/items/award", body); toast("Entregue para @" + r.user + (r.item ? ": " + r.item : "") + (r.pearls != null ? " · saldo " + num(r.pearls) : ""), true); pearls(); } catch (ex) { $("#pawErr").textContent = ex.message; }
+    };
+  }
   async function plans() {
     const pg = $("#pg");
     pg.innerHTML = "<h1>Planos</h1><p class='lead'>Grátis, Premium (Mercado Pago) e servidores com Tencent próprio. O que cada plano pode fazer vale no app, na web e no servidor.</p><p class='muted'>Carregando...</p>";
@@ -442,7 +728,11 @@
     const matrix = '<table class="grid tiers"><thead><tr><th></th>' + tiers.map(([, t]) => "<th>" + esc(t) + "</th>").join("") + "</tr></thead><tbody>" +
       "<tr><td>Ligar a câmera</td>" + tiers.map(([k]) => "<td>" + ck(k + ".camera", s[k].camera) + "</td>").join("") + "</tr>" +
       "<tr><td>Transmitir a tela</td>" + tiers.map(([k]) => "<td>" + ck(k + ".screen", s[k].screen) + "</td>").join("") + "</tr>" +
-      "<tr><td>Qualidade máxima da tela</td>" + tiers.map(([k]) => "<td>" + qSel(k + ".maxQuality", s[k].maxQuality) + "</td>").join("") + "</tr>" +
+      // v6.58.1: o limite da transmissão pelo app (placa de vídeo) fica aqui, na coluna do Premium
+      "<tr><td>Tela pelo app (placa de vídeo) — até<br><span class=\"muted small\">automática: baixa sozinha se o PC não aguentar</span></td>" + tiers.map(([k]) => "<td>" +
+        (k === "premium" ? '<select class="input" name="nativeMax">' + [[1080, "1080p • 60 fps"], [1440, "1440p (2K) • 60 fps"], [2160, "2160p (4K) • 60 fps"]].map(([v, t]) => '<option value="' + v + '"' + ((s.nativeMaxHeight || 1440) === v ? " selected" : "") + ">" + t + "</option>").join("") + "</select>"
+          : k === "free" ? '<span class="muted small">a mesma da linha de baixo</span>' : '<span class="muted small">—</span>') + "</td>").join("") + "</tr>" +
+      "<tr><td>Tela no Tencent e no navegador — até</td>" + tiers.map(([k]) => "<td>" + qSel(k + ".maxQuality", s[k].maxQuality) + "</td>").join("") + "</tr>" +
       "<tr><td>Assistir em alta qualidade</td>" + tiers.map(([k]) => "<td>" + ck(k + ".watchHQ", s[k].watchHQ) + "</td>").join("") + "</tr>" +
       "<tr><td>Envio de arquivos (MB, 0 = limite do site)</td>" + tiers.map(([k]) => '<td><input class="input" type="number" min="0" max="2000" name="' + k + '.maxUploadMB" value="' + s[k].maxUploadMB + '" style="width:110px"></td>').join("") + "</tr>" +
       "<tr><td>Espaço de arquivos por servidor (MB, 0 = sem limite)<br><span class=\"muted small\">vale o plano do dono do servidor</span></td>" + tiers.map(([k]) => "<td>" + (k === "serverTencent" ? '<span class="muted small">plano do dono</span>' : '<input class="input" type="number" min="0" name="' + k + '.serverStorageMB" value="' + (s[k].serverStorageMB ?? 0) + '" style="width:110px">') + "</td>").join("") + "</tr>" +
@@ -469,7 +759,7 @@
       card("Premium ativos", num(d.premiumUsers), "pagantes e cortesias", "good") +
       card("Receita do mês", brl(d.revenueMonth), "total " + brl(d.revenueTotal)) +
       card("Servidores com Tencent próprio", num(d.serversWithTencent), s.serverTencentEnabled ? "função ligada" : "função desligada") +
-      card("Mercado Pago", d.mercadoPago ? (d.mercadoPagoTest ? "Teste" : "Ligado") : "Falta", d.mercadoPago ? (d.webhookSecret ? "avisos assinados" : "sem chave dos avisos") : "MercadoPago__AccessToken", d.mercadoPago ? (d.mercadoPagoTest ? "warn" : "good") : "bad") + "</div>" +
+      card("Mercado Pago", d.mercadoPago ? (d.mercadoPagoTest ? "Teste" : "Ligado") : "Falta", d.mercadoPago ? (d.webhookSecret ? "avisos assinados" : "⚠ falta MercadoPago__WebhookSecret: avisos recusados, só \"Já paguei\" confirma") : "MercadoPago__AccessToken", d.mercadoPago ? (!d.webhookSecret ? "bad" : d.mercadoPagoTest ? "warn" : "good") : "bad") + "</div>" +
       (d.mercadoPago ? "" : '<div class="banner bad">Para vender, coloque em /etc/vyron.env: <code>MercadoPago__AccessToken=APP_USR-...</code> e <code>MercadoPago__WebhookSecret=...</code> (Mercado Pago → Suas integrações → Webhooks, URL <code>' + esc(d.webhookUrl) + "</code>, evento Pagamentos) e reinicie o serviço.</div>") +
       '<form id="plf">' +
       '<div class="panel"><h2>Premium</h2>' + ck("premiumEnabled", s.premiumEnabled, "Planos ligados (desligado = todo mundo com tudo liberado, como antes)") +
@@ -477,6 +767,7 @@
       '<div class="field">' + ck("annualEnabled", s.annualEnabled, "Anual (365 dias)") + '<div class="unit"><span>R$</span><input class="input" type="number" step="0.01" min="0.5" name="annualPrice" value="' + s.annualPrice + '"></div></div></div>' +
       '<p class="muted small">Pagamento único pelo Checkout Pro (PIX, cartão ou boleto): aprovado, soma os dias ao Premium da pessoa. Renovação: ela compra de novo (os dias se somam).</p></div>' +
       '<div class="panel"><h2>O que cada plano pode</h2>' + matrix +
+      '<p class="muted small">Tela pelo app no Premium (e com os planos desligados): vai até a resolução do monitor de quem transmite, sem passar do limite escolhido. 4K pede muita internet de quem transmite, de quem assiste e da VPS (cada pessoa assistindo recebe ~16 Mbps).</p>' +
       ck("freeCanUseVyronTencent", s.freeCanUseVyronTencent, "Grátis pode levar câmera/tela para o Tencent do VYRON (custa minutos). Desligado: Grátis só transmite no servidor próprio, quando houver capacidade.") + "</div>" +
       '<div class="panel"><h2>Servidores com Tencent próprio</h2>' + ck("serverTencentEnabled", s.serverTencentEnabled, "Donos de servidor podem usar o próprio Tencent (SDKAppID + chave) — salas 100% Tencent, pagas pelo dono") +
       ck("serverTencentRequiresPremium", s.serverTencentRequiresPremium, "Só donos com Premium podem ligar") + '<p class="muted small">O dono configura na versão web (Configurações do servidor → Tencent próprio). Funciona em todos os apps. O que os membros podem fazer nessas salas é a coluna "Servidor com Tencent próprio" acima (somada ao plano de cada um).</p></div>' +
@@ -517,7 +808,8 @@
         freeCanUseVyronTencent: chk("freeCanUseVyronTencent"),
         tencentMonthlyCapMinutes: +val("cap").value || 0, tencentCapBlocksVideo: chk("capBlocks"),
         priceAudio: +val("priceAudio").value, priceSD: +val("priceSD").value, priceHD: +val("priceHD").value, priceFHD: +val("priceFHD").value, priceCurrency: val("cur").value,
-        trtcStrict: chk("trtcStrict")
+        trtcStrict: chk("trtcStrict"),
+        nativeMaxHeight: +val("nativeMax").value || 1440   // v6.58
       };
       $("#plErr").textContent = "";
       if (body.trtcStrict !== !!s.trtcStrict && !(await confirmBox("Permissões no Tencent", body.trtcStrict
@@ -544,6 +836,114 @@
       '<div class="legend">' + keys.map(k => '<span><i style="background:' + k.c + '"></i>' + esc(k.t) + "</span>").join("") + "</div></div>";
   }
   function level(v, lim) { return v >= lim ? "bad" : v >= lim * 0.85 ? "warn" : "good"; }
+  // v7.39: chamadas — em andamento e as últimas 300, com o motivo do fim e o passo a passo (para achar "a ligação caiu")
+  async function calls() {
+    const pg = $("#pg");
+    const head = "<h1>Chamadas</h1><p class='lead'>Chamadas de mensagem direta e em grupo: onde tocou, quem atendeu e em que aparelho, e por que acabou. Fica na memória do servidor (as últimas 300; some ao reiniciar).</p>";
+    pg.innerHTML = head + "<p class='muted'>Carregando...</p>";
+    let d;
+    try { d = await Api.get("/api/admin/calls"); } catch (e) { pg.innerHTML = head + '<p class="error-text">' + esc(e.message) + "</p>"; return; }
+    if (page !== "calls") return;
+    const dev = x => ({ android: "📱 celular", pc: "💻 PC", web: "🌐 web" })[x] || "";
+    const st = x => ({ joined: "na chamada", ringing: "tocando", declined: "recusou", missed: "não atendeu", left: "saiu" })[x] || x;
+    const people = l => l.map(p => esc(p.name) + " <span class='muted small'>(" + esc(st(p.state)) + (p.device ? " · " + dev(p.device) : "") + ")</span>").join(", ");
+    const dur = s => s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s";
+    pg.innerHTML = head + '<div class="toolbar"><button class="btn sm" id="clRe">↻ Atualizar</button></div>' +
+      '<div class="panel"><h2>Agora (' + d.active.length + ")</h2>" + (d.active.length ? d.active.map(c => "<p>" + (c.mode === "room" ? "👥 grupo" : "📞 a dois") + " · " + esc(c.state === "ringing" ? "tocando" : "em andamento") + " · " + people(c.people) + " <span class='muted small'>" + esc(ago(c.at)) + "</span></p>").join("") : "<p class='muted'>Nenhuma chamada agora.</p>") + "</div>" +
+      '<div class="panel"><h2>Últimas</h2>' + (d.recent.length ? '<table class="grid"><thead><tr><th>Quando</th><th>Tipo</th><th>Pessoas</th><th>Fim</th><th>Duração</th><th></th></tr></thead><tbody>' +
+        d.recent.map((c, i) => "<tr><td>" + esc(fmtDate(c.at, true)) + "</td><td>" + (c.mode === "room" ? "👥 grupo" : c.video ? "📹 vídeo" : "📞 voz") + (c.legacy ? " <span class='muted small'>(app antigo)</span>" : "") + "</td><td>" + people(c.people) + "</td><td>" +
+          esc(c.reasonText) + "</td><td>" + (c.answered ? dur(c.seconds) : "—") + '</td><td><button class="btn sm" data-log="' + i + '">Passo a passo</button></td></tr>').join("") + "</tbody></table>" : "<p class='muted'>Nenhuma chamada desde que o servidor ligou.</p>") + "</div>";
+    $("#clRe").onclick = () => calls();
+    pg.querySelectorAll("[data-log]").forEach(b => b.onclick = () => {
+      const c = d.recent[+b.dataset.log];
+      modal("Chamada " + c.id, "<pre style='white-space:pre-wrap;font-size:12px;line-height:1.6'>" + esc((c.log || []).join("\n")) + "</pre>");
+    });
+  }
+
+  // ── v7.43: 🕹️ Jogos — jogos de navegador de outra VPS, abertos dentro do app numa janela isolada ──
+  async function games() {
+    const pg = $("#pg");
+    const head = "<h1>Jogos</h1><p class='lead'>Jogos de navegador hospedados em outra VPS. Abrem no meio do app (web, Android e Windows) numa janela isolada: o jogo recebe um passe assinado com o id da pessoa só para ele, nome e foto — nunca a sessão nem o e-mail. Pérolas só de servidor para servidor, com a chave do jogo e os limites daqui.</p>";
+    pg.innerHTML = head + "<p class='muted'>Carregando...</p>";
+    let list;
+    try { list = await Api.get("/api/admin/games"); } catch (e) { pg.innerHTML = head + '<p class="error-text">' + esc(e.message) + "</p>"; return; }
+    if (page !== "games") return;
+    const yes = v => v ? '<span class="tag on">sim</span>' : '<span class="tag off">não</span>';
+    pg.innerHTML = head + '<div class="toolbar"><button class="btn primary" id="gmNew">+ Novo jogo</button> <a class="btn link" href="/.well-known/vyron-games-jwks.json" target="_blank" rel="noopener">Chave pública dos passes</a></div>' +
+      '<div class="panel">' + (list.length ? '<table class="grid"><thead><tr><th>Jogo</th><th>Endereço</th><th>Ligado</th><th>Sala</th><th>Dá</th><th>Cobra</th><th>Limites</th><th>30 dias</th><th></th></tr></thead><tbody>' +
+        list.map((g, i) => "<tr><td><b>" + esc(g.name) + "</b><br><span class='muted small'>" + esc(g.slug) + "</span></td><td class='small'>" + esc(g.url) + "</td><td>" + yes(g.enabled) + "</td><td>" + yes(g.canRoom) + "</td><td>" + yes(g.canEarn) + "</td><td>" + yes(g.canSpend) +
+          "</td><td class='small'>dá até " + num(g.earnPerUserDay) + "/dia por pessoa<br>cobra até " + num(g.spendMaxPerTx) + " por vez<br>sugestão " + num(g.defaultAllowance) + "/dia</td><td class='small'>" + num(g.players30) + " jogadores<br>gastaram " + num(g.spent30) + " • ganharam " + num(g.earned30) +
+          '</td><td><button class="btn sm" data-ed="' + i + '">Editar</button> <button class="btn sm" data-key="' + i + '">Chave nova</button><br><span class="muted small">' + (g.hasKey ? "chave " + esc(g.keyHint) + "…" : "sem chave") + "</span></td></tr>").join("") + "</tbody></table>"
+        : "<p class='muted'>Nenhum jogo cadastrado.</p>") + "</div>" +
+      '<div class="panel"><h2>Como o jogo usa o VYRON</h2><ol class="small"><li>A página do jogo inclui o <code>vyron-games.js</code> (SDK, em tools/games-sdk do projeto) e chama <code>VyronGames.connect()</code>: recebe o passe, quem joga e (na sala) quem está na sala.</li>' +
+      "<li>O servidor do jogo confere o passe (ES256, iss <code>vyron</code>, aud = endereço curto do jogo) com a chave pública e cria a sessão dele.</li>" +
+      "<li>Pérolas: o servidor do jogo chama <code>POST /api/game-server/spend</code> ou <code>/earn</code> com <code>Authorization: Bearer &lt;chave&gt;</code>, o <code>pid</code>, a quantidade e um <code>ref</code> único (repetir o mesmo ref não cobra duas vezes).</li>" +
+      "<li>Dentro do limite que a pessoa autorizou (por dia), a cobrança passa na hora. Acima, a resposta é <code>needs_approval</code> + código: o jogo chama <code>VyronGames.confirmSpend(código)</code> e o VYRON pergunta na tela dele.</li></ol></div>";
+    $("#gmNew").onclick = () => edit(null);
+    $$("[data-ed]").forEach(b => b.onclick = () => edit(list[+b.dataset.ed]));
+    $$("[data-key]").forEach(b => b.onclick = async () => {
+      const g = list[+b.dataset.key];
+      if (!(await confirmBox("Chave nova para " + g.name + "?", "A chave atual para de funcionar na hora — troque no servidor do jogo logo em seguida.", "Gerar chave nova", true))) return;
+      try { const r = await Api.post("/api/admin/games/" + g.id + "/key"); showKey(g.name, r.key); } catch (e) { toast(e.message); }
+    });
+    function showKey(name, key) {
+      const back = modal("Chave do servidor de " + name, "<p>Copie agora e guarde só no servidor do jogo (variável de ambiente, nunca na página do jogo). <b>Ela não aparece de novo</b> — o VYRON guarda só o resumo (hash).</p>" +
+        '<input class="input gm-key" readonly value="' + esc(key) + '" style="width:100%;font-family:monospace">', [{ text: "Copiei", cls: "primary" }]);
+      const inp = back && back.querySelector(".gm-key"); if (inp) { inp.onclick = () => inp.select(); setTimeout(() => inp.select(), 50); }
+    }
+    function edit(g) {
+      const v = g || { slug: "", name: "", description: "", iconUrl: "", url: "https://", enabled: false, canRoom: true, canEarn: false, canSpend: false, earnPerUserDay: 50, spendMaxPerTx: 100, defaultAllowance: 200, position: 0 };
+      const f = (k, label, type, extra) => '<div class="field"><label>' + label + '</label><input class="input" name="' + k + '" type="' + (type || "text") + '" value="' + esc(String(v[k] ?? "")) + '"' + (extra || "") + "></div>";
+      const c = (k, label) => '<label class="check"><input type="checkbox" name="' + k + '"' + (v[k] ? " checked" : "") + "> " + label + "</label>";
+      modal(g ? "Editar " + g.name : "Novo jogo",
+        f("slug", "Endereço curto (a-z, 0-9, -)", "text", g ? " disabled" : "") + f("name", "Nome") + f("description", "Descrição curta") + f("url", "Endereço do jogo (https://…)") + f("iconUrl", "Ícone (https://… ou /media/…)") +
+        c("enabled", "Ligado (aparece para todo mundo)") + c("canRoom", "Joga junto com a sala de voz (vê nome e foto de quem está nela)") + c("canEarn", "Pode DAR pérolas") + c("canSpend", "Pode COBRAR pérolas") +
+        f("earnPerUserDay", "Máximo que pode dar por pessoa por dia", "number", ' min="0"') + f("spendMaxPerTx", "Maior cobrança de uma vez", "number", ' min="1"') +
+        f("defaultAllowance", "Sugestão de \"pode gastar sem perguntar\" (por dia)", "number", ' min="0"') + f("position", "Ordem no catálogo", "number", ' min="0"') + '<div class="error-text"></div>',
+        [{ text: "Cancelar", cls: "link" }, { text: g ? "Salvar" : "Criar", cls: "primary", onClick: async back => {
+          const val = n => back.querySelector('[name="' + n + '"]');
+          const body = { slug: g ? g.slug : val("slug").value.trim(), name: val("name").value.trim(), description: val("description").value.trim(), url: val("url").value.trim(), iconUrl: val("iconUrl").value.trim(),
+            enabled: val("enabled").checked, canRoom: val("canRoom").checked, canEarn: val("canEarn").checked, canSpend: val("canSpend").checked,
+            earnPerUserDay: +val("earnPerUserDay").value || 0, spendMaxPerTx: +val("spendMaxPerTx").value || 1, defaultAllowance: +val("defaultAllowance").value || 0, position: +val("position").value || 0 };
+          if (g) { await Api.put("/api/admin/games/" + g.id, body); toast("Jogo salvo.", true); games(); }
+          else { const r = await Api.post("/api/admin/games", body); games(); showKey(body.name, r.key); }
+        } }]);
+    }
+  }
+
+  // ── v7.40: desempenho — rotas mais pesadas, conexões do banco, tempo real e caches (memória do servidor; zera ao reiniciar) ──
+  let perfTimer = null;
+  async function perf() {
+    const pg = $("#pg");
+    const head = "<h1>Desempenho</h1><p class='lead'>Quanto tempo as rotas da API levam, quantas conexões do banco estão em uso e quantas pessoas estão conectadas no tempo real. Atualiza a cada 10 s.</p>";
+    if (!$("#perfRoot")) pg.innerHTML = head + "<div id='perfRoot'><p class='muted'>Carregando...</p></div>";
+    let d;
+    try { d = await Api.get("/api/admin/metrics"); } catch (e) { $("#perfRoot").innerHTML = '<p class="error-text">' + esc(e.message) + "</p>"; return; }
+    if (page !== "perf") return;
+    const card = (k, v, sub, cls) => '<div class="stat ' + (cls || "") + '"><div class="k">' + esc(k) + '</div><div class="v">' + v + '</div><div class="s">' + esc(sub || "") + "</div></div>";
+    const db = d.db, rt = d.realtime, c = d.cache, p = d.process;
+    const hitPct = c.hits + c.misses > 0 ? Math.round(100 * c.hits / (c.hits + c.misses)) + "%" : "—";
+    let html = '<div class="toolbar"><button class="btn sm" id="pfRe">↻ Atualizar</button> <button class="btn sm" id="pfZero">Zerar contagem</button> <span class="muted small">contando desde ' + esc(fmtDate(d.since, true)) + "</span></div>";
+    html += '<div class="cards">' +
+      card("Banco: pedidos", db.inUse + " / " + db.max, "em uso agora · pico " + db.peak, db.peak >= db.max ? "bad" : "") +
+      card("Banco: tarefas de fundo", db.bgInUse + " / " + db.bgMax, "em uso agora · pico " + db.bgPeak, db.bgPeak >= db.bgMax ? "warn" : "") +
+      card("Espera por conexão", num(db.waitAvgMs) + " ms", "média · pior " + num(db.waitMaxMs) + " ms · " + num(db.waitSlow) + " acima de 0,5 s", db.waitMaxMs > 2000 ? "bad" : "") +
+      card("Tempo real", num(rt.connections), num(rt.online) + " pessoas online · " + num(rt.publicViewers) + " vendo o geral") +
+      card("Memória guardada", hitPct, "aproveitamento · " + num(c.audiences) + " públicos de canal · " + num(c.authors) + " perfis") +
+      card("Processo", num(p.memoryMb) + " MB", num(p.threads) + " threads · " + num(p.pendingWork) + " na fila · ligado há " + num(p.uptimeMin) + " min", p.pendingWork > 100 ? "bad" : "") +
+      (db.down ? card("Banco", "fora do ar", "o servidor responde 'instabilidade' até voltar", "bad") : "") +
+      (p.watchdog ? card("Vigia do systemd", "ok", "último aviso " + esc(ago(p.watchdog))) : "") +
+      "</div>";
+    html += '<div class="panel"><h2>Rotas mais pesadas (tempo total)</h2>' + (d.routes.length ? '<table class="grid"><thead><tr><th>Rota</th><th>Vezes</th><th>Média</th><th>Pior</th><th>&gt; 1 s</th><th>Erros</th></tr></thead><tbody>' +
+      d.routes.map(r => "<tr><td><code>" + esc(r.route) + "</code></td><td>" + num(r.count) + "</td><td>" + num(r.avgMs) + " ms</td><td>" + num(r.maxMs) + " ms</td><td>" + (r.slow ? "<b>" + num(r.slow) + "</b>" : "0") + "</td><td>" + (r.errors ? "<b>" + num(r.errors) + "</b>" : "0") + "</td></tr>").join("") +
+      "</tbody></table>" : "<p class='muted'>Nenhum pedido contado ainda.</p>") + "</div>";
+    $("#perfRoot").innerHTML = html;
+    $("#pfRe").onclick = () => perf();
+    $("#pfZero").onclick = async () => { try { await Api.post("/api/admin/metrics/reset"); perf(); } catch (e) { toast(e.message); } };
+    clearTimeout(perfTimer);
+    perfTimer = setTimeout(() => { if (page === "perf") perf(); }, 10000);
+  }
+
   async function usage() {
     const pg = $("#pg");
     if (!$("#usageRoot")) pg.innerHTML = "<h1>Uso das VPS</h1><p class='lead'>CPU, memória, rede e disco de cada VPS, e a carga do servidor de mídia. Atualiza sozinho a cada 15 s.</p><div id='usageRoot'><p class='muted'>Carregando...</p></div>";
@@ -574,6 +974,18 @@
         "<div><h3>Rede (Mbps)</h3>" + chart(n.series, [{ k: "netOutMbps", c: "#faa61a", t: "Enviando" }, { k: "netInMbps", c: "#3ba55c", t: "Recebendo" }], L.bandwidthLimitMbps || 0, " Mbps") + "</div>" +
         "</div></div>";
     }
+    // v7.37: tempo de resposta app → VPS (número + mini gráfico; vermelho = sem resposta)
+    function pingCell(n) {
+      const p = (n.pings || []).slice(-90);
+      if (!p.length) return '<span class="muted">—</span>';
+      const ok = p.filter(x => x >= 0), max = Math.max(50, ...ok), W = 120, H = 26, step = W / Math.max(1, p.length - 1);
+      const pts = p.map((x, i) => (i * step).toFixed(1) + "," + (x < 0 ? H : (H - 2 - (x / max) * (H - 4))).toFixed(1)).join(" ");
+      const fails = p.map((x, i) => x < 0 ? '<rect x="' + (i * step - 1).toFixed(1) + '" y="0" width="2" height="' + H + '" fill="#da373c"/>' : "").join("");
+      const lost = p.length - ok.length;
+      return '<b>' + (n.lastMs != null ? n.lastMs + " ms" : "sem resposta") + "</b>" + (n.lastPath && n.lastPath !== "interno" ? ' <span class="tag warn">pelo endereço público</span>' : "") +
+        '<div><svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + " " + H + '" style="display:block">' + fails + '<polyline fill="none" stroke="#3ba55c" stroke-width="1.5" points="' + pts + '"/></svg></div>' +
+        '<div class="muted small">' + (lost ? lost + " sem resposta em " + p.length : "todas responderam") + "</div>";
+    }
     // v6.5: VPS de voz — onde cada sala está, quem ainda entra (prioridade Premium) e ajustes
     const vo = u.voice || { nodes: [] };
     if (vo.nodes.length) {
@@ -581,16 +993,21 @@
       html += '<div class="panel"><h2>🎙️ Servidores de voz</h2><p class="muted">Cada sala fica inteira numa VPS. Sala nova vai para a mais folgada. ' +
         'Reserva do Premium: <b>' + vo.reservePct + '%</b> de cada VPS (pessoas, CPU e rede) — o Grátis entra só no que sobra (mude em <a href="#settings" id="toSettings">Configurações</a>). ' +
         'Ninguém é tirado de uma sala para dar lugar a outro.</p>' +
-        '<table class="grid"><thead><tr><th>VPS</th><th>Situação</th><th>Pessoas</th><th>Salas</th><th>Ocupação</th><th>Ajustes</th></tr></thead><tbody>' +
+        '<table class="grid"><thead><tr><th>VPS</th><th>Situação</th><th>Resposta ao app</th><th>Pessoas</th><th>Salas</th><th>Ocupação</th><th>Ajustes</th></tr></thead><tbody>' +
         vo.nodes.map(n => "<tr><td><b>" + esc(n.name) + '</b><div class="muted small">' + esc(n.url) + "</div></td>" +
           '<td><span class="tag ' + stCls(n.state) + '">' + esc(n.state) + "</span>" + (n.premiumOnly ? ' <span class="tag">só Premium</span>' : "") + (n.hasUsage ? "" : '<div class="muted small">sem agente de uso: só conta pessoas</div>') + "</td>" +
+          "<td>" + pingCell(n) + "</td>" +   // v7.37: quanto a VPS demora para responder ao app (últimos ~15 min)
           "<td>" + num(n.people) + (n.maxPeople ? " / " + num(n.maxPeople) : "") + "</td><td>" + num(n.rooms) + "</td><td>" + (n.healthy ? num(n.busy) + "%" : "—") + "</td>" +
           '<td><label class="check small"><input type="checkbox" data-mn="drain" data-node="' + esc(n.name) + '"' + (n.draining ? " checked" : "") + "> Não receber salas novas</label>" +
           '<label class="check small"><input type="checkbox" data-mn="vip" data-node="' + esc(n.name) + '"' + (n.premiumOnly ? " checked" : "") + "> Só Premium</label>" +
           '<div class="unit small"><input class="input sm" type="number" min="0" max="100000" data-mn="max" data-node="' + esc(n.name) + '" value="' + (n.maxPeople || 0) + '" title="0 = sem número fixo (vale a CPU e a rede)"><span>pessoas no máx.</span></div></td></tr>').join("") +
         "</tbody></table>" +
         '<p class="muted small">"Não receber salas novas": para desligar ou trocar uma VPS sem cortar ninguém — as salas que já estão nela continuam até esvaziar. ' +
-        'Se uma VPS cair, as salas dela passam sozinhas para outra (os apps reconectam em 1–2 s). Para adicionar uma VPS de voz: <code>cluster.sh media-add</code> (veja INFRA-3VPS.md).</p></div>';
+        'Se uma VPS cair, as salas dela passam sozinhas para outra (os apps reconectam em 1–2 s). Para adicionar uma VPS de voz: <code>cluster.sh media-add</code> (veja INFRA-3VPS.md).</p>' +
+        // v7.37: oscilações do lado do app (não derrubam nada; só viram erro se durarem)
+        ((vo.blips || []).length ? '<h3 style="margin-top:14px">Oscilações do app (não contaram como queda)</h3><table class="grid"><thead><tr><th>Quando</th><th>O que houve</th><th>Como o app estava</th></tr></thead><tbody>' +
+          vo.blips.map(b => "<tr><td>" + esc(fmtDate(b.at, true)) + "</td><td>" + esc(b.reason) + '</td><td class="small">' + esc(b.app) + "</td></tr>").join("") + "</tbody></table>"
+          : '<p class="muted small">Nenhuma oscilação do app com as VPS desde que o app ligou.</p>') + "</div>";
     }
     if ((u.rooms || []).length) html += '<div class="panel"><h2>Salas de voz agora</h2><table class="grid"><thead><tr><th>Canal</th><th>Pessoas</th><th>Câmera/tela</th><th>Onde</th></tr></thead><tbody>' +
       u.rooms.map(r => "<tr><td>#" + r.channelId + "</td><td>" + r.users + "</td><td>" + (r.video ? "sim" : "não") + "</td><td>" + (r.mode === "trtc" ? "Tencent" : "Servidor próprio") + "</td></tr>").join("") + "</tbody></table></div>";
@@ -645,7 +1062,7 @@
       'Quando não sobra lugar, o Grátis recebe "servidores cheios, tente em instantes" e o Premium que abre uma sala nova vai para o Tencent do VYRON (se o plano dele permitir). ' +
       'Ninguém é tirado de uma sala para dar lugar a outro. Com os planos desligados, todos contam como Premium.</p><div class="form-grid">' +
       '<div class="field"><label>Reserva do Premium</label><div class="unit"><input class="input" type="number" name="vipres" min="0" max="90" value="' + (v.premiumReservePct ?? 20) + '"><span>%</span></div><small class="muted">0 = sem prioridade. Máximo 90%.</small></div></div></div>' +
-      '<div class="error-text" id="cfgErr"></div><button class="btn primary" type="submit">Salvar configurações</button></form>';
+      '<div class="error-text" id="cfgErr"></div><button class="btn primary" type="submit">Salvar configurações</button></form><div id="featRoot"></div>';   // v7.35: lojas e IA
     $("#toUsage").onclick = e => { e.preventDefault(); show("usage"); };
     $("#cfg").onsubmit = async e => {
       e.preventDefault();
@@ -656,6 +1073,47 @@
       if (body.voiceBackend !== v.voiceBackend && !(await confirmBox("Salas de voz", "As salas com gente agora vão reconectar no modo novo. Continuar?", "Trocar"))) return;
       try { const r = await Api.put("/api/admin/settings", body); toast("Configurações salvas.", true); Object.assign(v, r); settings(); }
       catch (ex) { $("#cfgErr").textContent = ex.message; }
+    };
+    features();   // v7.35
+  }
+
+  // ── v7.35: liga/desliga das lojas (3 jeitos de receber) e da IA (OpenRouter) ──
+  async function features() {
+    const box = $("#featRoot"); if (!box) return;
+    let r;
+    try { r = await Api.get("/api/admin/features"); } catch (e) { box.innerHTML = ""; return; }
+    const v = r.values;
+    const ck = (k, t, s) => '<label class="check"><input type="checkbox" data-f="' + k + '"' + (v[k] ? " checked" : "") + "> <b>" + esc(t) + "</b>" + (s ? '<br><small class="muted">' + s + "</small>" : "") + "</label>";
+    box.innerHTML = '<div class="panel"><h2>🛍️ Lojas</h2>' +
+      ck("shops", "Lojas nos servidores", "Desligado: as lojas somem para todo mundo e ninguém compra (os dados ficam guardados).") +
+      ck("shopPixManual", "Pix pela chave da loja", "\"Copia e cola\" com o valor; a equipe da loja confirma a venda.") +
+      ck("shopMpOAuth", "Conectar com Mercado Pago", r.mpApp ? "A loja autoriza no Mercado Pago (token do VYRON, revogável, renovado sozinho). Confirmação automática."
+        : "Falta a aplicação do Mercado Pago do VYRON: <code>MercadoPago__ShopClientId</code> e <code>MercadoPago__ShopClientSecret</code> em /etc/vyron.env. Endereço de retorno: <code>" + esc(r.mpRedirect) + "</code>") +
+      ck("shopExtWebhook", "Sistema da própria loja (webhook)", "As chaves do Mercado Pago ficam só com a loja; o sistema dela avisa o VYRON (assinado) quando o Pix é pago.") +
+      ck("shopAssistantAi", "IA no atendimento automático das lojas", "Desligado: as respostas automáticas usam só a pergunta frequente mais parecida.") + "</div>" +
+      // v7.37: Tencent do VYRON como reserva (desligado: tudo nas VPS, uma cobrindo a outra)
+      '<div class="panel"><h2>🎙️ Voz — reserva no Tencent</h2>' +
+      ck("tencentFallback", "Usar o Tencent do VYRON como reserva", "Desligado (recomendado com VPS em redundância): voz, câmera e tela ficam só nas VPS; se uma cai, as salas vão para a outra; sem nenhuma no ar, as salas tentam reconectar sozinhas a cada poucos segundos. Ligado: como antes (VPS fora, cheia, câmera/tela com a VPS no limite ou rede bloqueada vão para o Tencent, que cobra por minuto). Servidores com o Tencent próprio do dono não mudam.") + "</div>" +
+      // v7.52: voz nativa do app Android (chamadas e salas) — desligada até confirmar num celular de verdade
+      '<div class="panel"><h2>📱 Voz nativa no app Android</h2>' +
+      ck("androidNativeVoice", "Voz nativa nas chamadas e nas salas (app Android)", "Ligado: o app Android fala pelo motor nativo (som estável com a tela desligada e no fone Bluetooth); as chamadas com o app passam pela sala na VPS de voz. Desligado (padrão): tudo pelo navegador interno do app, como sempre. Se o app fechar enquanto a voz nativa liga, aquele celular volta sozinho para o navegador interno.") + "</div>" +
+      '<div class="panel"><h2>🤖 VYRON IA (OpenRouter)</h2>' +
+      (r.openRouter ? '<p class="muted small">Chave do OpenRouter configurada no servidor.</p>' : '<div class="banner bad">Falta a chave: <code>OpenRouter__ApiKey=...</code> em /etc/vyron.env (e reiniciar o serviço). Ela nunca vai para o app nem para a página.</div>') +
+      ck("guideAi", "IA no canal geral do servidor geral", (r.publicServer ? "Responde perguntas (com \"?\") e quem chama @ia, para orientar os novos usuários. Ao ligar, ela se apresenta no canal." : "Crie o servidor geral em Servidores para a IA ter onde conversar.")) +
+      '<div class="form-grid"><div class="field"><label>Modelo do OpenRouter</label><input class="input" data-fv="aiModel" value="' + esc(v.aiModel) + '" placeholder="openai/gpt-4o-mini"><small class="muted">Nome como aparece em openrouter.ai/models (vale também para a IA das lojas).</small></div>' +
+      '<div class="field"><label>Respostas por dia (VYRON inteiro)</label><input class="input" type="number" min="0" max="20000" data-fv="guideDailyCap" value="' + v.guideDailyCap + '"><small class="muted">Hoje: ' + (+r.guideToday) + "</small></div>" +
+      '<div class="field"><label>Respostas por pessoa por hora</label><input class="input" type="number" min="1" max="200" data-fv="guidePerUserHour" value="' + v.guidePerUserHour + '"></div></div>' +
+      '<div class="field"><label>O que a IA precisa saber (além do resumo do VYRON)</label><textarea class="input" rows="6" maxlength="12000" data-fv="guideKnowledge" placeholder="Ex.: como criar servidor, onde fica a loja, regras do servidor geral, links úteis...">' + esc(v.guideKnowledge || "") + "</textarea></div>" +
+      '<div class="error-text" id="ftErr"></div><button class="btn primary" id="ftSave">Salvar lojas e IA</button>' +
+      ((r.guideLog || []).length ? '<h3 style="margin-top:18px">Últimas respostas da IA</h3><table class="grid"><thead><tr><th>Quando</th><th>Pergunta</th><th>Resposta</th></tr></thead><tbody>' +
+        r.guideLog.map(x => "<tr><td>" + esc(fmtDate(x.at, true)) + "</td><td>" + esc(x.q) + "</td><td>" + esc(x.a) + "</td></tr>").join("") + "</tbody></table>" : "") + "</div>";
+    $("#ftSave").onclick = async () => {
+      $("#ftErr").textContent = "";
+      const body = Object.assign({}, v);
+      $$("[data-f]", box).forEach(i => body[i.dataset.f] = i.checked);
+      $$("[data-fv]", box).forEach(i => body[i.dataset.fv] = i.type === "number" ? +i.value : i.value.trim());
+      if (body.guideAi && !v.guideAi && !(await confirmBox("VYRON IA", "A IA vai responder no canal geral do servidor geral e se apresentar lá. Ligar agora?", "Ligar"))) return;
+      try { await Api.put("/api/admin/features", body); toast("Lojas e IA salvas.", true); features(); } catch (e) { $("#ftErr").textContent = e.message; }
     };
   }
 
@@ -791,7 +1249,111 @@
     pg.innerHTML = "<h1>Servidores</h1><p class='lead'>Todos os servidores criados no VYRON.</p><div class='toolbar'><input class='input' id='sq' placeholder='Buscar pelo nome' value='" + esc(q.q) + "'><button class='btn primary' id='sgo'>Buscar</button></div><div class='panel scroll-x' id='slist'><p class='muted'>Carregando...</p></div>";
     const go = () => { q.q = $("#sq").value.trim(); q.skip = 0; loadServers(); };
     $("#sgo").onclick = go; $("#sq").addEventListener("keydown", e => { if (e.key === "Enter") go(); });
-    loadServers();
+    $(".toolbar", pg).insertAdjacentHTML("beforebegin", '<div id="pubBox"></div><div id="pinBox"></div><div id="trustBox"></div>');   // v7.30; v7.32: confiança das lojas
+    loadServers(); loadPublic(); loadPins(); loadTrust();
+  }
+
+  // ── v7.30: servidor geral (aberto a todos) ─────────────────
+  async function loadPublic() {
+    const box = $("#pubBox"); if (!box) return;
+    let r;
+    try { r = await Api.get("/api/admin/public-server"); }
+    catch (e) { box.innerHTML = ""; return; }   // só o dono do VYRON vê este quadro
+    if (!r.exists) {
+      box.innerHTML = '<div class="panel"><h2>🌐 Servidor geral</h2><p class="muted">Um servidor aberto que aparece para <b>todo mundo</b>: cada pessoa entra sozinha ao abrir o VYRON ' +
+        '(sem aviso de "entrou" no canal). Vem com os canais <b>geral</b> (texto), <b>Geral</b> (voz) e <b>Ausente</b>, e a imagem do VYRON. Quem sair não volta sozinho — volta pelo convite permanente. ' +
+        'O dono pode encerrar (excluir) como qualquer servidor; você também encerra por aqui.</p><div class="form-grid">' +
+        '<div class="field"><label>Nome</label><input class="input" id="pubName" maxlength="100" value="VYRON — Geral"></div>' +
+        '<div class="field"><label>Dono (usuário)</label><input class="input" id="pubOwner" placeholder="vazio = você"><small class="muted">Se for outra pessoa, você entra como Admin.</small></div></div>' +
+        '<div class="error-text" id="pubErr"></div><button class="btn primary" id="pubCreate">Criar servidor geral</button></div>';
+      $("#pubCreate").onclick = async () => {
+        $("#pubErr").textContent = "";
+        if (!await confirmBox("Servidor geral", "Todas as contas do VYRON vão ver e entrar neste servidor. Criar agora?", "Criar")) return;
+        try { await Api.post("/api/admin/public-server", { name: $("#pubName").value.trim(), owner: $("#pubOwner").value.trim() }); toast("Servidor geral criado.", true); loadPublic(); loadServers(); }
+        catch (e) { $("#pubErr").textContent = e.message; }
+      };
+      return;
+    }
+    box.innerHTML = '<div class="panel"><h2>🌐 Servidor geral <span class="tag good">aberto a todos</span></h2><div class="u">' + avatar(r.serverId, r.name, r.iconUrl) +
+      '<div class="nm"><b>' + esc(r.name) + "</b><small>nº " + r.serverId + " • dono @" + esc(r.owner || "?") + " • " + num(r.members) + " membro(s)" + (r.left ? " • " + num(r.left) + " saíram" : "") + "</small></div></div>" +
+      '<p class="muted small">Convite permanente (para quem saiu voltar): <code>' + esc(r.inviteCode) + "</code></p>" +
+      '<button class="btn danger sm" id="pubClose">Encerrar servidor geral</button></div>';
+    $("#pubClose").onclick = async () => {
+      if (!await confirmBox("Encerrar servidor geral", "Isso exclui o servidor geral para todo mundo (canais, mensagens e arquivos). Não dá para desfazer.", "Encerrar", true)) return;
+      try { await Api.del("/api/admin/public-server"); toast("Servidor geral encerrado.", true); loadPublic(); loadServers(); } catch (e) { toast(e.message); }
+    };
+  }
+
+  // ── v7.32: confiança das lojas — selo, disputas (com a conversa congelada) e golpistas ──
+  async function loadTrust() {
+    const box = $("#trustBox"); if (!box) return;
+    let r;
+    try { r = await Api.get("/api/admin/shop-trust"); } catch (e) { box.innerHTML = ""; return; }
+    const pend = r.verifications.filter(v => v.status === "pending"), open = r.disputes.filter(d => d.status === "open");
+    box.innerHTML = '<div class="panel"><h2>🛍️ Confiança das lojas' + (pend.length + open.length ? ' <span class="tag bad">' + (pend.length + open.length) + " para analisar</span>" : "") + "</h2>" +
+      "<h3>Pedidos de selo</h3>" + (r.verifications.length ? '<table class="grid"><thead><tr><th>Loja</th><th>Dono</th><th>Documento</th><th>Nome / razão social</th><th>Contato</th><th>Situação</th><th></th></tr></thead><tbody>' +
+        r.verifications.map(v => '<tr data-v="' + v.id + '"><td>' + esc(v.server) + "<small class='muted'> nº " + v.serverId + "</small></td><td>@" + esc(v.owner) + "</td><td>" + esc(v.docType.toUpperCase()) + " " + esc(v.docShown) +
+          (v.otherAccounts && v.otherAccounts.length ? '<div class="tag bad">mesmo documento: @' + v.otherAccounts.map(esc).join(", @") + "</div>" : "") + "</td><td>" + esc(v.legalName) + "</td><td>" + esc(v.contact) + "</td><td>" + esc(v.status) + (v.note ? "<div class='muted small'>" + esc(v.note) + "</div>" : "") + "</td><td>" +
+          (v.status === "pending" ? '<button class="btn sm primary" data-va="1">Aprovar</button> <button class="btn sm danger" data-va="0">Recusar</button>' : "") + "</td></tr>").join("") + "</tbody></table>" : '<p class="muted">Nenhum pedido.</p>') +
+      '<p class="muted small">CNPJ: confira em <a href="https://solucoes.receita.fazenda.gov.br/servicos/cnpjreva/cnpjreva_solicitacao.asp" target="_blank" rel="noopener">consulta da Receita</a>. CPF: o VYRON guarda só os últimos dígitos — confirme pelo contato informado.</p>' +
+      "<h3>Disputas</h3>" + (r.disputes.length ? r.disputes.map(d => '<div class="card" data-d="' + d.id + '"><b>' + esc(d.server) + "</b> • ticket nº " + (d.ticket ? String(d.ticket.number).padStart(4, "0") + " (" + esc(d.ticket.productName) + ", cliente @" + esc(d.ticket.customer) + (d.ticket.sold ? ", marcado vendido" : "") + ")" : "?") +
+        " • dono @" + esc(d.shopOwner) + " • aberta por @" + esc(d.openedBy) + " em " + esc(fmtDate(d.createdAt, true)) + "<p>" + esc(d.reason || "(sem motivo escrito)") + "</p>" +
+        (d.status === "open" ? '<button class="btn sm" data-da="tr">Ver conversa congelada</button> <button class="btn sm primary" data-da="res">Resolver</button>' : '<p class="muted small">Resolvida: ' + esc(d.resolution) + "</p>") + "</div>").join("") : '<p class="muted">Nenhuma disputa.</p>') +
+      '<h3>Golpistas confirmados</h3><p class="muted small">A loja recebe um alerta quando a conta abre ticket; quem recebe DM dela é avisado; loja de um golpista fica suspensa.</p>' +
+      '<div class="toolbar"><input class="input" id="scU" placeholder="usuário"><input class="input" id="scR" placeholder="motivo (fica no registro)" style="flex:1"><button class="btn danger" id="scAdd">Marcar</button></div>' +
+      (r.scammers.length ? '<table class="grid"><tbody>' + r.scammers.map(s => '<tr data-s="' + s.id + '"><td>@' + esc(s.username) + "</td><td>" + esc(s.reason) + "</td><td>" + esc(fmtDate(s.createdAt, false)) + '</td><td><button class="btn sm" data-sd>Tirar a marca</button></td></tr>').join("") + "</tbody></table>" : '<p class="muted">Ninguém marcado.</p>') + "</div>";
+    $$("[data-va]", box).forEach(b => b.onclick = async () => {
+      const id = +b.closest("tr").dataset.v, ok = b.dataset.va === "1";
+      const note = ok ? "" : (prompt("Motivo da recusa (o dono vê):") || "");
+      try { await Api.post("/api/admin/shop-verifications/" + id, { approve: ok, note }); toast(ok ? "Selo aprovado." : "Pedido recusado.", true); loadTrust(); } catch (e) { toast(e.message); }
+    });
+    $$("[data-da]", box).forEach(b => b.onclick = () => {
+      const d = r.disputes.find(x => x.id === +b.closest("[data-d]").dataset.d); if (!d) return;
+      if (b.dataset.da === "tr") {
+        let rows = []; try { rows = JSON.parse(d.transcript || "[]"); } catch (e) {}
+        modal("Conversa congelada — disputa nº " + d.id, '<div style="max-height:60vh;overflow:auto">' + rows.map(x => "<p><small class='muted'>" + esc(fmtDate(x.at, true)) + "</small> <b>" + esc(x.user) + "</b><br>" + esc(x.text || "").replace(/\n/g, "<br>") + (x.file ? "<br><small>📎 " + esc(x.file) + "</small>" : "") + "</p>").join("") + "</div>", [{ text: "Fechar", cls: "primary" }]);
+        return;
+      }
+      modal("Resolver disputa nº " + d.id, '<div class="field"><label>Decisão (vai para o cliente e para a loja)</label><textarea class="input" id="dsRes" rows="3" maxlength="1000"></textarea></div>' +
+        '<label class="check"><input type="radio" name="dsF" value="0" checked> Não marcar ninguém</label>' +
+        (d.ticket ? '<label class="check"><input type="radio" name="dsF" value="' + d.ticket.customerId + '"> Marcar o cliente @' + esc(d.ticket.customer) + " como golpista</label>" : "") +
+        (d.shopOwnerId ? '<label class="check"><input type="radio" name="dsF" value="' + d.shopOwnerId + '"> Marcar o dono da loja @' + esc(d.shopOwner) + " como golpista (a loja fica suspensa)</label>" : "") + '<div class="error-text"></div>',
+        [{ text: "Cancelar", cls: "link" }, { text: "Resolver", cls: "primary", onClick: async back => {
+          const f = +($('input[name="dsF"]:checked', back) || {}).value || 0;
+          await Api.post("/api/admin/shop-disputes/" + d.id + "/resolve", { resolution: $("#dsRes", back).value.trim(), flagScammer: f > 0, scammerUserId: f || null });
+          toast("Disputa resolvida.", true); loadTrust();
+        } }]);
+    });
+    $("#scAdd", box).onclick = async () => { try { await Api.post("/api/admin/scam-flags", { username: $("#scU", box).value.trim(), reason: $("#scR", box).value.trim() }); toast("Conta marcada.", true); loadTrust(); } catch (e) { toast(e.message); } };
+    $$("[data-sd]", box).forEach(b => b.onclick = async () => { try { await Api.del("/api/admin/scam-flags/" + b.closest("tr").dataset.s); loadTrust(); } catch (e) { toast(e.message); } });
+  }
+
+  // ── v7.30: VPS de voz fixa para um servidor ────────────────
+  async function loadPins() {
+    const box = $("#pinBox"); if (!box) return;
+    let r;
+    try { r = await Api.get("/api/admin/voice-pins"); } catch (e) { box.innerHTML = ""; return; }
+    if (!r.nodes.length) { box.innerHTML = ""; return; }   // sem VPS de voz própria: nada para fixar
+    const onDownTxt = { other: "vai para outra VPS", unavailable: '"Servidor privado indisponível"' };
+    const nodeOpts = sel => r.nodes.map(n => '<option value="' + esc(n.name) + '"' + (n.name === sel ? " selected" : "") + ">" + esc(n.name) + (n.healthy ? "" : " (fora do ar)") + "</option>").join("");
+    box.innerHTML = '<div class="panel"><h2>🎙️ VPS de voz fixa por servidor</h2><p class="muted">As salas de voz do servidor escolhido abrem sempre nesta VPS (sem as regras de "só Premium", "não receber salas novas" e reserva — só o máximo de pessoas). ' +
+      'Os outros servidores continuam como sempre. Se ela cair: as salas vão para outra VPS, ou ninguém entra e aparece <i>"Servidor privado indisponível"</i> (nunca vai para o Tencent).</p>' +
+      (r.pins.length ? '<table class="grid"><thead><tr><th>Servidor</th><th>VPS</th><th>Se cair</th><th></th></tr></thead><tbody>' +
+        r.pins.map(p => '<tr data-sid="' + p.serverId + '"><td><b>' + esc(p.serverName) + "</b><small class='muted'> nº " + p.serverId + "</small></td><td>" + esc(p.node) + "</td><td>" + onDownTxt[p.onDown] + '</td><td><button class="btn sm" data-pin="del">Soltar</button></td></tr>').join("") + "</tbody></table>" : '<p class="muted small">Nenhum servidor com VPS fixa.</p>') +
+      '<div class="form-grid" style="margin-top:12px"><div class="field"><label>Servidor (nº)</label><input class="input" id="pinSid" type="number" min="1" placeholder="ex.: 12"><small class="muted">O número aparece na lista abaixo.</small></div>' +
+      '<div class="field"><label>VPS de voz</label><select class="input" id="pinNode">' + nodeOpts("") + "</select></div>" +
+      '<div class="field"><label>Se a VPS cair</label><select class="input" id="pinDown"><option value="other">As salas vão para outra VPS</option><option value="unavailable">Ninguém entra: "Servidor privado indisponível"</option></select></div></div>' +
+      '<div class="error-text" id="pinErr"></div><button class="btn primary" id="pinSave">Fixar VPS</button></div>';
+    $("#pinSave").onclick = async () => {
+      $("#pinErr").textContent = "";
+      const sid = +$("#pinSid").value; if (!sid) { $("#pinErr").textContent = "Informe o número do servidor."; return; }
+      try { await Api.put("/api/admin/voice-pins/" + sid, { node: $("#pinNode").value, onDown: $("#pinDown").value }); toast("VPS de voz fixada.", true); loadPins(); }
+      catch (e) { $("#pinErr").textContent = e.message; }
+    };
+    $$("[data-pin=del]", box).forEach(b => b.onclick = async () => {
+      const sid = +b.closest("tr").dataset.sid;
+      try { await Api.put("/api/admin/voice-pins/" + sid, { node: "", onDown: "other" }); toast("O servidor voltou a usar qualquer VPS.", true); loadPins(); } catch (e) { toast(e.message); }
+    });
   }
   async function loadServers() {
     const q = st.servers, box = $("#slist"); if (!box) return;
@@ -820,7 +1382,7 @@
   async function errors() {
     const pg = $("#pg"), q = st.errors;
     pg.innerHTML = "<h1>Erros</h1><p class='lead'>Erros que aconteceram nos apps, nas páginas e no próprio servidor (sem conteúdo de mensagens).</p>" +
-      '<div class="toolbar"><input class="input" id="eq" placeholder="Filtrar pelo texto" value="' + esc(q.q) + '"><select class="input" id="es">' + [["", "Todas as origens"], ["app", "App"], ["page", "Páginas"], ["server", "Servidor"]].map(([v, t]) => '<option value="' + v + '"' + (q.source === v ? " selected" : "") + ">" + t + "</option>").join("") +
+      '<div class="toolbar"><input class="input" id="eq" placeholder="Filtrar pelo texto" value="' + esc(q.q) + '"><select class="input" id="es">' + [["", "Todas as origens"], ["app", "App"], ["page", "Páginas"], ["server", "Servidor"], ["csp", "Segurança (CSP)"]].map(([v, t]) => '<option value="' + v + '"' + (q.source === v ? " selected" : "") + ">" + t + "</option>").join("") +
       '</select><select class="input" id="ed">' + [[1, "24 horas"], [7, "7 dias"], [30, "30 dias"]].map(([v, t]) => '<option value="' + v + '"' + (q.days === v ? " selected" : "") + ">" + t + "</option>").join("") +
       '</select><button class="btn primary" id="ego">Filtrar</button><span style="flex:1"></span><button class="btn danger sm" id="eclear">Apagar todos</button></div><div class="panel scroll-x" id="elist"><p class="muted">Carregando...</p></div>';
     const go = () => { q.q = $("#eq").value.trim(); q.source = $("#es").value; q.days = +$("#ed").value; loadErrors(); };

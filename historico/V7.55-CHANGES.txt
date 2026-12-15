@@ -1,0 +1,12 @@
+VYRON 7.55 — câmera do celular como webcam com mais qualidade
+
+• Qualidade "Automático (melhor)" é o novo padrão (antes 720p): pede 1080p ao celular e ajusta a taxa de vídeo sozinha a cada 2 s
+  — desce 25% se a rede perder pacotes, atrasar ou o celular ficar sem CPU, e sobe 15% quando volta a ficar estável
+  (entre 1,2 e 6 Mbps). Em Wi-Fi bom a imagem fica no máximo; em Wi-Fi ruim não trava nem congela.
+• Novo perfil "1080p • 60 quadros" (até 9 Mbps) para movimento fluido.
+• Foco, exposição e balanço de branco contínuos (nos celulares que permitem): a imagem acompanha a luz e o movimento.
+• A tela do celular mostra a situação real: "1080p • 30 fps • 4,8 Mbps" e avisa se a internet ou o celular estão limitando.
+• O Estúdio manda a qualidade escolhida sempre que o celular conecta (antes só o 1080p); a lista tem Automático, 1080p 60, 1080p e 720p.
+• Teste novo: tools/page-tests/test_cam.py (CI).
+
+Para publicar: -Version 7.55.0

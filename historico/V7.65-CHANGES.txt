@@ -1,0 +1,30 @@
+VYRON 7.65 — reagir em todas as conversas, velocidade dos áudios e busca/fixadas/membros/tópicos nativos no Android
+
+Reagir às mensagens em todo lugar
+• Web e app Android (página): o menu da mensagem (toque longo no celular, botão direito no PC) começa com 👍 ❤️ 😂 😮 😢 🔥
+  e ＋ (todos os emojis, inclusive os do servidor). Antes, no celular, só dava para reagir tocando numa reação que já existia.
+• ☺＋ ao lado das reações de cada mensagem (no PC aparece ao passar o mouse) — também nos tópicos e nas conversas diretas.
+• App Android (telas nativas): o toque longo tem ＋ para qualquer emoji; ☺＋ ao lado das reações; reações nos tópicos.
+• App do Windows: a janela de conversas diretas (Amigos) agora mostra e muda reações ao vivo (e mostra anexos, resposta e figurinha).
+
+Velocidade dos áudios
+• Web e app do Windows: o botão 1× / 1,5× / 2× muda na hora (antes só depois de começar a tocar), vale para todos os áudios,
+  mantém o tom da voz e fica guardado no aparelho (fica destacado quando não é 1×).
+• App Android (telas nativas): o mesmo botão no áudio, guardado no celular, com barra de andamento e o tempo tocando.
+
+Telas nativas do Android (próxima etapa da lista)
+• 🔎 Buscar (lupa no topo): no servidor todo ou só no canal; na conversa direta, dentro dela. Aceita de:nome, tem:imagem,
+  tem:arquivo, tem:link e tem:fixada; "Mais resultados". Tocar num resultado vai até a mensagem (destacada por um instante).
+• 📌 Mensagens fixadas (menu ⋮): lista, tocar vai até a mensagem. Fixar/Desafixar no toque longo (no canal precisa da permissão
+  de gerenciar mensagens — o servidor confere).
+• 👥 Membros (menu ⋮, nos canais): online e offline, Dono/Admin/Moderador, procurar pelo nome; tocar abre o perfil.
+• 💬 Tópicos: "N respostas" e "Criar tópico/Ver o tópico" (toque longo) abrem o tópico nativo — mensagem original, respostas ao
+  vivo, reações e o campo para responder.
+• Depois de ir até uma mensagem antiga, "↓ Ir para as mensagens recentes" volta ao fim (mandar uma mensagem também volta).
+
+Testes
+• tools/page-tests/test_app_mobile.py: ☺＋, menu da mensagem com as 6 reações + ＋ (tocar reage), velocidade guardada.
+
+Próximas etapas: resto das configurações nativas (voz, notificações, aparência) → gerenciar servidor → loja/Arsenal/jogos/Steam.
+
+Para publicar: -Version 7.65.0 (servidor, Windows e Android 7.65.0)

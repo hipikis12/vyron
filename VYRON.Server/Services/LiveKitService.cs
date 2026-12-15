@@ -36,9 +36,23 @@ public sealed class MediaNode
     // ── saúde ──
     internal DateTime CheckedAt = DateTime.MinValue;
     internal int Failures;
+    // v7.23: última resposta boa / última falha / última falha que contou (no máximo uma a cada 8 s)
+    internal DateTime LastOkAt = DateTime.MinValue, LastFailAt = DateTime.MinValue, LastCountedFail = DateTime.MinValue;
+    /// <summary>v7.23: não respondeu, mas a falha não contou (o motivo aparece no painel).</summary>
+    public string? Doubt { get; internal set; }
     public bool Healthy { get; internal set; }
     public DateTime? DownSince { get; internal set; }
     public (int Rooms, int Participants, int Video, int Audio) LastLoad { get; internal set; }
+    // v7.37: histórico das conferências (app → VPS): quando, quanto demorou (-1 = sem resposta) e por qual caminho
+    internal readonly System.Collections.Concurrent.ConcurrentQueue<(DateTime At, int Ms, string Path)> Pings = new();
+    public int? LastMs { get; internal set; }
+    public string LastPath { get; internal set; } = "";
+    internal void AddPing(int ms, string path)
+    {
+        Pings.Enqueue((DateTime.UtcNow, ms, path));
+        while (Pings.Count > 400 && Pings.TryDequeue(out _)) { }
+        LastMs = ms >= 0 ? ms : null; if (ms >= 0) LastPath = path;
+    }
 
     public bool Valid => ApiKey.Length > 0 && ApiSecret.Length >= 32 && InternalUrl.Length > 0 &&
                          PublicUrl.StartsWith("wss://", StringComparison.OrdinalIgnoreCase);
@@ -72,6 +86,8 @@ public sealed class LiveKitService
     public const string FullRoomFree = "Esta sala de voz está no limite agora. Assinantes Premium têm prioridade — tente de novo em alguns instantes.";
     public const string FullAll = "Todos os servidores de voz do VYRON estão no limite agora. Tente de novo em alguns instantes.";
     public const string FullRoom = "Esta sala de voz está no limite de pessoas do servidor dela. Tente de novo em alguns instantes.";
+    /// <summary>v7.30: servidor com VPS de voz fixa, ela caiu e o painel mandou não usar outra.</summary>
+    public const string PinnedDown = "Servidor privado indisponível no momento: o servidor de voz dele está fora do ar. Tente de novo em alguns instantes.";
 
     readonly IServiceProvider _sp;
     readonly SiteConfig _site;
@@ -82,12 +98,28 @@ public sealed class LiveKitService
     readonly SemaphoreSlim _placeGate = new(1, 1);
     readonly object _optGate = new();
     volatile bool _discovered;
+    // v7.23: quando o app liga/desliga ou fica sobrecarregado, as VPS não são culpadas
+    static readonly DateTime ProcStart = StartOfProcess();
+    static DateTime StartOfProcess() { try { return System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime(); } catch { return DateTime.UtcNow; } }
+    /// <summary>Calma depois de o app ligar: as salas continuam nas VPS (elas não reiniciam junto com o app).</summary>
+    public static readonly TimeSpan Calm = TimeSpan.FromSeconds(90);
+    /// <summary>Falhas seguidas (uma a cada 8 s ou mais) para dar uma VPS como fora do ar.</summary>
+    public const int DownAfter = 3;
+    readonly CancellationToken _stopping;
+    DateTime? _allFailSince;
+    DateTime _blamedAt = DateTime.MinValue;
+    // v7.37: oscilações do lado do app (falhas que não contaram), com como o app estava na hora — aparecem no painel
+    public sealed record Blip(DateTime At, string Reason, string App);
+    readonly System.Collections.Concurrent.ConcurrentQueue<Blip> _blips = new();
+    bool _allFailNoted;
 
     public LiveKitService(IConfiguration cfg, ILogger<LiveKitService> log, SiteConfig site, IServiceProvider sp)
     {
         _log = log; _site = site; _sp = sp;
+        try { _stopping = (sp.GetService(typeof(IHostApplicationLifetime)) as IHostApplicationLifetime)?.ApplicationStopping ?? default; } catch { }
         _nodes = ReadNodes(cfg);
         LoadOptions();
+        LoadPins();   // v7.30
         if (_nodes.Count > 1) log.LogInformation("Servidores de voz: {Nodes}", string.Join(", ", _nodes.Select(n => n.Name + (n.PremiumOnly ? " (só Premium)" : ""))));
     }
 
@@ -120,6 +152,51 @@ public sealed class LiveKitService
 
     // ── ajustes do painel ──────────────────────────────────────
     sealed record NodeOptions(bool Draining, bool? PremiumOnly, int? MaxPeople);
+
+    // ── v7.30: VPS de voz fixa para um servidor (painel › Servidores de voz) ─────────────────
+    // Só muda onde as salas de voz DESTE servidor abrem; os outros servidores seguem a escolha de sempre.
+    // OnDown: "other" = se a VPS fixa cair, as salas vão para outra VPS (como hoje); "unavailable" = não vão para lugar
+    // nenhum (nem Tencent): quem tenta entrar recebe "Servidor privado indisponível".
+    public sealed record ServerPin(string Node, string OnDown);
+    public static readonly string[] PinModes = { "other", "unavailable" };
+    static string PinsPath => Path.Combine("Data", "voice-pins.json");
+    readonly ConcurrentDictionary<int, ServerPin> _pins = new();
+    public IReadOnlyDictionary<int, ServerPin> Pins => _pins;
+
+    void LoadPins()
+    {
+        try
+        {
+            if (!File.Exists(PinsPath)) return;
+            var map = JsonSerializer.Deserialize<Dictionary<int, ServerPin>>(File.ReadAllText(PinsPath), Json) ?? new();
+            foreach (var (sid, p) in map) if (p != null && p.Node.Length > 0) _pins[sid] = p with { OnDown = PinModes.Contains(p.OnDown) ? p.OnDown : "other" };
+        }
+        catch (Exception ex) { _log.LogWarning("VPS fixas dos servidores ignoradas: {Error}", ex.Message); }
+    }
+
+    /// <summary>Fixa (node) ou solta (node vazio) a VPS de voz de um servidor. Devolve o erro, ou null.</summary>
+    public string? SetPin(int serverId, string? node, string? onDown)
+    {
+        lock (_optGate)
+        {
+            if (string.IsNullOrWhiteSpace(node)) _pins.TryRemove(serverId, out _);
+            else
+            {
+                var n = Find(node.Trim());
+                if (n == null || !n.Valid) return "VPS de voz não encontrada.";
+                _pins[serverId] = new ServerPin(n.Name, PinModes.Contains(onDown ?? "") ? onDown! : "other");
+            }
+            try
+            {
+                Directory.CreateDirectory("Data");
+                var tmp = PinsPath + ".tmp";
+                File.WriteAllText(tmp, JsonSerializer.Serialize(_pins.ToDictionary(x => x.Key, x => x.Value), Json));
+                File.Move(tmp, PinsPath, overwrite: true);
+            }
+            catch (Exception ex) { _log.LogWarning("Não foi possível guardar as VPS fixas: {Error}", ex.Message); }
+        }
+        return null;
+    }
 
     void LoadOptions()
     {
@@ -192,9 +269,61 @@ public sealed class LiveKitService
         foreach (var k in _pending.Keys.Where(k => k.Ch == channelId).ToList()) _pending.TryRemove(k, out _);
     }
 
+    // ── v7.39: chamadas em grupo (sala privada "call-…" numa VPS de voz; some quando a chamada acaba) ──
+    readonly ConcurrentDictionary<string, string> _callRooms = new();
+    public static string CallRoomName(string callId) => "call-" + callId;
+    /// <summary>VPS da chamada em grupo: a mesma enquanto estiver no ar; senão a mais folgada (Premium prefere as "só Premium").</summary>
+    public async Task<MediaNode?> PlaceCall(string callId, bool premium)
+    {
+        if (!Enabled) return null;
+        await EnsureDiscovered();
+        if (_callRooms.TryGetValue(callId, out var name) && Find(name) is { Valid: true } cur && await Check(cur)) return cur;
+        var ranked = _nodes.Where(n => n.Valid && !n.Draining && (premium || !n.PremiumOnly))
+            .OrderByDescending(n => premium && n.PremiumOnly).ThenBy(Busy).ToList();
+        foreach (var n in ranked)
+            if (await Check(n)) { _callRooms[callId] = n.Name; return n; }
+        return null;
+    }
+    public void ReleaseCall(string callId) => _callRooms.TryRemove(callId, out _);
+    /// <summary>Passe para a sala da chamada em grupo (só quem a central de chamadas deixou entrar).</summary>
+    public string CallToken(MediaNode node, string callId, string identity, string name, string avatarUrl, bool allowCamera, bool allowScreen)
+    {
+        var sources = new List<string> { "microphone" };
+        if (allowCamera) sources.Add("camera");
+        if (allowScreen) { sources.Add("screen_share"); sources.Add("screen_share_audio"); }
+        var grant = new Dictionary<string, object>
+        {
+            ["room"] = CallRoomName(callId),
+            ["roomJoin"] = true,
+            ["canPublish"] = true,
+            ["canSubscribe"] = true,
+            ["canPublishData"] = false,
+            ["canPublishSources"] = sources.ToArray(),
+            ["canUpdateOwnMetadata"] = false,
+        };
+        return Sign(node, identity, name, grant, TimeSpan.FromHours(1), JsonSerializer.Serialize(new { avatarUrl }));
+    }
+
+    /// <summary>v7.44: a página que assiste escondida a chamada (voz nativa do Android): recebe vídeo, não publica, invisível.</summary>
+    public string CallViewerToken(MediaNode node, string callId, string identity, string name)
+    {
+        var grant = new Dictionary<string, object>
+        {
+            ["room"] = CallRoomName(callId),
+            ["roomJoin"] = true,
+            ["canPublish"] = false,
+            ["canSubscribe"] = true,
+            ["canPublishData"] = false,
+            ["canPublishSources"] = Array.Empty<string>(),
+            ["canUpdateOwnMetadata"] = false,
+            ["hidden"] = true,
+        };
+        return Sign(node, identity + NativeViewerSuffix, name, grant, TimeSpan.FromHours(1));
+    }
+
     // ── passes de entrada ──────────────────────────────────────
     /// <summary>Passe para entrar na sala (1 h para entrar; conectado, o LiveKit renova): "silenciado/ensurdecido no servidor" já entra sem permissão.</summary>
-    public string JoinToken(MediaNode node, int channelId, string identity, string name, string avatarUrl, bool serverMuted, bool serverDeafened, bool allowCamera = false, bool allowScreen = false)
+    public string JoinToken(MediaNode node, int channelId, string identity, string name, string avatarUrl, bool serverMuted, bool serverDeafened, bool allowCamera = false, bool allowScreen = false, object? deco = null)
     {
         // v6.0: só as fontes que o plano libera (o LiveKit recusa publicar o resto)
         var sources = new List<string> { "microphone" };
@@ -210,7 +339,7 @@ public sealed class LiveKitService
             ["canPublishSources"] = sources.ToArray(),
             ["canUpdateOwnMetadata"] = false,
         };
-        var metadata = JsonSerializer.Serialize(new { avatarUrl });
+        var metadata = deco == null ? JsonSerializer.Serialize(new { avatarUrl }) : JsonSerializer.Serialize(new { avatarUrl, deco });   // v7.04: moldura/entrada na sala
         return Sign(node, identity, name, grant, TimeSpan.FromHours(1), metadata);
     }
 
@@ -228,6 +357,53 @@ public sealed class LiveKitService
             ["canUpdateOwnMetadata"] = false,
         };
         return Sign(node, identity, name, grant, TimeSpan.FromMinutes(10));
+    }
+
+    /// <summary>
+    /// v6.96: voz nativa do app Android — o app entra com o nome de sempre ("u12_ana": microfone, som e câmera) e a página
+    /// dentro dele assiste escondida como "u12_ana.app" (só recebe vídeo; não publica nada; ninguém a vê na sala).
+    /// </summary>
+    public const string NativeViewerSuffix = ".app";
+    public static bool IsNativeViewer(string identity) => identity.EndsWith(NativeViewerSuffix, StringComparison.Ordinal);
+
+    /// <summary>v6.96: passe da página que assiste escondida (voz nativa): entra, recebe, não publica nada, invisível.</summary>
+    public string ViewerToken(MediaNode node, int channelId, string identity, string name, bool serverDeafened)
+    {
+        var grant = new Dictionary<string, object>
+        {
+            ["room"] = RoomName(channelId),
+            ["roomJoin"] = true,
+            ["canPublish"] = false,
+            ["canSubscribe"] = !serverDeafened,
+            ["canPublishData"] = false,
+            ["canPublishSources"] = Array.Empty<string>(),
+            ["canUpdateOwnMetadata"] = false,
+            ["hidden"] = true,
+        };
+        return Sign(node, identity + NativeViewerSuffix, name, grant, TimeSpan.FromHours(1));
+    }
+
+    /// <summary>v6.44: sufixo do participante da tela nativa (laboratório): "u12_ana" transmite a tela como "u12_ana.tela".</summary>
+    public const string NativeScreenSuffix = ".tela";
+    public static bool IsNativeScreen(string identity) => identity.EndsWith(NativeScreenSuffix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// v6.44: passe do participante da tela nativa (o app manda a tela já codificada pela placa de vídeo, num processo
+    /// separado). Na MESMA sala da voz, mas só pode publicar "tela" e não recebe nada (nem áudio, nem vídeo, nem dados).
+    /// </summary>
+    public string NativeScreenToken(MediaNode node, int channelId, string identity, string name)
+    {
+        var grant = new Dictionary<string, object>
+        {
+            ["room"] = RoomName(channelId),
+            ["roomJoin"] = true,
+            ["canPublish"] = true,
+            ["canSubscribe"] = false,
+            ["canPublishData"] = false,
+            ["canPublishSources"] = new[] { "screen_share" },
+            ["canUpdateOwnMetadata"] = false,
+        };
+        return Sign(node, identity + NativeScreenSuffix, name + " (tela)", grant, TimeSpan.FromHours(1));
     }
 
     static string Sign(MediaNode node, string identity, string name, Dictionary<string, object> grant, TimeSpan ttl, string? metadata = null)
@@ -251,43 +427,165 @@ public sealed class LiveKitService
 
     // ── saúde ──────────────────────────────────────────────────
     /// <summary>
-    /// A VPS está no ar? Consulta no máximo a cada 15 s (fresh: 3 s). Só conta como fora do ar depois de 2 falhas seguidas
-    /// (uma resposta perdida não muda a sala de lugar).
+    /// A VPS está no ar? Consulta no máximo a cada 8 s (fresh: 3 s).
+    /// v7.23 — antes, uma falha na conferência rápida (todo mundo reconectando depois de o app reiniciar) já derrubava a VPS,
+    /// e com o app sobrecarregado as duas VPS "caíam" no mesmo segundo. Agora:
+    ///  • só conta como fora do ar depois de 3 falhas seguidas, com 8 s ou mais entre elas (~30 s);
+    ///  • a falha NÃO conta quando a culpa é do app: desligando, nos primeiros 90 s depois de ligar, resposta que chegou
+    ///    atrasada porque o app estava travado, a VPS mandou a medição do agente de uso há menos de 30 s (ela está viva),
+    ///    ou nenhuma VPS respondeu ao mesmo tempo (até 2 min — depois disso vale como queda de verdade).
     /// </summary>
     public async Task<bool> Check(MediaNode n, bool fresh = false)
     {
         if (!n.Valid) return false;
-        if (DateTime.UtcNow - n.CheckedAt < TimeSpan.FromSeconds(fresh ? 3 : 15)) return n.Healthy;
+        if (DateTime.UtcNow - n.CheckedAt < TimeSpan.FromSeconds(fresh ? 3 : 8)) return n.Healthy;
         bool first = n.CheckedAt == DateTime.MinValue;
-        bool ok = await Ping(n);
-        if (!ok && fresh) { await Task.Delay(400); ok = await Ping(n); }
-        n.CheckedAt = DateTime.UtcNow;
+        var (ok, slow, ms, path) = await Ping(n);
+        if (!ok && fresh && !slow) { await Task.Delay(400); (ok, slow, ms, path) = await Ping(n); }
+        n.AddPing(ok ? ms : -1, path);
+        var now = DateTime.UtcNow;
+        n.CheckedAt = now;
         if (ok)
         {
             if (!n.Healthy && n.DownSince != null) _log.LogInformation("Servidor de voz {Node} voltou", n.Name);
-            n.Failures = 0; n.Healthy = true; n.DownSince = null;
+            n.LastOkAt = now; n.Failures = 0; n.Healthy = true; n.DownSince = null; n.Doubt = null;
+            _allFailSince = null; _allFailNoted = false;
+            return true;
         }
-        else if (++n.Failures >= 2 || fresh || n.DownSince != null || first)
+        n.LastFailAt = now;
+        if (Excuse(n, slow, now) is { } why)
         {
-            if (n.Healthy || n.DownSince == null)
-            {
-                _log.LogWarning("Servidor de voz {Node} fora do ar", n.Name);
-                if (n.Healthy) ErrorSink.CaptureMessage("Voz", "voz:vps-fora", $"Servidor de voz {n.Name} parou de responder" + (_nodes.Count(x => x.Valid) > 1 ? " — as salas dele vão para outro" : " — salas novas vão para o Tencent"));
-            }
-            n.Healthy = false; n.DownSince ??= DateTime.UtcNow;
+            if (n.Doubt != why) _log.LogInformation("Servidor de voz {Node} não respondeu, mas não conta: {Why}", n.Name, why);
+            n.Doubt = why;
+            if (first) n.Healthy = true;   // sem notícia ruim de verdade: as salas continuam onde estão
+            return n.Healthy;
         }
-        return n.Healthy;
+        if (n.Healthy && !first)
+        {
+            if (now - n.LastCountedFail >= TimeSpan.FromSeconds(8)) { n.Failures++; n.LastCountedFail = now; }
+            if (n.Failures < DownAfter) { n.Doubt = $"sem resposta ({n.Failures} de {DownAfter})"; return true; }
+        }
+        n.Doubt = null;
+        if (n.Healthy || n.DownSince == null)
+        {
+            _log.LogWarning("Servidor de voz {Node} fora do ar", n.Name);
+            if (n.Healthy) ErrorSink.CaptureMessage("Voz", "voz:vps-fora", $"Servidor de voz {n.Name} parou de responder (confirmado: {DownAfter} falhas seguidas em ~30 s)" + (_nodes.Count(x => x.Valid) > 1 ? " — as salas dele vão para outro" : " — salas novas vão para o Tencent"));
+        }
+        n.Healthy = false; n.DownSince ??= now;
+        return false;
     }
 
-    static async Task<bool> Ping(MediaNode n)
+    /// <summary>v7.23: a falha é culpa do app (não da VPS)? Devolve o motivo, ou null se a falha conta.</summary>
+    string? Excuse(MediaNode n, bool slow, DateTime now)
+    {
+        if (_stopping.IsCancellationRequested) return "o app está desligando";
+        if (now - ProcStart < Calm) return "o app acabou de ligar";
+        if (slow)
+        {
+            // v7.37: uma lentidão é só anotada; vira erro com 3 em 5 minutos
+            Note("o app demorou para receber a resposta da VPS " + n.Name);
+            if (_blips.Count(b => now - b.At < TimeSpan.FromMinutes(5) && b.Reason.StartsWith("o app demorou", StringComparison.Ordinal)) >= 3)
+                BlameApp("o app demorou para receber a resposta das VPS 3 vezes em 5 minutos (estava sobrecarregado)");
+            return "o app estava lento";
+        }
+        if (AgentSeen(n) is { } ago && ago < TimeSpan.FromSeconds(30)) return "a VPS mandou medição há poucos segundos (está viva)";
+        var valid = _nodes.Where(x => x.Valid).ToList();
+        if (valid.Count >= 2 && valid.All(x => x.LastFailAt > x.LastOkAt && now - x.LastFailAt < TimeSpan.FromSeconds(30)))
+        {
+            _allFailSince ??= now;
+            if (now - _allFailSince.Value < TimeSpan.FromMinutes(2))
+            {
+                // v7.37: piscada curta (menos de 1 min) é só anotada no painel; erro só se durar
+                if (!_allFailNoted) { _allFailNoted = true; Note("nenhuma VPS respondeu ao app ao mesmo tempo"); }
+                if (now - _allFailSince.Value >= TimeSpan.FromMinutes(1))
+                    BlameApp($"nenhuma VPS de voz respondeu ao app por {(int)(now - _allFailSince.Value).TotalSeconds} s seguidos — o problema é do lado do app (rede ou sobrecarga); as salas ficaram onde estavam");
+                return "nenhuma VPS respondeu ao app (problema do lado do app)";
+            }
+        }
+        return null;
+    }
+
+    void BlameApp(string msg)
+    {
+        if (DateTime.UtcNow - _blamedAt < TimeSpan.FromMinutes(10)) return;
+        _blamedAt = DateTime.UtcNow;
+        var app = AppSnapshot();
+        _log.LogInformation("Voz: {Msg} [app: {App}]", msg, app);   // v7.37: Information — o aviso já vai uma vez só para a lista de erros
+        ErrorSink.CaptureMessage("Voz", "voz:app-sem-vps", "O app não alcançou as VPS de voz: " + msg, "Como o app estava: " + app);
+    }
+
+    /// <summary>v7.37: anota uma oscilação (não é erro) com como o app estava.</summary>
+    void Note(string reason)
+    {
+        var app = AppSnapshot();
+        _blips.Enqueue(new Blip(DateTime.UtcNow, reason, app));
+        while (_blips.Count > 50 && _blips.TryDequeue(out _)) { }
+        _log.LogInformation("Voz (oscilação, não conta): {Reason} [app: {App}]", reason, app);
+    }
+
+    // v7.37: retrato do app na hora (processador do próprio app, memória, fila de trabalho e a VPS do app pelo agente de uso)
+    TimeSpan _cpuPrev; DateTime _cpuAt;
+    string AppSnapshot()
     {
         try
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            using var r = await Http.GetAsync(n.InternalUrl + "/", cts.Token);
-            return r.IsSuccessStatusCode;
+            var p = System.Diagnostics.Process.GetCurrentProcess();
+            var now = DateTime.UtcNow; var cpu = p.TotalProcessorTime;
+            string cpuTxt = "";
+            if (_cpuAt != default && now > _cpuAt)
+                cpuTxt = $"CPU do app {Math.Round((cpu - _cpuPrev).TotalMilliseconds / (now - _cpuAt).TotalMilliseconds / Environment.ProcessorCount * 100)}%, ";
+            _cpuPrev = cpu; _cpuAt = now;
+            ThreadPool.GetAvailableThreads(out var freeW, out _); ThreadPool.GetMaxThreads(out var maxW, out _);
+            var sb = new System.Text.StringBuilder(cpuTxt);
+            sb.Append($"memória {p.WorkingSet64 / 1048576} MB (GC {GC.GetTotalMemory(false) / 1048576} MB), fila {ThreadPool.PendingWorkItemCount}, threads ocupadas {maxW - freeW}");
+            if (_sp.GetService(typeof(UsageMonitor)) is UsageMonitor um && um.Nodes.FirstOrDefault(x => x.Local)?.Latest is { } s && DateTime.UtcNow - s.At < TimeSpan.FromMinutes(2))
+                sb.Append($"; VPS do app: CPU {s.CpuPct:0}%, memória {s.MemPct:0}%, rede ↓{s.NetInMbps:0.#} ↑{s.NetOutMbps:0.#} Mbps, carga {s.Load1:0.##}");
+            return sb.ToString();
         }
-        catch { return false; }
+        catch (Exception ex) { return "sem dados (" + ex.GetType().Name + ")"; }
+    }
+
+    /// <summary>Há quanto tempo o agente de uso desta VPS mandou medição (null = sem agente).</summary>
+    TimeSpan? AgentSeen(MediaNode n)
+    {
+        // a VPS local é medida pelo próprio app: não prova que o LiveKit dela está de pé
+        if (n.Local || n.UsageName.Length == 0 || _sp.GetService(typeof(UsageMonitor)) is not UsageMonitor um) return null;
+        var node = um.Nodes.FirstOrDefault(x => !x.Local && x.Name.Equals(n.UsageName, StringComparison.OrdinalIgnoreCase));
+        return node?.Latest == null ? null : DateTime.UtcNow - node.LastSeen;
+    }
+
+    /// <summary>slow = a resposta não veio E o app só percebeu bem depois do limite (estava travado, não a VPS).</summary>
+    /// <summary>
+    /// v7.37: pergunta pelo caminho interno (direto, sem domínio/HTTPS quando o InternalUrl é o IP:7880) e, se ele falhar,
+    /// pelo endereço público — a VPS só "não respondeu" se os dois caminhos falharem. Devolve também quanto demorou.
+    /// </summary>
+    static async Task<(bool Ok, bool Slow, int Ms, string Path)> Ping(MediaNode n)
+    {
+        var (ok, slow, ms) = await PingUrl(n.InternalUrl);
+        if (ok) return (true, false, ms, "interno");
+        var pub = PublicHttp(n.PublicUrl);
+        if (pub.Length == 0 || pub.Equals(n.InternalUrl, StringComparison.OrdinalIgnoreCase)) return (false, slow, ms, "interno");
+        var (ok2, slow2, ms2) = await PingUrl(pub);
+        return ok2 ? (true, false, ms2, "público") : (false, slow && slow2, ms2, "nenhum");
+    }
+    static async Task<(bool Ok, bool Slow, int Ms)> PingUrl(string url)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            using var r = await Http.GetAsync(url + "/", cts.Token);
+            return (r.IsSuccessStatusCode, false, (int)sw.ElapsedMilliseconds);
+        }
+        catch { return (false, sw.Elapsed > TimeSpan.FromSeconds(4.5), (int)sw.ElapsedMilliseconds); }
+    }
+    /// <summary>wss://voz.x → https://voz.x (a VPS de voz responde HTTP no mesmo endereço).</summary>
+    static string PublicHttp(string pub)
+    {
+        pub = (pub ?? "").Trim().TrimEnd('/');
+        if (pub.StartsWith("wss://", StringComparison.OrdinalIgnoreCase)) return "https://" + pub[6..];
+        if (pub.StartsWith("ws://", StringComparison.OrdinalIgnoreCase)) return "http://" + pub[5..];
+        return pub.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? pub : "";
     }
 
     /// <summary>Alguma VPS de voz no ar? (fora do ar → as salas novas usam o Tencent)</summary>
@@ -380,13 +678,37 @@ public sealed class LiveKitService
     ///  • sala nova → a VPS mais folgada que aceite (Premium prefere as VPS "só Premium").
     /// alreadyIn: a pessoa já está na sala (reconectando, troca de modo): nunca fica de fora da própria sala.
     /// </summary>
-    public async Task<Placement> Place(int channelId, int userId, bool premium, bool alreadyIn)
+    public async Task<Placement> Place(int channelId, int userId, bool premium, bool alreadyIn, int? serverId = null)
     {
         if (!Enabled) return new(null, FullAll);
         await EnsureDiscovered();
         await _placeGate.WaitAsync();
         try
         {
+            // v7.30: servidor com VPS de voz fixa
+            if (serverId is int sid && _pins.TryGetValue(sid, out var pin) && Find(pin.Node) is { Valid: true } pn)
+            {
+                var cur0 = NodeOfChannel(channelId);
+                bool keepElsewhere = cur0 != null && cur0 != pn && await Check(cur0);   // sala já aberta em outra VPS no ar: não divide a sala
+                if (!keepElsewhere)
+                {
+                    if (await Check(pn, fresh: alreadyIn))
+                    {
+                        // a VPS é deste servidor: sem "só Premium", "não recebe salas novas" nem reserva — só o máximo de pessoas
+                        if (!alreadyIn && pn.MaxPeople > 0 && People(pn) + 1 > pn.MaxPeople) return new(null, FullRoom);
+                        bool movedPin = cur0 != null && cur0 != pn && VoiceTracker.ChannelCount(channelId) > (alreadyIn ? 1 : 0);
+                        _rooms[channelId] = pn.Name;
+                        Hold(channelId, userId, pn);
+                        return new(pn, null, movedPin);
+                    }
+                    if (pin.OnDown == "unavailable")
+                    {
+                        if (cur0 == pn) _rooms.TryRemove(channelId, out _);
+                        return new(null, PinnedDown);   // NoneUp = false: não vai para o Tencent
+                    }
+                    // "other": segue a escolha normal (a VPS fixa está fora do ar, então não é escolhida)
+                }
+            }
             bool moved = false;
             if (NodeOfChannel(channelId) is { } cur)
             {
@@ -465,6 +787,7 @@ public sealed class LiveKitService
     public async Task<List<int>> Watch()
     {
         var orphans = new List<int>();
+        if (_stopping.IsCancellationRequested) return orphans;
         foreach (var n in _nodes.Where(x => x.Valid))
         {
             if (await Check(n)) continue;
@@ -491,6 +814,7 @@ public sealed class LiveKitService
     public object Status() => new
     {
         ReservePct,
+        Blips = _blips.Reverse().Take(20).Select(b => new { b.At, b.Reason, b.App }).ToList(),   // v7.37
         Nodes = _nodes.Select(n =>
         {
             int people = People(n);
@@ -498,11 +822,12 @@ public sealed class LiveKitService
             bool freeFull = n.MaxPeople > 0 && people >= Math.Floor(n.MaxPeople * (1 - ReservePct / 100.0));
             return new
             {
-                n.Name, Url = n.PublicUrl, n.Valid, n.Healthy, n.DownSince, n.Draining, n.PremiumOnly, n.MaxPeople, n.ConfigMaxPeople, n.ConfigPremiumOnly,
+                n.Name, Url = n.PublicUrl, n.Valid, n.Healthy, n.DownSince, n.Doubt, n.Draining, n.PremiumOnly, n.MaxPeople, n.ConfigMaxPeople, n.ConfigPremiumOnly,
                 n.UsageName, People = people, Rooms = _rooms.Count(r => r.Value == n.Name && VoiceTracker.ChannelCount(r.Key) > 0),
                 Media = new { Rooms = n.LastLoad.Rooms, Participants = n.LastLoad.Participants, Video = n.LastLoad.Video, Audio = n.LastLoad.Audio },
                 Busy = Math.Round(Busy(n) * 100), HasUsage = SampleOf(n) != null,
-                State = !n.Valid ? "não configurado" : !n.Healthy ? (n.CheckedAt == DateTime.MinValue ? "conferindo..." : "fora do ar") : n.Draining ? "não recebe salas novas"
+                n.LastMs, n.LastPath, Pings = n.Pings.TakeLast(90).Select(x => x.Ms).ToList(),   // v7.37: resposta app → VPS
+                State = !n.Valid ? "não configurado" : !n.Healthy ? (n.CheckedAt == DateTime.MinValue ? "conferindo..." : "fora do ar") : n.Doubt != null ? "em dúvida: " + n.Doubt : n.Draining ? "não recebe salas novas"
                       : over || (n.MaxPeople > 0 && people >= n.MaxPeople) ? "cheio" + (why != null ? " (" + why + ")" : "")
                       : freeOver || freeFull ? "só Premium agora" + (whyFree != null ? " (" + whyFree + ")" : "") : "recebendo todos"
             };
@@ -607,6 +932,66 @@ public sealed class LiveKitService
         return (per.Values.Sum(x => x.Rooms), per.Values.Sum(x => x.People), per.Values.Sum(x => x.Video), per.Values.Sum(x => x.Audio));
     }
 
+    /// <summary>v7.81: o que cada pessoa publica agora no servidor de voz (painel "Online agora").</summary>
+    public sealed record MediaPresence(int UserId, string Room, string Node, bool Mic, bool MicMuted, bool Camera, bool Screen, bool ScreenAudio, DateTimeOffset JoinedAt);
+
+    static readonly SemaphoreSlim _snapGate = new(1, 1);
+    static (DateTime At, List<MediaPresence> List) _snap = (DateTime.MinValue, new());
+
+    /// <summary>v7.81: quem está em cada sala (de servidor, de chamada ou de tela) em todas as VPS de voz, com as trilhas
+    /// publicadas (microfone, câmera, tela, som da tela). Guardado por 5 s para o painel não consultar as VPS a cada clique.</summary>
+    public async Task<List<MediaPresence>> MediaSnapshot()
+    {
+        if (DateTime.UtcNow - _snap.At < TimeSpan.FromSeconds(5)) return _snap.List;
+        await _snapGate.WaitAsync();
+        try
+        {
+            if (DateTime.UtcNow - _snap.At < TimeSpan.FromSeconds(5)) return _snap.List;
+            var list = new List<MediaPresence>();
+            foreach (var (node, room, people) in await ListRoomsOn())
+            {
+                if (people <= 0) continue;
+                using var doc = await Query(node, "ListParticipants", new { room }, new Dictionary<string, object> { ["roomAdmin"] = true, ["room"] = room });
+                if (doc == null || !doc.RootElement.TryGetProperty("participants", out var ps) || ps.ValueKind != JsonValueKind.Array) continue;
+                foreach (var p in ps.EnumerateArray())
+                {
+                    var id = p.TryGetProperty("identity", out var i) ? i.GetString() ?? "" : "";
+                    if (IsNativeViewer(id)) continue;   // a página escondida da voz nativa só assiste
+                    var us = id.IndexOf('_');
+                    if (!id.StartsWith('u') || us < 2 || !int.TryParse(id[1..us], out var uid)) continue;
+                    bool mic = false, micMuted = false, cam = false, screen = false, screenAudio = false;
+                    if (p.TryGetProperty("tracks", out var ts) && ts.ValueKind == JsonValueKind.Array)
+                        foreach (var tr in ts.EnumerateArray())
+                        {
+                            string src = "";
+                            if (tr.TryGetProperty("source", out var so))
+                                src = so.ValueKind == JsonValueKind.Number ? so.GetInt32() switch { 1 => "CAMERA", 2 => "MICROPHONE", 3 => "SCREEN_SHARE", 4 => "SCREEN_SHARE_AUDIO", _ => "" }
+                                    : (so.GetString() ?? "").ToUpperInvariant();
+                            bool video = tr.TryGetProperty("type", out var ty) && (ty.ValueKind == JsonValueKind.Number ? ty.GetInt32() == 1 : (ty.GetString() ?? "").Contains("VIDEO", StringComparison.OrdinalIgnoreCase));
+                            bool muted = tr.TryGetProperty("muted", out var mu) && mu.ValueKind == JsonValueKind.True;
+                            switch (src)
+                            {
+                                case "MICROPHONE": mic = true; micMuted = muted; break;
+                                case "CAMERA": cam |= !muted; break;
+                                case "SCREEN_SHARE": screen |= !muted; break;
+                                case "SCREEN_SHARE_AUDIO": screenAudio |= !muted; break;
+                                default: if (video) screen |= !muted; else { mic = true; micMuted = muted; } break;
+                            }
+                        }
+                    if (IsNativeScreen(id)) screen = true;   // tela nativa ("u12_ana.tela") é a tela da pessoa
+                    long joined = 0;
+                    if (p.TryGetProperty("joinedAt", out var j) || p.TryGetProperty("joined_at", out j))
+                        joined = j.ValueKind == JsonValueKind.Number ? j.GetInt64() : long.TryParse(j.GetString(), out var jv) ? jv : 0;
+                    list.Add(new MediaPresence(uid, room, node.Name, mic, micMuted, cam, screen, screenAudio, DateTimeOffset.FromUnixTimeSeconds(joined)));
+                }
+            }
+            _snap = (DateTime.UtcNow, list);
+            return list;
+        }
+        catch { return _snap.List; }
+        finally { _snapGate.Release(); }
+    }
+
     /// <summary>v6.5: (identidade, entrou em) de quem está numa sala numa VPS.</summary>
     public async Task<List<(string Identity, DateTimeOffset JoinedAt)>> ListParticipants(MediaNode n, string room)
     {
@@ -656,6 +1041,8 @@ public sealed class LiveKitService
             room = ScreenRoomName(channelId), identity,
             permission = new { canPublish = !mute && !deafen, canSubscribe = !deafen, canPublishData = false, canPublishSources = new[] { "SCREEN_SHARE_AUDIO" } }
         }, quiet: true);
+        // v6.44: silenciado/ensurdecido (ou sem tela no plano) → a tela nativa sai da sala (o app pede um passe novo se puder)
+        if (mute || deafen || !allowScreen) await Call("RemoveParticipant", RoomName(channelId), new { room = RoomName(channelId), identity = identity + NativeScreenSuffix }, quiet: true);
         return ok;
     }
 
@@ -667,6 +1054,9 @@ public sealed class LiveKitService
     public async Task<bool> Remove(int channelId, string identity)
     {
         var ok = await Call("RemoveParticipant", RoomName(channelId), new { room = RoomName(channelId), identity });
+        // v6.96: a página escondida da voz nativa e a tela nativa saem junto (se não existirem, o LiveKit responde "não encontrado")
+        await Call("RemoveParticipant", RoomName(channelId), new { room = RoomName(channelId), identity = identity + NativeViewerSuffix }, quiet: true);
+        await Call("RemoveParticipant", RoomName(channelId), new { room = RoomName(channelId), identity = identity + NativeScreenSuffix }, quiet: true);
         await Call("RemoveParticipant", ScreenRoomName(channelId), new { room = ScreenRoomName(channelId), identity }, quiet: true);
         return ok;
     }
@@ -681,6 +1071,7 @@ public sealed class MediaNodeWatch(LiveKitService livekit, SiteConfig site, ISer
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         try { await Task.Delay(TimeSpan.FromSeconds(20), stop); } catch (TaskCanceledException) { return; }
         int tick = 0;
         while (!stop.IsCancellationRequested)
@@ -701,7 +1092,7 @@ public sealed class MediaNodeWatch(LiveKitService livekit, SiteConfig site, ISer
                             if (conns.Count > 0) await hub.Clients.Clients(conns).SendAsync("VoiceRefresh", ch, stop);
                         }
                     }
-                    if (site.VideoOnOwnServer && site.Current.AutoFallback)
+                    if (site.VideoOnOwnServer && site.Current.AutoFallback && !TencentHealth.Suspended && Features.TencentFallbackOn)   // v7.37
                         foreach (var ch in livekit.VideoRoomsOnHotNodes())
                             if (VoiceModes.Get(ch, true) == VoiceModes.Audio) await VoiceModes.Set(ch, VoiceModes.Video);
                     if (++tick % 6 == 0 && livekit.Nodes.Count > 1) await livekit.Discover();   // a cada 1 min

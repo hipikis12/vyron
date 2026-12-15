@@ -1,0 +1,31 @@
+VYRON 7.67 — configurações nativas no Android: Notificações e som, Voz e áudio, Mensagens e Aparência (com tema nas telas nativas)
+
+Configurações › App (telas nativas — antes abriam a versão completa)
+• 🔔 Notificações e som
+  - Avisos com o app fechado: ligar (o Android pede a permissão de avisos ali mesmo), desligar e "Mandar um teste".
+  - "Escolher quais tipos tocam" abre os avisos do VYRON no Android.
+  - 📞 Chamadas com o app fechado e a tela bloqueada: mostra o que falta (avisos, toque das chamadas, tela cheia, microfone,
+    Bluetooth, economia de bateria) com o botão que abre o ajuste certo; início automático por marca (Xiaomi, Samsung, Motorola…);
+    "Testar chamada" (bloqueie a tela: toca em 8 s). Atualiza sozinho ao voltar das configurações do Android.
+  - Sons e vibração com o app aberto.
+• 🎙️ Voz e áudio
+  - Voz nativa liga/desliga (com o aviso quando desligada pela equipe ou desligada sozinha).
+  - Microfone da voz nativa: tirar barulho de fundo, cancelar eco, volume automático da voz e cortar ronco grave — de verdade no
+    Android (antes era sempre tudo ligado). Vale a partir da próxima sala/chamada.
+  - Testar o microfone: barra de volume ao vivo por 10 s e o resultado ("funcionando", "quase nada chegou", "alto demais").
+• 💬 Mensagens: mensagens temporárias (canais e conversas diretas) e prévia de links. CORRIGIDO: o que era mandado pelas telas
+  nativas (texto, figurinha, foto/arquivo e áudio) ignorava as mensagens temporárias — agora segue a mesma escolha.
+• 🌊 Aparência
+  - Tema NAS TELAS NATIVAS: Abismo, Recife ou Clássico (os mesmos da versão web; escolher aqui ou lá vale nos dois). O tema claro
+    (Superfície) por enquanto só na versão completa.
+  - Tamanho do texto (Pequeno, Normal, Grande, Enorme) e mensagens compactas, com prévia.
+• Como funciona: o que a versão completa guarda (sons, vibração, voz nativa, mensagens temporárias, tema, avisos) é contado para
+  as telas nativas e as mudanças feitas nelas voltam para lá (plugin "pagePrefs" + evento "pageCmd"). Nada novo no servidor.
+
+Testes
+• tools/page-tests/test_app_mobile.py: a página conta as preferências para o app e uma mudança feita nas telas nativas
+  (mensagem temporária, tema) vale na página.
+
+Próximas etapas: gerenciar servidor nativo → loja/Arsenal/jogos/Steam.
+
+Para publicar: -Version 7.67.0 (servidor, Windows e Android 7.67.0)

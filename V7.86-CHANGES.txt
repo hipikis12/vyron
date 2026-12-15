@@ -1,0 +1,24 @@
+VYRON 7.86 — página de manutenção na Cloudflare
+
+Quando o servidor cai, aparece a página do VYRON (não a tela de erro da Cloudflare)
+• Novo Worker da Cloudflare (deploy/cloudflare-manutencao/worker.js) na frente de vyronbr.com.br. Com o servidor no ar,
+  só repassa — nada muda, inclusive o tempo real (WebSocket).
+• Servidor fora do ar (túnel caído = erro 1033/530, 502, 504, 520–527 ou sem resposta):
+  – site e página do app (navegador e app Android): página "VYRON fora do ar", no visual do VYRON (logo, fundo escuro),
+    que confere sozinha a cada 20 s ("Tentar agora" também) e volta para o VYRON quando o servidor voltar;
+  – API e tempo real: 503 + X-Vyron-Maintenance + texto — o mesmo formato da manutenção do próprio servidor, então o app
+    Windows, a web e o Android mostram o aviso de manutenção que já têm;
+  – /api/status: "maintenance: true" — os apps esperam e entram sozinhos quando o servidor voltar.
+• 503 do próprio VYRON passa como veio (manutenção dele, "tente de novo" do aviso do Mercado Pago).
+• Manutenção programada: variável MANUTENCAO = 1 no painel da Cloudflare liga a página na hora, com MENSAGEM e PREVISAO
+  ("Previsão de volta: 12/12 às 00:30 (Brasília)"). Funciona até com o servidor desligado.
+  Passe do admin: https://vyronbr.com.br/?passe=CHAVE_ADMIN (cookie seguro por 12 h) para conferir antes de liberar.
+• A página não depende do servidor (logo e estilo dentro dela), tem CSP fechada, não entra no Google (noindex/503 com
+  Retry-After) e não fica em cache.
+• Funciona no plano grátis da Cloudflare (Workers: 100 mil pedidos/dia; com "Falhar aberto", passar do limite não
+  derruba nada). Passo a passo: deploy/cloudflare-manutencao/MANUTENCAO-CLOUDFLARE.md (≈ 5 minutos pelo painel).
+• CI: 23 testes do Worker (node --test) no job "web".
+
+Arquivos: deploy/cloudflare-manutencao/ (worker.js, worker.test.mjs, MANUTENCAO-CLOUDFLARE.md, wrangler.toml,
+package.json), .github/workflows/build.yml.
+Versões: 7.86.0 (Windows, servidor, Android, ?v=7860).

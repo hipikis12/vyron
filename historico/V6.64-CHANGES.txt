@@ -1,0 +1,53 @@
+VYRON 6.64 — Estúdio: cidade 3D (cena 6) — o personagem anda pela rua, com gente, carros e motos
+
+Escolhe na hora
+---------------
+• Cenas: "Vídeo de fundo" (5, o vídeo real) e "Cidade 3D" (6). Teclas 5/6 ou Ctrl+Shift+5/6 de qualquer programa.
+
+A cidade
+--------
+• Rua sem fim: quarteirões montados à frente e reciclados atrás, sempre na mesma ordem para o mesmo trecho; esquinas a
+  cada 7 quadras com placa do nome da rua; casas e prédios com fachadas coloridas, árvores, chafariz, postes.
+• Letreiros nas lojas e placas das ruas com os nomes que você escrever (padrão: Padaria, Açaí, Pastelaria…;
+  Av. Canaã, Rua Jamari, BR-364…).
+• Peças 3D: Kenney (CC0, ~1,3 MB, dentro do app). Pessoas, postes, placas, chuva e fogos são feitos pelo Estúdio.
+
+O seu personagem
+----------------
+• O personagem VRM anda (pernas, braços e balanço feitos pelo Estúdio), respira, pisca e fala. Sem VRM, um robozinho.
+• Desvia de quem está na frente (vai para o lado; se não tem espaço, espera). Quem vem na direção dele também desvia.
+• Câmera: atrás, no estilo GTA; na "Câmera do personagem" automática, vai para a frente (cara a cara) quando ele responde
+  uma pergunta — dando a volta pelo lado — e volta depois. Pode fixar em "corpo inteiro" (atrás) ou "cara a cara".
+  Quem passar entre a câmera e o personagem some nessa hora.
+
+Gente e trânsito
+----------------
+• 10, 24 ou 40 pedestres (pessoas de bloco com pele, cabelo e roupas variadas), nas duas calçadas, nos dois sentidos.
+• Caminhonetes e motos na mão certa; param para o personagem atravessar e não batem no da frente.
+
+Hora do dia e clima
+-------------------
+• Automático (o dia passa em 16 min: dia, fim de tarde, noite com os postes acesos, amanhecer) ou fixo.
+• Chuva (opção, ou !chuva no chat — uma vez por minuto, 25 s).
+
+Chat e presentes
+----------------
+• Comandos: !corre, !para, !anda, !atravessa, !chuva, !fogos; !oi faz um pedestre perto acenar.
+  Os do personagem continuam (!pula, !dança…). Comandos não são lidos pela voz.
+• Presente: fogos; presente grande: fogos e a rua toda pula. Quem seguir ganha aceno de um pedestre.
+• Botões para testar tudo (Correr, Parar, Andar, Atravessar, Alguém acena, Chuva, Fogos, Festa).
+
+Desempenho
+----------
+• A cidade desenha numa resolução que se ajusta ao PC (40%–85% do vídeo) e esticada; neblina limita o quanto se vê.
+• A física do cabelo/roupa do VRM roda em passos curtos (não "explode" quando o PC engasga).
+
+Correções
+---------
+• A espera do !chuva/!fogos não bloqueia mais o primeiro uso logo depois de abrir o Estúdio.
+
+Testes automáticos
+------------------
+• Cidade num Chromium: abre, monta a rua, pessoas e veículos, robozinho andando, céu, correr/parar/andar/atravessar,
+  carros param, fogos e festa, chuva, noite com postes acesos, pedestre acena, câmera vai para a frente e volta,
+  Ctrl+Shift+6. O CI confere se as peças da cidade estão dentro do VYRON.exe.

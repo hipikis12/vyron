@@ -1,0 +1,74 @@
+# v6.98 — rotas do servidor que respondem SEM login (conferidas uma a uma).
+# O GitHub (job "friends") compara com a lista real do servidor: rota nova sem login que não está aqui = erro.
+# Antes de acrescentar uma linha, confira que a rota não devolve nada pessoal e tem limite de pedidos.
+
+# páginas, saúde e avisos públicos
+anon GET /
+anon GET /.well-known/security.txt
+anon GET /api/health
+anon GET /api/status
+anon GET /api/version
+anon GET /api/legal
+anon GET /api/wellbeing/resources
+anon GET /api/download/info
+anon GET /download/VYRON-Setup.exe
+anon GET /download/VYRON-Setup.exe.sha256
+# arquivos públicos (avatares, ícones, emojis, promoções; sons; bibliotecas de voz)
+anon GET /media/{kind}/{file}
+anon GET /api/sounds
+anon GET /api/sounds/file/{id}
+anon GET /vendor/{file}
+anon GET /vendor/deepfilter/{file}
+# entrar, criar conta (com desafio anti-robô), sair e recuperar senha
+anon GET /api/auth/challenge
+anon POST /api/auth/login
+anon POST /api/auth/register
+anon POST /api/auth/logout
+anon GET /api/auth/forgot/available
+anon POST /api/auth/forgot
+anon POST /api/auth/reset
+# câmera do celular pareada pelo código (o id aleatório do par é a senha; limite "cam")
+anon GET /api/cam/pairs/{id}/ice
+anon POST /api/cam/pairs/{id}/offer
+anon GET /api/cam/pairs/{id}/answer
+# chamadas de fora assinadas por segredo próprio (Mercado Pago, webhooks do servidor, VPS de voz)
+anon POST /api/billing/mercadopago/webhook
+# v7.15: volta do "Entrar com a Steam" — só vale com o código de uso único da conta que pediu + conferência com a Steam; limite "steam"; só redireciona
+anon GET /api/steam/callback
+# v7.16: confirmar o e-mail pelo link (código de 256 bits, só o hash no banco, vale 48 h, uma vez; limite "auth")
+anon POST /api/auth/email/confirm
+anon POST /api/webhooks/{id:int}/{token}
+anon POST /api/webhooks/{id:int}/{token}/{format}
+anon POST /api/usage/report
+# relatórios do navegador/app (erros e CSP; limite "diag", sem conteúdo de mensagem)
+anon POST /api/diagnostics/errors
+anon POST /api/diagnostics/csp
+anon GET /download/desktop/{file}
+# v7.34: vitrine pública das lojas (só lojas com "Vitrine pública" ligada; sem nomes de clientes; limite "embed")
+anon GET /api/public/shops
+anon GET /api/public/shops/{serverId:int}
+# v7.35: volta do "Conectar com Mercado Pago" (vale o state cifrado) e o aviso assinado do sistema da própria loja
+anon GET /api/shop/mp/callback
+anon POST /api/shop/ext/{serverId:int}/paid
+# v7.43: jogos — chave PÚBLICA dos passes (sem nada pessoal; limite "embed") e a API do servidor do jogo
+# (sem login de pessoa: vale a chave do jogo "Bearer vyg_...", conferida pelo hash; limite "gamesrv")
+anon GET /.well-known/vyron-games-jwks.json
+anon GET /api/game-server/me
+anon GET /api/game-server/players/{pid}
+anon POST /api/game-server/spend
+anon POST /api/game-server/earn
+anon GET /api/game-server/requests/{code}
+
+# v7.77: login com Google (OIDC: state amarrado a cookie cifrado, nonce, PKCE S256, id_token conferido com as chaves do Google; limite "auth"/"register")
+anon GET /api/auth/google/enabled
+anon POST /api/auth/google/start
+anon GET /api/auth/google/callback
+anon GET /api/auth/google/pending
+anon POST /api/auth/google/complete
+# v7.78: login com Google no app do Windows (navegador do sistema + volta no endereço local do app; código de uso único, 2 min, PKCE do app)
+anon GET /api/auth/google/app
+anon POST /api/auth/google/app-token
+anon GET /api/auth/google/app-pending
+anon POST /api/auth/google/app-complete
+# v7.79: app Android — troca código de uso único + verificador pela sessão (cookie na página do app)
+anon POST /api/auth/google/app-exchange

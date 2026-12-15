@@ -30,6 +30,21 @@ public sealed class SiteAdminController(AppDbContext db, IConfiguration cfg, Mem
 
     public sealed record FlagRequest(bool Value);
 
+    // ── v7.40: desempenho (rotas, conexões do banco, tempo real, caches) ──
+    [HttpGet("metrics")]
+    public async Task<IActionResult> GetMetrics()
+    {
+        if (!await Allowed(StaffRole.Tech)) return Denied();
+        return Ok(Metrics.Snapshot(cfg));
+    }
+    [HttpPost("metrics/reset")]
+    public async Task<IActionResult> ResetMetrics()
+    {
+        if (!await Allowed(StaffRole.Tech)) return Denied();
+        Metrics.Reset();
+        return NoContent();
+    }
+
     // ── v5.10: configurações do site ──────────────────────────
     [HttpGet("settings")]
     public async Task<IActionResult> GetSettings()
@@ -109,16 +124,19 @@ public sealed class SiteAdminController(AppDbContext db, IConfiguration cfg, Mem
     {
         if (!await Allowed(StaffRole.Sales)) return Denied();
         if (req.Days == 0 || Math.Abs(req.Days) > 3650) return BadRequest("Dias entre -3650 e 3650 (sem zero).");
-        var u = await db.Users.FindAsync(id); if (u == null) return NotFound();
-        var start = Entitlements.IsPremium(u.PremiumUntil) ? u.PremiumUntil!.Value : DateTime.UtcNow;
-        u.PremiumUntil = start.AddDays(req.Days);
-        if (u.PremiumUntil <= DateTime.UtcNow) u.PremiumUntil = null; else u.PremiumPlan ??= "cortesia";
-        db.Payments.Add(new Payment { UserId = id, Plan = "admin", Amount = 0, Days = req.Days, Status = "granted", ExternalRef = "adm-" + Guid.NewGuid().ToString("N"),
-            GrantedByAdmin = Uid, ApprovedAt = DateTime.UtcNow, Method = (req.Note ?? "").Length > 60 ? req.Note![..60] : req.Note });
-        await db.SaveChangesAsync();
+        if (!await db.Users.AnyAsync(x => x.Id == id)) return NotFound();
+        // v7.82: dias e registro juntos, e a data trocada de forma atômica (um pagamento chegando ao mesmo tempo não se perde)
+        DateTime? until = null;
+        await DbTx.Run(db, async () =>
+        {
+            until = await PremiumDays.Shift(db, id, req.Days, "cortesia", keepPlan: true);
+            db.Payments.Add(new Payment { UserId = id, Plan = "admin", Amount = 0, Days = req.Days, Status = "granted", ExternalRef = "adm-" + Guid.NewGuid().ToString("N"),
+                GrantedByAdmin = Uid, ApprovedAt = DateTime.UtcNow, Method = (req.Note ?? "").Length > 60 ? req.Note![..60] : req.Note });
+            await db.SaveChangesAsync();
+        });
         log.LogInformation("Admin {Uid} deu {Days} dia(s) de Premium ao usuário {Target}", Uid, req.Days, id);
         try { var e = await ents.For(id); await hub.Clients.User(id.ToString()).SendAsync("PremiumChanged", e.ToClient()); } catch { }
-        return Ok(new { u.PremiumUntil });
+        return Ok(new { PremiumUntil = until });
     }
 
     [HttpGet("tencent-usage")]
@@ -179,6 +197,38 @@ public sealed class SiteAdminController(AppDbContext db, IConfiguration cfg, Mem
         if (n == null) return NotFound("VPS de voz não encontrada.");
         log.LogInformation("Admin {Uid} ajustou a VPS de voz {Node}: novas salas {Drain}, só Premium {Vip}, máximo {Max}", Uid, n.Name, n.Draining ? "não" : "sim", n.PremiumOnly, n.MaxPeople);
         return Ok(livekit.Status());
+    }
+
+    // ── v7.35: liga/desliga das lojas (3 jeitos de receber) e da IA (OpenRouter) ─────────
+    [HttpGet("features")]
+    public async Task<IActionResult> GetFeatures()
+    {
+        if (!await Allowed(StaffRole.Tech)) return Denied();
+        var f = HttpContext.RequestServices.GetRequiredService<Features>().Current;
+        return Ok(new
+        {
+            values = f,
+            openRouter = AiClient.Configured(cfg),
+            mpApp = (cfg["MercadoPago:ShopClientId"] ?? "").Trim().Length > 3 && (cfg["MercadoPago:ShopClientSecret"] ?? "").Trim().Length > 8,
+            mpRedirect = ((cfg["App:PublicUrl"] ?? $"{Request.Scheme}://{Request.Host}").TrimEnd('/')) + "/api/shop/mp/callback",
+            publicServer = PublicServer.Id, guideChannel = await GuideAi.ChannelId(db), guideToday = GuideAi.Today,
+            guideLog = GuideAi.Log.Reverse().Take(20).Select(x => new { at = x.At, q = x.Question, a = x.Answer })
+        });
+    }
+
+    [HttpPut("features")]
+    public async Task<IActionResult> PutFeatures([FromBody] Features.Values body)
+    {
+        if (!await Allowed(StaffRole.Tech)) return Denied();
+        var feats = HttpContext.RequestServices.GetRequiredService<Features>();
+        bool wasGuide = feats.Current.GuideAi, wasTencent = feats.Current.TencentFallback;
+        var saved = feats.Save(body);
+        if (wasTencent && !saved.TencentFallback) Vyron.Server.Hubs.VoiceModes.ReleaseVyronTencent();   // v7.37
+        if (wasTencent != saved.TencentFallback) log.LogWarning("Admin {Admin} {Acao} o Tencent do VYRON como reserva da voz", Uid, saved.TencentFallback ? "ligou" : "desligou");
+        log.LogWarning("Admin {Admin} mudou as chaves das lojas e da IA: lojas {Shops}, Pix {Pix}, Mercado Pago {Mp}, sistema da loja {Ext}, IA das lojas {ShopAi}, IA do geral {Guide}, modelo {Model}",
+            Uid, saved.Shops, saved.ShopPixManual, saved.ShopMpOAuth, saved.ShopExtWebhook, saved.ShopAssistantAi, saved.GuideAi, saved.AiModel);
+        if (saved.GuideAi && !wasGuide) { try { await GuideAi.Announce(HttpContext.RequestServices); } catch { } }   // aviso no canal: as respostas com 🤖 são de IA
+        return await GetFeatures();
     }
 
     [HttpPut("settings")]
@@ -249,6 +299,78 @@ public sealed class SiteAdminController(AppDbContext db, IConfiguration cfg, Mem
             // v6.11: monitoramento
             Alerts = HealthWatch.Current, HealthCheckedAt = HealthWatch.CheckedAt == default ? (DateTime?)null : HealthWatch.CheckedAt,
             BackupDb = HealthWatch.BackupDb, BackupApp = HealthWatch.BackupApp, Cleanup = StorageJanitor.LastRun
+        });
+    }
+
+    // ── v7.81: online agora — em que app cada pessoa está e o que transmite na voz ──
+    [HttpGet("online")]
+    public async Task<IActionResult> Online()
+    {
+        if (!await Allowed()) return Denied();
+        var clients = VoiceSeats.Snapshot();
+        var conns = ChatHub.AllConnections();
+        List<LiveKitService.MediaPresence> media = new();
+        bool mediaOk = true;
+        if (livekit.Enabled) { try { media = await livekit.MediaSnapshot(); } catch { mediaOk = false; } }
+        var voice = VoiceTracker.All().ToDictionary(v => v.UserId);
+        var mediaBy = media.GroupBy(m => m.UserId).ToDictionary(g => g.Key, g => g.ToList());
+        var ids = conns.Select(c => c.Uid).Concat(voice.Keys).Concat(mediaBy.Keys).Distinct().ToList();
+        var take = ids.Take(1000).ToList();
+        var users = await db.Users.AsNoTracking().Where(u => take.Contains(u.Id)).Select(u => new { u.Id, u.Username }).ToDictionaryAsync(u => u.Id, u => u.Username);
+        var profiles = await db.UserProfiles.AsNoTracking().Where(p => take.Contains(p.UserId)).Select(p => new { p.UserId, p.DisplayName, p.AvatarUrl }).ToDictionaryAsync(p => p.UserId);
+        var chIds = voice.Values.Select(v => v.ChannelId).Concat(media.Select(m => LiveKitService.ChannelOf(m.Room) ?? 0)).Where(x => x > 0).Distinct().ToList();
+        var channels = await db.Channels.AsNoTracking().Where(c => chIds.Contains(c.Id)).Select(c => new { c.Id, c.Name, c.ServerId }).ToDictionaryAsync(c => c.Id);
+        var srvIds = channels.Values.Select(c => c.ServerId).Distinct().ToList();
+        var servers = await db.Servers.AsNoTracking().Where(x => srvIds.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToDictionaryAsync(x => x.Id, x => x.Name);
+        var byUser = conns.GroupBy(c => c.Uid).ToDictionary(g => g.Key, g => g.Select(c => c.ConnectionId).ToList());
+
+        var rows = take.Select(uid =>
+        {
+            var apps = (byUser.TryGetValue(uid, out var cl) ? cl : new List<string>()).Select(c => clients.GetValueOrDefault(c)).Where(c => c != null)
+                .GroupBy(c => c!.Platform + "|" + c.VersionText)
+                .Select(g => new { platform = g.First()!.Platform, version = g.First()!.VersionText, since = g.Min(x => x!.Since), connections = g.Count() })
+                .OrderBy(a => a.since).ToList();
+            voice.TryGetValue(uid, out var v);
+            mediaBy.TryGetValue(uid, out var ml);
+            ml ??= new List<LiveKitService.MediaPresence>();
+            var roomOf = (string r) => LiveKitService.ChannelOf(r);
+            object? call = null;
+            int chId = v?.ChannelId ?? ml.Select(m => roomOf(m.Room) ?? 0).FirstOrDefault(x => x > 0);
+            bool dmCall = v == null && ml.Any(m => m.Room.StartsWith("call-", StringComparison.Ordinal));
+            if (chId > 0 || dmCall)
+            {
+                var chn = chId > 0 ? channels.GetValueOrDefault(chId) : null;
+                call = new
+                {
+                    kind = dmCall ? "dm" : "server",
+                    channelId = chId, channelName = chn?.Name ?? (dmCall ? "Chamada direta" : "#" + chId),
+                    serverName = chn != null ? servers.GetValueOrDefault(chn.ServerId, "") : "",
+                    since = v?.JoinedAt is DateTime j && j != default ? j : ml.Count > 0 ? ml.Min(m => m.JoinedAt).UtcDateTime : (DateTime?)null,
+                    // o que o app diz (lista da sala)
+                    muted = v?.Muted ?? false, deafened = v?.Deafened ?? false, serverMuted = v?.ServerMuted ?? false, serverDeafened = v?.ServerDeafened ?? false,
+                    video = v?.Video ?? false, streaming = v?.Streaming ?? false, mobile = v?.Mobile ?? false, hot = v?.Hot ?? false,
+                    // o que o servidor de voz vê publicado de verdade
+                    media = ml.Count == 0 ? null : new
+                    {
+                        mic = ml.Any(m => m.Mic), micMuted = ml.Where(m => m.Mic).All(m => m.MicMuted),
+                        camera = ml.Any(m => m.Camera), screen = ml.Any(m => m.Screen), screenAudio = ml.Any(m => m.ScreenAudio),
+                        node = string.Join(", ", ml.Select(m => m.Node).Distinct())
+                    }
+                };
+            }
+            var prof = profiles.GetValueOrDefault(uid);
+            var uname = users.GetValueOrDefault(uid, "#" + uid);
+            return new { userId = uid, username = uname, displayName = string.IsNullOrWhiteSpace(prof?.DisplayName) ? uname : prof!.DisplayName, avatarUrl = prof?.AvatarUrl ?? "", apps, call };
+        })
+        .OrderByDescending(r => r.call != null).ThenBy(r => r.displayName, StringComparer.OrdinalIgnoreCase).ToList();
+
+        int Count(string p) => rows.Count(r => r.apps.Any(a => a.platform == p));
+        return Ok(new
+        {
+            at = DateTime.UtcNow, total = rows.Count, more = Math.Max(0, ids.Count - take.Count), mediaOk = mediaOk && livekit.Enabled,
+            windows = Count("windows"), web = Count("web"), webMobile = Count("web-celular"), android = Count("android"), other = Count("app"),
+            inCall = rows.Count(r => r.call != null),
+            users = rows
         });
     }
 
@@ -445,5 +567,227 @@ public sealed class SiteAdminController(AppDbContext db, IConfiguration cfg, Mem
         await membership.DeleteServer(s, "a administração do VYRON (o servidor foi excluído)");
         log.LogWarning("Admin {Admin} excluiu o servidor {Server} (#{Id})", Uid, name, id);
         return NoContent();
+    }
+
+    // ── v7.30: servidor geral (aberto a todos) ─────────────────
+    public sealed record PublicServerBody(string? Name, string? Owner);
+
+    [HttpGet("public-server")]
+    public async Task<IActionResult> GetPublicServer()
+    {
+        if (!await Allowed(StaffRole.Owner)) return Denied();
+        var st = PublicServer.Current;
+        var s = st == null ? null : await db.Servers.AsNoTracking().FirstOrDefaultAsync(x => x.Id == st.ServerId);
+        if (st != null && s == null) { PublicServer.Forget(st.ServerId); st = null; }
+        if (st == null || s == null) return Ok(new { exists = false });
+        var owner = await db.Users.AsNoTracking().Where(u => u.Id == s.OwnerUserId).Select(u => u.Username).FirstOrDefaultAsync();
+        int members = await db.ServerMembers.CountAsync(m => m.ServerId == s.Id);
+        return Ok(new { exists = true, serverId = s.Id, s.Name, s.IconUrl, owner, members, left = st.Left.Count, inviteCode = st.InviteCode, st.CreatedAt });
+    }
+
+    [HttpPost("public-server")]
+    public async Task<IActionResult> CreatePublicServer([FromBody] PublicServerBody body)
+    {
+        if (!await Allowed(StaffRole.Owner)) return Denied();
+        if (PublicServer.Current is { } cur && await db.Servers.AnyAsync(x => x.Id == cur.ServerId)) return Conflict("Já existe um servidor geral. Encerre o atual antes de criar outro.");
+        var name = (body.Name ?? "").Trim(); if (name.Length == 0) name = "VYRON — Geral"; if (name.Length > 100) name = name[..100];
+        int ownerId = Uid;
+        if (!string.IsNullOrWhiteSpace(body.Owner))
+        {
+            var who = body.Owner.Trim().TrimStart('@').ToLowerInvariant();
+            var u = await db.Users.AsNoTracking().Where(x => x.Username.ToLower() == who && !x.Disabled).Select(x => (int?)x.Id).FirstOrDefaultAsync();
+            if (u == null) return BadRequest("Pessoa não encontrada para ser a dona do servidor.");
+            ownerId = u.Value;
+        }
+        // igual a um servidor novo (categorias com "geral" de texto e de voz + sala Ausente), com a imagem do VYRON
+        var s = new ChatServer { Name = name, OwnerUserId = ownerId, IconUrl = VyronIcon() };
+        db.Servers.Add(s); await db.SaveChangesAsync();
+        db.ServerMembers.Add(new ServerMember { ServerId = s.Id, UserId = ownerId, Role = "Owner" });
+        if (ownerId != Uid) db.ServerMembers.Add(new ServerMember { ServerId = s.Id, UserId = Uid, Role = "Admin" });   // o dono do VYRON também cuida
+        var text = new ChannelCategory { ServerId = s.Id, Name = "Canais de texto", Position = 0 };
+        var voice = new ChannelCategory { ServerId = s.Id, Name = "Canais de voz", Position = 1 };
+        db.ChannelCategories.AddRange(text, voice); await db.SaveChangesAsync();
+        db.Channels.Add(new Channel { ServerId = s.Id, Name = "geral", Type = "Text", CategoryId = text.Id, Position = 0 });
+        db.Channels.Add(new Channel { ServerId = s.Id, Name = "Geral", Type = "Voice", CategoryId = voice.Id, Position = 0 });
+        var afk = new Channel { ServerId = s.Id, Name = "Ausente", Type = "Voice", CategoryId = voice.Id, Position = 1 };
+        db.Channels.Add(afk); await db.SaveChangesAsync();
+        s.AfkChannelId = afk.Id;
+        // convite permanente (para quem saiu voltar, e para divulgar)
+        string code;
+        do code = "geral-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(3)).ToLowerInvariant();
+        while (await db.ServerInvites.AnyAsync(x => x.Code == code));
+        db.ServerInvites.Add(new ServerInvite { ServerId = s.Id, Code = code, CreatedByUserId = Uid, ExpiresAt = null, MaxUses = 0 });
+        await db.SaveChangesAsync();
+        PublicServer.Set(s.Id, code);
+        log.LogWarning("Admin {Admin} criou o servidor geral {Server} (#{Id})", Uid, name, s.Id);
+        return await GetPublicServer();
+    }
+
+    /// <summary>Cópia do ícone do VYRON (wwwroot/shared/icon-512.png) como ícone de servidor comum (/media/icons/…), para o app e a web.</summary>
+    string VyronIcon()
+    {
+        try
+        {
+            var web = HttpContext.RequestServices.GetRequiredService<IWebHostEnvironment>().WebRootPath ?? "wwwroot";
+            var src = Path.Combine(web, "shared", "icon-512.png");
+            if (!System.IO.File.Exists(src)) return "";
+            var dir = Path.Combine(Path.GetFullPath(cfg["Storage:Root"] ?? "Uploads"), "icons"); Directory.CreateDirectory(dir);
+            var file = $"{Guid.NewGuid():N}.png";
+            System.IO.File.Copy(src, Path.Combine(dir, file));
+            return "/media/icons/" + file;
+        }
+        catch { return ""; }
+    }
+
+    [HttpDelete("public-server")]
+    public async Task<IActionResult> ClosePublicServer()
+    {
+        if (!await Allowed(StaffRole.Owner)) return Denied();
+        var st = PublicServer.Current; if (st == null) return NotFound();
+        var s = await db.Servers.FirstOrDefaultAsync(x => x.Id == st.ServerId);
+        if (s != null) await membership.DeleteServer(s, "a administração do VYRON (o servidor geral foi encerrado)");
+        PublicServer.Forget(st.ServerId);
+        log.LogWarning("Admin {Admin} encerrou o servidor geral (#{Id})", Uid, st.ServerId);
+        return NoContent();
+    }
+
+    // ── v7.32: confiança das lojas (selo, disputas, golpistas) ──
+    public sealed record VerifyDecision(bool Approve, string? Note);
+    public sealed record DisputeDecision(string? Resolution, bool FlagScammer, int? ScammerUserId);
+    public sealed record ScamBody(string? Username, string? Reason);
+
+    async Task RefreshShopCards(IEnumerable<int> serverIds)
+    {
+        try
+        {
+            var shop = ActivatorUtilities.CreateInstance<ShopController>(HttpContext.RequestServices);
+            shop.ControllerContext = ControllerContext;
+            foreach (var sid in serverIds.Distinct()) await shop.RefreshAllCards(sid);
+        }
+        catch (Exception ex) { log.LogWarning("Cartões das lojas não atualizados: {Error}", ex.Message); }
+    }
+
+    [HttpGet("shop-trust")]
+    public async Task<IActionResult> ShopTrustList()
+    {
+        if (!await Allowed(StaffRole.Mod)) return Denied();
+        var ver = await db.ShopVerifications.AsNoTracking().OrderBy(v => v.Status == "pending" ? 0 : 1).ThenByDescending(v => v.Id).Take(60).ToListAsync();
+        var dis = await db.ShopDisputes.AsNoTracking().OrderBy(d => d.Status == "open" ? 0 : 1).ThenByDescending(d => d.Id).Take(60).ToListAsync();
+        var flags = await db.ScamFlags.AsNoTracking().Where(f => f.Active).OrderByDescending(f => f.Id).Take(200).ToListAsync();
+        var sids = ver.Select(v => v.ServerId).Concat(dis.Select(d => d.ServerId)).Distinct().ToList();
+        var servers = await db.Servers.AsNoTracking().Where(s => sids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name);
+        var tids = dis.Select(d => d.TicketId).ToList();
+        var tickets = await db.ShopTickets.AsNoTracking().Where(t => tids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => new { t.Number, t.CustomerUserId, t.ProductName, t.Sold, t.Status });
+        var uids = ver.Select(v => v.OwnerUserId).Concat(flags.Select(f => f.UserId)).Concat(dis.Select(d => d.OpenedByUserId)).Concat(tickets.Values.Select(t => t.CustomerUserId)).Distinct().ToList();
+        var owners = await db.Servers.AsNoTracking().Where(s => sids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.OwnerUserId);
+        uids.AddRange(owners.Values);
+        var names = await db.Users.AsNoTracking().Where(u => uids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Username);
+        string N(int id) => names.GetValueOrDefault(id, "#" + id);
+        return Ok(new
+        {
+            verifications = ver.Select(v => new { v.Id, v.ServerId, server = servers.GetValueOrDefault(v.ServerId, "(excluído)"), owner = N(v.OwnerUserId), v.DocType, v.DocShown, v.LegalName, v.Contact, v.Status, v.Note, v.CreatedAt,
+                otherAccounts = ver.Where(x => x.DocHash == v.DocHash && x.OwnerUserId != v.OwnerUserId).Select(x => N(x.OwnerUserId)).Distinct().ToList() }),   // mesmo documento em outra conta
+            disputes = dis.Select(d => new
+            {
+                d.Id, d.ServerId, server = servers.GetValueOrDefault(d.ServerId, "(excluído)"), d.Reason, d.Status, d.Resolution, d.CreatedAt, openedBy = N(d.OpenedByUserId),
+                ticket = tickets.TryGetValue(d.TicketId, out var t) ? new { t.Number, customer = N(t.CustomerUserId), customerId = t.CustomerUserId, t.ProductName, t.Sold, t.Status } : null,
+                shopOwner = owners.TryGetValue(d.ServerId, out var ow) ? N(ow) : "", shopOwnerId = owners.GetValueOrDefault(d.ServerId),
+                d.Transcript
+            }),
+            scammers = flags.Select(f => new { f.Id, f.UserId, username = N(f.UserId), f.Reason, f.CreatedAt })
+        });
+    }
+
+    [HttpPost("shop-verifications/{id:int}")]
+    public async Task<IActionResult> DecideVerification(int id, [FromBody] VerifyDecision b)
+    {
+        if (!await Allowed(StaffRole.Mod)) return Denied();
+        var v = await db.ShopVerifications.FirstOrDefaultAsync(x => x.Id == id); if (v == null) return NotFound();
+        v.Status = b.Approve ? "approved" : "rejected"; v.Note = (b.Note ?? "").Trim(); if (v.Note.Length > 500) v.Note = v.Note[..500];
+        v.ReviewedAt = DateTime.UtcNow; v.ReviewedByUserId = Uid;
+        await db.SaveChangesAsync();
+        log.LogWarning("Admin {Admin} {Acao} o selo da loja do servidor #{Server}", Uid, b.Approve ? "aprovou" : "recusou", v.ServerId);
+        await hub.Clients.User(v.OwnerUserId.ToString()).SendAsync("ShopVerificationDecided", new { serverId = v.ServerId, approved = b.Approve, note = v.Note });
+        await RefreshShopCards(new[] { v.ServerId });
+        return Ok();
+    }
+
+    [HttpPost("shop-disputes/{id:int}/resolve")]
+    public async Task<IActionResult> ResolveDispute(int id, [FromBody] DisputeDecision b)
+    {
+        if (!await Allowed(StaffRole.Mod)) return Denied();
+        var d = await db.ShopDisputes.FirstOrDefaultAsync(x => x.Id == id); if (d == null) return NotFound();
+        var res = (b.Resolution ?? "").Trim(); if (res.Length == 0) return BadRequest("Escreva a decisão (ela vai para o cliente e para a loja).");
+        if (res.Length > 1000) res = res[..1000];
+        d.Status = "resolved"; d.Resolution = res; d.ResolvedAt = DateTime.UtcNow; d.ResolvedByUserId = Uid;
+        var t = await db.ShopTickets.FirstOrDefaultAsync(x => x.Id == d.TicketId);
+        if (t != null) t.Disputed = false;
+        int? flagged = null;
+        if (b.FlagScammer && b.ScammerUserId is int su && su > 0 && !await db.ScamFlags.AnyAsync(f => f.UserId == su && f.Active))
+        {
+            db.ScamFlags.Add(new ScamFlag { UserId = su, Reason = "Disputa nº " + d.Id + ": " + res, ByUserId = Uid });
+            flagged = su;
+        }
+        await db.SaveChangesAsync();
+        var owner = await db.Servers.AsNoTracking().Where(s => s.Id == d.ServerId).Select(s => s.OwnerUserId).FirstOrDefaultAsync();
+        var to = new List<string> { owner.ToString() }; if (t != null) to.Add(t.CustomerUserId.ToString());
+        await hub.Clients.Users(to.Distinct().ToList()).SendAsync("ShopDisputeUpdated", new { serverId = d.ServerId, ticket = t?.Number, resolution = res });
+        if (flagged is int fu) await RefreshShopCards(await db.Servers.AsNoTracking().Where(s => s.OwnerUserId == fu).Select(s => s.Id).ToListAsync());
+        log.LogWarning("Admin {Admin} resolveu a disputa {Id}{Flag}", Uid, d.Id, flagged != null ? " e marcou um golpista" : "");
+        return Ok();
+    }
+
+    [HttpPost("scam-flags")]
+    public async Task<IActionResult> AddScamFlag([FromBody] ScamBody b)
+    {
+        if (!await Allowed(StaffRole.Mod)) return Denied();
+        var who = (b.Username ?? "").Trim().TrimStart('@').ToLowerInvariant();
+        var u = await db.Users.AsNoTracking().Where(x => x.Username.ToLower() == who).Select(x => (int?)x.Id).FirstOrDefaultAsync();
+        if (u == null) return BadRequest("Pessoa não encontrada.");
+        var reason = (b.Reason ?? "").Trim(); if (reason.Length < 5) return BadRequest("Explique o motivo (fica no registro).");
+        if (reason.Length > 1000) reason = reason[..1000];
+        if (await db.ScamFlags.AnyAsync(f => f.UserId == u && f.Active)) return Conflict("Esta conta já está marcada.");
+        db.ScamFlags.Add(new ScamFlag { UserId = u.Value, Reason = reason, ByUserId = Uid });
+        await db.SaveChangesAsync();
+        log.LogWarning("Admin {Admin} marcou a conta #{User} como golpista", Uid, u);
+        await RefreshShopCards(await db.Servers.AsNoTracking().Where(s => s.OwnerUserId == u).Select(s => s.Id).ToListAsync());
+        return Ok();
+    }
+
+    [HttpDelete("scam-flags/{id:int}")]
+    public async Task<IActionResult> RemoveScamFlag(int id)
+    {
+        if (!await Allowed(StaffRole.Mod)) return Denied();
+        var f = await db.ScamFlags.FirstOrDefaultAsync(x => x.Id == id); if (f == null) return NotFound();
+        f.Active = false; await db.SaveChangesAsync();
+        log.LogWarning("Admin {Admin} tirou a marca de golpista da conta #{User}", Uid, f.UserId);
+        await RefreshShopCards(await db.Servers.AsNoTracking().Where(s => s.OwnerUserId == f.UserId).Select(s => s.Id).ToListAsync());
+        return NoContent();
+    }
+
+    // ── v7.30: VPS de voz fixa por servidor ────────────────────
+    public sealed record VoicePinBody(string? Node, string? OnDown);
+
+    [HttpGet("voice-pins")]
+    public async Task<IActionResult> GetVoicePins()
+    {
+        if (!await Allowed(StaffRole.Tech)) return Denied();
+        var ids = livekit.Pins.Keys.ToList();
+        var names = await db.Servers.AsNoTracking().Where(s => ids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name);
+        return Ok(new
+        {
+            nodes = livekit.Nodes.Where(n => n.Valid).Select(n => new { n.Name, n.Healthy }).ToList(),
+            pins = livekit.Pins.OrderBy(p => p.Key).Select(p => new { serverId = p.Key, serverName = names.GetValueOrDefault(p.Key, "(servidor excluído)"), node = p.Value.Node, onDown = p.Value.OnDown }).ToList()
+        });
+    }
+
+    [HttpPut("voice-pins/{serverId:int}")]
+    public async Task<IActionResult> PutVoicePin(int serverId, [FromBody] VoicePinBody body)
+    {
+        if (!await Allowed(StaffRole.Tech)) return Denied();
+        if (!string.IsNullOrWhiteSpace(body.Node) && !await db.Servers.AnyAsync(s => s.Id == serverId)) return NotFound("Servidor não encontrado.");
+        if (livekit.SetPin(serverId, body.Node, body.OnDown) is string err) return BadRequest(err);
+        log.LogInformation("Admin {Uid} fixou a VPS de voz do servidor #{Server}: {Node} ({OnDown})", Uid, serverId, string.IsNullOrWhiteSpace(body.Node) ? "nenhuma" : body.Node, body.OnDown);
+        return await GetVoicePins();
     }
 }

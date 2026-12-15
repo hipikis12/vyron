@@ -48,7 +48,11 @@ public sealed partial class ChatHomeForm : Form
 
     /// <summary>v5.1: sem a barra de título do Windows (a nossa fica no lugar), mantendo bordas, sombra e Aero Snap.</summary>
     CustomFrame.WndProcHandler? _baseProc;
-    protected override void WndProc(ref Message m) => CustomFrame.WndProc(this, ref m, _baseProc ??= base.WndProc, TitleBar.BarHeight);
+    protected override void WndProc(ref Message m)
+    {
+        if (HandleTaskbarMessage(ref m)) return;   // v7.81: botões da miniatura na barra de tarefas
+        CustomFrame.WndProc(this, ref m, _baseProc ??= base.WndProc, TitleBar.BarHeight);
+    }
 
     public ChatHomeForm()
     {
@@ -82,6 +86,8 @@ public sealed partial class ChatHomeForm : Form
         _rail.ServerContextRequested += (s, p) => ServerMenu(s).Show(p);
         _rail.AddClicked += async () => await CreateServer();
         // v6.0: planos (💎 na barra de servidores)
+        _rail.ArsenalClicked += () => OpenArsenal();   // v7.06: Arsenal Abissal dentro do app
+        _rail.GamesClicked += () => ArsenalForm.OpenPlay(this);   // v7.45: 🕹️ Jogos à vista na barra (antes só no menu do status)
         _rail.PremiumClicked += () => { using var d = new PremiumDialog(_api); d.ShowModal(this); _ = PlanState.RefreshAsync(_api); };
         PlanState.Changed += () => { try { BeginInvoke(() => _rail.SetPremium(PlanState.PlansOn, PlanState.PlansOn && PlanState.Current.Premium)); } catch { } };
         _rail.JoinClicked += async () => await JoinInvite();
@@ -89,7 +95,12 @@ public sealed partial class ChatHomeForm : Form
 
         // Canais
         _sidebar.Header.Click += (_, _) => { if (_server != null) ServerMenu(_server).Show(_sidebar.Header, new Point(8, _sidebar.Header.Height - 2)); };
-        _sidebar.Channels.ChannelSelected += async c => await OpenChannel(c);
+        _sidebar.Channels.ChannelSelected += async c =>
+        {
+            // v7.87: o clique solto logo depois de arrastar outra pessoa para uma sala não leva quem arrastou para lá
+            if (c.Type.Equals("Voice", StringComparison.OrdinalIgnoreCase) && Environment.TickCount64 - _lastMoveOtherAt < 1500) return;
+            await OpenChannel(c);
+        };
         InitFeedback();   // v6.18: 💬 fale-com-o-vyron
         _sidebar.Channels.ChannelContextRequested += (c, p) => ChannelMenu(c).Show(p);
         _sidebar.Channels.InviteRequested += c => { if (_server != null) ShowInvite(_server, c); };
@@ -99,11 +110,35 @@ public sealed partial class ChatHomeForm : Form
         _sidebar.Channels.VoiceUserDropped += async (u, from, to) => await DropVoiceUser(u, to);
         _sidebar.Voice.ReturnClicked += ShowVoiceSurface;
         _sidebar.Voice.DisconnectClicked += LeaveVoice;   // v6.14: saiu de propósito (não volta sozinho)
+        _sidebar.Voice.PhoneCamClicked += OpenPhoneCam;   // v6.31
+        _sidebar.Voice.AddPersonClicked += () => BeginInvoke(new Action(async () => await AddPeopleToCall()));   // v7.39: ➕ chamar mais pessoas
+        _sidebar.Voice.ScreenCamClicked += OpenStudioQuick;   // v6.34
+        _sidebar.Voice.GamesClicked += () => { if (_voice != null && _voiceChannel is { Id: > 0 } vc) ArsenalForm.OpenPlay(this, vc.Id); else ArsenalForm.OpenPlay(this); };   // v7.45
+        _sidebar.Voice.NativeLabClicked += OpenNativeLab;     // v6.44
+        // v6.38: processador no limite durante a sala/chamada → avisa (a voz já está com prioridade maior)
+        // v6.41: só uma mensagem curta no canto (some sozinha), sem janela com botões
+        VoiceGuard.Overloaded += (pct, heavy, heavyPct) =>
+        {
+            if (_voice == null || IsDisposed || !StaffView) return;   // v7.80: só o admin vê o uso do processador
+            var text = $"Processador no limite ({pct}%)" + (heavy.Length > 0 ? $" — {heavy} usa {heavyPct}%" : "") + ".";
+            _sidebar.Voice.Note("⚠ " + text, 6000);
+            CornerToast.Show(this, "⚠ " + text);
+        };
+        VoiceGuard.Recovered += () => { if (_voice != null && !IsDisposed && StaffView) _sidebar.Voice.Note("Processador normal de novo.", 4000); };
+        VoiceGuard.Pressure += pct =>   // v6.39: próxima etapa da escada
+        {
+            if (_voice is not IVoiceRelief r || _voice.IsDisposed) return;
+            _lastPressure = DateTime.UtcNow; _ = SetHot(true);
+            r.Relieve();
+        };
+        _hotTimer.Tick += async (_, _) => await HotTick();   // v6.41: tira o selo e sobe a qualidade quando o PC normaliza
+        _hotTimer.Start();
 
         // Usuário
         _sidebar.User.MicClicked += ToggleMic;
         _sidebar.User.DeafenClicked += ToggleDeafen;
         _sidebar.User.SettingsClicked += () => OpenSettings();
+        _sidebar.User.StudioClicked += () => OpenStudio();   // v6.26
         _sidebar.User.ProfileClicked += _ => StatusMenu().Show(_sidebar.User, new Point(4, 0), ToolStripDropDownDirection.AboveRight);
 
         // Centro
@@ -134,10 +169,14 @@ public sealed partial class ChatHomeForm : Form
         InitHome();
         InitMessageActions();
         InitThreads();   // v5.7: tópicos, emojis do servidor
+        InitShop();      // v7.31: botões dos cartões da loja
         InitAccountReminder();   // v5.8: contas sem e-mail
+        InitTraySleep();   // v7.42: na bandeja sem chamada a página do chat dorme e a memória volta ao Windows
+        InitGameSaver();   // v7.17: economia com o VYRON atrás de um jogo ou minimizado (a voz não muda)
         InitSearch();
         InitUploads();
         InitVoiceMessages();   // v6.21: mensagem de áudio
+        InitAlerts();          // v6.22: aviso de sala de voz e sons do painel
         InitNotifications();
         InitServerFeatures();
         InitSecurity();
@@ -195,13 +234,16 @@ public sealed partial class ChatHomeForm : Form
             RegisterHomeHandlers(_hub);
             RegisterMessageHandlers(_hub);
             RegisterVoiceMessageHandlers(_hub);   // v6.21
+            RegisterAlertHandlers(_hub);          // v6.22
             RegisterModerationHandlers(_hub);
             RegisterVoiceModeHandlers(_hub);
             RegisterActivityHandlers(_hub);
             RegisterAfkHandlers(_hub);
             RegisterSearchHandlers(_hub);
             RegisterNotificationHandlers(_hub);
+            RegisterItemHandlers(_hub);   // v7.13: itens ao vivo, presentes, pérolas e pedidos de amizade
             RegisterServerHandlers(_hub);
+            RegisterShopHandlers(_hub);   // v7.31
             RegisterSecurityHandlers(_hub);
             RegisterResilienceHandlers(_hub);   // v5.6
             RegisterThreadHandlers(_hub);   // v5.7
@@ -225,6 +267,7 @@ public sealed partial class ChatHomeForm : Form
                 return Task.CompletedTask;
             };
             await _hub.StartAsync();
+            await CallsHello();   // v7.39: central de chamadas (o que está tocando agora)
             await SyncActivities();   // v5.1
         }
         catch (Exception ex)
@@ -326,6 +369,7 @@ public sealed partial class ChatHomeForm : Form
         {
             var items = _sidebar.Channels.Items;
             var target = (_resumeChannel != null ? items.FirstOrDefault(c => c.Id == _resumeChannel.Id) : null)
+                ?? items.FirstOrDefault(c => c.Type.Equals("Text", StringComparison.OrdinalIgnoreCase))   // v6.23: texto antes da TV
                 ?? items.FirstOrDefault(c => !c.Type.Equals("Voice", StringComparison.OrdinalIgnoreCase));
             _resumeChannel = null;
             if (target != null) await OpenText(target);
@@ -351,7 +395,8 @@ public sealed partial class ChatHomeForm : Form
             { _textChannel = fresh; if (!_homeMode && _surface == Surface.Chat) _header.SetChannel(fresh.Name, false); }
             if (openFirst || (_textChannel != null && channels.All(c => c.Id != _textChannel.Id)))
             {
-                var first = channels.FirstOrDefault(c => !c.Type.Equals("Voice", StringComparison.OrdinalIgnoreCase));
+                var first = channels.FirstOrDefault(c => c.Type.Equals("Text", StringComparison.OrdinalIgnoreCase))
+                            ?? channels.FirstOrDefault(c => !c.Type.Equals("Voice", StringComparison.OrdinalIgnoreCase));
                 if (first != null) await OpenText(first);
                 else { await LeaveTextChannel(); _view.ShowNotice("Nenhum canal de texto", "Este servidor ainda não tem canais de texto."); }
             }
@@ -372,7 +417,7 @@ public sealed partial class ChatHomeForm : Form
     async Task OpenChannel(ChannelItem c)
     {
         if (c.Type.Equals("Voice", StringComparison.OrdinalIgnoreCase)) await OpenVoice(c);
-        else await OpenText(c);
+        else { await OpenText(c); if (IsTv(c)) OpenTv(c); }   // v6.24: canal de TV = a TV no centro (o chat fica no botão do cabeçalho)
     }
 
     async Task LeaveTextChannel()
@@ -454,7 +499,7 @@ public sealed partial class ChatHomeForm : Form
 
     ViewMessage ToView(RichMessage m) =>
         ToView(new ChatMessage(m.Id, m.ChannelId, m.UserId, m.Type, m.Content, m.CreatedAt, m.Username, m.DisplayName, m.AvatarUrl, m.ReplyToId, m.Reply, m.EditedAt, m.Reactions, m.PinnedAt, m.ExpiresAt,
-            m.ThreadId, m.ThreadCount, m.ThreadLastAt, m.Bot), m.Attachment);
+            m.ThreadId, m.ThreadCount, m.ThreadLastAt, m.Bot, m.Deco, m.Card, m.Sticker), m.Attachment);   // v7.04: itens; v7.31: cartão; v7.68: figurinha
 
     ViewMessage ToView(ChatMessage m, AttachmentItem? a)
     {
@@ -465,12 +510,12 @@ public sealed partial class ChatHomeForm : Form
         var reply = m.Reply != null ? LookOf(m.Reply.UserId) : ("", "");
         bool mine = m.UserId == ClientSession.UserId;
         bool isFile = a != null || AttachmentTypes.Contains(m.Type);
-        bool system = m.Type.Equals("Pin", StringComparison.OrdinalIgnoreCase);
+        bool system = m.Type.Equals("Pin", StringComparison.OrdinalIgnoreCase) || m.Type.Equals("Sticker", StringComparison.OrdinalIgnoreCase);   // v7.64: figurinha não se edita
         bool canPin = !system && Can(Perm.ManageMessages);
         return new ViewMessage(m.Id, m.UserId, m.AuthorName, username, avatar, ColorTranslator.ToHtml(Color.FromArgb(color.R, color.G, color.B)), m.Type, m.Content, m.CreatedAt, a,
             m.Reply, m.EditedAt != null, m.Reactions, CanEdit: mine && !isFile && !system, CanDelete: CanDeleteChannelMessage(m.UserId), ReplyColor: reply.Item1, ReplyAvatar: reply.Item2,
             Pinned: m.PinnedAt != null, CanPin: canPin && m.ThreadId == null, ChannelId: m.ChannelId, ExpiresAt: m.ExpiresAt,
-            ThreadId: m.ThreadId, ThreadCount: m.ThreadCount, ThreadLastAt: m.ThreadLastAt, Bot: m.Bot);
+            ThreadId: m.ThreadId, ThreadCount: m.ThreadCount, ThreadLastAt: m.ThreadLastAt, Bot: m.Bot, Deco: m.Deco, Card: m.Card, Sticker: m.Sticker);   // v7.04; v7.31: cartão; v7.64: figurinha
     }
 
     void AddMessage(ChatMessage m, AttachmentItem? a = null)
@@ -573,12 +618,15 @@ public sealed partial class ChatHomeForm : Form
         });
         v.FormClosed += (_, __) => { if (ReferenceEquals(_voice, v)) { _voice = null; AfterVoiceClosed(); } };
         v.SpeakingChanged += ids => BeginInvoke(() => ApplySpeaking(ids));
-        v.RemoteJoined += _ => BeginInvoke(new Action(async () => { await StopRinging(); if (v is P2PCallForm && !SoundsMuted) VoiceSounds.Join(); }));   // v5.3: atenderam a DM
-        v.MediaStateChanged += (video, streaming) => BeginInvoke(new Action(async () => { _video = video; _streaming = streaming; await PushVoiceState(); }));
+        v.RemoteJoined += _ => BeginInvoke(new Action(async () => { await StopRinging(); if (v is P2PCallForm && !SoundsMuted) VoiceSounds.Join("otherJoin"); }));   // v5.3: atenderam a DM
+        v.MediaStateChanged += (video, streaming) => BeginInvoke(new Action(async () => { _video = video; _streaming = streaming; UpdateAttention(); await PushVoiceState(); }));
+        if (v is IVoiceRelief vr) vr.ReliefChanged += (level, text) => BeginInvoke(new Action(async () => await OnRelief(v, level, text)));   // v6.39
         _video = _streaming = false; _serverMuted = _serverDeafened = false;
         _afkMuted = IsAfk(server, c);   // v5.2
         _voice = v; _voiceChannel = c; _voiceServer = server; _voiceServerName = where;
+        VoiceGuard.Start();   // v6.38: voz com prioridade + aviso de processador no limite
         if (c.Id > 0) SaveVoiceResume(); else ClearVoiceResume();   // v6.14: lembra a sala (chamada de DM não volta sozinha)
+        _sidebar.Voice.SetGames(c.Id > 0);   // v7.45: 🕹️ "Jogar com a sala" na barra da voz
         _contentHost.Controls.Add(v);
         v.Show();
         _sidebar.Voice.Show(c.Name, where);
@@ -595,6 +643,7 @@ public sealed partial class ChatHomeForm : Form
             if (!SoundsMuted) VoiceSounds.Join();
             if (c.Id > 0 && server != null) _ = LoadRoomPeople(server.Id, c.Id); else { _roomPeople.Clear(); _roomPeopleChannel = 0; }
         }   // v5.0: troca de modo da sala sem tirar você da tela em que está
+        UpdateAttention();   // v7.81: selo de chamada na barra de tarefas
     }
 
     void ShowVoiceSurface()
@@ -611,28 +660,49 @@ public sealed partial class ChatHomeForm : Form
 
     void CloseVoice()
     {
+        EndCallOnServer("fechou no PC");   // v7.39: a central de chamadas avisa o outro lado na hora
+        _sidebar.Voice.SetAddPerson(false);
         if (_voice == null) return;
+        ExitRoomFullscreen();   // v7.03
         var v = _voice; _voice = null;
+        var ducker = _ducker; _ducker = null; ducker?.Dispose();   // v7.37: devolve o volume dos outros programas
         try { (v as ICallSurface)?.Disconnect(); } catch { }
         if (_contentHost.Controls.Contains(v)) _contentHost.Controls.Remove(v);
         if (!v.IsDisposed) v.Dispose();
+        Vyron.NativeShare.NativeShareLabForm.StopForVoiceLeave();   // v6.44: a sala do LiveKit acabou (saiu ou mudou de modo)
         AfterVoiceClosed();
+    }
+
+    /// <summary>v6.44: laboratório da tela nativa — só nas salas do servidor próprio (LiveKit).</summary>
+    void OpenNativeLab()
+    {
+        if (_voice is not LiveRoomForm || _voiceChannel is not { Id: > 0 } ch)
+        {
+            ModernDialog.ShowInfo(this, "Laboratório: tela nativa", "O teste funciona nas salas de voz do servidor próprio do VYRON. Esta sala está no Tencent (modo vídeo) ou não é uma sala de servidor.");
+            return;
+        }
+        Vyron.NativeShare.NativeShareLabForm.Open(this, ch.Id, ch.Name);
     }
 
     void AfterVoiceClosed()
     {
         if (_keepVoiceSeat) return;   // v5.0: troca entre só áudio e vídeo — continua na mesma sala
+        VoiceGuard.Stop(); CornerToast.CloseIfOpen();   // v6.38
+        _reliefLevel = 0; _hotSent = false; _lastPressure = DateTime.MinValue; _upWait = TimeSpan.FromSeconds(60); _lastUp = DateTime.MinValue;   // v6.39; v7.21 (o servidor tira o selo junto com a saída da sala)
         _voiceGen++;
-        if (!SoundsMuted) VoiceSounds.Leave();   // v5.3: desconectou
+        if (!SoundsMuted && !_roomHop) VoiceSounds.Leave();   // v5.3: desconectou (v7.87: não ao pular para outra sala — toca só o "entrou")
         _roomPeople.Clear(); _roomPeopleChannel = 0;                  // v5.0: uma troca de modo em andamento não te coloca de volta na sala
         RemoveVoiceUser(ClientSession.UserId);
         _sidebar.Channels.RefreshVoice();
         if (_voiceChannel != null && _voiceChannel.Id > 0 && _hub != null && _hub.State == HubConnectionState.Connected) _ = _hub.InvokeAsync("VoiceLeave").ContinueWith(_ => { }, TaskScheduler.Default);
         _voiceChannel = null; _voiceServer = null; _afkMuted = false;
         _video = _streaming = false;   // v3.8: sem sala não existe câmera/transmissão ("AO VIVO" preso)
-        _sidebar.Voice.Visible = false;
         _serverMuted = _serverDeafened = false; SyncAudioUi();
         _ = StopRinging();
+        if (_roomHop) return;   // v7.87: a sala nova abre já em seguida e acerta a barra de voz e a tela — não pisca o chat nem faz a limpeza de memória no meio da conexão
+        _sidebar.Voice.SetGames(false);
+        _sidebar.Voice.Visible = false;
+        MemoryTrim.Now();   // v7.42: saiu da sala/chamada — a memória da página da sala volta ao Windows
         if (_surface == Surface.Voice)
         {
             ShowTextSurface();
@@ -669,9 +739,62 @@ public sealed partial class ChatHomeForm : Form
         if (_voiceChannel != null && _sidebar.Channels.VoiceUsers.TryGetValue(_voiceChannel.Id, out var users))
             foreach (var u in users.Where(x => x.UserId == ClientSession.UserId)) { u.Muted = MicOff; u.Deafened = _deafened; u.Video = _video; u.Streaming = _streaming; }
         _sidebar.Channels.RefreshVoice();
+        UpdateAttention();   // v7.81: selo/botões da chamada na barra de tarefas
     }
 
     // ── v3.0: quem está em cada sala de voz ─────────────────────
+    // ── v6.39: escada para proteger a voz ─────────────────────
+    int _reliefLevel;
+    bool _hotSent;
+
+    // v6.41: o selo "⚠ PC no limite" = no limite AGORA (some ~30 s depois do PC normalizar), não "qualidade reduzida".
+    // E a qualidade volta sozinha: ~1 min tranquilo → sobe um degrau; depois um a cada ~30 s.
+    readonly System.Windows.Forms.Timer _hotTimer = new() { Interval = 5000 };
+    DateTime _lastPressure = DateTime.MinValue, _lastUp = DateTime.MinValue;
+    TimeSpan _upWait = TimeSpan.FromSeconds(60);   // v7.21: espera para subir um degrau (dobra a cada "subiu e não aguentou")
+
+    async Task OnRelief(Form v, int level, string text)
+    {
+        if (!ReferenceEquals(_voice, v)) return;
+        bool down = level > _reliefLevel;   // desceu um degrau (a página também desce sozinha quando o navegador vê o PC no limite)
+        _reliefLevel = level;
+        // v7.21: subiu e o PC não aguentou (desceu de novo em até 3 min) → espera o dobro antes de tentar subir outra vez (até 10 min)
+        if (down && _lastUp != DateTime.MinValue && DateTime.UtcNow - _lastUp < TimeSpan.FromMinutes(3)) _upWait = TimeSpan.FromSeconds(Math.Min(600, _upWait.TotalSeconds * 2));
+        if (level == 0) _upWait = TimeSpan.FromSeconds(60);
+        if (down) { _lastPressure = DateTime.UtcNow; await SetHot(true); }
+        if (text.Length > 0)
+        {
+            _sidebar.Voice.Note((down ? "⚠ " : "") + text, 5000);
+            if (down) CornerToast.Show(this, "⚠ " + text);
+        }
+    }
+
+    async Task HotTick()
+    {
+        if (_voice == null || IsDisposed) return;
+        var calm = DateTime.UtcNow - _lastPressure;
+        if (_hotSent && calm > TimeSpan.FromSeconds(30) && !VoiceGuard.IsHot) await SetHot(false);
+        if (_reliefLevel > 0 && calm > _upWait && !VoiceGuard.IsHot && DateTime.UtcNow - _lastUp > TimeSpan.FromSeconds(30) && _voice is IVoiceRelief r)
+        {
+            _lastUp = DateTime.UtcNow;
+            r.Recover();
+        }
+    }
+
+    async Task SetHot(bool hot)
+    {
+        if (hot == _hotSent) return;
+        _hotSent = hot;
+        if (_voice is IVoiceRelief r) r.SetHotNow(hot);   // chamada privada: o aviso para a outra pessoa
+        if (_voiceChannel != null && _sidebar.Channels.VoiceUsers.TryGetValue(_voiceChannel.Id, out var users))
+        {
+            foreach (var u in users.Where(x => x.UserId == ClientSession.UserId)) u.Hot = hot;
+            _sidebar.Channels.RefreshVoice();
+        }
+        if (_hub == null || _voiceChannel == null || _voiceChannel.Id <= 0 || _hub.State != HubConnectionState.Connected) return;
+        try { await _hub.InvokeAsync("VoiceHot", hot); } catch { }
+    }
+
     async Task PushVoiceState()
     {
         SyncAudioUiLight();
@@ -698,14 +821,23 @@ public sealed partial class ChatHomeForm : Form
         if (_voiceChannel != null && _voiceServer?.Id == serverId && !_sidebar.Channels.VoiceUsers.Values.SelectMany(x => x).Any(x => x.UserId == ClientSession.UserId))
             PutVoiceUser(_voiceChannel.Id, new VoiceUser { Name = _myName, Seed = ClientSession.UserId, AvatarUrl = _myAvatar, Muted = MicOff, Deafened = _deafened, Video = _video, Streaming = _streaming });
         _sidebar.Channels.RefreshVoice();
+        SyncRoomOrder();   // v7.37
         Room?.RecheckForeign();
+    }
+
+    /// <summary>v7.37: a sala (blocos) segue a ordem de entrada da lista lateral.</summary>
+    void SyncRoomOrder()
+    {
+        if (_voice is not LiveRoomForm lrf || _voiceChannel == null || !_sidebar.Channels.VoiceUsers.TryGetValue(_voiceChannel.Id, out var users)) return;
+        lrf.SetJoinOrder(users.Select(u => u.UserId).ToList());
     }
 
     static VoiceUser FromState(VoiceMemberItem m, bool speaking) => new()
     {
         Name = m.Name, Seed = m.UserId, AvatarUrl = string.IsNullOrWhiteSpace(m.AvatarUrl) ? null : m.AvatarUrl,
         Muted = m.Muted, Deafened = m.Deafened, Video = m.Video, Streaming = m.Streaming, Speaking = speaking,
-        ServerMuted = m.ServerMuted, ServerDeafened = m.ServerDeafened
+        ServerMuted = m.ServerMuted, ServerDeafened = m.ServerDeafened, Hot = m.Hot, Mobile = m.Mobile,
+        JoinedAt = m.JoinedAt is { } j && j.Year > 2000 ? j.ToUniversalTime() : DateTime.MaxValue, Dropping = m.Dropping   // v7.37
     };
 
     void OnVoiceState(VoiceMemberItem m, bool joined)
@@ -715,7 +847,8 @@ public sealed partial class ChatHomeForm : Form
         RemoveVoiceUser(m.UserId);
         if (joined) PutVoiceUser(m.ChannelId, FromState(m, wasSpeaking));
         _sidebar.Channels.RefreshVoice();
-        if (joined && _voiceChannel?.Id == m.ChannelId) Room?.SetUserDeafened(m.UserId, m.Deafened || m.ServerDeafened);
+        SyncRoomOrder();   // v7.37
+        if (joined && _voiceChannel?.Id == m.ChannelId) { Room?.SetUserDeafened(m.UserId, m.Deafened || m.ServerDeafened); Room?.SetUserHot(m.UserId, m.Hot); }   // v6.39
         Room?.RecheckForeign();
     }
 
@@ -732,7 +865,9 @@ public sealed partial class ChatHomeForm : Form
     {
         RemoveVoiceUser(u.UserId);
         if (!_sidebar.Channels.VoiceUsers.TryGetValue(channelId, out var list)) _sidebar.Channels.VoiceUsers[channelId] = list = new List<VoiceUser>();
-        list.Add(u);
+        // v7.37: em ordem de entrada na sala (reconectar ou o servidor reiniciar não embaralha); sem horário = no fim
+        int at = list.FindIndex(x => x.JoinedAt > u.JoinedAt || (x.JoinedAt == u.JoinedAt && x.UserId > u.UserId));
+        if (at < 0) list.Add(u); else list.Insert(at, u);
     }
 
     void RemoveVoiceUser(int userId)
@@ -745,10 +880,14 @@ public sealed partial class ChatHomeForm : Form
         }
     }
 
+    OtherAppsDucker? _ducker;   // v7.37
+
     void ApplySpeaking(IReadOnlyCollection<string> trtcIds)
     {
         if (_voiceChannel == null || !_sidebar.Channels.VoiceUsers.TryGetValue(_voiceChannel.Id, out var users)) return;
         var ids = trtcIds.Select(MainForm.ParseUserId).Where(x => x != null).Select(x => x!.Value).ToHashSet();
+        // v7.37: "abaixar os outros sons quando alguém falar" (você mesmo não conta)
+        if (AppSettings.Current.DuckOthers || _ducker != null) (_ducker ??= new OtherAppsDucker()).Speaking(ids.Any(id => id != ClientSession.UserId));
         foreach (var u in users) u.Speaking = ids.Contains(u.UserId);
         _sidebar.Channels.RefreshVoice();
     }
@@ -775,6 +914,9 @@ public sealed partial class ChatHomeForm : Form
             ModernTheme.Item(m, "Criar canal", async (_, __) => { if (_server?.Id != s.Id) await SelectServer(s); await CreateChannel("Text", _sidebar.Channels.Categories.FirstOrDefault(c => GuessType(c) == "Text")?.Id); });
             ModernTheme.Item(m, "Criar categoria", async (_, __) => { if (_server?.Id != s.Id) await SelectServer(s); await CreateCategory(); });
         }
+        if (ServerLimits.SteamEnabled) ModernTheme.Item(m, "🎮 Jogos e ranking (Steam)", (_, __) => ArsenalForm.OpenGames(this, s.Id, s.Name));   // v7.16
+        if ((perms & (Perm.ManageServer | Perm.ManageMessages)) != 0) ModernTheme.Item(m, "🛍️ Loja do servidor", (_, __) => ArsenalForm.OpenShop(this, s.Id, s.Name));   // v7.31
+        AddAlertMenu(m, _serverList.FirstOrDefault(x => x.Id == s.Id) ?? s);   // v6.22
         if (m.Items.Count > 0) m.Items.Add(new ToolStripSeparator());
         ModernTheme.Item(m, "Entrar com convite", async (_, __) => await JoinInvite());
         ModernTheme.Item(m, "Copiar nome do servidor", (_, __) => { try { Clipboard.SetText(s.Name); } catch { } });
@@ -795,6 +937,7 @@ public sealed partial class ChatHomeForm : Form
             var inv = ModernTheme.Item(m, c.Type.Equals("Voice", StringComparison.OrdinalIgnoreCase) ? "Convidar para a sala" : "Convidar para o canal", (_, __) => ShowInvite(_server, c));
             inv.ForeColor = ModernTheme.AccentLight;
         }
+        if (IsTv(c)) ModernTheme.Item(m, "Ver o chat do canal", async (_, __) => { await OpenText(c); ShowTextSurface(); });   // v6.24
         ModernTheme.Item(m, "Copiar nome do canal", (_, __) => { try { Clipboard.SetText(c.Name); } catch { } });
         if (_server != null && Can(Perm.ManageChannels))
         {
@@ -807,6 +950,10 @@ public sealed partial class ChatHomeForm : Form
         return m;
     }
 
+    /// <summary>v7.06: o Arsenal (loja de itens, inventário, certificado) abre numa janela do próprio app.</summary>
+    void OpenArsenal(string tab = "loja") => ArsenalForm.Open(this, tab);
+    void OpenSteam() => ArsenalForm.OpenSteam(this);   // v7.15
+
     ContextMenuStrip StatusMenu()
     {
         var m = ModernTheme.Menu(); m.ShowImageMargin = true; m.MinimumSize = new Size(220, 0);
@@ -818,6 +965,16 @@ public sealed partial class ChatHomeForm : Form
         m.Items.Add(new ToolStripSeparator());
         ModernTheme.Item(m, "Editar perfil", async (_, __) => await OpenProfileSettings());
         ModernTheme.Item(m, "Configurações de usuário", (_, __) => OpenSettings());
+        ModernTheme.Item(m, "🔱 Arsenal Abissal (loja de itens e pérolas)", (_, __) => OpenArsenal());   // v7.06: dentro do app
+        ModernTheme.Item(m, "🎒 Meus itens (equipar)", (_, __) => OpenArsenal("inventario"));
+        if (ServerLimits.SteamEnabled) ModernTheme.Item(m, "🎮 Steam (jogos no meu perfil)", (_, __) => OpenSteam());   // v7.15
+        ModernTheme.Item(m, "🛍️ Minhas compras", (_, __) => ArsenalForm.OpenPurchases(this));   // v7.31
+        ModernTheme.Item(m, "🕹️ Jogos", (_, __) => ArsenalForm.OpenPlay(this));   // v7.43
+        if (_voice != null && _voiceChannel is { Id: > 0 } vc) ModernTheme.Item(m, "🕹️ Jogar com a sala (" + vc.Name + ")", (_, __) => ArsenalForm.OpenPlay(this, vc.Id));   // v7.43
+        ModernTheme.Item(m, "Estúdio (gravar tela e câmera)", (_, __) => OpenStudio());   // v6.26
+        if (_voice is IPhoneCamTarget) ModernTheme.Item(m, "Usar o celular como câmera na chamada", (_, __) => OpenPhoneCam());   // v6.31
+        if (_reliefLevel > 0 && _voice is IVoiceRelief rv) ModernTheme.Item(m, "Voltar à qualidade anterior da transmissão", (_, __) => rv.RestoreQuality());   // v6.39
+        if (_voice != null) ModernTheme.Item(m, "Transmitir tela + câmera no canto", (_, __) => OpenStudioQuick());   // v6.34
         ModernTheme.Item(m, "Copiar nome de usuário", (_, __) => { try { Clipboard.SetText(ClientSession.Username); } catch { } });
         m.Items.Add(new ToolStripSeparator());
         ModernTheme.Item(m, "Sair", (_, __) => SignOut(null), danger: true);
@@ -915,7 +1072,7 @@ public sealed partial class ChatHomeForm : Form
         {
             var c = await _api.CreateChannel(s.Id, d.ChannelName, d.ChannelType, d.IsPrivate, categoryId);
             await LoadChannels(s.Id, false);
-            if (c != null && d.ChannelType == "Text") await OpenText(c);
+            if (c != null && d.ChannelType != "Voice") await OpenChannel(c);
         }
         catch (Exception ex) { ModernDialog.ShowError(this, "Criar canal", ex.Message); }
     }
@@ -923,7 +1080,7 @@ public sealed partial class ChatHomeForm : Form
     async Task DeleteChannel(ChannelItem c)
     {
         if (_server is not ServerItem s) return;
-        if (!ModernDialog.Confirm(this, "Excluir canal", $"Tem certeza de que deseja excluir {(c.Type == "Voice" ? "" : "#")}{c.Name}? Isso não pode ser desfeito.", "Excluir canal", danger: true)) return;
+        if (!ModernDialog.Confirm(this, "Excluir canal", $"Tem certeza de que deseja excluir {(c.Type == "Voice" || IsTv(c) ? "" : "#")}{c.Name}? Isso não pode ser desfeito.", "Excluir canal", danger: true)) return;
         try
         {
             if (_voiceChannel?.Id == c.Id) LeaveVoice();

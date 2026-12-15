@@ -10,13 +10,14 @@
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" type="image/svg+xml" href="/shared/vyron-logo.svg">
 <link rel="apple-touch-icon" href="/shared/apple-touch-icon.png">
-<link rel="stylesheet" href="/shared/vyron.css?v=6210">
-<link rel="stylesheet" href="/shared/docs.css?v=6210">
-<link rel="stylesheet" href="/baixar/baixar.css?v=6210">
+<link rel="stylesheet" href="/shared/vyron.css?v=7740">
+<link rel="stylesheet" href="/shared/docs.css?v=6600">
+<link rel="stylesheet" href="/baixar/baixar.css?v=7760">
+<link rel="stylesheet" href="/shared/consent.css?v=7740">
 </head>
 <body>
 <header class="doc-top"><div class="in">
-  <a class="brand" href="/app/"><div class="logo">V</div><b>VYRON</b></a>
+  <a class="brand" href="/"><div class="logo">V</div><b>VYRON</b></a>
   <nav><a href="/baixar/" class="on">Baixar</a><a href="/ajuda/">Central de ajuda</a><a href="/termos/">Termos de uso</a><a href="/app/" class="cta">Abrir no navegador</a></nav>
 </div></header>
 
@@ -26,6 +27,10 @@
     <h1>VYRON para Windows</h1>
     <p class="lead">Chat, voz, vídeo e transmissão de tela em 1080p com os seus amigos — leve, rápido e com supressão de ruído.</p>
     <a class="btn primary dl-btn" id="dlBtn" href="/download/VYRON-Setup.exe" rel="nofollow">⬇ Baixar para Windows</a>
+    <!-- v7.01: também na Microsoft Store (instala e atualiza pela loja) -->
+    <div class="store"><a href="https://get.microsoft.com/installer/download/9NKD5NVW05XS?referrer=appbadge" target="_self" rel="noopener" title="Baixar o VYRON na Microsoft Store">
+      <img src="https://get.microsoft.com/images/pt-br%20dark.svg" width="200" alt="Baixe na Microsoft Store"></a>
+      <span class="small muted">ou instale pela <b>Microsoft Store</b> (atualiza pela loja)</span></div>
     <p class="meta" id="dlMeta">Carregando informações do instalador...</p>
     <p class="small muted">Windows 10 ou 11 (64 bits) • Atualiza sozinho depois de instalado • Grátis</p>
   </section>
@@ -33,17 +38,25 @@
   <!-- v6.7: outros aparelhos — a versão web instalada como app (ícone próprio, tela cheia, sem barra do navegador) -->
   <section class="plats" id="plats">
     <h2>Outros aparelhos</h2>
-    <p class="small muted">No celular, no Mac e no Linux o VYRON é instalado direto do site, sem loja: fica com ícone próprio, abre em tela cheia e se atualiza sozinho. A mesma conta funciona em todos.</p>
+    <p class="small muted">No Android o VYRON está na <a href="https://play.google.com/store/apps/details?id=br.com.vyronbr.app" target="_blank" rel="noopener">Google Play</a>. No iPhone, no Mac e no Linux ele também pode ser instalado direto do site, sem loja: fica com ícone próprio, abre em tela cheia e se atualiza sozinho. A mesma conta funciona em todos.</p>
     <div class="grid4">
       <div class="card plat" data-os="android"><div class="pi">🤖</div><h3>Android</h3>
+        <!-- v7.76: app oficial na Google Play -->
+        <a class="btn primary play-btn" href="https://play.google.com/store/apps/details?id=br.com.vyronbr.app" target="_blank" rel="noopener">▶ Baixar na Google Play</a>
+        <p class="small muted native-or">App nativo: avisos com o celular bloqueado, chamadas, tela flutuante e downloads direto na pasta Downloads. Ou instale pelo navegador:</p>
         <ol><li>Abra <a href="/app/">vyronbr.com.br/app</a> no <b>Chrome</b>.</li><li>Toque em <b>Instalar app</b> (ou menu ⋮ → <b>Instalar app</b>).</li></ol></div>
       <div class="card plat" data-os="ios"><div class="pi">🍎</div><h3>iPhone e iPad</h3>
         <ol><li>Abra <a href="/app/">vyronbr.com.br/app</a> no <b>Safari</b>.</li><li>Toque em <b>Compartilhar</b> (□↑) → <b>Adicionar à Tela de Início</b>.</li></ol></div>
       <div class="card plat" data-os="mac"><div class="pi">💻</div><h3>Mac</h3>
+        <div class="native" data-native="mac" hidden></div>   <!-- v7.09: app para macOS (aparece quando estiver publicado) -->
+        <p class="small muted native-or" hidden>ou instale pelo navegador:</p>
         <ol><li>Abra <a href="/app/">vyronbr.com.br/app</a> no <b>Chrome</b> ou <b>Edge</b> e clique no ícone de instalar na barra de endereço.</li><li>No <b>Safari</b> (macOS 14+): Arquivo → <b>Adicionar ao Dock</b>.</li></ol></div>
       <div class="card plat" data-os="linux"><div class="pi">🐧</div><h3>Linux</h3>
+        <div class="native" data-native="linux" hidden></div>   <!-- v7.09: AppImage e .deb (aparecem quando estiverem publicados) -->
+        <p class="small muted native-or" hidden>ou instale pelo navegador:</p>
         <ol><li>Abra <a href="/app/">vyronbr.com.br/app</a> no <b>Chrome</b>, <b>Chromium</b> ou <b>Edge</b>.</li><li>Clique no ícone de instalar na barra de endereço (ou menu ⋮ → <b>Instalar VYRON</b>).</li></ol></div>
     </div>
+    <p class="small muted" id="nativeNote" hidden>No Mac e no Linux, o app próprio do VYRON faz tudo, inclusive transmitir a tela. Veja abaixo como abrir pela primeira vez.</p>
     <p class="small muted">Nesses aparelhos funcionam chat, mensagens diretas e salas de voz (e câmera, quando o vídeo no servidor do VYRON estiver ligado). Transmitir a tela fica para o PC (Windows, Mac ou Linux pelo navegador); no iPhone/iPad o próprio sistema não deixa transmitir a tela por apps da web.</p>
   </section>
 
@@ -59,7 +72,7 @@
     </div>
     <div class="card sec">
       <h2>🧾 Confira o arquivo (opcional)</h2>
-      <p class="small muted" style="margin-top:0">O código SHA-256 abaixo é a "impressão digital" do instalador. Se for igual ao do arquivo que você baixou, ele não foi alterado.</p>
+      <p class="small muted mt0">O código SHA-256 abaixo é a "impressão digital" do instalador. Se for igual ao do arquivo que você baixou, ele não foi alterado.</p>
       <div class="hash"><code id="sha">—</code><button class="btn sm" id="copySha" type="button">Copiar</button></div>
       <p class="small muted">No Windows, abra o <b>PowerShell</b> na pasta Downloads e rode:</p>
       <pre class="cmd">Get-FileHash .\VYRON-Setup*.exe -Algorithm SHA256</pre>
@@ -73,9 +86,25 @@
       <li>Se o Windows mostrar <b>"O Windows protegeu o computador"</b> (SmartScreen), confira que o arquivo veio deste site e clique em <b>Mais informações → Executar assim mesmo</b>. Isso acontece com programas novos até ganharem reputação.</li>
       <li>O VYRON instala sozinho (sem pedir senha de administrador) e abre na tela de entrar. Use a mesma conta da versão web.</li>
     </ol>
-    <p class="small muted">Prefere não instalar? Use a <a href="/app/">versão web</a> no navegador. Dúvidas: <a href="/ajuda/">Central de ajuda</a>.</p>
+    <div id="nativeSteps" hidden>   <!-- v7.09 -->
+      <h3>Mac (.dmg)</h3>
+      <ol>
+        <li>Abra o arquivo baixado e arraste o <b>VYRON</b> para a pasta <b>Aplicativos</b>.</li>
+        <li>Na primeira vez, o macOS pode dizer que não conseguiu verificar o app. Abra <b>Ajustes do Sistema › Privacidade e Segurança</b>, role até o aviso do VYRON e clique em <b>Abrir mesmo assim</b>. Isso só é preciso uma vez.</li>
+        <li>Para transmitir a tela, libere o VYRON em <b>Privacidade e Segurança › Gravação de Tela</b> quando o macOS pedir.</li>
+      </ol>
+      <h3>Linux</h3>
+      <ol>
+        <li><b>.deb</b> (Ubuntu, Debian, Mint, Pop!_OS): abra o arquivo na Central de Programas, ou rode <code>sudo apt install ./VYRON-linux-amd64.deb</code>.</li>
+        <li><b>AppImage</b> (qualquer distribuição): dê permissão de execução (<code>chmod +x VYRON-linux-x86_64.AppImage</code>) e abra com dois cliques.</li>
+        <li>No Wayland, o próprio sistema pergunta qual tela transmitir.</li>
+      </ol>
+      <p class="small muted">Confira o arquivo: <code>shasum -a 256 VYRON-mac-universal.dmg</code> (Mac) ou <code>sha256sum VYRON-linux-*</code> (Linux) e compare com o código ao lado do botão de baixar.</p>
+    </div>
+    <p class="small muted">Prefere não instalar? Use a <a href="/app/">versão web</a> no navegador. Dúvidas: <a href="/ajuda/">Central de ajuda</a>. <a href="/cookies/">Cookies e armazenamento</a>.</p>
   </section>
 </main>
-<script src="/baixar/baixar.js?v=6210"></script>
+<script src="/baixar/baixar.js?v=7090"></script>
+<script defer src="/shared/consent.js?v=7740"></script>
 </body>
 </html>

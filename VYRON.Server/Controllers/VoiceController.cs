@@ -23,8 +23,13 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
     int Uid => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
     [Authorize, HttpGet("api/voice/channels/{channelId:int}/connect")]
-    public async Task<IActionResult> Connect(int channelId)
+    public async Task<IActionResult> Connect(int channelId, [FromQuery(Name = "native")] string? nativeArg = null, [FromQuery(Name = "watch")] string? watchArg = null)   // v6.96: native = voz nativa do app Android
     {
+        // v7.52: o app manda "native=1" e o servidor só aceitava true/false ("Valor inválido em native" — a voz nativa nunca
+        // tinha funcionado nas salas). Aceita os dois; e só vale com a voz nativa ligada no painel.
+        bool native = nativeArg is "1" or "true" or "True" && Features.AndroidNativeVoiceOn;
+        // v7.68: telas nativas do app sem a voz nativa: o app só ASSISTE (câmeras e telas) com um passe escondido que não publica nada
+        bool watch = !native && watchArg is "1" or "true" or "True";
         // v5.6: versão mínima do app nas salas de voz (Clients:MinVersion; vazio = qualquer uma).
         // Evita salas "partidas" quando alguém com um app muito antigo entra (cada um num servidor de voz).
         if (TooOld(out var min)) return StatusCode(426, $"Seu VYRON está desatualizado. Atualize para a versão {min} ou mais nova (ícone de atualização no canto da janela ou reinicie o app).");
@@ -49,7 +54,12 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
         {
             // v6.5: em qual VPS de voz (a da sala, ou a mais folgada para sala nova). Premium tem prioridade; Grátis entra no que sobra.
             bool already = VoiceTracker.UserStillIn(Uid, channelId);
-            var place = await livekit.Place(channelId, Uid, ent.Premium, already);
+            var place = await livekit.Place(channelId, Uid, ent.Premium, already, channel.ServerId);
+            if (place.Node == null && place.Problem == LiveKitService.PinnedDown) return StatusCode(503, place.Problem);   // v7.30: VPS fixa do servidor fora do ar
+            if (place.Node == null && place.NoneUp && !VoiceModes.CanUseVyronTencent(channelId))
+                return StatusCode(503, "Os servidores de voz estão se reconectando — tentando de novo sozinho.");   // v7.37: sem Tencent de reserva, o app/página tenta de novo
+            if (place.Node == null && place.NoneUp && TencentHealth.Suspended)
+                return StatusCode(503, "Os servidores de voz estão se reconectando — tente de novo em instantes.");   // v7.23: o Tencent está suspenso
             if (place.Node == null && place.NoneUp)
             {
                 // nenhuma VPS de voz no ar: a sala vai para o Tencent (como sempre foi) e volta sozinha quando alguma responder
@@ -60,7 +70,7 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
             else if (place.Node == null)
             {
                 // Premium sem lugar numa sala nova: abre no Tencent do VYRON (se o plano deixar). Senão: cheio, tenta daqui a pouco.
-                if (ent.Premium && ent.CanUseVyronTencent && VoiceTracker.ChannelCount(channelId) == 0)
+                if (ent.Premium && ent.CanUseVyronTencent && !TencentHealth.Suspended && VoiceTracker.ChannelCount(channelId) == 0 && VoiceModes.CanUseVyronTencent(channelId))
                 {
                     await VoiceModes.PinCapacity(channelId);
                     mode = VoiceModes.Video;
@@ -85,7 +95,9 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
                 {
                     mode, channelId, channelName = channel.Name, identity,
                     url = place.Node.PublicUrl, node = place.Node.Name,
-                    token = livekit.JoinToken(place.Node, channelId, identity, name, p?.AvatarUrl ?? "", mod.Mute || isAfk, mod.Deaf, camOk, screenOk),   // v5.2: na Ausente ninguém fala
+                    token = livekit.JoinToken(place.Node, channelId, identity, name, p?.AvatarUrl ?? "", mod.Mute || isAfk, mod.Deaf, camOk, screenOk, DecoMeta(p)),   // v5.2: na Ausente ninguém fala
+                    // v6.96: voz nativa (app Android, ?native=1): o app usa o "token" acima; a página assiste escondida com este
+                    viewer = native || watch ? new { identity = identity + LiveKitService.NativeViewerSuffix, token = livekit.ViewerToken(place.Node, channelId, identity, name, mod.Deaf) } : null,
                     vendor = VendorVersion(),
                     video, ent = ent.ToClient()
                 });
@@ -104,7 +116,7 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
                 ent = ent.ToClient(), ownTencent = creds.Own
             });
         }
-        catch (Exception ex) { return Problem(ex.Message, statusCode: 503); }
+        catch (Exception ex) { return ApiErrors.Unavailable(this, ex, "voz:tencent"); }   // v7.40: detalhe só nos relatórios
     }
 
     /// <summary>
@@ -125,9 +137,40 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
         var identity = TrtcController.TrtcId(user.Id, user.Username);
         var mod = VoiceTracker.GetModeration(member.ServerId, Uid);
         // v6.5: na mesma VPS da sala (sala no Tencent sem VPS ainda: escolhe uma, com a prioridade de quem já está na sala)
-        var place = await livekit.Place(channelId, Uid, premium: true, alreadyIn: true);
+        var place = await livekit.Place(channelId, Uid, premium: true, alreadyIn: true, serverId: member.ServerId);
         if (place.Node == null) return StatusCode(503, "Servidor de som das telas sem lugar agora.");
         return Ok(new { url = place.Node.PublicUrl, identity, token = livekit.ScreenAudioToken(place.Node, channelId, identity, member.Name, mod.Mute, mod.Deaf), vendor = VendorVersion() });
+    }
+
+    /// <summary>
+    /// v6.44 — Tela nativa (v6.55: a transmissão normal da sala; antes só o laboratório): passe para o app mandar a tela já
+    /// codificada pela placa de vídeo para a sala (participante "…·tela", só publica a tela, não recebe nada). Só para quem
+    /// está na sala, na sala do servidor próprio (modo áudio/LiveKit), com tela liberada no plano e vídeo permitido nesta VPS.
+    /// Desligável: Voice__NativeScreen=false (o app volta a transmitir pelo navegador interno). Voice__NativeScreenLab=false
+    /// (nome antigo) também desliga.
+    /// </summary>
+    [Authorize, HttpGet("api/voice/channels/{channelId:int}/native-screen")]
+    public async Task<IActionResult> NativeScreen(int channelId)
+    {
+        if (!(cfg.GetValue<bool?>("Voice:NativeScreen") ?? true) || !(cfg.GetValue<bool?>("Voice:NativeScreenLab") ?? true))
+            return StatusCode(403, "A tela nativa está desligada neste servidor.");
+        if (!livekit.Enabled) return StatusCode(409, "Este servidor não tem sala de voz própria (LiveKit).");
+        var member = VoiceTracker.ConnectionsOf(Uid).Select(x => x.Member).FirstOrDefault(m => m.ChannelId == channelId);
+        if (member == null) return StatusCode(403, "Entre na sala de voz antes de transmitir.");
+        if (!await perms.CanAccessChannel(channelId, Uid)) return Forbid();
+        if (VoiceModes.Get(channelId, true) != VoiceModes.Audio) return StatusCode(409, "Esta sala está no Tencent (modo vídeo) agora — a tela nativa é só nas salas do servidor próprio.");
+        var node = livekit.NodeOfChannel(channelId);
+        if (node == null) return StatusCode(409, "A sala ainda não está no servidor próprio. Tente de novo em alguns segundos.");
+        var mod = VoiceTracker.GetModeration(member.ServerId, Uid);
+        if (mod.Mute || mod.Deaf) return StatusCode(403, "Você está silenciado nesta sala.");
+        bool isAfk = await db.Servers.AsNoTracking().AnyAsync(s => s.Id == member.ServerId && s.AfkChannelId == channelId);
+        if (isAfk) return StatusCode(403, "Na sala Ausente não dá para transmitir.");
+        var ent = await ents.For(Uid, member.ServerId);
+        if (!ent.Screen) return StatusCode(403, "Transmitir a tela não está liberado no seu plano.");
+        if (!VideoAllowedHere(channelId)) return StatusCode(409, "Vídeo no servidor próprio está desligado ou a VPS está no limite agora.");
+        var user = await db.Users.FindAsync(Uid); if (user is null) return Unauthorized();
+        var identity = TrtcController.TrtcId(user.Id, user.Username);
+        return Ok(new { url = node.PublicUrl, identity = identity + LiveKitService.NativeScreenSuffix, token = livekit.NativeScreenToken(node, channelId, identity, member.Name) });
     }
 
     /// <summary>
@@ -165,7 +208,7 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
             var creds = await TrtcCreds.For(db, box, plans, sig, cfg, channel.ServerId, identity, checked((uint)(100000 + channel.Id)), ent.TrtcPrivileges(TencentServers.IsForced(channelId), isAfk));
             return creds.Key == null ? NoContent() : Ok(new { privateMapKey = creds.Key, ent = ent.ToClient() });
         }
-        catch (Exception ex) { return Problem(ex.Message, statusCode: 503); }
+        catch (Exception ex) { return ApiErrors.Unavailable(this, ex, "voz:tencent"); }   // v7.40: detalhe só nos relatórios
     }
 
     /// <summary>Câmera/tela no servidor próprio: painel liberou, esta VPS e a VPS de voz da sala fora do limite (v6.5).</summary>
@@ -183,6 +226,7 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
     // ── bibliotecas da página de voz ───────────────────────────
     static readonly Regex VendorFile = new("^[a-z0-9_.-]{1,64}$");
     static readonly HashSet<string> Needed = new() { "livekit-client.umd.js", "rnnoise-worklet.js", "rnnoise.wasm", "rnnoise_simd.wasm", "trtc.js" };   // v6.16: SDK web do Tencent (salas no modo vídeo pela web)
+    static readonly Regex BlurFile = new("^selfie_segmentation[a-z0-9_.-]{0,60}$");   // v6.28: recorte do fundo da câmera (Estúdio)
     string VendorDir() => Path.GetFullPath(cfg["Voice:VendorRoot"] ?? "Vendor");
     bool VendorReady() => System.IO.File.Exists(Path.Combine(VendorDir(), "livekit-client.umd.js"));
     string VendorVersion() { var f = Path.Combine(VendorDir(), "VERSION"); return System.IO.File.Exists(f) ? System.IO.File.ReadAllText(f).Trim() : "0"; }
@@ -190,11 +234,32 @@ public sealed class VoiceController(AppDbContext db, IConfiguration cfg, TrtcUse
     [AllowAnonymous, HttpGet("vendor/{file}")]
     public IActionResult Vendor(string file)
     {
-        if (!VendorFile.IsMatch(file) || !(Needed.Contains(file) || file == "VERSION")) return NotFound();
+        if (!VendorFile.IsMatch(file) || !(Needed.Contains(file) || file == "VERSION" || file is "mp-version" or "mp-files" || BlurFile.IsMatch(file))) return NotFound();
         var path = Path.Combine(VendorDir(), file);
         if (!System.IO.File.Exists(path)) return NotFound();
-        var type = Path.GetExtension(file) switch { ".js" => "text/javascript", ".wasm" => "application/wasm", _ => "text/plain" };
+        var type = Path.GetExtension(file) switch { ".js" => "text/javascript", ".wasm" => "application/wasm", ".tflite" or ".binarypb" or ".data" => "application/octet-stream", _ => "text/plain" };
         Response.Headers.CacheControl = "no-cache";
         return PhysicalFile(path, type);
+    }
+    /// <summary>
+    /// v7.37: supressão de ruído forte (DeepFilterNet 3, MIT/Apache-2.0) — instalada pelo tools/deepfilternet/build.sh em
+    /// Vendor/deepfilter/. Só estes 4 arquivos; sem eles a opção não aparece (vale o RNNoise).
+    /// </summary>
+    [AllowAnonymous, HttpGet("vendor/deepfilter/{file}")]
+    public IActionResult VendorDeepFilter(string file)
+    {
+        if (file is not ("df.js" or "df_bg.wasm" or "model.tar.gz" or "VERSION")) return NotFound();
+        var path = Path.Combine(VendorDir(), "deepfilter", file);
+        if (!System.IO.File.Exists(path)) return NotFound();
+        var type = file switch { "df.js" => "text/javascript", "df_bg.wasm" => "application/wasm", "model.tar.gz" => "application/octet-stream", _ => "text/plain" };
+        Response.Headers.CacheControl = "no-cache";
+        return PhysicalFile(path, type);
+    }
+
+    /// <summary>v7.04: moldura e efeito de entrada na sala (vão no passe do LiveKit — a página da sala desenha para todos).</summary>
+    static object? DecoMeta(Vyron.Server.Models.UserProfile? p)
+    {
+        var d = Vyron.Server.Services.ItemCatalog.DecoOf(p);
+        return d == null || (d.Frame == null && d.Entry == null) ? null : new { frame = d.Frame, entry = d.Entry };
     }
 }

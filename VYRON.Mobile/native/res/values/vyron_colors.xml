@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- VYRON v6.82: cor dos avisos (vermelho da marca) -->
+<resources>
+    <color name="vyron_red">#E0242F</color>
+    <!-- v6.87: fundo da tela de abertura (o mesmo da web) -->
+    <color name="vyron_splash_bg">#0A0B0E</color>
+</resources>

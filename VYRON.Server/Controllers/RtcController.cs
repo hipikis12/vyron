@@ -24,6 +24,16 @@ public sealed class RtcController(IConfiguration cfg, Vyron.Server.Services.Enti
     [HttpGet("ice")]
     public async Task<IActionResult> Ice()
     {
+        var vip = cfg.GetSection("Rtc:PremiumTurnUrls").Get<string[]>() ?? Array.Empty<string>();
+        bool premium = vip.Length > 0 && (await ents.For(Uid)).Premium;
+        var ttlHours = Math.Clamp(cfg.GetValue<int?>("Rtc:TurnTtlHours") ?? 12, 1, 48);
+        var (servers, relay) = Servers(cfg, Uid.ToString(), premium, ttlHours);
+        return Ok(new { iceServers = servers, relayAvailable = relay });
+    }
+
+    /// <summary>STUN + TURN com credencial temporária (v6.30: também usado pela câmera do celular no Estúdio).</summary>
+    internal static (List<object> Servers, bool Relay) Servers(IConfiguration cfg, string userTag, bool premium, int ttlHours)
+    {
         var servers = new List<object>();
         var stun = cfg.GetSection("Rtc:StunUrls").Get<string[]>() ?? Array.Empty<string>();
         if (stun.Length == 0) stun = new[] { "stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302" };
@@ -31,17 +41,17 @@ public sealed class RtcController(IConfiguration cfg, Vyron.Server.Services.Enti
 
         var turn = cfg.GetSection("Rtc:TurnUrls").Get<string[]>() ?? Array.Empty<string>();
         var vip = cfg.GetSection("Rtc:PremiumTurnUrls").Get<string[]>() ?? Array.Empty<string>();
-        if (vip.Length > 0 && (await ents.For(Uid)).Premium) turn = vip.Concat(turn).Distinct().ToArray();
+        if (premium && vip.Length > 0) turn = vip.Concat(turn).Distinct().ToArray();
         var secret = cfg["Rtc:TurnSecret"];
-        if (turn.Length > 0 && !string.IsNullOrWhiteSpace(secret))
+        bool relay = turn.Length > 0 && !string.IsNullOrWhiteSpace(secret);
+        if (relay)
         {
-            var ttlHours = Math.Clamp(cfg.GetValue<int?>("Rtc:TurnTtlHours") ?? 12, 1, 48);
             var expires = DateTimeOffset.UtcNow.AddHours(ttlHours).ToUnixTimeSeconds();
-            var username = $"{expires}:{Uid}";
-            using var hmac = new HMACSHA1(Encoding.UTF8.GetBytes(secret));
+            var username = $"{expires}:{userTag}";
+            using var hmac = new HMACSHA1(Encoding.UTF8.GetBytes(secret!));
             var credential = Convert.ToBase64String(hmac.ComputeHash(Encoding.UTF8.GetBytes(username)));
             servers.Add(new { urls = turn, username, credential });
         }
-        return Ok(new { iceServers = servers, relayAvailable = turn.Length > 0 && !string.IsNullOrWhiteSpace(secret) });
+        return (servers, relay);
     }
 }

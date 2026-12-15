@@ -22,6 +22,9 @@ public sealed class LoginForm : Form
     readonly Label _switchText = new() { AutoSize = true, ForeColor = ModernTheme.Muted, BackColor = ModernTheme.Bg };
     readonly LinkLabel _switch = new() { AutoSize = true, BackColor = ModernTheme.Bg, LinkBehavior = LinkBehavior.HoverUnderline };
     readonly ModernButton _login = new("Entrar", ButtonKind.Primary) { Height = 44 };
+    // v7.78: entrar (ou criar a conta) com o Google — abre o navegador do sistema; aparece se o servidor tiver o Google ligado
+    readonly ModernButton _google = new("G   Entrar com Google", ButtonKind.Secondary) { Height = 44, Visible = false };
+    CancellationTokenSource? _gCts;
     readonly Panel _card = new() { BackColor = ModernTheme.Bg, Size = new Size(480, 520) };
     readonly ApiClient _api = new();
     // v4.0: lembra a conta neste computador (token criptografado pelo Windows; a senha nunca é salva)
@@ -60,7 +63,9 @@ public sealed class LoginForm : Form
         _card.Controls.Add(_email); _card.Controls.Add(_user); _card.Controls.Add(_pass);
         _remember.Font = ModernTheme.F(9.5f); _remember.ForeColor = ModernTheme.Interactive; _remember.BackColor = ModernTheme.Bg;
         _remember.FlatAppearance.BorderColor = ModernTheme.Separator; _remember.FlatAppearance.CheckedBackColor = ModernTheme.Accent;
-        _card.Controls.Add(_remember); _card.Controls.Add(_status); _card.Controls.Add(_login);
+        _card.Controls.Add(_remember); _card.Controls.Add(_status); _card.Controls.Add(_login); _card.Controls.Add(_google);
+        _google.Font = ModernTheme.Semibold(10.5f);
+        _google.Click += async (_, __) => { if (_gCts != null) { _gCts.Cancel(); return; } await GoGoogle(); };
         _terms.Font = ModernTheme.F(9.5f); _terms.ForeColor = ModernTheme.Interactive; _terms.BackColor = ModernTheme.Bg;
         _terms.FlatAppearance.BorderColor = ModernTheme.Separator; _terms.FlatAppearance.CheckedBackColor = ModernTheme.Accent;
         foreach (var l in new[] { _termsLink, _help, _forgot, _netTest })
@@ -93,6 +98,11 @@ public sealed class LoginForm : Form
         SetMode(false);
         CenterCard(); RoundCard();
         Shown += (_, _) => _user.Box.Focus();
+        Shown += async (_, _) =>   // v7.78: o botão do Google só aparece se o servidor tiver o login com Google ligado
+        {
+            ClientSession.ServerUrl = ServerConfig.Url;
+            if (await _api.GoogleEnabled() && !IsDisposed) { _google.Visible = true; LayoutCard(); }
+        };
         if (!string.IsNullOrWhiteSpace(notice)) { _status.ForeColor = ModernTheme.Yellow; _status.Text = notice; }
     }
 
@@ -133,6 +143,7 @@ public sealed class LoginForm : Form
         if (!_register) { _forgot.Location = new Point(x + w - _forgot.PreferredWidth, y - 14); y += 10; }
         _status.SetBounds(x, y - 12, w, 22); y += 14;
         _login.SetBounds(x, y, w, 44); y += 56;
+        if (_google.Visible) { _google.Text = _gCts != null ? "Cancelar o login com Google" : _register ? "G   Criar conta com Google" : "G   Entrar com Google"; _google.SetBounds(x, y - 4, w, 44); y += 52; }
         _switchText.Location = new Point(x, y);
         _switch.Location = new Point(_switchText.Right + 2, _switchText.Top);
         _help.Location = new Point(x + w - _help.PreferredWidth, y);
@@ -233,6 +244,40 @@ public sealed class LoginForm : Form
         catch (TaskCanceledException) { _status.ForeColor = ModernTheme.Red; _status.Text = "O servidor demorou para responder. Tente de novo em instantes."; }
         catch (Exception ex) { _status.ForeColor = ModernTheme.Red; _status.Text = ex.Message; _user.Error = _pass.Error = true; if (_register && ex.Message.Contains("e-mail", StringComparison.OrdinalIgnoreCase)) _email.Error = true; }
         finally { SetBusy(false); }
+    }
+
+    /// <summary>v7.78: login com Google pelo navegador do sistema (ver GoogleLogin).</summary>
+    async Task GoGoogle()
+    {
+        ClientSession.ServerUrl = ServerConfig.Url;
+        _gCts = new CancellationTokenSource();
+        SetBusy(true); UseWaitCursor = false; _google.Enabled = true; LayoutCard();   // espera no navegador: sem cursor de espera
+        _status.ForeColor = ModernTheme.Muted; _status.Text = "Continue no navegador que abriu (escolha a sua conta Google)...";
+        try
+        {
+            var o = await GoogleLogin.Run(_remember.Checked, _gCts.Token);
+            if (IsDisposed) return;
+            try { Activate(); } catch { }
+            var a = o.Auth;
+            if (o.SignupCode != null)
+            {
+                var info = await _api.GoogleAppPending(o.SignupCode);
+                using var d = new GoogleSignupDialog(o.SignupCode, o.Verifier!, info);
+                if (d.ShowDialog(this) != DialogResult.OK) { _status.ForeColor = ModernTheme.Muted; _status.Text = "Cadastro com Google cancelado."; return; }
+                a = d.Result;
+            }
+            if (a == null || string.IsNullOrWhiteSpace(a.Token)) { _status.ForeColor = ModernTheme.Red; _status.Text = o.Error ?? "Não deu para entrar com o Google. Tente de novo."; return; }
+            ClientSession.Token = a.Token; ClientSession.UserId = a.UserId; ClientSession.Username = a.Username;
+            if (_remember.Checked) SavedSession.Save(); else SavedSession.Clear();
+            DialogResult = DialogResult.OK; Close();
+        }
+        catch (HttpRequestException) { _status.ForeColor = ModernTheme.Red; _status.Text = "Não foi possível falar com o servidor. Verifique sua internet e tente de novo."; }
+        catch (Exception ex) { _status.ForeColor = ModernTheme.Red; _status.Text = ex.Message; }
+        finally
+        {
+            _gCts?.Dispose(); _gCts = null;
+            if (!IsDisposed) { SetBusy(false); LayoutCard(); }
+        }
     }
 
     static void OpenSite(string path)

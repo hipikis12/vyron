@@ -6,6 +6,11 @@ VYRON.Server/Data/*.db-*
 VYRON.Server/Data/voice-state.json
 VYRON.Server/Data/filter.seeded
 VYRON.Server/Data/feedback-settings.json
+# v6.82: conta de serviço do Firebase (chave privada) e chaves do push — só no servidor
+VYRON.Server/Data/fcm-*.json
+VYRON.Server/Data/vapid.json
+**/google-services.json
+*service-account*.json
 VYRON.Server/Uploads/
 *.env
 vyron-cluster.env
@@ -18,3 +23,10 @@ publish/
 Releases/
 .vs/
 *.user
+
+# v6.87: cache do Python dos testes
+__pycache__/
+*.pyc
+VYRON.Server/prints/
+__pycache__/
+VYRON.Server/prints-*/

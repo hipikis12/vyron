@@ -1,0 +1,4 @@
+v7.58.1 — anexos no R2 no app Android ("Failed to fetch")
+- O app baixa anexo com fetch + cabeçalhos próprios; o redirecionamento para o R2 virava requisição CORS com preflight e falhava.
+- Agora /api/files/{id}?link=1 devolve {"url": ...} quando o arquivo está no R2 e o app baixa direto dessa URL, sem cabeçalhos
+  (só precisa de GET liberado no CORS do bucket). Arquivo no disco continua vindo do servidor. Cliente Windows e navegador: sem mudança.

@@ -1,0 +1,30 @@
+VYRON 7.06 — Arsenal Abissal dentro do app para Windows e tela cheia de verdade
+
+Arsenal Abissal no app para Windows
+-----------------------------------
+• Botão novo na barra de servidores (tridente, embaixo do "entrar com convite") e no menu do seu status
+  ("Arsenal Abissal" e "Meus itens"): a loja, o inventário (equipar), o extrato e os certificados abrem numa janela do
+  próprio VYRON — não precisa mais do navegador nem entrar de novo.
+• É a mesma tela da versão web, só com o Arsenal. Usa a sua sessão do app só nessa janela e só no endereço do servidor
+  VYRON; pagamento (Mercado Pago) e links de fora abrem no navegador do Windows.
+
+Tela cheia para quem assiste
+----------------------------
+• Volta a cobrir o MONITOR inteiro (por cima de tudo), só com a tela assistida e "← Voltar" (ou Esc).
+• Mais fácil de achar: 2 cliques na tela que você está assistindo já abre a tela cheia (e 2 cliques de novo volta);
+  o botão "⛶ Tela cheia" continua nos controles sobre a tela.
+• Web: tela cheia do navegador de novo.
+
+Visual (da 7.05)
+----------------
+• O desenho novo (servidores redondos com anel, canais arredondados, Unbounded, caixa de mensagem redonda com Enviar,
+  "EM ÓRBITA / NO FUNDO", cápsula de voz com anel de sonar) aparece nos temas Abismo, Recife e Superfície
+  (Configurações › Aparência). Os prints da 7.04 ainda mostram o desenho antigo: atualize para esta versão.
+
+Publicar
+--------
+• Um comando gera as duas versões do app (fora da loja: VYRON-Setup.exe + Releases; Store: .msix):
+    .\publish-release.ps1 -Version 7.6.0 -NoObfuscate -Msix
+• Depois o servidor levando a pasta Releases:  .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases
+• O .msix vai pelo Partner Center.
+Web: ?v=7060.

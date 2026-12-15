@@ -1,0 +1,38 @@
+VYRON v6.47 — Laboratório da tela nativa, etapa 2: codificador do Windows que segue a rede
+
+O QUE MUDA
+- Nova opção (agora a primeira) no laboratório: "Codificador do Windows — segue a rede (etapa 2)".
+  • O FFmpeg só captura o monitor (como antes) e entrega a imagem crua (NV12).
+  • O H.264 é feito dentro do app pelo Media Foundation do Windows, que usa o codificador da própria placa
+    (NVIDIA NVENC, AMD AMF, Intel Quick Sync) — sem usar o processador.
+  • A taxa segue o que o LiveKit diz que a rede aguenta (até a taxa escolhida), mudando na hora.
+  • Imagem completa só quando alguém pede (no máximo 1 a cada 0,5 s), mais uma de segurança a cada 10 s.
+    (Na etapa 1 o FFmpeg mandava uma por segundo e não baixava a taxa — os registros da NVIDIA mostraram travadas
+    quando a rede só aguentava 1–3 Mbps.)
+- Se o codificador do Windows não abrir ou não entregar nada em 6 s, o teste passa sozinho para o FFmpeg
+  (NVIDIA → AMD direto → AMD com cópia).
+- O laboratório mostra também a taxa em que o codificador está agora e quantos quadros foram pulados.
+
+COMO FOI FEITO
+- NativeShare/MfInterop.cs: interfaces do Media Foundation (IMFTransform, IMFSample, ICodecAPI...) com a ordem dos métodos
+  conferida nos cabeçalhos oficiais (mfobjects.idl, mftransform.idl, icodecapi.idl, codecapi.h).
+- NativeShare/MfH264Encoder.cs: codificador numa thread própria; trata o modo assíncrono (placa de vídeo) e o síncrono
+  (software); taxa (CODECAPI_AVEncCommonMeanBitRate) e imagem completa (CODECAPI_AVEncVideoForceKeyFrame) no meio.
+- Teste automático (GitHub, sem placa), com o codificador do Windows por software (o mesmo código, modo síncrono):
+  • abre, codifica 180 quadros, troca a taxa no meio (600 kbps) e manda a imagem completa pedida no mesmo quadro;
+  • AO VIVO numa sala do LiveKit seguindo os pedidos: quem entrou viu o vídeo em 1,2 s, 144 quadros decodificados,
+    só 4 pedidos de imagem completa (a etapa 1 tinha dezenas por segundo).
+- Descoberta nos testes: quem acaba de entrar só começa a mostrar o vídeo a partir da 3ª imagem completa depois de entrar
+  (a 1ª e a 2ª não servem). Com o FFmpeg (1 por segundo) isso dava ~3 s de tela preta; respondendo aos pedidos (no máximo
+  1 a cada 0,5 s), ~1 s.
+- Correção no teste: o Media Foundation devolve arrays como SAFEARRAY por padrão em interface COM — todos os arrays agora
+  são ponteiros simples (o teste pegou o erro antes de chegar ao app).
+
+LIMITES CONHECIDOS
+- Ainda há uma cópia da imagem para a memória (captura do FFmpeg → app). Pelos testes da "AMD com cópia" ela custa pouco
+  processador; tirar essa cópia é um passo depois.
+- O codificador da placa recebe a imagem pela memória (sem Direct3D). Se algum codificador não aceitar, o teste cai
+  sozinho para o FFmpeg.
+
+VERSÕES
+- App para Windows 6.47.0 • servidor 6.47.0 • web 6.47.0-web.

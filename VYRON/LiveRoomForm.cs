@@ -18,7 +18,7 @@ namespace Vyron;
 /// a página publica a câmera/tela no LiveKit, cada um clica em "Assistir" para ver uma tela, e o som da tela
 /// sai só dos programas da janela/monitor escolhido (capturado pelo app e mandado em blocos para a página).
 /// </summary>
-internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
+internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamTarget, IVoiceRelief
 {
     const string PageHost = "room.vyron.example";
     readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
@@ -55,6 +55,33 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
     public event Action? PremiumRequested;
     /// <summary>v6.0: o servidor recusou câmera/tela (fora do plano): a página desliga.</summary>
     public void StopMedia() => Post(new { type = "stopMedia" });
+    /// <summary>v6.24: abre a transmissão de tela da sala (o player de TV pede; a pessoa escolhe a janela "VYRON TV").</summary>
+    public void StartScreenShare() => Post(new { type = "shareScreen" });
+    /// <summary>v6.33: transmitir a TV com a qualidade e o som já escolhidos no player (sem a janela de qualidade da sala).</summary>
+    public void StartScreenShare(string quality, bool audio) => Post(new { type = "shareScreen", quality, audio });
+    /// <summary>v6.33: parar a transmissão da tela (o player de TV pede).</summary>
+    public void StopScreenShare() => Post(new { type = "stopScreen" });
+    /// <summary>v6.38: aviso de processador no limite dentro da sala.</summary>
+    public void CpuWarn(string text) => Post(new { type = "cpuWarn", text });
+    // v6.39: escada para proteger a voz (Web/relief.js) e selo de quem está com o PC no limite
+    // v7.17.1: a tela pela placa de vídeo também desce na escada (antes só a tela pelo navegador descia — com o jogo pesado
+    // no processador a tela nativa ficava em 1080p60). A página cuida da IA de ruído; o processo da tela, do ritmo e da resolução.
+    int _pageRelief, _nativeRelief;
+    void RaiseRelief(string text) => ReliefChanged?.Invoke(_pageRelief + _nativeRelief, text);
+    public void Relieve() { Post(new { type = "relieve" }); _native?.Relief("down"); }
+    void OnGameChanged(GameInfo? g) { if (!IsDisposed && IsHandleCreated) try { BeginInvoke(new Action(() => Post(new { type = "gaming", name = g?.Name ?? "" }))); } catch { } }
+    public void RestoreQuality() { Post(new { type = "reliefRestore" }); _native?.Relief("restore"); }
+    public void Recover() { if (_nativeRelief > 0) _native?.Relief("up"); else Post(new { type = "reliefUp" }); }   // v6.41; v7.17.1: primeiro volta a tela
+    public void SetHotNow(bool on) { }                          // sala do servidor: o selo vai pelo servidor (VoiceHot)
+    public event Action<int, string>? ReliefChanged;
+    /// <summary>v7.37: ordem de entrada na sala (ids), para os blocos ficarem na mesma ordem da lista ao lado.</summary>
+    public void SetJoinOrder(IReadOnlyList<int> userIds) => Post(new { type = "order", ids = userIds });
+    public void SetUserHot(int userId, bool hot) { if (_identities.TryGetValue(userId, out var identity)) Post(new { type = "peerHot", identity, on = hot }); }
+    /// <summary>v6.33: terminou a escolha da janela (true = começou a transmitir).</summary>
+    public event Action<bool>? ScreenPickDone;
+    // v6.31: celular como câmera (a página publica a imagem do celular como a sua câmera)
+    public string? PhoneCamCheck() => _closed ? "A sala já foi fechada." : !_ready ? "A sala ainda está conectando. Tente de novo em alguns segundos." : null;
+    public void PhoneCamPost(object message) => Post(message);
     ScreenAudioCapture? _screenAudio;
     public event Action<IReadOnlyCollection<string>>? SpeakingChanged;
     /// <summary>Clique direito no bloco de alguém (userId, posição na tela).</summary>
@@ -86,6 +113,12 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
     public event Action? PipChanged;
     /// <summary>Liga/desliga o modo miniatura da página (só a tela, com a barrinha).</summary>
     public void SetPip(bool on) => Post(new { type = "pip", on });
+    /// <summary>v7.17: economia — 2 = pausa a imagem das telas e câmeras que chegam (o som e a voz continuam).</summary>
+    public void SetSaver(int level) => Post(new { type = "eco", level });
+    /// <summary>v7.03: a página pediu tela cheia (true) ou voltar (false) — quem hospeda a sala cobre o monitor inteiro.</summary>
+    public event Action<bool>? FullscreenRequested;
+    /// <summary>v7.03: o app saiu da tela cheia por conta própria (ex.: trocou de canal): a página volta ao normal.</summary>
+    public void ExitFullscreen() => Post(new { type = "exitFull" });
 
     /// <summary>Arrastar a miniatura pela barrinha da página: segue o mouse enquanto o botão estiver apertado.</summary>
     void StartPipDrag()
@@ -117,6 +150,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
         _pttTimer.Tick += (_, _) => PushToTalkTick();
         _dragTimer.Tick += (_, _) => PipDragTick();   // v6.6
         AppSettings.Changed += OnSettingsChanged;
+        GameDetector.Changed += OnGameChanged;   // v6.40
         HandleCreated += async (_, _) => await InitAsync();
         FormClosing += (_, _) => Shutdown();
     }
@@ -128,10 +162,23 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
         using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("room.html")
             ?? throw new InvalidOperationException("Recurso room.html não encontrado no executável.");
         using var r = new StreamReader(s, Encoding.UTF8);
-        var html = MessageView.Themed(r.ReadToEnd());
+        var html = MessageView.Themed(MessageView.WithItems(MessageView.WithPhoneCam(r.ReadToEnd())));   // v7.04: itens
         var path = Path.Combine(dir, "room.html");
         try { if (!File.Exists(path) || File.ReadAllText(path, Encoding.UTF8) != html) File.WriteAllText(path, html, Encoding.UTF8); }
         catch (IOException) { }
+        // v7.37: anti-vazamento (processador e medida do atraso) e a IA forte (ponte e Worker) ao lado da sala
+        foreach (var name in new[] { "pcecho-worklet.js", "pcecho.js", "deepfilter.js", "df-worker.js", "df-bridge-worklet.js" })
+        {
+            try
+            {
+                using var rs = Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
+                if (rs == null) continue;
+                using var rr = new StreamReader(rs, Encoding.UTF8);
+                var text = rr.ReadToEnd(); var file = Path.Combine(dir, name);
+                if (!File.Exists(file) || File.ReadAllText(file, Encoding.UTF8) != text) File.WriteAllText(file, text, Encoding.UTF8);
+            }
+            catch (IOException) { }
+        }
         return dir;
     }
 
@@ -215,12 +262,15 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
                         TileMenuRequested?.Invoke(uid, new Point((int?)d["x"] ?? Cursor.Position.X, (int?)d["y"] ?? Cursor.Position.Y));
                     break;
                 case "mic": MicStateChanged?.Invoke((bool?)d!["muted"] == true || (bool?)d["deaf"] == true); break;
+                case "phoneAnswer": case "phoneState": PhoneCamDialog.FromPage(this, d!); break;   // v6.31
+                case "screenPickDone": ScreenPickDone?.Invoke((bool?)d!["ok"] == true); break;   // v6.33
+                case "relief": _pageRelief = (int?)d!["level"] ?? 0; RaiseRelief((string?)d["text"] ?? ""); break;   // v6.39
                 case "wantVideo": VideoRequested?.Invoke((string?)d!["kind"] == "screen" ? "screen" : "camera"); break;
                 case "hangup": DisconnectRequested?.Invoke(); break;
                 case "openPremium": PremiumRequested?.Invoke(); break;   // v6.0
                 // v5.10: câmera e tela no servidor próprio
                 case "media":
-                    MediaStateChanged?.Invoke((bool?)d!["video"] == true, (bool?)d["screen"] == true);
+                    MediaStateChanged?.Invoke((bool?)d!["video"] == true, (bool?)d["screen"] == true || (bool?)d["native"] == true);   // v6.55: tela nativa também é "transmitindo"
                     if ((bool?)d["screen"] == true) ScreenAudioSources.HideShareBarSoon();   // v5.11.1: sem a barrinha "Parar compartilhamento / Ocultar"
                     break;
                 case "watch":
@@ -256,6 +306,12 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
                     break;
                 }
                 case "screenAudio": if ((bool?)d!["on"] == true) StartScreenAudio(d); else StopScreenAudio(); break;
+                case "pcEcho": PcEchoReference((bool?)d!["on"] == true); break;   // v7.37
+                case "pcEchoStats": ErrorReporter.Crumb("livekit", "anti-vazamento: " + ((string?)d!["text"] ?? "")); break;
+                case "strongSlow": ErrorReporter.Crumb("livekit", "IA forte pesou: voltou para o RNNoise"); break;
+                case "nativeScreen": await StartNative(); break;                                                   // v6.55
+                case "stopNative": if (_native != null) _native.Stop(); else Post(new { type = "nativeShare", on = false }); break;
+                case "fullscreen": FullscreenRequested?.Invoke((bool?)d!["on"] == true); break;   // v7.03: quem assiste pôs a tela em tela cheia
                 case "failed":
                     if (_closed) break;
                     ErrorReporter.Report("livekit", "Não conectou ao servidor de mídia: " + ((string?)d!["message"] ?? "erro desconhecido"), (string?)d["name"], kind: "Conexão");
@@ -280,7 +336,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
                 case "jsError": ErrorReporter.FromPage("room.html", d!); break;               // v5.6
             }
         }
-        catch { }
+        catch (Exception ex) { ErrorReporter.Crumb("livekit", "mensagem da página falhou: " + ex.Message); }   // antes: erro engolido sem registro
     }
 
     bool _initStarted;
@@ -311,6 +367,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
         var init = new JsonObject
         {
             ["type"] = "init",
+            ["gaming"] = GameDetector.Current?.Name ?? "",   // v6.40: jogando → modo Jogo (placa de vídeo) já marcado
             ["me"] = JsonSerializer.SerializeToNode(new { id = ClientSession.UserId, name = _myName, identity = _info.Identity, avatar }),
             ["url"] = _info.Url,
             ["token"] = _info.Token,
@@ -322,6 +379,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
             ["ice"] = ice?.DeepClone(),
             ["hasCamera"] = CameraProbe.HasCamera(),   // v5.8.1: sem câmera instalada o botão fica bloqueado
             ["video"] = _info.Video,                                                         // v5.10
+            ["native"] = _info.Video && Vyron.NativeShare.NativeScreenShare.Available,           // v6.55: "Compartilhar tela" pela placa de vídeo
             ["quality"] = JsonSerializer.SerializeToNode(ScreenQuality.Get(AppSettings.Current.ScreenQuality).ToPage()),
             ["shareAudio"] = AppSettings.Current.ShareScreenAudio && ScreenAudioCapture.IsSupported,
             ["audioCapable"] = ScreenAudioCapture.IsSupported,                                // v5.11
@@ -367,6 +425,21 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
         cap.Failed += msg => { if (!ReferenceEquals(_screenAudio, cap)) return; StopScreenAudio(); Post(new { type = "screenAudioFailed", message = "Não foi possível capturar o som do PC: " + msg }); };
         _screenAudio = cap;
         string surface = (string?)d?["surface"] ?? "", label = (string?)d?["label"] ?? "";
+        // v6.57: janela pela tela nativa — o som é só desse programa
+        if (long.TryParse((string?)d?["hwnd"], out var hw) && hw != 0)
+        {
+            cap.StartWindow(new IntPtr(hw));
+            ErrorReporter.Crumb("livekit", "som da janela nativa: " + cap.Description);
+            return;
+        }
+        // v6.55: tela nativa — o som é dos programas do monitor transmitido
+        if (long.TryParse((string?)d?["hmon"], out var hm) && hm != 0)
+        {
+            var hmon = new IntPtr(hm);
+            cap.StartMonitor(() => ScreenAudioSources.ForMonitorHandle(hmon));
+            ErrorReporter.Crumb("livekit", "som da tela nativa: " + cap.Description);
+            return;
+        }
         int w = (int?)d?["width"] ?? 0, h = (int?)d?["height"] ?? 0;
         if (surface == "window" || label.StartsWith("window:", StringComparison.Ordinal))
         {
@@ -379,6 +452,63 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
             if (mon != IntPtr.Zero) cap.StartMonitor(() => ScreenAudioSources.ForMonitorHandle(mon)); else cap.StartEverythingButSelf();
         }
         ErrorReporter.Crumb("livekit", "som da tela: " + cap.Description);
+    }
+
+    // ── v6.55: tela nativa (placa de vídeo) no botão "Compartilhar tela" ──
+    Vyron.NativeShare.NativeScreenShare? _native;
+
+    async Task StartNative()
+    {
+        if (_closed) return;
+        if (_native != null) { _native.Stop(); return; }
+        bool plansOn = _info.Ent?.PlansOn == true;
+        int nativeMax = _info.Ent?.NativeMax ?? 1440;
+        var (maxH, fps) = Vyron.NativeShare.NativeScreenShare.Caps(plansOn, _info.Ent?.MaxQuality, nativeMax);
+        string limit = $"até {(maxH >= 2160 ? "4K" : maxH + "p")} e {fps} quadros/s, dentro do que o seu PC aguentar";
+        Screen? screen; bool audio; IntPtr hwnd;
+        using (var pick = new Vyron.NativeShare.NativeScreenPicker(limit))
+        {
+            if (pick.ShowModal(TopLevelControl as IWin32Window ?? this) != DialogResult.OK) return;
+            screen = pick.Selected; audio = pick.ShareAudio; hwnd = pick.SelectedWindow;
+        }
+        if (screen == null || _closed) return;
+        await Vyron.NativeShare.NativeScreenPicker.RestoreIfMinimized(hwnd);   // v6.58.1: minimizada não tem imagem (ia para o jeito antigo)
+        var n = Vyron.NativeShare.NativeScreenShare.Start(_info.ChannelId, screen, audio, plansOn, _info.Ent?.MaxQuality,
+            text => { if (!_closed) BeginInvoke(() => Post(new { type = "toast", text })); }, hwnd, nativeMax);   // v6.57: ou só uma janela
+        _native = n;
+        _nativeRelief = 0;
+        n.ReliefChanged += (lv, text) =>   // v7.17.1
+        {
+            if (_closed || !ReferenceEquals(_native, n)) return;
+            int prev = _nativeRelief; _nativeRelief = lv;
+            if (text.Length > 0) { ErrorReporter.Crumb("livekit", "escada da tela: " + text); RaiseRelief((lv > prev ? "PC no limite: " : "PC normal: ") + text + "."); }
+        };
+        Post(new { type = "nativeStarting" });   // v7.03: "carregando" no bloco da sua tela até entrar no ar
+        n.Live += text =>
+        {
+            if (_closed || !ReferenceEquals(_native, n)) return;
+            ErrorReporter.Crumb("livekit", "tela nativa no ar: " + text);
+            Post(new { type = "nativeShare", on = true, audio = n.ShareAudio, hmon = n.MonitorHandle.ToInt64().ToString(), hwnd = n.Window.ToInt64().ToString() });
+        };
+        n.Failed += why =>
+        {
+            if (!ReferenceEquals(_native, n)) return;
+            _native = null;
+            if (_closed) return;
+            ErrorReporter.Crumb("livekit", "tela nativa não começou: " + why);
+            Post(new { type = "nativeStartFailed" });   // v7.03
+            Post(new { type = "toast", text = "A tela nativa não começou (" + why + ") — usando o navegador interno." });
+            Post(new { type = "browserScreen" });
+        };
+        n.Ended += why =>
+        {
+            if (!ReferenceEquals(_native, n)) return;
+            _native = null;
+            if (_closed) return;
+            if (_nativeRelief > 0) { _nativeRelief = 0; RaiseRelief(""); }   // v7.17.1
+            Post(new { type = "nativeShare", on = false });
+            if (why != null) Post(new { type = "toast", text = "A transmissão da tela parou: " + why });
+        };
     }
 
     void StopScreenAudio()
@@ -407,8 +537,29 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
             ns = s.NoiseSuppression, aec = s.EchoCancellation, agc = s.AutoGain,
             ai = s.AiNoiseSuppression && WebVendor.HasAi,
             inVol = s.InputVolume, outVol = s.OutputVolume, ptt = s.PushToTalk,
-            gate = s.NoiseGate, gateAuto = s.NoiseGateAuto, gateDb = s.NoiseGateDb
+            gate = s.NoiseGate, gateAuto = s.NoiseGateAuto, gateDb = s.NoiseGateDb,
+            pcEcho = s.PcEchoCancel && ProcessLoopbackCapture.IsSupported,                     // v7.37
+            strong = s.StrongNoiseSuppression && s.AiNoiseSuppression && WebVendor.HasDeepFilter   // v7.37
         };
+    }
+
+    // ── v7.37: som do PC (tudo menos o VYRON) como referência do anti-vazamento ──
+    ProcessLoopbackCapture? _pcRef;
+    void PcEchoReference(bool on)
+    {
+        if (!on || _closed || !ProcessLoopbackCapture.IsSupported) { var old = _pcRef; _pcRef = null; old?.Dispose(); return; }
+        if (_pcRef != null) return;
+        var cap = new ProcessLoopbackCapture();
+        cap.DataAvailable += (data, rate) =>
+        {
+            if (_closed || !ReferenceEquals(_pcRef, cap)) return;
+            var copy = data;   // a captura entrega um bloco novo a cada vez
+            try { BeginInvoke(() => { if (!_closed && _ready && ReferenceEquals(_pcRef, cap)) WebPcm.Send(_web.CoreWebView2, copy, copy.Length, rate, Post, "aecref"); }); } catch { }
+        };
+        cap.Failed += msg => { ErrorReporter.Crumb("livekit", "anti-vazamento: som do PC não capturado: " + msg); if (ReferenceEquals(_pcRef, cap)) BeginInvoke(() => PcEchoReference(false)); };
+        _pcRef = cap;
+        cap.StartExcludingSelf();
+        ErrorReporter.Crumb("livekit", "anti-vazamento ligado (som do PC como referência)");
     }
 
     void OnSettingsChanged()
@@ -486,10 +637,14 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom
     {
         if (_closed) return;
         _closed = true;
+        PhoneCamDialog.TargetGone(this);   // v6.31
+        GameDetector.Changed -= OnGameChanged;   // v6.40
         AppSettings.Changed -= OnSettingsChanged;
         _pttTimer.Stop();
         _dragTimer.Stop();   // v6.6
         StopScreenAudio();   // v5.10
+        PcEchoReference(false);   // v7.37
+        if (ReferenceEquals(_native, Vyron.NativeShare.NativeScreenShare.Current)) Vyron.NativeShare.NativeScreenShare.StopCurrent();   // v6.55
         try { _web.CoreWebView2?.PostWebMessageAsJson("{\"type\":\"leave\"}"); } catch { }
         try { _web.CoreWebView2?.Navigate("about:blank"); } catch { }   // solta o microfone na hora
     }

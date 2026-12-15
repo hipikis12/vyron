@@ -7,6 +7,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# v6.87: o token do GitHub só lê o código em todos os jobs (menor acesso possível); só o job "lockfile" pode gravar
+permissions:
+  contents: read
+
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
@@ -20,19 +24,289 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "8.0.x"
+      # v6.90: os scripts PowerShell do projeto (deploy, publicação, chave do Android) sem erro de sintaxe
+      - name: Scripts PowerShell (sintaxe)
+        shell: pwsh
+        run: |
+          $bad = 0
+          foreach ($f in (git ls-files '*.ps1')) {
+            $err = $null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$err)
+            if ($err) { $bad++; foreach ($e in $err) { echo "::error file=$f,line=$($e.Extent.StartLineNumber)::$($e.Message)" } }
+          }
+          if ($bad) { exit 1 }
+          echo "scripts .ps1 ok"
       - name: Servidor (ASP.NET Core)
         run: dotnet build VYRON.Server/VYRON.Server.csproj -c Release -nologo
       - name: App para Windows
         run: dotnet build VYRON/VYRON.csproj -c Release -p:Platform=x64 -nologo
+      # v7.51: testes de unidade (xUnit) dos leitores de chat (Twitch, YouTube, Kick) e do prompt da IA — veja docs/TESTES.md
+      - name: Testes de unidade (xUnit)
+        run: dotnet test tests/VYRON.Tests/VYRON.Tests.csproj -c Release -nologo
+      # v7.82: recebimento do Mercado Pago (assinatura, falhas da API, entrega/estorno uma vez só em paralelo) no SQLite
+      - name: Testes do servidor (xUnit, SQLite)
+        run: dotnet test tests/VYRON.Server.Tests/VYRON.Server.Tests.csproj -c Release -nologo
+      # v6.72: o Estúdio é um complemento à parte (studio-pack.zip): fora do VYRON.dll, com o SHA-256 gravado no app
+      - name: Complemento do Estúdio
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dll = Get-ChildItem VYRON/bin -Recurse -Filter VYRON.dll | Select-Object -First 1
+          $zip = Get-ChildItem VYRON/bin -Recurse -Filter studio-pack.zip | Select-Object -First 1
+          if (-not $zip) { echo "::error::studio-pack.zip não foi para a pasta do app"; exit 1 }
+          $names = [System.Reflection.Assembly]::LoadFile($dll.FullName).GetManifestResourceNames()
+          $inside = $names | Where-Object { $_ -like 'city/*' -or $_ -like 'boom/*' -or $_ -in @('studio.html', 'vendor3d.js', 'tiktokchat.js', 'tiktok.html', 'app.bundle.js') }
+          if ($inside) { echo "::error::o Estúdio ainda está dentro do VYRON.dll: $($inside -join ', ')"; exit 1 }
+          $h = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash.ToLower()
+          $b = [System.IO.File]::ReadAllBytes($dll.FullName)
+          $u0 = [System.Text.Encoding]::Unicode.GetString($b); $u1 = [System.Text.Encoding]::Unicode.GetString($b, 1, $b.Length - 1)
+          if (-not ($u0.Contains($h) -or $u1.Contains($h))) { echo "::error::o SHA-256 do studio-pack.zip ($h) não está gravado no VYRON.dll"; exit 1 }
+          echo "::notice::Estúdio: $([math]::Round($zip.Length / 1KB)) KB, SHA-256 $h; VYRON.dll: $([math]::Round($dll.Length / 1MB, 1)) MB"
+          dotnet run --project tools/packcheck/packcheck.csproj -c Release -- "$env:RUNNER_TEMP\packcheck" $zip.FullName $h
+          if ((Test-Path VYRON/studio-pack.zip) -or (Test-Path VYRON/StudioPack.g.cs) -or (Test-Path VYRON/studiopack)) { echo "::error::o complemento foi gerado na pasta do projeto (devia ficar em obj)"; exit 1 }
+      # v7.83: o app publicado é OFUSCADO (Obfuscar) — confere que a ofuscação não quebra o JSON dos tipos anônimos nem a
+      # pilha dos erros (nomes de tipo que o .NET lê de volta). Antes só a versão sem ofuscação passava pelo CI.
+      - name: Ofuscação (Obfuscar) não quebra JSON nem a pilha dos erros
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          dotnet tool update -g Obfuscar.GlobalTool
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $out = "$env:RUNNER_TEMP\obf"
+          dotnet publish VYRON/VYRON.csproj -c Release -r win-x64 --self-contained false -p:Obfuscate=true "-p:VyStudioPackOut=$env:RUNNER_TEMP\obf-pack.zip" -o $out -nologo -v:minimal
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          dotnet run --project tools/obfcheck/obfcheck.csproj -c Release -- "$out\VYRON.dll"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # a próxima compilação do mesmo job não pode reaproveitar o ofuscado
+          Remove-Item VYRON\bin\Release, VYRON\obj\Release -Recurse -Force -ErrorAction SilentlyContinue
+      # v6.73: a publicação do jeito do publish-release.ps1: o .zip sai no lugar pedido, fora do instalador, e é o do app
+      - name: Publicação do Estúdio (como o publish-release.ps1)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $out = "$env:RUNNER_TEMP\pub"; $sp = "$env:RUNNER_TEMP\studio-pack.zip"
+          dotnet publish VYRON/VYRON.csproj -c Release -r win-x64 --self-contained false -p:Obfuscate=false "-p:VyStudioPackOut=$sp" -o $out -nologo -v:minimal
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Test-Path $sp)) { echo "::error::a publicação não deixou o studio-pack.zip em -p:VyStudioPackOut"; exit 1 }
+          if (Test-Path "$out\studio-pack.zip") { echo "::error::o studio-pack.zip entrou na pasta publicada (instalador)"; exit 1 }
+          $h = (Get-FileHash $sp -Algorithm SHA256).Hash.ToLower()
+          $b = [System.IO.File]::ReadAllBytes("$out\VYRON.dll")
+          $u0 = [System.Text.Encoding]::Unicode.GetString($b); $u1 = [System.Text.Encoding]::Unicode.GetString($b, 1, $b.Length - 1)
+          if (-not ($u0.Contains($h) -or $u1.Contains($h))) { echo "::error::o VYRON.dll publicado não tem o SHA-256 do studio-pack.zip publicado ($h)"; exit 1 }
+          echo "::notice::Publicação: studio-pack.zip $h fora do instalador e gravado no app"
+      # v6.23: o tocador do canal de TV precisa do LibVLC de 64 bits ao lado do VYRON.exe (e só dele)
+      - name: TV (LibVLC) junto do app
+        shell: pwsh
+        run: |
+          $d = Get-ChildItem VYRON/bin -Recurse -Directory | Where-Object { $_.FullName -match 'libvlc[\\/]win-x64$' } | Select-Object -First 1
+          if (-not $d) { echo "::error::a pasta libvlc\win-x64 não foi copiada para o app"; exit 1 }
+          if (-not (Test-Path "$($d.FullName)\libvlc.dll")) { echo "::error::libvlc.dll não está em $($d.FullName)"; exit 1 }
+          if (Get-ChildItem VYRON/bin -Recurse -Directory | Where-Object { $_.FullName -match 'libvlc[\\/]win-x86$' }) { echo "::error::a versão x86 do LibVLC também foi copiada"; exit 1 }
+          $mb = [math]::Round((Get-ChildItem $d.FullName -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
+          $n = (Get-ChildItem "$($d.FullName)\plugins" -Recurse -File).Count
+          $pk = (Get-ChildItem "$env:USERPROFILE\.nuget\packages\videolan.libvlc.windows","$env:USERPROFILE\.nuget\packages\libvlcsharp.winforms" -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Parent.Name + " " + $_.Name }) -join ", "
+          echo "::notice::LibVLC x64 no app: $mb MB, $n plugins ($pk)"
+
+  # v6.93: pacote MSIX da Microsoft Store — gera com o make-msix.ps1 (no PowerShell do Windows, como no PC), instala com
+  # um certificado de teste, abre o VYRON pelo pacote e confere que ele roda e grava na pasta do pacote; depois o
+  # Kit de Certificação de Apps do Windows (o mesmo teste da Store) só avisa o que encontrar.
+  msix:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - name: Publicar o app (como o publish-release.ps1)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          dotnet publish VYRON/VYRON.csproj -c Release -r win-x64 --self-contained true -p:Obfuscate=false "-p:VyStudioPackOut=$env:RUNNER_TEMP\studio-pack.zip" -o "$env:RUNNER_TEMP\app" -nologo -v:minimal
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Gerar o .msix (make-msix.ps1, assinatura de teste)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          .\make-msix.ps1 -Version 6.93.0 -PublishDir "$env:RUNNER_TEMP\app" -OutDir "$env:RUNNER_TEMP\store" -TestSign
+          $m = Get-ChildItem "$env:RUNNER_TEMP\store" -Filter *.msix | Select-Object -First 1
+          if (-not $m) { echo "::error::o make-msix.ps1 não gerou o .msix"; exit 1 }
+          echo "::notice::MSIX: $($m.Name) $([math]::Round($m.Length / 1MB, 1)) MB"
+      - name: Instalar o pacote e abrir o VYRON por ele
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $m = Get-ChildItem "$env:RUNNER_TEMP\store" -Filter *.msix | Select-Object -First 1
+          Import-Certificate -FilePath "$env:RUNNER_TEMP\store\VYRON-teste.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          Add-AppxPackage -Path $m.FullName
+          $pkg = Get-AppxPackage -Name "VYRON.Teste"
+          if (-not $pkg) { echo "::error::o pacote não ficou instalado"; exit 1 }
+          $pfn = $pkg.PackageFamilyName
+          echo "::notice::Instalado: $($pkg.PackageFullName)"
+          $plain = Join-Path $env:LOCALAPPDATA "VYRON"
+          if (Test-Path $plain) { Remove-Item $plain -Recurse -Force }
+          # abre como o menu Iniciar abriria (pelo identificador do app no pacote)
+          Add-Type -TypeDefinition @"
+          using System; using System.Runtime.InteropServices;
+          [ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+          public interface IAppActMgr {
+            [PreserveSig] int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string appUserModelId, [MarshalAs(UnmanagedType.LPWStr)] string arguments, int options, out uint processId);
+          }
+          [ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")] public class AppActMgrClass { }
+          public static class VyAct { public static string Run(string id) { uint pid; int hr = ((IAppActMgr)new AppActMgrClass()).ActivateApplication(id, null, 0, out pid); return hr == 0 ? pid.ToString() : "erro 0x" + hr.ToString("X8"); } }
+          "@
+          $r = [VyAct]::Run("$pfn!VYRON")
+          echo "::notice::Abrindo pelo pacote: $r"
+          if ($r -like "erro*") { Start-Process "shell:AppsFolder\$pfn!VYRON" }
+          Start-Sleep -Seconds 25
+          $p = Get-Process VYRON -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*WindowsApps*" }
+          $data = Join-Path $env:LOCALAPPDATA "Packages\$pfn\LocalCache\Local\VYRON"
+          $logs = Join-Path $data "logs"
+          if (Test-Path $logs) { Get-ChildItem $logs -File | Select-Object -First 3 | ForEach-Object { $t = ($_.Name + ": " + (Get-Content $_.FullName -Raw)) -replace "`r?`n", " | "; echo "::warning::registro do app: $($t.Substring(0, [Math]::Min(900, $t.Length)))" } }
+          if (-not $p) { echo "::error::o VYRON não ficou aberto pelo pacote (fechou ou não abriu)"; exit 1 }
+          echo "::notice::VYRON aberto pelo pacote: $($p[0].Path)"
+          if (-not (Test-Path $data)) { echo "::error::o app empacotado não usou a pasta do pacote ($data)"; exit 1 }
+          if (Test-Path $plain) { echo "::error::o app empacotado gravou em $plain (devia ser só na pasta do pacote)"; exit 1 }
+          $fw = Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.Owner -or $_.DisplayName -like "*VYRON*" } | Where-Object { $_.DisplayName -like "*VYRON*" }
+          echo "::notice::Regras de firewall do pacote: $(@($fw).Count)"
+          $p | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          Remove-AppxPackage -Package $pkg.PackageFullName
+      - name: Kit de Certificação de Apps do Windows (só avisa)
+        shell: powershell
+        continue-on-error: true
+        timeout-minutes: 25
+        run: |
+          try {
+            $kit = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\App Certification Kit\appcert.exe"
+            if (-not (Test-Path $kit)) { echo "::warning::Kit de Certificação não está nesta máquina do GitHub"; exit 0 }
+            $m = Get-ChildItem "$env:RUNNER_TEMP\store" -Filter *.msix | Select-Object -First 1
+            $rep = "$env:RUNNER_TEMP\wack.xml"; $log = "$env:RUNNER_TEMP\wack.txt"
+            & $kit reset *> $log
+            & $kit test -appxpackagepath $m.FullName -reportoutputpath $rep *>> $log
+            $code = $LASTEXITCODE
+            if (-not (Test-Path $rep)) {
+              $tail = ((Get-Content $log -ErrorAction SilentlyContinue | Select-Object -Last 6) -join " | ")
+              echo "::warning::o Kit de Certificação não gerou o relatório (código $code): $($tail.Substring(0, [Math]::Min(900, $tail.Length)))"
+              exit 0
+            }
+            [xml]$x = Get-Content $rep
+            echo "::notice::Kit de Certificação: $($x.REPORT.OVERALL_RESULT)"
+            foreach ($t in $x.SelectNodes("//TEST")) {
+              $res = "$($t.RESULT.InnerText)$($t.RESULT)".Trim(); if ($t.GetAttribute("RESULT")) { $res = $t.GetAttribute("RESULT") }
+              if ($res -notmatch "FAIL|WARN") { continue }
+              $msgs = (@($t.SelectNodes(".//MESSAGE")) | ForEach-Object { $_.TEXT }) -join " / "
+              $line = ("$res`: $($t.NAME) - $msgs") -replace "`r?`n", " "
+              echo "::warning::WACK $($line.Substring(0, [Math]::Min(900, $line.Length)))"
+            }
+          } catch { echo "::warning::Kit de Certificação: $($_.Exception.Message)" }
+          exit 0
+      - name: Relatório do Kit de Certificação
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: wack-relatorio
+          path: ${{ runner.temp }}/wack.xml
+          if-no-files-found: ignore
+
+  # v6.66: voz neural no PC (Piper) com o mesmo código do app. A voz de teste (pt_BR faber) é baixada só aqui, com SHA-256
+  # fixo; o app NÃO baixa voz nenhuma sozinho (cada voz tem a sua licença).
+  voz-piper:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - name: Voz de teste
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $base = "https://huggingface.co/rhasspy/piper-voices/resolve/c943ef2ef718de2600086f77cb0b3b5353110efd/pt/pt_BR/faber/medium"
+          Invoke-WebRequest "$base/pt_BR-faber-medium.onnx" -OutFile voz.onnx
+          Invoke-WebRequest "$base/pt_BR-faber-medium.onnx.json" -OutFile voz.onnx.json
+          $h = (Get-FileHash voz.onnx -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne "858555e3a064209c57088fe6bd70c4c3dc54d03eaa00c45d5ecaf43a33f95aa7") { echo "::error::voz com SHA-256 diferente ($h)"; exit 1 }
+      - name: Piper (baixar, conferir e falar)
+        shell: pwsh
+        run: dotnet run --project tools/pipercheck/pipercheck.csproj -c Release -- "$env:RUNNER_TEMP\piper-teste" "$PWD\voz.onnx"
+
+  # v6.44: a ponte da tela nativa (VYRON/NativeShare) contra um LiveKit de verdade, no Windows: publica H.264 já codificado
+  # pelo livekit_ffi.dll e um segundo participante precisa decodificar os quadros. Versões e SHA-256 fixos.
+  tela-nativa:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - name: LiveKit (servidor de teste e livekit_ffi.dll)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          function Fetch($url, $file, $sha) {
+            Invoke-WebRequest $url -OutFile $file
+            $h = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+            if ($h -ne $sha) { echo "::error::$file com SHA-256 diferente ($h)"; exit 1 }
+          }
+          Fetch "https://github.com/livekit/livekit/releases/download/v1.13.10/livekit_1.13.10_windows_amd64.zip" lk.zip "fd4b7c2c3c1e4c71adaa4f6a046ad1c0abaaaf1e09fae904b35bf231ffae11d2"
+          Fetch "https://github.com/livekit/rust-sdks/releases/download/livekit-ffi/v0.12.83/ffi-windows-x86_64.zip" ffi.zip "518b6f6952b440f11f6c1c5e36e5dad68de249e29a76b77c81eda82579634308"
+          Expand-Archive lk.zip -DestinationPath lk; Expand-Archive ffi.zip -DestinationPath ffi
+      - name: Compilar o teste
+        run: dotnet build tools/nativecheck/nativecheck.csproj -c Release -nologo
+      - name: Codificador do Windows (Media Foundation, por software)
+        shell: pwsh
+        run: |
+          # a saída vai para um arquivo e volta numa anotação só (o GitHub mostra no máximo 10 anotações por tipo)
+          dotnet run --project tools/nativecheck/nativecheck.csproj -c Release --no-build -- "$PWD\ffi\livekit_ffi.dll" "ws://127.0.0.1:1" "$PWD\tools\nativecheck\teste.h264" mf *> mf.txt
+          $code = $LASTEXITCODE
+          Get-Content mf.txt | Where-Object { $_ -like '::notice title=MF quadro*' } | ForEach-Object { echo $_ }
+          $lines = (Get-Content mf.txt | Where-Object { $_ -notlike '::notice title=MF quadro*' } | Select-Object -Last 60) -replace '^::(notice|error|warning)::', '' -join '%0A'
+          echo "::notice title=Codificador do Windows (código $code)::$lines"
+          if ($code -ne 0) { exit 1 }
+      - name: Publicar e assistir (H.264 pré-codificado)
+        shell: pwsh
+        run: |
+          # o servidor de teste abre neste mesmo passo (o GitHub fecha os processos de um passo quando ele termina)
+          Start-Process -FilePath "$PWD\lk\livekit-server.exe" -ArgumentList "--dev","--bind","127.0.0.1","--node-ip","127.0.0.1" -RedirectStandardOutput lk.log -RedirectStandardError lk.err
+          $up = $false
+          for ($i = 0; $i -lt 60 -and -not $up; $i++) {
+            Start-Sleep -Seconds 1
+            try { $r = Invoke-WebRequest "http://127.0.0.1:7880" -UseBasicParsing -TimeoutSec 2; $up = $r.StatusCode -eq 200 } catch { }
+          }
+          if (-not $up) {
+            Get-ChildItem lk | ForEach-Object { echo "::warning::arquivo: $($_.Name) $($_.Length)" }
+            Get-Content lk.log, lk.err -Tail 25 -ErrorAction SilentlyContinue | ForEach-Object { echo "::warning::servidor: $_" }
+            echo "::error::o livekit-server de teste não abriu"; exit 1
+          }
+          echo "::notice::livekit-server de teste no ar"
+          dotnet run --project tools/nativecheck/nativecheck.csproj -c Release --no-build -- "$PWD\ffi\livekit_ffi.dll" "ws://127.0.0.1:7880" "$PWD\tools\nativecheck\teste.h264" *> sala.txt
+          $code = $LASTEXITCODE
+          $lines = (Get-Content sala.txt -Tail 60) -replace '^::(notice|error|warning)::', '' -join '%0A'
+          echo "::notice title=Publicar e assistir (código $code)::$lines"
+          if ($code -ne 0) { $srv = (Get-Content lk.err -Tail 25) -join '%0A'; echo "::warning title=servidor de teste::$srv"; exit 1 }
 
   web:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25   # v6.68: o Estúdio (personagem, cidade, IA) tem muitos testes
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
+      # v7.86: Worker da página de manutenção na Cloudflare (deploy/cloudflare-manutencao)
+      - name: Página de manutenção (Worker da Cloudflare)
+        run: node --test deploy/cloudflare-manutencao/worker.test.mjs
+      - name: Versão da página = versão do servidor (senão a web fica recarregando)
+        run: |
+          set -e
+          v=$(grep -oP '<Version>\K[0-9]+\.[0-9]+\.[0-9]+' VYRON.Server/VYRON.Server.csproj)
+          want=$(echo "$v" | awk -F. '{print $1 $2 $3}')
+          got=$(grep -oP 'app\.js\?v=\K[0-9]+' VYRON.Server/wwwroot/app/index.html)
+          echo "servidor $v → web $want; app/index.html → $got"
+          [ "$want" = "$got" ] || { echo "::error::app/index.html tem app.js?v=$got mas o servidor é $v (esperado ?v=$want). A página compara com /api/version e recarregaria sem parar."; exit 1; }
       - name: Sintaxe dos scripts da web, do painel e das páginas do app
         shell: bash
         run: |
@@ -41,6 +315,697 @@ jobs:
           echo "scripts ok"
           # v6.21: o áudio do chat é o mesmo arquivo na web e no app para Windows
           cmp VYRON.Server/wwwroot/shared/voicemsg.js VYRON/Web/voicemsg.js || { echo "::error::VYRON/Web/voicemsg.js ficou diferente de VYRON.Server/wwwroot/shared/voicemsg.js (copie um sobre o outro)"; exit 1; }
+          cmp VYRON.Server/wwwroot/shared/items.js VYRON/Web/items.js || { echo "::error::VYRON/Web/items.js ficou diferente de VYRON.Server/wwwroot/shared/items.js (copie um sobre o outro)"; exit 1; }   # v7.04
+          # v7.37: IA forte (DeepFilterNet) — os mesmos arquivos na web e no app para Windows
+          for f in deepfilter.js df-worker.js df-bridge-worklet.js; do cmp "VYRON.Server/wwwroot/app/$f" "VYRON/Web/$f" || { echo "::error::VYRON/Web/$f ficou diferente de VYRON.Server/wwwroot/app/$f"; exit 1; }; done
+          for f in VYRON/Web/pcecho.js VYRON/Web/pcecho-worklet.js; do node --check "$f"; done
+      # v7.37: anti-vazamento do som do PC — o eco precisa cair e a voz ficar igual (simulação com música, voz e atrasos)
+      - name: Anti-vazamento do som do PC (pcecho)
+        run: node tools/pcecho/test.js
       - name: Scripts de instalação (bash)
         shell: bash
         run: for f in $(git ls-files 'deploy/*.sh' 'VYRON.Server/deploy/*.sh' '*.sh'); do bash -n "$f"; done
+      # v6.55: a sala (room.html) e a chamada (call.html) num Chromium com um LiveKit falso — inclui a tela nativa e "só a tela no meio"
+      # v6.61: e o Estúdio (em pé, vídeo de fundo, voz que lê o chat) e o leitor do chat do TikTok (com um TikTok falso)
+      - name: Páginas da sala e da chamada (Chromium)
+        shell: bash
+        run: |
+          set -e
+          python3 -m pip install --quiet playwright==1.47.0
+          python3 -m playwright install --with-deps chromium > /dev/null
+          T=$(mktemp -d)
+          cp VYRON/Web/room.html VYRON/Web/call.html VYRON/Web/phonecam.js VYRON/Web/relief.js VYRON/Web/studio.html VYRON/Web/tiktokchat.js VYRON/Web/vendor3d.js "$T"/
+          cp -r VYRON/Web/city "$T"/
+          cp -r VYRON/Web/boom "$T"/   # v7.46: jogo do chat (VYRON BOOM, edição TikTok)
+          # v6.62: personagem de teste (exemplo do próprio three-vrm, versão e SHA-256 fixos)
+          curl -sSfL -o "$T/char-test.vrm" "https://raw.githubusercontent.com/pixiv/three-vrm/ff42fae4fcee1fcbca2cd262c7f5f8cbddeaf5ab/packages/three-vrm/examples/models/VRM1_Constraint_Twist_Sample.vrm"
+          echo "12c2b97e95e700783a6a550dc0eee2d7880aeedccef9ae67bc4c5a2f0f2631a2  $T/char-test.vrm" | sha256sum -c -
+          # v6.65: movimento .vrma de teste (exemplo do three-vrm-animation)
+          curl -sSfL -o "$T/anim-test.vrma" "https://raw.githubusercontent.com/pixiv/three-vrm/ff42fae4fcee1fcbca2cd262c7f5f8cbddeaf5ab/packages/three-vrm-animation/examples/models/test.vrma"
+          echo "38d0fd12d61e896f1a970b5e358ebb41a96c8d5ee8e284496ea18f0ba1f04e7b  $T/anim-test.vrma" | sha256sum -c -
+          cp -r tools/page-tests/vendor "$T"/
+          # v6.70: mascote .glb de teste (gerado aqui, nada baixado)
+          python3 tools/page-tests/make_mascot.py "$T/mascot-test.glb"
+          python3 tools/page-tests/test_pages.py "$T"
+          # v7.51: funções puras da página do Estúdio (filtro, nomes, texto da voz, perguntas da IA, configuração), uma a uma
+          T8=$(mktemp -d); cp VYRON/Web/studio.html "$T8"/
+          python3 tools/page-tests/test_studio_units.py "$T8"
+          # v7.37: anti-vazamento do som do PC no AudioWorklet de verdade
+          python3 tools/pcecho/browser_test.py
+          python3 tools/deepfilternet/test/bridge_test.py   # v7.37: ponte da IA forte (com um DeepFilterNet de mentira)
+          # v6.76: o que o PC e a internet aguentam na versão web (selos, recomendação, escadas e o teste de envio)
+          T2=$(mktemp -d); cp VYRON.Server/wwwroot/app/caps.js "$T2"/
+          python3 tools/page-tests/test_caps.py "$T2"
+          # v6.86: Configurações no celular (lista na tela toda, seção sem ficar espremida) e no PC igual a antes
+          T3=$(mktemp -d); cp VYRON.Server/wwwroot/shared/vyron.css VYRON.Server/wwwroot/app/app.css "$T3"/
+          python3 tools/page-tests/test_settings_mobile.py "$T3"
+          # v6.87: o service worker guarda só os arquivos com ?v= (nunca a página, a API ou anexos)
+          T4=$(mktemp -d); mkdir -p "$T4/app"; cp VYRON.Server/wwwroot/app/sw.js "$T4/app/"
+          python3 tools/page-tests/test_sw.py "$T4"
+          # v7.53: aviso de cookies e armazenamento (site e app web): essencial x aceitar tudo, política e link para reabrir
+          T9=$(mktemp -d); cp -r VYRON.Server/wwwroot "$T9/www"
+          python3 tools/page-tests/test_consent.py "$T9/www"
+          # v7.54: câmera do celular como webcam (perfis, 60 quadros, taxa automática)
+          T10=$(mktemp -d); cp -r VYRON.Server/wwwroot "$T10/www"
+          python3 tools/page-tests/test_cam.py "$T10/www"
+          # v6.89: a web de verdade num celular (API falsa): barra de baixo, gaveta, Notificações e lista leve; e o PC igual
+          T5=$(mktemp -d); cp -r VYRON.Server/wwwroot "$T5/www"
+          python3 tools/page-tests/test_app_mobile.py "$T5/www"
+          # v7.15: primeiros passos (primeira vez na web), Configurações › Steam e o cartão Steam no perfil
+          T7=$(mktemp -d); cp -r VYRON.Server/wwwroot "$T7/www"
+          python3 tools/page-tests/test_steam_web.py "$T7/www"
+          # v6.92: câmera com tentativas ("Could not start video source" no celular) — câmera falsa do Chromium
+          T6=$(mktemp -d); cp VYRON.Server/wwwroot/app/mediakit.js "$T6"/
+          python3 tools/page-tests/test_camera.py "$T6"
+          # v6.96: voz nativa — a página do app assiste escondida ("….app"): LiveKit de verdade + o LiveKit do navegador
+          LKT=$(mktemp -d)
+          curl -fsSL -o "$LKT/lk.tgz" https://github.com/livekit/livekit/releases/download/v1.13.10/livekit_1.13.10_linux_amd64.tar.gz
+          echo "c25a3e45fb922e9a93c6443d10c0ed041ba64342097e38632331736630283165  $LKT/lk.tgz" | sha256sum -c -
+          tar xzf "$LKT/lk.tgz" -C "$LKT"
+          (cd "$LKT" && npm pack livekit-client@2.22.3 --silent >/dev/null && tar xzf livekit-client-2.22.3.tgz)
+          python3 tools/page-tests/test_hidden_viewer.py "$LKT/livekit-server" "$LKT/package/dist/livekit-client.umd.js"
+          # v7.0: microfone da web (audiokit.js): corte de fundo, aperte para falar, IA de ruído (RNNoise) sob a CSP e o LiveKit de verdade
+          WNS=$(mktemp -d); (cd "$WNS" && npm pack @sapphi-red/web-noise-suppressor@0.4.1 --silent >/dev/null && tar xzf sapphi-red-web-noise-suppressor-0.4.1.tgz)
+          python3 tools/page-tests/test_audio_web.py VYRON.Server/wwwroot/app "$WNS/package/dist" "$LKT/livekit-server" "$LKT/package/dist/livekit-client.umd.js"
+          # v6.87: os scripts da web abrem sem travar a página (defer) e com a mesma versão
+          grep -E '<script src=' VYRON.Server/wwwroot/app/index.html && { echo "::error::script sem defer no app/index.html"; exit 1; } || true
+          [ "$(grep -oE '\?v=[0-9]+' VYRON.Server/wwwroot/app/index.html | sort -u | wc -l)" = "1" ] || { echo "::error::app/index.html com versões diferentes nos ?v="; exit 1; }
+          # v7.11: página inicial — dados estruturados (JSON-LD) válidos, título/descrição e arquivos para buscadores e IAs
+          python3 tools/page-tests/check_landing.py VYRON.Server/wwwroot
+
+  # v7.57: anexos no R2 privado — servidor de verdade + S3 de mentira que confere a assinatura
+  r2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - name: Anexos grandes vão para o R2, download por link assinado, apagar junto, varredura
+        shell: bash
+        run: |
+          set -e
+          dotnet build VYRON.Server/VYRON.Server.csproj -c Release -nologo -v:minimal -o "$RUNNER_TEMP/srv"
+          W=$(mktemp -d); mkdir -p "$W/Data" "$W/Uploads"; cp "$RUNNER_TEMP/srv/appsettings.json" "$W/"; cd "$W"
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/fake_s3.py" 5303 vyron-arquivos CHAVE-DE-TESTE-R2 SEGREDO-DE-TESTE-1234567890 > "$W/s3.log" 2>&1 &
+          export ASPNETCORE_URLS=http://127.0.0.1:5304 ASPNETCORE_ENVIRONMENT=Production
+          export ConnectionStrings__Default="Data Source=$W/Data/teste.db" Storage__Root="$W/Uploads"
+          export Jwt__Key="$(head -c 48 /dev/urandom | base64 -w0)"
+          export Security__RequireEmail=false Security__RequireTerms=false Security__RequireBirthDate=false Security__RegistrationsPerIpPerDay=100
+          export R2__Endpoint=http://127.0.0.1:5303 R2__AccountId=teste R2__Bucket=vyron-arquivos R2__AccessKeyId=CHAVE-DE-TESTE-R2 R2__SecretAccessKey=SEGREDO-DE-TESTE-1234567890
+          export R2__OffloadAfterSeconds=2 R2__OffloadEverySeconds=1 R2__OffloadMinBytes=100000 R2__SweepEverySeconds=8 R2__DirectMinBytes=1000000 R2__PartBytes=5242880
+          dotnet "$RUNNER_TEMP/srv/VYRON.Server.dll" > "$W/server.log" 2>&1 &
+          PID=$!
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_r2.py" http://127.0.0.1:5304 http://127.0.0.1:5303 "$W/Uploads" || { echo "---- log do servidor ----"; tail -n 80 "$W/server.log"; echo "---- s3 ----"; tail -n 20 "$W/s3.log"; kill $PID 2>/dev/null; exit 1; }
+          kill $PID 2>/dev/null || true
+
+  # v6.78: encontrar pessoas e pedir amizade, no servidor de verdade (SQLite, contas de teste)
+  friends:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - name: Busca de pessoas, sugestões, privacidade, aceite automático, prévia de links e Arsenal (itens)
+        shell: bash
+        run: |
+          set -e
+          dotnet build VYRON.Server/VYRON.Server.csproj -c Release -nologo -v:minimal -o "$RUNNER_TEMP/srv"
+          W=$(mktemp -d); mkdir -p "$W/Data"; cp "$RUNNER_TEMP/srv/appsettings.json" "$W/"; cd "$W"
+          export ASPNETCORE_URLS=http://127.0.0.1:5199 ASPNETCORE_ENVIRONMENT=Production
+          export ConnectionStrings__Default="Data Source=$W/Data/teste.db"
+          export Jwt__Key="$(head -c 48 /dev/urandom | base64 -w0)"
+          export Security__RequireEmail=false Security__RequireTerms=false Security__RequireBirthDate=false Security__RegistrationsPerIpPerDay=100
+          export Diagnostics__DumpRoutes=true   # v6.98: lista das rotas (quem pode chamar) em Data/routes.txt
+          export LinkPreview__AllowLoopbackPort=5301   # v7.01: SÓ no teste — as páginas de teste da prévia de links ficam em 127.0.0.1:5301
+          pip3 install --break-system-packages -q pillow || echo "::warning::Pillow não instalou (teste da miniatura pulado)"
+          pip3 install --break-system-packages -q websocket-client   # v7.39: teste da central de chamadas pelo tempo real
+          dotnet "$RUNNER_TEMP/srv/VYRON.Server.dll" > "$W/server.log" 2>&1 &
+          PID=$!
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_friends.py" http://127.0.0.1:5199 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; kill -0 $PID 2>/dev/null || echo "::error::o processo do servidor terminou"; grep -vE "^\s*$|Database.Command|ALTER TABLE|CREATE |Failed executing|SQLite Error 1: 'duplicate" "$W/server.log" | grep -iE "exception|error|fail|unhandled|listening|now listening" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
+          # v7.01: prévia de links (anti-SSRF, imagem regravada) e as consultas otimizadas (histórico, não lidas, servidores)
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_embeds.py" http://127.0.0.1:5199 5301 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; grep -iE "exception|unhandled" "$W/server.log" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
+          # v7.04: Arsenal Abissal — pérolas, loja, equipar, itens únicos (certificado e presente), moldura no chat/lista/perfil
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_items.py" http://127.0.0.1:5199 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; grep -iE "exception|unhandled" "$W/server.log" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
+          # v7.39: central de chamadas (vários aparelhos da mesma conta, atender em um só, grupo, chamada perdida, app antigo)
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_calls.py" http://127.0.0.1:5199 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; grep -iE "exception|unhandled" "$W/server.log" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_stickers.py" http://127.0.0.1:5199 || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; grep -iE "exception|unhandled" "$W/server.log" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
+          # v7.66: figurinhas na versão web de verdade (duas pessoas, dois navegadores): chega ao vivo, nome certo, imagem e som
+          python3 -m pip install --quiet playwright==1.47.0 && python3 -m playwright install --with-deps chromium > /dev/null
+          W3=$(mktemp -d); mkdir -p "$W3/Data"; cp "$RUNNER_TEMP/srv/appsettings.json" "$W3/"
+          (cd "$W3" && ASPNETCORE_URLS=http://127.0.0.1:5197 ASPNETCORE_WEBROOT="$GITHUB_WORKSPACE/VYRON.Server/wwwroot" ConnectionStrings__Default="Data Source=$W3/Data/teste.db" \
+            dotnet "$RUNNER_TEMP/srv/VYRON.Server.dll" > "$W3/server.log" 2>&1 &)
+          for i in $(seq 1 60); do curl -fs http://127.0.0.1:5197/api/version > /dev/null && break; sleep 1; done
+          (cd "$W3" && python3 "$GITHUB_WORKSPACE/tools/servercheck/test_stickers_web.py" http://127.0.0.1:5197) || { echo "---- log do servidor ----"; tail -n 80 "$W3/server.log"; grep -iE "exception|unhandled" "$W3/server.log" | head -n 8 | sed 's/^/::error::servidor: /'; pkill -f "127.0.0.1:5197" 2>/dev/null; kill $PID 2>/dev/null; exit 1; }
+          pkill -f "Data Source=$W3" 2>/dev/null || true
+          # v7.78: login com Google pelo app (aba do Chrome + código de uso único) — Client ID/segredo FALSOS, nada vai ao Google
+          W4=$(mktemp -d); mkdir -p "$W4/Data"; cp "$RUNNER_TEMP/srv/appsettings.json" "$W4/"
+          (cd "$W4" && ASPNETCORE_URLS=http://127.0.0.1:5196 ConnectionStrings__Default="Data Source=$W4/Data/teste.db" \
+            Google__ClientId=teste-1234567890.apps.googleusercontent.com Google__ClientSecret=segredo-falso-de-teste \
+            dotnet "$RUNNER_TEMP/srv/VYRON.Server.dll" > "$W4/server.log" 2>&1 &)
+          for i in $(seq 1 60); do curl -fs http://127.0.0.1:5196/api/version > /dev/null && break; sleep 1; done
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_google_app.py" http://127.0.0.1:5196 || { echo "---- log do servidor ----"; tail -n 60 "$W4/server.log"; pkill -f "Data Source=$W4" 2>/dev/null; kill $PID 2>/dev/null; exit 1; }
+          pkill -f "Data Source=$W4" 2>/dev/null || true
+          kill $PID
+          # v6.98: nenhuma rota nova SEM login sem estar na lista conferida (tools/security/anonymous-routes.txt)
+          test -s "$W/Data/routes.txt" || { echo "::error::o servidor não gravou a lista de rotas"; exit 1; }
+          grep '^anon ' "$W/Data/routes.txt" | sort > "$W/anon.txt"
+          { echo "### Rotas sem login ($(wc -l < "$W/anon.txt"))"; echo '```'; cat "$W/anon.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          NEW=$(comm -23 "$W/anon.txt" <(grep -v '^#' "$GITHUB_WORKSPACE/tools/security/anonymous-routes.txt" | sed '/^$/d' | sort))
+          if [ -n "$NEW" ]; then echo "::error title=Rotas sem login fora da lista ($(echo "$NEW" | wc -l))::$(echo "$NEW" | paste -sd'|' | sed 's/|/ | /g')"; exit 1; fi
+          # v7.16: Steam fases 1 a 4 com uma Steam FALSA (só no teste: Steam__Test* aceita apenas 127.0.0.1)
+          W2=$(mktemp -d); mkdir -p "$W2/Data"; cp "$RUNNER_TEMP/srv/appsettings.json" "$W2/"; cd "$W2"
+          echo '{"enabled":true,"rankingMinPlayers":2}' > "$W2/Data/steam.json"
+          ASPNETCORE_URLS=http://127.0.0.1:5198 ConnectionStrings__Default="Data Source=$W2/Data/teste.db" App__PublicUrl=http://127.0.0.1:5198 \
+          Steam__ApiKey=0123456789abcdef0123456789ABCDEF Steam__TestApiBase=http://127.0.0.1:5302 Steam__TestOpenIdUrl=http://127.0.0.1:5302/openid/login Steam__TestWorkerSeconds=5 \
+            dotnet "$RUNNER_TEMP/srv/VYRON.Server.dll" > "$W2/server.log" 2>&1 &
+          PID2=$!
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_steam.py" http://127.0.0.1:5198 "$W2/Data/teste.db" 5302 || { echo "---- log do servidor ----"; tail -n 120 "$W2/server.log"; grep -iE "exception|unhandled" "$W2/server.log" | head -n 8 | sed 's/^/::error::servidor: /'; kill $PID2 2>/dev/null; exit 1; }
+          kill $PID2
+
+  # v6.98: segurança — dependências com falha conhecida (NuGet e npm) e regras do código (segredos, SQL montado na mão,
+  # eval, entidade do banco recebida direto do pedido). Falha grave/crítica derruba o build; média vira aviso.
+  seguranca:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Compilar (erros aparecem no resumo)
+        shell: bash
+        run: |
+          export EnableWindowsTargeting=true
+          for p in VYRON.Server/VYRON.Server.csproj VYRON/VYRON.csproj; do
+            dotnet build "$p" -c Release -nologo -v:q > "$RUNNER_TEMP/b.txt" 2>&1 && continue
+            grep -E ' error ' "$RUNNER_TEMP/b.txt" | sed -E 's# \[[^]]*\]$##; s#^.*/work/[^/]*/[^/]*/##' | sort -u | head -8 | while read -r l; do echo "::error title=Não compilou ($p)::$l"; done
+            exit 1
+          done
+      - name: Dependências com falha conhecida (NuGet)
+        shell: bash
+        run: |
+          set -e
+          bad=0
+          export EnableWindowsTargeting=true   # o app do Windows (WinForms) também restaura aqui no Linux
+          for p in VYRON.Server/VYRON.Server.csproj VYRON/VYRON.csproj; do
+            dotnet restore "$p" -nologo -v:q > "$RUNNER_TEMP/restore.txt" 2>&1 || { echo "::error title=Não restaurou $p::$(grep -E 'error' "$RUNNER_TEMP/restore.txt" | head -3 | paste -sd'|')"; exit 1; }
+            if ! dotnet list "$p" package --vulnerable --include-transitive > "$RUNNER_TEMP/vuln.txt" 2>&1; then
+              echo "::error title=Não listou as dependências ($p)::$(tail -5 "$RUNNER_TEMP/vuln.txt" | paste -sd'|')"; bad=1; continue
+            fi
+            cat "$RUNNER_TEMP/vuln.txt"
+            # linhas "> Pacote  versão  Gravidade  link" → um aviso por pacote (nome, versão e gravidade no resumo)
+            # (o bash do GitHub usa pipefail: grep sem resultado não pode derrubar o passo)
+            G=$( { grep -E '^\s*>' "$RUNNER_TEMP/vuln.txt" || true; } | { grep -E '\b(High|Critical)\b' || true; } | awk '{print $2" "$3" "$(NF-1)}' | sort -u | paste -sd'|' | sed 's/|/ | /g')
+            M=$( { grep -E '^\s*>' "$RUNNER_TEMP/vuln.txt" || true; } | { grep -E '\b(Moderate|Low)\b' || true; } | awk '{print $2" "$3" "$(NF-1)}' | sort -u | paste -sd'|' | sed 's/|/ | /g')
+            if [ -n "$G" ]; then echo "::error title=Dependência com falha grave ($p)::$G"; bad=1; fi
+            # versões mais novas disponíveis (para escolher a correção)
+            # (só a correção da mesma versão: 8.0.x → 8.0.y — sem pular de versão grande)
+            dotnet list "$p" package --outdated --include-transitive --highest-patch > "$RUNNER_TEMP/out.txt" 2>&1 || true
+            O=$( { grep -E '^\s*>' "$RUNNER_TEMP/out.txt" || true; } | awk '{print $2" "$(NF-1)"→"$NF}' | sort -u | paste -sd'|' | sed 's/|/ | /g')
+            if [ -n "$O" ]; then echo "::notice title=Correções da mesma versão ($p)::$O"; fi
+            dotnet list "$p" package --outdated --include-transitive --highest-minor > "$RUNNER_TEMP/out2.txt" 2>&1 || true
+            O=$( { grep -E '^\s*>' "$RUNNER_TEMP/out2.txt" || true; } | { grep -E 'SQLitePCL|Skia|SignalR' || true; } | awk '{print $2" "$(NF-1)"→"$NF}' | sort -u | paste -sd'|' | sed 's/|/ | /g')
+            if [ -n "$O" ]; then echo "::notice title=Versões menores ($p)::$O"; fi
+            if [ -n "$M" ]; then echo "::warning title=Dependência com falha média/baixa ($p)::$M"; fi
+          done
+          exit $bad
+      - name: Dependências com falha conhecida (npm do app Android)
+        shell: bash
+        working-directory: VYRON.Mobile
+        run: |
+          if [ ! -f package-lock.json ]; then echo "::warning::sem package-lock.json"; exit 0; fi
+          npm audit --omit=dev --audit-level=high
+      - name: Regras de segurança do código
+        shell: bash
+        run: |
+          set -e
+          fail() { echo "::error title=Segurança::$1"; bad=1; }
+          bad=0
+          # 1–2: nenhuma chave/segredo no código (e o histórico é conferido em tools/security/README)
+          P='-----BEGIN ([A-Z]+ )?PRIVATE KEY-----|AKIA[0-9A-Z]{16}|ghp_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{20,}|xox[baprs]-[0-9A-Za-z-]{10,}|sk_live_[0-9A-Za-z]{10,}|APP_USR-[0-9a-f]{8,}-|"private_key"\s*:'
+          if git grep -I -n -E -e "$P" -- . ':!.github/workflows/build.yml'; then fail "parece ter um segredo no código (veja acima)"; fi
+          if git ls-files | grep -iE '\.(jks|keystore|pfx|p12|pem|key)$|google-services\.json$|(^|/)\.env$|appsettings\.(Production|Local)\.json$'; then fail "arquivo de chave/segredo no repositório"; fi
+          # 13: SQL montado com texto do pedido (só consultas parametrizadas do EF)
+          if git grep -n -E 'SqlRaw(Async)?\(\s*\$' -- 'VYRON.Server/*.cs' ':!VYRON.Server/Data/SqliteToPostgres.cs'; then fail "SQL montado com interpolação — use FromSql/ExecuteSql (parametrizado)"; fi
+          # 8: entidade do banco recebida direto do pedido (mass assignment) — só DTOs
+          if git grep -n -E '\[FromBody\]\s*(User|UserProfile|Message|ChatServer|Channel|ServerMember|DirectMessage|Attachment)\b|public\s+async\s+Task<IActionResult>\s+\w+\(\s*(User|UserProfile|ChatServer|ServerMember)\s+\w+\s*[,)]' -- 'VYRON.Server/Controllers/*.cs'; then fail "entidade do banco como entrada da API (use um DTO)"; fi
+          # eval / new Function nas páginas (a CSP também bloqueia; aqui pega antes)
+          if git grep -n -E '\beval\(|new Function\(' -- 'VYRON.Server/wwwroot/*.js'; then fail "eval/new Function nas páginas"; fi
+          # 19: o app só fala https
+          node -e 'const c=require("./VYRON.Mobile/capacitor.config.json"); if(!/^https:\/\//.test(c.server.url)||c.server.cleartext!==false) process.exit(1)' || fail "app Android sem https"
+          exit $bad
+
+  # v7.09: app para Linux (AppImage + .deb) e macOS (.dmg universal: Apple Silicon e Intel) — VYRON.Desktop (Electron).
+  # Sem chave de assinatura da Apple o .dmg sai sem assinatura (o Mac pede "Abrir mesmo assim" na 1ª vez).
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux
+          - os: macos-14
+            target: mac
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: VYRON.Desktop
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Conferir a casca (sem segredo, só https, sem Node na página)
+        run: |
+          set -e
+          node --check src/main.js; node --check src/picker.js; node --check src/picker-preload.js
+          grep -q 'contextIsolation: true, sandbox: true, nodeIntegration: false' src/main.js || { echo "::error::janela sem isolamento"; exit 1; }
+          node -e 'const c=require("./src/config.js"); if(!/^https:\/\/[^/]+$/.test(c.server)) process.exit(1)' || { echo "::error::servidor do app sem https"; exit 1; }
+          if grep -rIiE 'SecretKey|Jwt__Key|PRIVATE KEY|ApiSecret' src; then echo "::error::segredo no app"; exit 1; fi
+      - name: Instalar (Electron e electron-builder)
+        run: npm install --no-audit --no-fund
+      - name: Compilar
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"   # sem certificado da Apple: não tenta assinar
+        run: |
+          set -e
+          npm run dist:${{ matrix.target }}
+          ls -la dist
+      - name: Abrir o app de verdade (Linux, tela virtual) e conferir que carrega
+        if: matrix.target == 'linux'
+        run: |
+          set -e
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libfuse2t64 >/dev/null
+          chmod +x dist/VYRON-linux-x86_64.AppImage
+          (xvfb-run -a dist/VYRON-linux-x86_64.AppImage --no-sandbox > run.log 2>&1 &) ; sleep 25
+          pgrep -f VYRON-linux-x86_64 >/dev/null || { cat run.log; echo "::error::o app fechou ao abrir"; exit 1; }
+          pkill -f VYRON-linux-x86_64 || true
+          echo "::notice::app para Linux abriu e ficou rodando"
+      - name: Versão e SHA-256
+        run: |
+          cd dist
+          node -p 'require("../package.json").version' > version.txt
+          for f in VYRON-*.AppImage VYRON-*.deb VYRON-*.dmg; do [ -f "$f" ] && { shasum -a 256 "$f" | tee "$f.sha256"; echo "::notice title=$f::$(cut -d' ' -f1 "$f.sha256")"; }; done; true
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vyron-desktop-${{ matrix.target }}
+          path: |
+            VYRON.Desktop/dist/VYRON-*.AppImage
+            VYRON.Desktop/dist/VYRON-*.deb
+            VYRON.Desktop/dist/VYRON-*.dmg
+            VYRON.Desktop/dist/*.sha256
+            VYRON.Desktop/dist/version.txt
+          retention-days: 30
+
+  # v6.82: avisos do app Android no servidor de verdade (SQLite) com uma conta de serviço FALSA (gerada aqui)
+  push-app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - name: Ligar/desligar, aparelho preso à sessão, DM/menção/chamada sem quebrar
+        shell: bash
+        run: |
+          set -e
+          dotnet build VYRON.Server/VYRON.Server.csproj -c Release -nologo -v:minimal -o "$RUNNER_TEMP/srv"
+          W=$(mktemp -d); mkdir -p "$W/Data"; cp "$RUNNER_TEMP/srv/appsettings.json" "$W/"; cd "$W"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out key.pem 2>/dev/null
+          python3 -c 'import json;print(json.dumps({"type":"service_account","project_id":"vyron-ci-teste","client_email":"ci@vyron-ci-teste.iam.gserviceaccount.com","private_key":open("key.pem").read()}))' > "$W/Data/fcm-service-account.json"
+          chmod 600 "$W/Data/fcm-service-account.json"; rm key.pem
+          export ASPNETCORE_URLS=http://127.0.0.1:5198 ASPNETCORE_ENVIRONMENT=Production
+          export ConnectionStrings__Default="Data Source=$W/Data/teste.db"
+          export Jwt__Key="$(head -c 48 /dev/urandom | base64 -w0)"
+          export Security__RequireEmail=false Security__RequireTerms=false Security__RequireBirthDate=false Security__RegistrationsPerIpPerDay=100
+          dotnet "$RUNNER_TEMP/srv/VYRON.Server.dll" > "$W/server.log" 2>&1 &
+          PID=$!
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_push_app.py" http://127.0.0.1:5198 "$W/Data/teste.db" || { echo "---- log do servidor ----"; tail -n 120 "$W/server.log"; kill $PID 2>/dev/null; exit 1; }
+          grep -q "FCM: notificações do app ligadas" "$W/server.log" || { echo "::error::o servidor não leu a conta de serviço"; tail -n 60 "$W/server.log"; kill $PID; exit 1; }
+          if grep -q "PRIVATE KEY" "$W/server.log"; then echo "::error::a chave privada apareceu no log"; kill $PID; exit 1; fi
+          kill $PID
+
+  # v6.99: banco do VYRON no PostgreSQL de verdade e a mudança para a Supabase (deploy/db-move.sh): o servidor cria o banco,
+  # o test_friends.py enche, a cópia vai para um "Supabase" de mentira (papéis anon/authenticated com direitos como lá),
+  # o servidor liga no banco novo com tudo, a API da Supabase fica sem acesso e a volta para o banco próprio funciona.
+  supabase:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      pgown:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: pg }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+      pgsupa:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: pg }
+        ports: ["5433:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      # v7.82: os mesmos testes do recebimento do Mercado Pago no PostgreSQL de verdade (pedidos em paralelo de verdade)
+      - name: Testes do servidor (xUnit, PostgreSQL)
+        env:
+          VYRON_TEST_PG: "Host=127.0.0.1;Port=5432;Username=postgres;Password=pg"
+        run: dotnet test tests/VYRON.Server.Tests/VYRON.Server.Tests.csproj -c Release -nologo
+      - name: Banco próprio → Supabase → de volta
+        shell: bash
+        run: |
+          set -e
+          sudo apt-get install -y -qq postgresql-common >/dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq postgresql-client-17 >/dev/null
+          export PATH=/usr/lib/postgresql/17/bin:$PATH
+          OWN=postgresql://postgres:pg@127.0.0.1:5432; SUPA=postgresql://postgres:pg@127.0.0.1:5433
+          # banco próprio como o cluster.sh cria (usuário vyron dono do banco vyron) e a "Supabase" com os papéis e direitos dela
+          psql "$OWN/postgres" -qX -c "CREATE ROLE vyron LOGIN PASSWORD 'pw'" -c "CREATE DATABASE vyron OWNER vyron" -c "CREATE DATABASE vyron2 OWNER vyron"
+          psql "$SUPA/postgres" -qX -c "CREATE ROLE anon NOLOGIN" -c "CREATE ROLE authenticated NOLOGIN" \
+               -c "GRANT USAGE ON SCHEMA public TO anon, authenticated" -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated"
+          dotnet build VYRON.Server/VYRON.Server.csproj -c Release -nologo -v:minimal -o "$RUNNER_TEMP/srv"
+          W=$(mktemp -d); mkdir -p "$W/Data"; cp "$RUNNER_TEMP/srv/appsettings.json" "$W/"; cd "$W"
+          export ASPNETCORE_URLS=http://127.0.0.1:5199 ASPNETCORE_ENVIRONMENT=Production Database__Provider=postgres
+          export Jwt__Key="$(head -c 48 /dev/urandom | base64 -w0)"
+          export Security__RequireEmail=false Security__RequireTerms=false Security__RequireBirthDate=false Security__RegistrationsPerIpPerDay=100
+          run_srv() { ConnectionStrings__Default="$1" dotnet "$RUNNER_TEMP/srv/VYRON.Server.dll" > "$W/server-$2.log" 2>&1 & PID=$!; }
+          fail_srv() { echo "---- log ($1) ----"; tail -n 80 "$W/server-$1.log"; grep -iE "exception|error|fail" "$W/server-$1.log" | grep -v "Database.Command" | head -n 6 | sed 's/^/::error::servidor: /'; kill $PID 2>/dev/null; exit 1; }
+          # 1) banco próprio: o servidor cria as tabelas e o test_friends enche
+          run_srv "Host=127.0.0.1;Port=5432;Database=vyron;Username=vyron;Password=pw" proprio
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_friends.py" http://127.0.0.1:5199 > "$W/friends.txt" 2>&1 || { cat "$W/friends.txt"; fail_srv proprio; }
+          kill $PID; wait $PID 2>/dev/null || true
+          # 2) cópia para a "Supabase"
+          bash "$GITHUB_WORKSPACE/deploy/db-move.sh" "postgresql://vyron:pw@127.0.0.1:5432/vyron" "$SUPA/postgres"
+          psql "$SUPA/postgres" -XtAc "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND NOT c.relrowsecurity" | grep -qx 0 || { echo "::error::ficou tabela sem RLS depois da cópia"; exit 1; }
+          if psql "$SUPA/postgres" -XtAc 'SET ROLE anon; SELECT count(*) FROM "Users"' 2>/dev/null; then echo "::error::o papel anon (API da Supabase) conseguiu ler Users"; exit 1; fi
+          if bash "$GITHUB_WORKSPACE/deploy/db-move.sh" "postgresql://vyron:pw@127.0.0.1:5432/vyron" "$SUPA/postgres" 2>/dev/null; then echo "::error::copiou por cima de um destino que já tinha dados"; exit 1; fi
+          # 3) o servidor no banco novo; tira o RLS de uma tabela para ver o servidor fechar de novo ao ligar
+          psql "$SUPA/postgres" -qXc 'ALTER TABLE "Messages" DISABLE ROW LEVEL SECURITY' -c 'GRANT SELECT ON "Messages" TO anon'
+          run_srv "Host=127.0.0.1;Port=5433;Database=postgres;Username=postgres;Password=pg" supabase
+          python3 "$GITHUB_WORKSPACE/tools/servercheck/test_dbmove.py" http://127.0.0.1:5199 || fail_srv supabase
+          psql "$SUPA/postgres" -XtAc "SELECT relrowsecurity FROM pg_class WHERE relname='Messages'" | grep -qx t || { echo "::error::o servidor não religou o RLS ao ligar"; fail_srv supabase; }
+          if psql "$SUPA/postgres" -XtAc 'SET ROLE anon; SELECT count(*) FROM "Messages"' 2>/dev/null; then echo "::error::o servidor não tirou o direito do anon"; fail_srv supabase; fi
+          grep -q "fechadas para a API da Supabase" "$W/server-supabase.log" || echo "::warning::o registro do servidor não mostrou o fechamento"
+          kill $PID; wait $PID 2>/dev/null || true
+          # 4) a volta para o banco próprio (outro banco, com as tabelas antigas apagadas pelo --wipe-dest)
+          psql "postgresql://vyron:pw@127.0.0.1:5432/vyron2" -qXc 'CREATE TABLE velho(a int)'
+          bash "$GITHUB_WORKSPACE/deploy/db-move.sh" "$SUPA/postgres" "postgresql://vyron:pw@127.0.0.1:5432/vyron2" --wipe-dest
+          run_srv "Host=127.0.0.1;Port=5432;Database=vyron2;Username=vyron;Password=pw" volta
+          python3 - <<'PY' || fail_srv volta
+          import json, time, urllib.request
+          for _ in range(60):
+              try: urllib.request.urlopen("http://127.0.0.1:5199/api/config", timeout=3); break
+              except Exception: time.sleep(1)
+          req = urllib.request.Request("http://127.0.0.1:5199/api/auth/login", data=json.dumps({"username": "talice", "password": "Senha-Forte-Teste-123!"}).encode(), method="POST")
+          req.add_header("Content-Type", "application/json"); req.add_header("X-Vyron-Version", "6.99.0")
+          assert urllib.request.urlopen(req, timeout=20).status == 200
+          print("ok   de volta ao banco próprio: login funciona")
+          PY
+          kill $PID
+          echo "::notice::Banco próprio → Supabase → de volta: tudo certo"
+
+  # v6.22: a criptografia do push (feita só com o .NET) conferida pela biblioteca de referência do Web Push
+  push:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Push (aes128gcm + VAPID)
+        shell: bash
+        run: |
+          set -e
+          cd tools/pushcheck
+          npm install --no-save --silent http_ece@1.2.0
+          dotnet run -c Release --nologo > out.json
+          node verify.mjs < out.json
+      # v6.82: avisos do app Android (FCM HTTP v1) — assinatura RS256 e JSON conferidos pelo crypto do Node
+      - name: FCM (conta de serviço, JWT RS256, mensagem)
+        shell: bash
+        run: |
+          set -e
+          cd tools/fcmcheck
+          dotnet run -c Release --nologo > out.json
+          node verify.mjs < out.json
+
+
+  # v6.87: grava o VYRON.Mobile/package-lock.json no branch quando ainda não existe (versões travadas para o CI e para
+  # o seu PC). Só lê as versões dos pacotes (--package-lock-only --ignore-scripts): nenhum código de pacote roda aqui.
+  lockfile:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/claude/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: package-lock.json do app
+        shell: bash
+        working-directory: VYRON.Mobile
+        run: |
+          set -e
+          if [ -f package-lock.json ]; then echo "package-lock.json já existe"; exit 0; fi
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          test -s package-lock.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "VYRON.Mobile: package-lock.json (versões travadas, gerado pelo CI)"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+          echo "::notice::package-lock.json gravado no branch ${GITHUB_REF_NAME}"
+
+  # v6.81: app Android (Capacitor 8) — gera o projeto, aplica o patch de segurança do VYRON e compila o APK de teste.
+  # Com os Secrets VYRON_KEYSTORE_B64 / VYRON_KEYSTORE_PASSWORD / VYRON_KEY_ALIAS / VYRON_KEY_PASSWORD, também sai a
+  # versão de lançamento assinada (.aab para a Play Store e .apk). A chave nunca fica no repositório.
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HAS_KEYSTORE: ${{ secrets.VYRON_KEYSTORE_B64 != '' }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: VYRON.Mobile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Projeto Android (cap add android + patch do VYRON)
+        env:
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          set -e
+          # v6.82: o google-services.json (identificadores públicos do Firebase) vem dos Secrets — sem ele o APK sai sem avisos
+          if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then echo "$GOOGLE_SERVICES_JSON_B64" | base64 -d > google-services.json; fi
+          # v6.87: com o package-lock.json, as versões exatas de sempre (npm ci); sem ele (1ª vez), npm install
+          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else echo "::warning::sem package-lock.json — o job lockfile grava no branch"; npm install --no-audit --no-fund; fi
+          npm run android:setup
+          rm -f google-services.json
+          # v6.84: mostra no resumo do GitHub se este APK sai com os avisos (Firebase) ou sem
+          if [ -f android/app/google-services.json ]; then
+            P=$(node -e 'const g=require(process.argv[1]);console.log(g.project_info.project_id+" / "+g.client.map(c=>c.client_info.android_client_info.package_name).join(","))' "$PWD/android/app/google-services.json")
+            echo "::notice::APK com avisos (Firebase): $P"
+          else
+            echo "::warning::APK SEM avisos: cadastre o Secret GOOGLE_SERVICES_JSON_B64 (ANDROID.md)"
+          fi
+      - name: Conferir o que o patch garante (segurança)
+        run: |
+          set -e
+          M=android/app/src/main/AndroidManifest.xml
+          C=android/app/src/main/assets/capacitor.config.json
+          for want in 'android:name=".ScreenCaptureService"' 'foregroundServiceType="mediaProjection"' 'android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION' 'android:name=".VoiceService"' 'foregroundServiceType="microphone|mediaPlayback"' 'android.permission.FOREGROUND_SERVICE_MICROPHONE' 'android:name=".VyronMessagingService"' 'tools:node="remove"' 'android.permission.USE_FULL_SCREEN_INTENT' 'android.permission.POST_NOTIFICATIONS' 'default_notification_icon' 'android:allowBackup="false"' 'android:dataExtractionRules="@xml/vyron_data_extraction_rules"' 'android:networkSecurityConfig="@xml/vyron_network_security_config"' 'android:usesCleartextTraffic="false"' 'android.permission.RECORD_AUDIO' 'android.permission.CAMERA'; do
+            grep -q "$want" "$M" || { echo "::error::faltou no AndroidManifest.xml: $want"; exit 1; }
+          done
+          node -e 'const c=require(process.argv[1]); if(c.server.url!=="https://vyronbr.com.br"||c.server.cleartext!==false||c.android.allowMixedContent!==false||(c.plugins&&c.plugins.CapacitorHttp&&c.plugins.CapacitorHttp.enabled)) { console.log("::error::capacitor.config.json do app fora do padrão (servidor https sem caminho, sem http, sem CapacitorHttp)"); process.exit(1) }' "$PWD/$C"
+          # nenhum segredo dentro do app: nada de chave do TRTC, do JWT ou arquivo de chave
+          if grep -rIiE 'SecretKey|Jwt__Key|BEGIN (RSA |EC )?PRIVATE KEY' www native capacitor.config.json android/app/src/main/assets; then echo "::error::parece ter um segredo dentro do app"; exit 1; fi
+          test -f android/app/src/main/java/br/com/vyronbr/app/VyronNativePlugin.java
+          # v6.94: tela nativa (SDK do LiveKit + Kotlin) e o JitPack preso ao grupo do audioswitch
+          test -f android/app/src/main/java/br/com/vyronbr/app/LiveScreen.kt
+          test -f android/app/src/main/java/br/com/vyronbr/app/NativeBase.kt   # v7.85: o que sobrou das telas nativas
+          # v7.85: telas nativas (Compose) tiradas do app — nem a biblioteca nem a tela podem voltar por engano
+          if grep -q 'androidx.compose' android/app/build.gradle; then echo "::error::o Compose voltou para o app"; exit 1; fi
+          if grep -q 'HomeActivity' android/app/src/main/AndroidManifest.xml; then echo "::error::HomeActivity voltou para o manifesto"; exit 1; fi
+          grep -q 'com.squareup.okhttp3:okhttp' android/app/build.gradle || { echo "::error::faltou o OkHttp no app"; exit 1; }
+          grep -q 'io.livekit:livekit-android:' android/app/build.gradle || { echo "::error::faltou o SDK do LiveKit no app"; exit 1; }
+          grep -q "includeGroup 'com.github.davidliu'" android/build.gradle || { echo "::error::JitPack sem filtro de grupo"; exit 1; }
+          # a conta de serviço (chave privada do Firebase) nunca entra no app
+          if grep -rl '"type": *"service_account"' android/app 2>/dev/null; then echo "::error::conta de serviço do Firebase dentro do app"; exit 1; fi
+      - name: APK de teste (debug)
+        run: cd android && ./gradlew assembleDebug --no-daemon -q
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vyron-android-debug
+          path: VYRON.Mobile/android/app/build/outputs/apk/debug/*.apk
+          retention-days: 14
+      # v7.24: a versão de lançamento passa pelo R8 (encolhe e embaralha). Primeiro uma cópia assinada com a chave de TESTE
+      # para conferir que nada que a página chama pelo nome sumiu e para o emulador abrir (nunca vai para a loja).
+      - name: Lançamento de teste com R8 (chave de teste)
+        env:
+          VYRON_RELEASE_TEST: "1"
+        run: |
+          set -e
+          cd android && ./gradlew assembleRelease --no-daemon -q
+          mkdir -p "$RUNNER_TEMP/r8" && cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/r8/vyron-r8-teste.apk"
+          cp app/build/outputs/mapping/release/mapping.txt "$RUNNER_TEMP/r8/" 2>/dev/null || { echo "::error::o R8 não rodou (sem mapping.txt)"; exit 1; }
+      - name: Conferir o R8 (comandos do plugin e serviços com o nome de sempre)
+        run: |
+          set -e
+          DD=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)dexdump
+          APK="$RUNNER_TEMP/r8/vyron-r8-teste.apk"; D="$RUNNER_TEMP/r8/dex"; mkdir -p "$D"; unzip -q -o "$APK" 'classes*.dex' -d "$D"
+          for f in "$D"/classes*.dex; do "$DD" "$f"; done > "$RUNNER_TEMP/r8/dump.txt" 2>/dev/null
+          grep -q "Class descriptor  : 'Lbr/com/vyronbr/app/VyronNativePlugin;'" "$RUNNER_TEMP/r8/dump.txt" || { echo "::error::o R8 renomeou/tirou o VyronNativePlugin"; exit 1; }
+          awk "/Class descriptor  : 'Lbr\/com\/vyronbr\/app\/VyronNativePlugin;'/{f=1} f&&/Class descriptor/&&!/VyronNativePlugin/{f=0} f" "$RUNNER_TEMP/r8/dump.txt" > "$RUNNER_TEMP/r8/plugin.txt"
+          miss=""
+          for m in saveStart sessionStart sessionStop haptic lockStatus setSecure screenStart liveScreenStart liveScreenStop audioRoutes audioRoute voiceVolumeKeys nativeVoiceStart nativeVoiceMic pip pipEnter screenResult liveScreenResult; do
+            grep -q "name          : '$m'" "$RUNNER_TEMP/r8/plugin.txt" || miss="$miss $m"
+          done
+          [ -z "$miss" ] || { echo "::error title=R8 tirou comandos do plugin::$miss"; exit 1; }
+          for c in MainActivity VoiceService ScreenCaptureService VyronMessagingService CallActionReceiver; do
+            grep -q "Class descriptor  : 'Lbr/com/vyronbr/app/$c;'" "$RUNNER_TEMP/r8/dump.txt" || { echo "::error::o R8 renomeou $c"; exit 1; }
+          done
+          ALL=$(grep -c "Class descriptor" "$RUNNER_TEMP/r8/dump.txt"); SHORT=$(grep -cE "Class descriptor  : 'L([a-z0-9]{1,3}/)*[A-Za-z0-9]{1,3};'" "$RUNNER_TEMP/r8/dump.txt" || true)
+          echo "::notice title=R8::$SHORT de $ALL classes com nome embaralhado ($(( SHORT * 100 / ALL ))%) • plugin e serviços intactos • $(du -h "$RUNNER_TEMP/r8/vyron-r8-teste.apk" | cut -f1)"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vyron-android-r8-teste
+          path: |
+            ${{ runner.temp }}/r8/vyron-r8-teste.apk
+            ${{ runner.temp }}/r8/mapping.txt
+          retention-days: 7
+      - name: Versão de lançamento assinada (só com os Secrets)
+        if: env.HAS_KEYSTORE == 'true'
+        env:
+          VYRON_KEYSTORE_B64: ${{ secrets.VYRON_KEYSTORE_B64 }}
+          VYRON_KEYSTORE_PASSWORD: ${{ secrets.VYRON_KEYSTORE_PASSWORD }}
+          VYRON_KEY_ALIAS: ${{ secrets.VYRON_KEY_ALIAS }}
+          VYRON_KEY_PASSWORD: ${{ secrets.VYRON_KEY_PASSWORD }}
+        run: |
+          set -e
+          export VYRON_KEYSTORE="$RUNNER_TEMP/vyron-release.jks"
+          echo "$VYRON_KEYSTORE_B64" | base64 -d > "$VYRON_KEYSTORE"
+          cd android && ./gradlew bundleRelease assembleRelease --no-daemon -q
+          rm -f "$VYRON_KEYSTORE"
+      - uses: actions/upload-artifact@v6
+        if: env.HAS_KEYSTORE == 'true'
+        with:
+          name: vyron-android-release
+          path: |
+            VYRON.Mobile/android/app/build/outputs/bundle/release/*.aab
+            VYRON.Mobile/android/app/build/outputs/apk/release/*.apk
+            VYRON.Mobile/android/app/build/outputs/mapping/release/mapping.txt
+          retention-days: 30
+
+  # v7.24: o app de lançamento (com R8) abre de verdade num emulador Android 15 e Android 10: não fecha, a tela de ponta a
+  # ponta não fica atrás das barras (prints para conferir) e o plugin do VYRON não some.
+  android-emulador:
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35, 29]
+    steps:
+      - uses: actions/checkout@v5   # v7.28: só o conferidor da barra de cima
+        with:
+          sparse-checkout: tools/androidcheck
+      - uses: actions/download-artifact@v6
+        with:
+          name: vyron-android-r8-teste
+          path: r8
+      - name: KVM (emulador rápido)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb install -r r8/vyron-r8-teste.apk
+            adb logcat -c
+            adb shell am start -W -n br.com.vyronbr.app/.MainActivity
+            sleep 40
+            adb shell pidof br.com.vyronbr.app || { adb logcat -d | grep -E "FATAL|AndroidRuntime|br.com.vyronbr" | tail -60; echo "::error::o app fechou no Android ${{ matrix.api }}"; exit 1; }
+            ! adb logcat -d --pid=$(adb shell pidof br.com.vyronbr.app | tr -d '\r') | grep -E "FATAL EXCEPTION|ClassNotFoundException|NoSuchMethodException|NoSuchFieldException" | head -20 | grep . || { echo "::error::erro do R8/app no logcat do VYRON (Android ${{ matrix.api }})"; exit 1; }
+            adb shell dumpsys activity activities | grep -q "PermissionsActivity" && echo "::notice::Android ${{ matrix.api }}: tela de autorizações apareceu na 1ª abertura" || { echo "::error::Android ${{ matrix.api }}: a tela de autorizações não apareceu na 1ª abertura"; exit 1; }
+            adb exec-out screencap -p > autorizacoes-${{ matrix.api }}.png
+            adb shell input keyevent KEYCODE_BACK
+            sleep 4
+            adb shell pidof br.com.vyronbr.app || { echo "::error::o app fechou ao sair da tela de autorizações (Android ${{ matrix.api }})"; exit 1; }
+            adb exec-out screencap -p > tela-${{ matrix.api }}.png
+            for i in 1 2 3 4 5 6; do adb shell dumpsys activity top > top-${{ matrix.api }}.txt; grep -qE "br.com.vyronbr.app/.(MainActivity|HomeActivity)" top-${{ matrix.api }}.txt && break; sleep 2; done; python3 tools/androidcheck/barra_topo.py top-${{ matrix.api }}.txt ${{ matrix.api }}
+            # v7.78: telas nativas aposentadas — a 1ª tela é a página (MainActivity), sem a HomeActivity por cima
+            grep -q "br.com.vyronbr.app/.MainActivity" top-${{ matrix.api }}.txt || { echo "::error::Android ${{ matrix.api }}: a página não é a tela da frente"; grep -m3 "ACTIVITY" top-${{ matrix.api }}.txt; exit 1; }
+            if adb shell dumpsys activity activities | grep -q "br.com.vyronbr.app/.HomeActivity"; then echo "::error::Android ${{ matrix.api }}: as telas nativas ainda abriram"; exit 1; fi
+            echo "::notice::Android ${{ matrix.api }}: app de lançamento (R8) abriu e ficou rodando"
+            ls -la r8/vyron-r8-teste.apk | awk '{ printf "::notice::Android ${{ matrix.api }}: tamanho do APK de lançamento: %.1f MB\n", $5/1048576 }'   # v7.85: sem o Compose
+            # v7.78: o app aceita a volta do login com Google (vyron://google) só pelo VYRON — o endereço abre o app sem fechar
+            adb shell am start -W -a android.intent.action.VIEW -d "vyron://google?r=cancel" br.com.vyronbr.app > gback-${{ matrix.api }}.txt 2>&1; cat gback-${{ matrix.api }}.txt
+            grep -qiE "Status: ok|Complete" gback-${{ matrix.api }}.txt || { echo "::error::Android ${{ matrix.api }}: o endereço da volta do Google não abriu o app"; exit 1; }
+            sleep 2; adb shell pidof br.com.vyronbr.app || { echo "::error::Android ${{ matrix.api }}: o app fechou na volta do Google"; exit 1; }
+            bash tools/androidcheck/abrir_frio.sh ${{ matrix.api }}
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: vyron-android-print-${{ matrix.api }}
+          path: |
+            tela-${{ matrix.api }}.png
+            autorizacoes-${{ matrix.api }}.png
+          retention-days: 7
+
+  # v7.37: compila a IA forte (DeepFilterNet 3 → WebAssembly) como o tools/deepfilternet/build.sh faz na VPS e guarda os arquivos
+  deepfilternet:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compilar (versão fixa)
+        run: bash tools/deepfilternet/build.sh "$PWD/out"
+      - name: Conferir os arquivos
+        run: |
+          set -e
+          for f in df.js df_bg.wasm model.tar.gz VERSION; do test -s "out/deepfilter/$f" || { echo "::error::faltou $f"; exit 1; }; done
+          grep -q "df_process_frame" out/deepfilter/df.js && grep -q "wasm_bindgen" out/deepfilter/df.js
+          echo "::notice::DeepFilterNet: $(cat out/deepfilter/VERSION), wasm $(du -h out/deepfilter/df_bg.wasm | cut -f1)"
+      - name: Rodar no Chromium (a mesma ponte da web)
+        run: |
+          python3 -m pip install --quiet playwright==1.47.0
+          python3 -m playwright install --with-deps chromium > /dev/null
+          python3 tools/deepfilternet/test/real_test.py out/deepfilter
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vyron-deepfilternet
+          path: out/deepfilter
+          retention-days: 30
+

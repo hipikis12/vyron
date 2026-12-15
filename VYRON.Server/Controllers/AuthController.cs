@@ -22,7 +22,7 @@ namespace Vyron.Server.Controllers;
 /// limite de contas novas por IP, e os direitos da LGPD: baixar os meus dados e excluir a conta.
 /// </summary>
 [ApiController, Route("api/auth"), EnableRateLimiting("auth")]
-public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg, ILogger<AuthController> log, IHubContext<ChatHub> hub, Membership membership) : ControllerBase
+public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg, ILogger<AuthController> log, IHubContext<ChatHub> hub, Membership membership, EmailChecker emailCheck, EmailConfirmations emailConf) : ControllerBase
 {
     string Ip => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "?";
     int MinAge => Math.Clamp(cfg.GetValue<int?>("Security:MinAge") ?? 13, 0, 21);
@@ -61,10 +61,24 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
         return null;
     }
 
+    /// <summary>v6.98: desafio anti-robô do cadastro (ver PowChallenge). bits = 0: desligado.</summary>
+    [HttpGet("challenge"), EnableRateLimiting("challenge")]
+    public IActionResult RegisterChallenge()
+    {
+        var bits = PowChallenge.Bits(cfg);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new { bits, challenge = bits > 0 ? PowChallenge.Issue(bits) : "" });
+    }
+
     [HttpPost("register"), EnableRateLimiting("register")]
     public async Task<IActionResult> Register(AuthRequest r)
     {
         if (!(cfg.GetValue<bool?>("Security:AllowRegistration") ?? true)) return StatusCode(403, "O cadastro de novas contas está fechado neste servidor.");
+        // v6.98: campo-isca (invisível para pessoas) e o desafio anti-robô
+        if (!string.IsNullOrEmpty(r.Website)) { log.LogWarning("Cadastro recusado (campo-isca preenchido) de {Ip}", Ip); return BadRequest("Não foi possível criar a conta agora."); }
+        var bits = PowChallenge.Bits(cfg);
+        if (bits > 0 && !PowChallenge.Verify(r.Pow, bits))
+            return BadRequest("Confirmação anti-robô inválida ou vencida. Tente de novo (se o app não fizer isso sozinho, atualize o app ou recarregue a página).");
         var name = (r.Username ?? "").Trim();
         if (SecurityPolicy.UsernameProblem(name) is string un) return BadRequest(un);
         if (SecurityPolicy.PasswordProblem(r.Password, name) is string pw) return BadRequest(pw);
@@ -75,6 +89,8 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
         {
             if (string.IsNullOrWhiteSpace(r.Email) && requireEmail) return BadRequest("Informe o seu e-mail. Se o app não mostra o campo de e-mail, atualize o app.");
             if (SecurityPolicy.EmailProblem(r.Email, out var normalized) is string ep) return BadRequest(ep);
+            var chk = await emailCheck.Check(normalized);   // v7.16: digitação (gmial.com), descartável e domínio que não recebe e-mail
+            if (chk.Problem != null) return BadRequest(chk.Problem);
             email = normalized;
         }
         // v6.2: data de nascimento (Security:RequireBirthDate = false desliga)
@@ -93,6 +109,7 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
         var u = new User { Username = name, Email = email, BirthDate = birthDate, TermsAcceptedAt = r.AcceptTerms ? DateTime.UtcNow : null, TermsVersion = r.AcceptTerms ? cfg["Legal:TermsVersion"] ?? "2026-10-11" : null, PasswordHash = BCrypt.Net.BCrypt.HashPassword(r.Password, SecurityPolicy.BcryptWorkFactor), PasswordChangedAt = DateTime.UtcNow, LastLoginAt = DateTime.UtcNow };
         db.Users.Add(u); await db.SaveChangesAsync();
         log.LogInformation("Conta criada: {User} (id {Id}) de {Ip}", u.Username, u.Id, Ip);
+        try { await emailConf.Send(u, emailConf.PublicUrl(Request)); } catch (Exception ex) { log.LogWarning("Confirmação de e-mail não enviada: {Erro}", ex.Message); }   // v7.16
         return await Issue(u, r.Remember);
     }
 
@@ -195,7 +212,8 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
     {
         var u = await db.Users.AsNoTracking().FirstOrDefaultAsync(x => x.Id == Uid);
         if (u == null || u.Disabled) return Unauthorized();
-        return Ok(new { UserId = u.Id, u.Username, Email = u.Email ?? "", IsAdmin = await SiteAdmins.IsAsync(db, cfg, u.Id), u.CreatedAt, BirthDate = u.BirthDate?.ToString("yyyy-MM-dd"), Session = Sid });
+        return Ok(new { UserId = u.Id, u.Username, Email = u.Email ?? "", IsAdmin = await SiteAdmins.IsAsync(db, cfg, u.Id), u.CreatedAt, BirthDate = u.BirthDate?.ToString("yyyy-MM-dd"), Session = Sid,
+            EmailConfirmed = u.EmailConfirmedAt != null, EmailIssue = u.EmailIssue, EmailIssueLabel = EmailChecker.Labels.GetValueOrDefault(u.EmailIssue, ""), EmailCanConfirm = emailConf.CanSend });   // v7.16
     }
 
     /// <summary>v5.8: coloca ou troca o e-mail da conta (pede a senha).</summary>
@@ -206,12 +224,15 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
         if (!BCrypt.Net.BCrypt.Verify(r.Password ?? "", u.PasswordHash)) return BadRequest("Senha incorreta.");
         if (SecurityPolicy.EmailProblem(r.Email, out var email) is string ep) return BadRequest(ep);
         if (email == u.Email) return Ok(new { Email = email });
+        var chk = await emailCheck.Check(email);   // v7.16
+        if (chk.Problem != null) return BadRequest(chk.Problem);
         if (await db.Users.AnyAsync(x => x.Email == email && x.Id != u.Id)) return Conflict("Esse e-mail já está cadastrado em outra conta.");
-        u.Email = email;
+        u.Email = email; u.EmailConfirmedAt = null; u.EmailIssue = chk.Issue;   // v7.16: e-mail novo precisa ser confirmado de novo
         try { await db.SaveChangesAsync(); }
         catch (DbUpdateException) { return Conflict("Esse e-mail já está cadastrado em outra conta."); }
         log.LogInformation("E-mail da conta {User} atualizado", u.Username);
-        return Ok(new { Email = email });
+        bool sent = false; try { sent = await emailConf.Send(u, emailConf.PublicUrl(Request)); } catch { }
+        return Ok(new { Email = email, ConfirmSent = sent });
     }
 
     // ── v6.2: sessões (aparelhos conectados) ───────────────────
@@ -285,6 +306,9 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
         var sessions = await db.UserSessions.AsNoTracking().Where(s => s.UserId == uid).OrderByDescending(s => s.CreatedAt).Take(200).ToListAsync();
         var access = await db.AccessLog.AsNoTracking().Where(a => a.UserId == uid).OrderByDescending(a => a.Id).Take(500).ToListAsync();
         var feedback = await db.FeedbackMessages.AsNoTracking().Where(f => f.UserId == uid).OrderBy(f => f.Id).Take(Max).ToListAsync();   // v6.18
+        var items = await db.UserItems.AsNoTracking().Where(x => x.UserId == uid).Select(x => new { x.ItemId, x.Serial, x.Source, x.AcquiredAt }).ToListAsync();   // v7.04
+        var steamLink = await db.SteamLinks.AsNoTracking().FirstOrDefaultAsync(x => x.UserId == uid);   // v7.15
+        var pearlLog = await db.PearlEntries.AsNoTracking().Where(x => x.UserId == uid).OrderBy(x => x.Id).Take(Max).Select(x => new { x.Delta, x.Balance, x.Reason, x.At }).ToListAsync();
         var data = new
         {
             geradoEm = DateTime.UtcNow,
@@ -299,6 +323,8 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
             mensagensDiretas = dms.Select(m => new { m.Id, com = convWith.TryGetValue(m.ConversationId, out var w) ? w : null, m.Type, m.Content, m.CreatedAt, m.EditedAt }),
             faleComOVyron = feedback.Select(f => new { f.Id, deQuem = f.FromStaff ? "equipe do VYRON" : "você", tipo = f.Kind, texto = f.Text, f.CreatedAt }),   // v6.18
             pagamentos = payments.Select(p => new { p.Id, p.Plan, p.Amount, p.Days, p.Status, p.Method, p.CreatedAt, p.ApprovedAt }),
+            steam = steamLink == null ? null : new { steamLink.SteamId, steamLink.PersonaName, steamLink.ProfileUrl, steamLink.Level, steamLink.GameCount, steamLink.TotalMinutes, steamLink.TwoWeekMinutes, jogos = steamLink.GamesJson, conquistaRara = steamLink.RareJson, steamLink.LinkedAt, steamLink.RefreshedAt },   // v7.15
+            itens = items, perolas = new { saldo = profile?.Pearls ?? 0, extrato = pearlLog },   // v7.04
             sessoes = sessions.Select(s => new { s.Client, s.Device, s.IpPrefix, s.CreatedAt, s.LastSeenAt, s.ExpiresAt, encerradaEm = s.RevokedAt }),
             registroDeAcesso = access.Select(a => new { a.At, a.Ip, a.Port, evento = a.Event }),   // Marco Civil, art. 15 (6 meses)
             limites = msgs.Count >= Max || dms.Count >= Max ? $"Mostrando as primeiras {Max} mensagens de cada tipo. Peça o restante à administração." : null
@@ -324,6 +350,7 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
         var uid = u.Id; var oldName = u.Username;
         var serverIds = await db.ServerMembers.Where(m => m.UserId == uid).Select(m => m.ServerId).ToListAsync();
         foreach (var sid in serverIds) { try { await membership.Detach(sid, uid); } catch { } }
+        await db.ExternalLogins.Where(x => x.UserId == uid).ExecuteDeleteAsync();   // v7.77: login com Google sai junto
         await db.ServerMembers.Where(m => m.UserId == uid).ExecuteDeleteAsync();
         await db.MemberRoles.Where(m => m.UserId == uid).ExecuteDeleteAsync();
         await db.ChannelAccesses.Where(a => a.UserId == uid).ExecuteDeleteAsync();
@@ -332,9 +359,19 @@ public class AuthController(AppDbContext db, JwtService jwt, IConfiguration cfg,
         await db.FeedbackMessages.Where(f => f.UserId == uid).ExecuteDeleteAsync();   // v6.18: conversa com a equipe
         await db.FeedbackThreads.Where(f => f.UserId == uid).ExecuteDeleteAsync();
         await db.VoiceListens.Where(v => v.UserId == uid).ExecuteDeleteAsync();   // v6.21
+        await db.VoiceAlertPrefs.Where(v => v.UserId == uid).ExecuteDeleteAsync();   // v6.22
+        await db.PushSubs.Where(v => v.UserId == uid).ExecuteDeleteAsync();
+        await db.FileDownloads.Where(v => v.UserId == uid).ExecuteDeleteAsync();
         await db.UserBlocks.Where(b => b.BlockerUserId == uid || b.BlockedUserId == uid).ExecuteDeleteAsync();
         await db.ChannelReadStates.Where(x => x.UserId == uid).ExecuteDeleteAsync();
         await db.DirectReadStates.Where(x => x.UserId == uid).ExecuteDeleteAsync();
+        await db.SteamLinks.Where(x => x.UserId == uid).ExecuteDeleteAsync();   // v7.15: Steam
+        await db.EmailTokens.Where(x => x.UserId == uid).ExecuteDeleteAsync();   // v7.16
+        await db.SteamStats.Where(x => x.UserId == uid).ExecuteDeleteAsync();
+        await db.SteamAwards.Where(x => x.UserId == uid).ExecuteDeleteAsync();
+        await db.UserItems.Where(x => x.UserId == uid).ExecuteDeleteAsync();   // v7.04: itens (um item único volta a não ter dono)
+        await db.PearlEntries.Where(x => x.UserId == uid).ExecuteDeleteAsync();
+        await db.PearlDays.Where(x => x.UserId == uid).ExecuteDeleteAsync();
         await db.UserProfiles.Where(p => p.UserId == uid).ExecuteDeleteAsync();
         await db.UserSessions.Where(s => s.UserId == uid).ExecuteDeleteAsync();
         await db.ErrorReports.Where(e => e.UserId == uid).ExecuteUpdateAsync(e => e.SetProperty(x => x.UserId, (int?)null));

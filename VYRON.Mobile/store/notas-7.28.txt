@@ -1,0 +1,8 @@
+<pt-BR>
+• Topo da tela corrigido de vez: some a faixa com o logo embaixo do relógio
+• Correções e melhorias
+</pt-BR>
+<en-US>
+• Top of the screen fixed for good: the bar with the logo under the clock is gone
+• Bug fixes and improvements
+</en-US>

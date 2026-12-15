@@ -1,0 +1,46 @@
+VYRON 6.78 — Encontrar pessoas para pedir amizade
+
+Busca (app e web, aba "Adicionar amigo")
+----------------------------------------
+• Procura enquanto você digita (não precisa mais acertar o nome de usuário exato).
+• Sem diferenciar maiúsculas e minúsculas, com ou sem "@" na frente.
+• Acha pelo nome de usuário (qualquer pessoa) e pelo NOME DE EXIBIÇÃO — este só de quem tem algo em comum com você
+  (servidor, amigo em comum, pedido ou amizade). Assim ninguém vira "catálogo" pelo nome verdadeiro.
+• O mais parecido vem primeiro (usuário igual → nome igual → começa com → contém); empate: mais amigos e servidores
+  em comum.
+• Cada pessoa mostra "2 amigos em comum · 1 servidor em comum" e o botão certo:
+  Enviar pedido / Pedido enviado (Cancelar) / Aceitar ou Recusar / Já são amigos (Mensagem) / Não aceita pedidos.
+• Enter (ou o botão) com o nome de usuário exato manda o pedido direto, como antes.
+
+Pessoas que você talvez conheça
+-------------------------------
+• Com a busca vazia aparecem sugestões: gente dos seus servidores e amigos dos seus amigos (amigo em comum pesa mais).
+  Amigos, pedidos pendentes, bloqueios e quem não aceita pedidos ficam de fora.
+
+Pedidos
+-------
+• Se a pessoa já tinha te mandado pedido e você manda para ela, vira amizade na hora (antes dava "já existe uma
+  solicitação pendente").
+• Nova opção "Quem pode me mandar pedido de amizade": todo mundo (padrão) / só quem tem amigos ou servidores em comum /
+  ninguém. Web: Configurações → Perfil. App: na aba "Adicionar amigo", no canto de cima.
+
+Privacidade e segurança
+-----------------------
+• Quem bloqueou você (ou que você bloqueou) não aparece na busca nem nas sugestões.
+• Na busca, o status (online/ausente) só aparece para amigos.
+• Limite novo "usersearch": 90 buscas por minuto por pessoa.
+
+Servidor
+--------
+• Nova coluna UserProfiles.FriendRequests (vazia = todo mundo). PostgreSQL cria sozinho; SQLite pelo SchemaUpgrade.
+• Novos: GET /api/social/users/suggestions, GET/PUT /api/social/me/privacy. A busca (users/search) continua com os
+  mesmos campos de antes e ganhou: relationship, requestId, mutualServers, mutualFriends, canRequest, reason, match.
+  POST friends/request agora devolve { status: "Pending" | "Accepted" }.
+• Web: ?v=6780.
+
+Testes (CI)
+-----------
+• Novo job "friends": sobe o servidor de verdade (SQLite) com 6 contas de teste, um servidor e amizades, e confere
+  busca, sugestões, bloqueios, privacidade e o aceite automático (tools/servercheck/test_friends.py).
+
+Publicar: atualize o servidor (a web vai junto) e o app como de costume.

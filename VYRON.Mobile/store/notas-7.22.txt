@@ -1,0 +1,18 @@
+<pt-BR>
+• Arsenal Abissal: ganhe pérolas usando o app e personalize seu perfil com itens
+• Steam no perfil e ranking de jogos dos servidores
+• Tela assistida em 3 tamanhos e tela cheia
+• Primeiros passos para quem está começando
+• Confirmação de e-mail mais simples
+• Menos bateria com telas em segundo plano
+• Correções e melhorias de desempenho
+</pt-BR>
+<en-US>
+• Abyssal Arsenal: earn pearls by using the app and customize your profile with items
+• Steam on your profile and server game rankings
+• Watched screens in 3 sizes and full screen
+• Getting started guide for new users
+• Simpler email confirmation
+• Less battery use with screens in the background
+• Bug fixes and performance improvements
+</en-US>

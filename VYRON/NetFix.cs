@@ -36,7 +36,12 @@ internal static class NetFix
         AutomaticDecompression = decompress ? DecompressionMethods.All : DecompressionMethods.None,
     };
 
-    public static HttpClient Client(TimeSpan timeout, bool decompress = true) => new(Handler(decompress)) { Timeout = timeout };
+    // v7.40: um só "motor" de conexões para o app inteiro (por tipo: com/sem compactação). Antes cada tela e cada envio de arquivo
+    // criava o seu — conexão nova (TCP + HTTPS) a cada upload/download e várias conexões paradas com o mesmo servidor.
+    // O HttpClient de cada tela continua com o próprio tempo limite; só as conexões são compartilhadas (e nunca fechadas pelo "using").
+    static readonly Lazy<SocketsHttpHandler> SharedPlain = new(() => Handler(true)), SharedRaw = new(() => Handler(false));
+    public static HttpClient Client(TimeSpan timeout, bool decompress = true) =>
+        new(decompress ? SharedPlain.Value : SharedRaw.Value, disposeHandler: false) { Timeout = timeout };
 
     /// <summary>WebSocket do tempo real (SignalR) pela mesma conexão resistente.</summary>
     public static async ValueTask<WebSocket> OpenWebSocket(Uri uri, IDictionary<string, string> headers, Func<Task<string?>>? token, CancellationToken ct)

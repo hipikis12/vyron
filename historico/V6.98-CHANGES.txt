@@ -1,0 +1,30 @@
+VYRON 6.98 — Segurança: checklist dos 20 itens antes de lançar
+
+Conferido item por item (a tabela completa está em SEGURANCA.md). O que já estava e o que entrou agora:
+
+Novo
+• Proteção contra robôs no cadastro (item 12): antes de criar a conta, o app/web resolve um desafio de trabalho
+  (SHA-256 com 16 bits zero ≈ 1 s no celular; vale 5 min e uma vez; assinado pelo servidor, nada no banco) e há um
+  campo-isca invisível. Sem serviço de fora e sem rastrear ninguém. Security:RegisterPowBits (0 desliga, até 24).
+  App do Windows 6.98 também resolve; o app do Windows antigo pede para atualizar ao criar conta (entrar continua igual).
+• Restringir acessos (item 7): o servidor lista as rotas e quem pode chamar (Diagnostics__DumpRoutes); o GitHub compara
+  as rotas SEM login com tools/security/anonymous-routes.txt — rota aberta sem querer derruba o build.
+• Scan de dependências (item 20): job "seguranca" — NuGet (--vulnerable) e npm audit; grave/crítica derruba o build;
+  Dependabot semanal (NuGet, npm, GitHub Actions).
+• Regras do código no GitHub: nenhum segredo/arquivo de chave no repositório (itens 1–2), nada de SQL montado com
+  interpolação (13), nada de entidade do banco como entrada da API (8 — mass assignment), nada de eval nas páginas,
+  app Android só https (19).
+• Histórico do git inteiro conferido: nenhum segredo versionado (item 2).
+• O scan achou 4 dependências com falha GRAVE e elas foram corrigidas:
+  - servidor: SQLite nativo (SQLitePCLRaw 2.1.6 → 2.1.14), miniaturas das imagens trocaram o ImageSharp (3.1 com falha
+    grave; a 3.2 exige licença paga) pelo SkiaSharp (MIT) — WebP até 720 px, girada pelo EXIF, sem dados da câmera — e as correções do
+    .NET 8 (EF Core e JWT 8.0.10 → 8.0.33, PostgreSQL 8.0.11);
+  - app do Windows: cliente do tempo real (SignalR 8.0.10 → 8.0.33) e o DotNetZip saiu (falha grave, sem correção e
+    abandonado) — a compressão da assinatura do Tencent agora usa a do próprio .NET.
+
+Já estava (conferido): chaves só no servidor, auth no servidor, cookies HttpOnly/Secure/SameSite=Strict + anti-CSRF,
+bcrypt, rate limit e bloqueio após 5 senhas erradas, EF parametrizado, validação e limpeza de texto, uploads conferidos
+pela assinatura, respostas sem e-mail/nascimento, CSP/HSTS e demais cabeçalhos, HTTPS forçado.
+Não se aplica: chave pública do banco e RLS (o banco nunca fica exposto; o controle de acesso é feito na API).
+
+Publicar: servidor (deploy-server.ps1) e o app do Windows 6.98 (publish-release.ps1 -Version 6.98.0). APK 6.96 continua.

@@ -1,0 +1,8 @@
+<pt-BR>
+• @all: marque todos do canal de uma vez (moderadores e administradores)
+• Correção: a tela de quem saiu da sala não fica mais aparecendo
+</pt-BR>
+<en-US>
+• @all: mention everyone in the channel at once (moderators and admins)
+• Fix: a screen share no longer lingers after the person leaves the room
+</en-US>

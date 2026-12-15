@@ -36,7 +36,7 @@ public sealed class TrtcController(AppDbContext db, IConfiguration cfg, TrtcUser
             else if (livekit.Enabled) await Vyron.Server.Hubs.VoiceModes.PinLegacy(channelId);
             return Ok(new { sdkAppId = creds.AppId, roomId, userId = trtcUserId, userSig = creds.Sig, channelId, channelName = channel.Name });
         }
-        catch (Exception ex) { return Problem(ex.Message, statusCode: 503); }
+        catch (Exception ex) { return ApiErrors.Unavailable(this, ex, "trtc:sessao"); }   // v7.40: detalhe só nos relatórios
     }
     [HttpGet("direct/{conversationId:long}/session")]
     public async Task<IActionResult> DirectSession(long conversationId)
@@ -53,7 +53,7 @@ public sealed class TrtcController(AppDbContext db, IConfiguration cfg, TrtcUser
             if (creds.Strict && !TrtcCreds.ClientKnowsKey(Request)) return StatusCode(426, TrtcCreds.OldAppMessage);
             return Ok(new { sdkAppId = creds.AppId, roomId, userId = trtcUserId, userSig = creds.Sig, channelId = -(int)Math.Min(conversationId, int.MaxValue), channelName = "DM", privateMapKey = creds.Key });
         }
-        catch (Exception ex) { return Problem(ex.Message, statusCode: 503); }
+        catch (Exception ex) { return ApiErrors.Unavailable(this, ex, "trtc:sessao"); }   // v7.40: detalhe só nos relatórios
     }
 
     /// <summary>v3.5: o TRTC só aceita [A-Za-z0-9_-] e até 32 caracteres no userId.</summary>

@@ -1,0 +1,17 @@
+VYRON 7.26 — Topo do app Android sem a faixa grande e abrir direto nos servidores
+
+1) Faixa grande no topo (app Android 7.24)
+   • O recuo de cima era somado duas vezes em alguns celulares (o Capacitor/SystemBars recuava a janela e a página
+     recuava de novo com env(safe-area-inset-top)). Na faixa a mais aparecia "lixo" de tela antiga (o logo do VYRON).
+   • Agora os recuos ficam num lugar só (MainActivity): o app começa logo abaixo da hora/bateria e termina acima da barra
+     de navegação ou do teclado; a página recebe recuo 0. capacitor.config.json: SystemBars.insetsHandling = "disable".
+   • Barras do sistema escuras com ícones claros e o fundo da janela pintado com a cor do app (nada de tela velha).
+2) Logado → direto para os servidores
+   • Ao abrir o app (ou a web) sem um endereço específico, abre o ÚLTIMO servidor e canal que você usou (guardado neste
+     aparelho, por conta); na 1ª vez, o primeiro servidor. No celular abre com a lista de servidores e canais.
+   • O Início continua na aba 🏠 Início (e em #/inicio). Sem nenhum servidor, abre o Início como antes.
+   • Os primeiros passos (v7.15) continuam só na 1ª vez da versão web e nunca no app Android.
+
+Versões: app Android 7.26.0 (72600) • servidor 7.26.0 • web ?v=7260.
+Publicar: .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR  (a parte 2 vale na hora para todos)
+          e o .aab do artefato vyron-android-release na Play Console (a parte 1 precisa do app novo).

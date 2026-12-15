@@ -1,0 +1,10 @@
+<pt-BR>
+• Figurinhas animadas com som (importe as do WhatsApp pelo Compartilhar)
+• Vídeos tocam na hora, com menu ⌄: baixar, velocidade, repetir
+• Salas: transmissão de tela grande, tela cheia com zoom e botão Transmitir
+</pt-BR>
+<en-US>
+• Animated stickers with sound (import yours from WhatsApp via Share)
+• Videos play right away, with a ⌄ menu: download, speed, loop
+• Rooms: big screen share view, full screen with zoom and a Share button
+</en-US>

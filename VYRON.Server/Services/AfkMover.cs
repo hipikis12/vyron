@@ -15,9 +15,10 @@ public sealed class AfkMover(IServiceProvider services, ILogger<AfkMover> log) :
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         while (!stop.IsCancellationRequested)
         {
-            try { await Tick(); } catch (Exception ex) { log.LogWarning("Ausente: {Error}", ex.Message); }
+            try { await Tick(); } catch (Exception ex) { log.LogWarning("Ausente: {Error}", DbGate.Describe(ex)); }
             try { await Task.Delay(TimeSpan.FromSeconds(30), stop); } catch (TaskCanceledException) { break; }
         }
     }

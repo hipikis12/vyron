@@ -1,0 +1,10 @@
+<pt-BR>
+• Configurações de notificações, voz, mensagens e aparência direto no app
+• Temas Abismo, Recife e Clássico, tamanho do texto e modo compacto
+• Teste do microfone e ajustes de barulho e eco
+</pt-BR>
+<en-US>
+• Notification, voice, message and appearance settings right in the app
+• Abismo, Recife and Clássico themes, text size and compact mode
+• Microphone test plus noise and echo settings
+</en-US>

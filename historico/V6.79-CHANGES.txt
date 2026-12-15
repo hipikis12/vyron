@@ -1,0 +1,43 @@
+VYRON 6.79 — Web: transmissão de tela com qualidade automática (sem números na tela)
+
+Só na versão web (o app para Windows continua igual).
+
+Quem transmite
+--------------
+• Não tem mais escolha de qualidade. A janela "Transmitir a tela" pergunta só o tipo (Texto e código / Jogo e vídeo)
+  e se vai o som. Enquanto ela está aberta, o navegador testa escondido o PC (placa de vídeo, processador, codificação
+  de verdade), a tela (tamanho e Hz) e a internet (envio de verdade para o servidor) — o "Transmitir" espera no
+  máximo ~8 s ("Preparando…").
+• Teto = a melhor que o plano libera, na ordem do tipo (texto quer resolução, jogo quer quadros), sem passar do que a
+  tela mostra (quadros acima dos Hz e resolução acima da tela não aparecem para ninguém).
+  Ex.: grátis → texto até 1080p 30, jogo até 720p 60; Premium → jogo até 1080p 60 (tela de 60 Hz ou mais).
+• Começa na melhor que o teste aprovou para este PC e esta internet (sem teste: 720p 30) e:
+  – desce sozinho quando o PC ou a internet não dão conta (~9 s ruins seguidos);
+  – sobe sozinho até o teto quando sobra folga (~1 min bom), escolhendo um degrau que o tipo prefere
+    (no jogo não troca 60 por 30 quadros ao subir).
+• Se o plano mudar no meio, o teto acompanha na hora.
+• Sem avisos de qualidade. Só um aviso, uma vez, se já estiver na mais leve e mesmo assim o PC/internet não aguentarem.
+
+Quem assiste
+------------
+• Não aparece mais "Chegando: … fps … Mbps" na tela que você assiste.
+• Recebe sempre a melhor que o plano libera (Premium: a melhor; grátis: como antes) e passa sozinho para a camada mais
+  leve se o PC estiver descartando/congelando quadros ou a internet perdendo pacotes — tenta a melhor de novo em 1 min
+  e meio. Sem avisos.
+
+Bloco da sua tela
+-----------------
+• Sem "Saindo: …" e sem o seletor de qualidade. Ficam o "AO VIVO", o som e "Parar transmissão".
+
+Suporte
+-------
+• Para diagnóstico: no navegador, F12 → Console → VyVoice.diag() mostra o que está saindo (codec, codificador, limite)
+  e o que está chegando de cada tela.
+
+Técnico
+-------
+• caps.js: VyCaps.ceiling, VyCaps.start, VyCaps.stepUp (funções puras, testadas em tools/page-tests/test_caps.py).
+• A qualidade escolhida antes, guardada no navegador, não vale mais.
+• Ajuda (/ajuda) atualizada. Web: ?v=6790.
+
+Publicar: só o servidor (a web vai junto). O app não mudou, mas a versão foi para 6.79.

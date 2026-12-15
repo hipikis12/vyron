@@ -1,0 +1,40 @@
+VYRON 7.34 — Lojas, fase 4 de 4: chamada e tela no ticket, live de vendas, painel da loja, atendimento automático,
+indicação, Steam e vitrine pública na web (+ teste completo das fases 1 a 4 no GitHub)
+
+O VYRON continua sem cobrar nem receber nada das lojas.
+
+Para quem compra
+• 📞 Chamada e tela no ticket: botão no cartão do ticket abre uma sala de voz privada "atendimento-0001" (só o cliente e a
+  equipe), onde dá para compartilhar a tela e mostrar o produto funcionando. A sala some quando o ticket fecha.
+• 📣 Indicar: botão no cartão do produto gera o seu link de indicação da loja. Quem entrar por ele e fizer a PRIMEIRA compra
+  nessa loja dá 20 pérolas para quem indicou (até 10 indicações premiadas por mês).
+• 🎮 Produto "só para quem conectou a Steam": quem não conectou recebe o aviso para conectar; a equipe vê no ticket o nível,
+  os jogos e as horas do comprador (dados que ele mesmo conectou).
+
+Para a loja (Configurações do servidor › 🛍️ Loja — na web e no app do Windows)
+• 🤖 Atendimento automático (opcional): perguntas frequentes ("P: ..." / "R: ..."). Com a loja fechada, ou sem resposta da
+  equipe há 10 min, o cliente recebe uma resposta automática — com IA quando o VYRON tem a chave (Ai__AnthropicKey em
+  /etc/vyron.env: a IA responde só com as perguntas frequentes e os dados do produto; vai para ela só o texto da mensagem,
+  sem nome nem usuário; limite de 500 por dia), senão pela pergunta mais parecida. Aparece como "resposta automática".
+  No máximo 10 por ticket e 1 a cada 2 min.
+• 🔴 Live de vendas: escolha a sala de voz e até 3 produtos → cartão "AO VIVO" na vitrine com "Entrar na live" e
+  "Comprar". "Encerrar live" troca o cartão para "Live encerrada".
+• 📊 Painel da loja (7/30/90 dias): tickets, vendas, conversão, valor vendido, Pix automáticos, tempo da 1ª resposta
+  (mediana), nota, tickets por hora (Brasília) e os mais vendidos.
+• 🌐 Vitrine pública na web: vyronbr.com.br/loja/ (todas as lojas que ligaram) e /loja/?s=N (a loja): produtos, nota do
+  dono, selo verificado e o botão "Entrar na loja e comprar" (convite permanente). Sem nomes de clientes nem tickets.
+  Aberta para o Google (robots.txt e sitemap). Lojas de golpistas marcados não aparecem.
+
+Web
+• Link /app/#/entrar/CÓDIGO entra no servidor pelo convite (usado pela vitrine pública e pela indicação).
+
+Teste no GitHub (test_items.py): fluxo completo das 4 fases — loja, cartões, ticket, venda, avaliação, termos, selo
+verificado (CPF mascarado), Pix da loja (BR Code), entrega só para o comprador, avise-me, disputa, chamada do ticket,
+painel, indicação, vitrine pública, Steam e live.
+
+Versões: app para Windows 7.34.0 • servidor 7.34.0 • web ?v=7340.
+
+Publicar
+1. App:       .\publish-release.ps1 -Version 7.34.0 -NoObfuscate -Msix   (o .msix vai pelo Partner Center)
+2. Servidor:  .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases
+3. (opcional) IA no atendimento automático: Ai__AnthropicKey=... em /etc/vyron.env e reiniciar o serviço.

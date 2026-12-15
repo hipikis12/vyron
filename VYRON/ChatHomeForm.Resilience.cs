@@ -23,18 +23,16 @@ public sealed partial class ChatHomeForm
 
     bool LiveKitBlocked => DateTime.UtcNow < _liveKitBlockedUntil;
 
-    /// <summary>Reconecta o tempo real para sempre: 0 s, 2 s, 5 s, 10 s e depois a cada 15–30 s.</summary>
+    /// <summary>Reconecta o tempo real para sempre: 0 s, 2 s, 5 s, 10 s e depois a cada 15–30 s.
+    /// v7.40: com espera aleatória (1ª entre 0 e 3 s, depois ±30%) — servidor reiniciado não recebe todos os apps no mesmo segundo.</summary>
     sealed class ForeverRetry : IRetryPolicy
     {
-        public TimeSpan? NextRetryDelay(RetryContext ctx) => ctx.PreviousRetryCount switch
+        public TimeSpan? NextRetryDelay(RetryContext ctx)
         {
-            0 => TimeSpan.Zero,
-            1 => TimeSpan.FromSeconds(2),
-            2 => TimeSpan.FromSeconds(5),
-            3 => TimeSpan.FromSeconds(10),
-            < 10 => TimeSpan.FromSeconds(15),
-            _ => TimeSpan.FromSeconds(30),
-        };
+            if (ctx.PreviousRetryCount == 0) return TimeSpan.FromMilliseconds(Random.Shared.Next(0, 3000));
+            double s = ctx.PreviousRetryCount switch { 1 => 2, 2 => 5, 3 => 10, < 10 => 15, _ => 30 };
+            return TimeSpan.FromSeconds(s * (0.7 + Random.Shared.NextDouble() * 0.6));
+        }
     }
 
     void InitResilience()
@@ -48,6 +46,9 @@ public sealed partial class ChatHomeForm
     {
         var voice = _voice switch { LiveRoomForm => "servidor próprio (só áudio)", MainForm => "Tencent (vídeo)", P2PCallForm => "chamada de DM", null => "nenhuma", _ => _voice.GetType().Name };
         var q = AppSettings.Current.ScreenQuality;
+        // v7.21: tela pela placa de vídeo → a qualidade que está saindo de verdade (antes aparecia a escolha do jeito antigo)
+        if (Vyron.NativeShare.NativeScreenShare.Current is { IsLive: true } ns)
+            q = "placa de vídeo: " + (ns.Quality.Length > 0 ? ns.Quality : "começando") + (ns.ReliefLevel > 0 ? $", escada degrau {ns.ReliefLevel}" : "");
         return $"voz: {voice}; sala {_voiceChannel?.Id.ToString() ?? "-"}; tempo real: {_hub?.State.ToString() ?? "sem"}; câmera: {_video}; tela: {_streaming} ({q}); " +
                $"servidor próprio bloqueado: {LiveKitBlocked}; quedas recentes: {_voiceDrops.Count}";
     }

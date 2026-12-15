@@ -1,0 +1,26 @@
+VYRON v6.31 — Celular como câmera nas salas de voz e chamadas
+
+CELULAR COMO CÂMERA
+- Numa sala de voz ou chamada, clique no ícone do celular ao lado de "Desconectar" (embaixo, na barra de canais)
+  — ou no menu do seu status, ou com o botão direito na sua telinha da sala — e leia o QR Code com o celular.
+  Abre a mesma página da câmera do Estúdio (sem instalar nada); toque em "Ligar a câmera".
+- A imagem do celular entra NO LUGAR da câmera do PC: todo mundo na sala vê pelo celular. Bom para quem não tem
+  webcam ou quer uma câmera melhor (a traseira do celular).
+- Na janelinha do VYRON: Trocar câmera (frente/trás), Lanterna (quando o celular tem) e Parar. Ela some sozinha
+  quando conecta; clique no ícone do celular de novo para ver o estado ou parar.
+- Clicar na câmera da sala com o celular ligado desliga o celular. Sair da sala desliga tudo.
+- Funciona nos três tipos de chamada do app:
+  • sala no servidor do VYRON (a imagem do celular vira a sua câmera da sala);
+  • sala com vídeo no Tencent (o app entrega os quadros do celular ao Tencent, em 1280×720 até 30 fps);
+  • chamada privada (DM).
+- Se o celular cair (Wi-Fi fraco, tela apagou), ele tenta de novo sozinho com o mesmo código.
+- Sala do servidor do VYRON no modo só áudio: a sala precisa ir para o modo vídeo primeiro (como na câmera do PC);
+  o VYRON pede e você liga o celular de novo depois da mudança.
+
+SEGURANÇA
+- O mesmo pareamento do Estúdio (v6.30): chave de 192 bits depois do "#", guardada só como hash, na memória, por
+  15 min sem uso; a imagem vai direto do celular para o PC (ou pelo TURN do VYRON) e daí para a sala como a sua
+  câmera, com as mesmas regras de plano da câmera do PC.
+
+VERSÕES
+- App para Windows 6.31.0 • servidor 6.31.0 • web 6.31.0-web.

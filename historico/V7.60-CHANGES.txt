@@ -1,0 +1,18 @@
+VYRON 7.60 — telas nativas no Android, 2ª etapa: conversas diretas e amigos
+
+• Início nativo: o 🏠 da gaveta mostra as suas conversas (foto com bolinha de online/ausente/não perturbe, última mensagem e
+  contador de não lidas, em tempo real) e "Amigos". Antes abria a página.
+• Conversa direta nativa: o mesmo chat dos canais (formatação, fotos em tela cheia, downloads, áudios, reações, responder,
+  editar, excluir, "digitando…", enviar fotos e arquivos pelo Android) e, em cima, o nome com o status e os botões 📞 ligar e
+  🎥 chamada de vídeo (a chamada continua sendo a da página, com a voz nativa por baixo).
+• Amigos nativo: abas Online, Todos, Pendentes (aceitar/recusar/cancelar) e Adicionar (busca por nome de usuário e
+  sugestões de quem está nos seus servidores; adicionar, aceitar, abrir conversa). Desfazer amizade com confirmação.
+• Avisos: mensagem direta (do app ou do Firebase) abre direto na conversa nativa; o aviso da conversa que você já está lendo
+  não aparece. Aviso de sala de voz e de chamada continuam abrindo a página.
+• Voltar: na conversa, mostra a lista (gaveta); na lista, sai do app — como no Discord.
+• O app lembra se você estava numa conversa direta ou num canal e volta para lá.
+
+Ainda pela página (próximas etapas): salas de voz e a tela da chamada, configurações, perfil, loja, jogos, busca, fixadas,
+membros e tópicos.
+
+Para publicar: -Version 7.60.0 (servidor, Windows e Android 7.60.0)

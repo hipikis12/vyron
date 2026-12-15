@@ -7,7 +7,7 @@ namespace Vyron;
 /// Visão geral (nome e ícone), Cargos (criar, cor, exibir separado, permissões, ordem) e Membros
 /// (cargos personalizados, cargo base, expulsar, banir). Excluir servidor fica no fim da navegação (só o dono).
 /// </summary>
-internal sealed class ServerSettingsDialog : ModernModal
+internal sealed partial class ServerSettingsDialog : ModernModal
 {
     static readonly string[] Palette =
     {
@@ -20,10 +20,11 @@ internal sealed class ServerSettingsDialog : ModernModal
         (Perm.ManageServer, "Gerenciar servidor", "Mudar o nome e o ícone do servidor."),
         (Perm.ManageRoles, "Gerenciar cargos", "Criar e editar cargos abaixo do seu e dar ou tirar esses cargos das pessoas."),
         (Perm.ManageChannels, "Gerenciar canais", "Criar, renomear, excluir e reordenar canais e categorias."),
-        (Perm.ManageMessages, "Gerenciar mensagens", "Excluir mensagens de outras pessoas e fixar mensagens."),
+        (Perm.ManageMessages, "Gerenciar mensagens", "Excluir mensagens de outras pessoas, fixar mensagens e marcar todos com @all."),
         (Perm.KickMembers, "Expulsar membros", "Remover pessoas do servidor (elas podem voltar com convite)."),
         (Perm.BanMembers, "Banir membros", "Remover e impedir a volta com convites."),
-        (Perm.ModerateVoice, "Moderar voz", "Silenciar, ensurdecer e desconectar pessoas nas salas de voz.")
+        (Perm.ModerateVoice, "Moderar voz", "Silenciar, ensurdecer e desconectar pessoas nas salas de voz."),
+        (Perm.UseTv, "Usar a TV", "Escolher canais, filmes e séries no canal de TV (app para Windows) e transmitir na sala de voz.")   // v6.25
     };
 
     readonly ApiClient _api = new();
@@ -79,6 +80,7 @@ internal sealed class ServerSettingsDialog : ModernModal
         AddSection("roles", "Cargos", BuildRoles());
         AddSection("members", "Membros", BuildMembers());
         AddSection("emojis", "Emojis", BuildEmojis());   // v5.7
+        AddSection("alerts", "Avisos e arquivos", BuildAlerts());   // v6.22
         if (ModernTheme.RoleRank(me?.Role ?? server.Role) >= 2 || (perms & (Perm.ManageServer | Perm.KickMembers | Perm.BanMembers | Perm.ManageRoles)) != 0)
             AddSection("audit", "Registro de auditoria", BuildAudit());   // v3.5
         if (ModernTheme.RoleRank(server.Role) >= 4)
@@ -134,6 +136,7 @@ internal sealed class ServerSettingsDialog : ModernModal
         _afkRoom.SelectedIndex = idx + 1;
         FillRoles(null);
         FillMembers();
+        await LoadAlerts();   // v6.22
     }
 
     void Err(string title, Exception ex) => ModernDialog.ShowError(this, title, ex.Message);

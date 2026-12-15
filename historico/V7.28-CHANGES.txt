@@ -1,0 +1,14 @@
+VYRON 7.28 — App Android: some a faixa com o logo em cima
+
+• A faixa embaixo do relógio com "VYRON" e os "V" vermelhos (desde a 7.24) era uma barra de título nativa do Android.
+  O app ligava o modo de ponta a ponta (EdgeToEdge) ANTES do Capacitor trocar o tema de abertura pelo tema sem barra;
+  isso montava a janela com o tema de abertura (no Android 12+ ele herda de Theme.DeviceDefault, que tem barra de
+  título) e a barra ficava com o nome do app e a imagem da abertura de fundo. Agora isso é feito depois do
+  super.onCreate, com o tema certo. A 7.26 (recuos num lugar só) e a abertura direta no último servidor continuam.
+• CI: o emulador (Android 29 e 35) lê a árvore de telas do app (dumpsys activity top) e falha se houver barra de
+  título nativa visível (tools/androidcheck/barra_topo.py).
+
+Versões: app Android 7.28.0 (código 72800). Servidor e web não mudaram (servidor 7.26.0); app Windows 7.27.0.
+
+Publicar
+  Google Play: o .aab do artefato vyron-android-release desta versão, com o texto de VYRON.Mobile/store/notas-7.28.txt.

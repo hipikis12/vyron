@@ -13,13 +13,21 @@ public sealed class MessageExpiry(IServiceProvider services, ILogger<MessageExpi
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         // v5.6.1: uma vez ao iniciar — mensagens e arquivos de canais/servidores excluídos em versões antigas (ficavam no disco)
         try { await Task.Delay(TimeSpan.FromSeconds(20), stop); await CleanOrphans(); }
         catch (TaskCanceledException) { return; }
-        catch (Exception ex) { log.LogWarning("Limpeza de mensagens órfãs: {Error}", ex.Message); }
+        catch (Exception ex) { log.LogWarning("Limpeza de mensagens órfãs: {Error}", DbGate.Describe(ex)); }
+        var lastRetention = DateTime.MinValue;
         while (!stop.IsCancellationRequested)
         {
-            try { await Sweep(); } catch (Exception ex) { log.LogWarning("Mensagens temporárias: {Error}", ex.Message); }
+            if (DateTime.UtcNow - lastRetention > TimeSpan.FromMinutes(10))   // v6.22: prazo dos arquivos de cada servidor
+            {
+                lastRetention = DateTime.UtcNow;
+                try { using var sc = services.CreateScope(); var n = await FileRules.SweepRetention(sc.ServiceProvider.GetRequiredService<AppDbContext>()); if (n > 0) log.LogInformation("Prazo dos arquivos: {Count} arquivo(s) vão sumir", n); }
+                catch (Exception ex) { log.LogWarning("Prazo dos arquivos: {Error}", DbGate.Describe(ex)); }
+            }
+            try { await Sweep(); } catch (Exception ex) { log.LogWarning("Mensagens temporárias: {Error}", DbGate.Describe(ex)); }
             try { await Task.Delay(TimeSpan.FromSeconds(30), stop); } catch (TaskCanceledException) { break; }
         }
     }
@@ -61,6 +69,7 @@ public sealed class MessageExpiry(IServiceProvider services, ILogger<MessageExpi
             db.Attachments.RemoveRange(files);
             db.MessageReactions.RemoveRange(db.MessageReactions.Where(x => x.Scope == "c" && ids.Contains(x.MessageId)));
             db.VoiceListens.RemoveRange(db.VoiceListens.Where(x => x.Scope == "c" && ids.Contains(x.MessageId)));   // v6.21
+            var fileIds = files.Select(f => f.Id).ToList(); db.FileDownloads.RemoveRange(db.FileDownloads.Where(x => fileIds.Contains(x.AttachmentId)));   // v6.22
             db.Messages.RemoveRange(channel);
             if (!await TrySave(db)) return;   // alguém excluiu/editou ao mesmo tempo: tenta de novo na próxima volta
             foreach (var f in files) extras.DeleteStored(f.StoredName);   // arquivos só depois de apagar do banco
@@ -86,6 +95,7 @@ public sealed class MessageExpiry(IServiceProvider services, ILogger<MessageExpi
             db.Attachments.RemoveRange(files);
             db.MessageReactions.RemoveRange(db.MessageReactions.Where(x => x.Scope == "d" && ids.Contains(x.MessageId)));
             db.VoiceListens.RemoveRange(db.VoiceListens.Where(x => x.Scope == "d" && ids.Contains(x.MessageId)));   // v6.21
+            var fileIds = files.Select(f => f.Id).ToList(); db.FileDownloads.RemoveRange(db.FileDownloads.Where(x => fileIds.Contains(x.AttachmentId)));   // v6.22
             db.DirectMessages.RemoveRange(direct);
             if (!await TrySave(db)) return;
             foreach (var f in files) extras.DeleteStored(f.StoredName);

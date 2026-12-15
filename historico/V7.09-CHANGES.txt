@@ -1,0 +1,26 @@
+VYRON 7.09 — App próprio para Linux e macOS
+
+• Nova pasta VYRON.Desktop: app para Linux (AppImage e .deb, 64 bits) e macOS (.dmg universal: Apple Silicon e Intel),
+  feito com Electron 44. É a janela própria da versão web do servidor (como o app Android): chat, voz, câmera,
+  transmissão de tela (com janela para escolher a tela ou a janela; no macOS 15+ e no Wayland, o seletor do sistema),
+  avisos do sistema e a sala de voz continua com a janela minimizada.
+• Segurança da casca: a página não acessa nada do computador (sem Node, isolada, sandbox); só o endereço oficial (https)
+  abre dentro do app — o resto vai para o navegador; microfone/câmera/tela só para o VYRON; certificado inválido não
+  abre; sessão cifrada pelo chaveiro do sistema; nenhuma chave dentro do app; "fusíveis" do Electron fechados
+  (não roda como Node, sem inspeção por linha de comando, só carrega o próprio pacote).
+• Avisa quando sai versão nova (abre a página oficial para baixar).
+
+Site
+• /baixar: os cartões Mac e Linux ganham os botões "Baixar para Mac", "Baixar AppImage" e "Baixar .deb" (com tamanho,
+  versão e SHA-256) e o passo a passo da 1ª abertura. Aparecem sozinhos quando os arquivos estão no servidor.
+• Servidor: GET /download/desktop/{arquivo} (só os 3 nomes conhecidos, como anexo, com limite de downloads) e as
+  informações em /api/download/info. Arquivos em Releases/desktop.
+
+Publicar
+1. GitHub › Actions › "Compilar VYRON" deste branch › Artifacts: baixe vyron-desktop-linux e vyron-desktop-mac.
+2. .\tools\desktop-release.ps1          (confere o SHA-256 e põe em Releases\desktop)
+3. .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases
+O app para Windows e o Android não mudaram.
+
+Mac sem assinatura da Apple: na 1ª vez o macOS pede "Abrir mesmo assim" (Ajustes › Privacidade e Segurança).
+Para sumir com o aviso: conta Apple Developer (US$ 99/ano) — dá para ligar a assinatura e o "notarize" depois.

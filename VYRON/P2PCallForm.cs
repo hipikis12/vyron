@@ -20,7 +20,7 @@ internal sealed record P2PCallOptions(long ConversationId, int MyId, string MyNa
 /// e, se a conexão direta não fechar, o TURN da VPS retransmite. Sem custo por minuto.
 /// Usa as Configurações de voz (microfone, alto-falante, volumes, anti-ruído, anti-eco, ganho e pressionar para falar).
 /// </summary>
-internal sealed class P2PCallForm : Form, ICallSurface
+internal sealed class P2PCallForm : Form, ICallSurface, IPhoneCamTarget, IVoiceRelief
 {
     const string PageHost = "call.vyron.example";
     readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
@@ -66,7 +66,7 @@ internal sealed class P2PCallForm : Form, ICallSurface
         using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("call.html")
             ?? throw new InvalidOperationException("Recurso call.html não encontrado no executável.");
         using var r = new StreamReader(s, Encoding.UTF8);
-        var html = MessageView.Themed(r.ReadToEnd());
+        var html = MessageView.Themed(MessageView.WithPhoneCam(r.ReadToEnd()));
         var path = Path.Combine(dir, "call.html");
         try { if (!File.Exists(path) || File.ReadAllText(path, Encoding.UTF8) != html) File.WriteAllText(path, html, Encoding.UTF8); }
         catch (IOException) { }
@@ -143,6 +143,8 @@ internal sealed class P2PCallForm : Form, ICallSurface
                     if ((bool?)d["screen"] == true) ScreenAudioSources.HideShareBarSoon();   // v5.11.1: sem a barrinha "Parar compartilhamento / Ocultar"
                     break;
                 case "hangup": DisconnectRequested?.Invoke(); break;
+                case "phoneAnswer": case "phoneState": PhoneCamDialog.FromPage(this, d!); break;   // v6.31
+                case "relief": ReliefChanged?.Invoke((int?)d!["level"] ?? 0, (string?)d["text"] ?? ""); break;   // v6.39
                 case "screenPicking":   // v6.3: a janela de escolher a tela aparece por cima do app, já na frente
                     { var f = TopLevel ? this : Parent?.FindForm(); if (f != null) { if (f.WindowState == FormWindowState.Minimized) f.WindowState = FormWindowState.Normal; f.Activate(); } _web.Focus(); }
                     break;
@@ -314,6 +316,15 @@ internal sealed class P2PCallForm : Form, ICallSurface
     // ── chamados pela janela principal ─────────────────────────
     /// <summary>Sinal vindo do outro lado (pelo servidor).</summary>
     public void Receive(string kind, string payload) => Post(new { type = "signal", kind, payload });
+    // v6.31: celular como câmera (a página troca a câmera do PC pela imagem do celular)
+    public string? PhoneCamCheck() => _closed ? "A chamada já terminou." : !_ready ? "A chamada ainda está abrindo. Tente de novo em alguns segundos." : null;
+    public void PhoneCamPost(object message) => Post(message);
+    // v6.39: escada para proteger a voz (Web/relief.js)
+    public void Relieve() => Post(new { type = "relieve" });
+    public void RestoreQuality() => Post(new { type = "reliefRestore" });
+    public void Recover() => Post(new { type = "reliefUp" });             // v6.41
+    public void SetHotNow(bool on) => Post(new { type = "hotState", on });  // v6.41: o aviso para a outra pessoa
+    public event Action<int, string>? ReliefChanged;
 
     public void SetMicMuted(bool muted) => Post(new { type = "mute", muted });
     public void SetDeafened(bool deafened) => Post(new { type = "deafen", deaf = deafened });
@@ -324,6 +335,7 @@ internal sealed class P2PCallForm : Form, ICallSurface
     {
         if (_closed) return;
         _closed = true;
+        PhoneCamDialog.TargetGone(this);   // v6.31
         AppSettings.Changed -= OnSettingsChanged;
         _pttTimer.Stop();
         StopSystemAudio();

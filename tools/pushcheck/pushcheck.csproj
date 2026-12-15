@@ -1,0 +1,5 @@
+<!-- v6.22: confere a criptografia do push (VYRON.Server/Services/WebPushCrypto.cs) contra a biblioteca de referência (verify.mjs) na compilação do GitHub -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+  <ItemGroup><Compile Include="..\..\VYRON.Server\Services\WebPushCrypto.cs" Link="WebPushCrypto.cs" /></ItemGroup>
+</Project>

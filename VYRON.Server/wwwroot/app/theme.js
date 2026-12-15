@@ -60,7 +60,7 @@
     st.removeProperty("font-family"); st.removeProperty("color-scheme");
     current = valid(t) ? t : null;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (!current) { if (meta) meta.content = "#0a0b0e"; return; }
+    if (!current) { if (meta) meta.content = (getComputedStyle(document.documentElement).getPropertyValue("--rail") || "#040a17").trim(); return; }
     const c = {}; KEYS.forEach(k => c[k] = String(current.colors[k]).toLowerCase());
     const v = vars(c);
     for (const n in v) st.setProperty(n, v[n]);
@@ -75,8 +75,25 @@
     apply(t);
   }
 
+  // ── v7.03: tema base do VYRON (Mergulho Cósmico): Abismo (padrão), Recife, Superfície ou Clássico — vale neste aparelho ──
+  const BKEY = "vyron.base";
+  const BASES = [
+    { id: "abismo", name: "Abismo", sub: "o padrão: azul profundo e luz ciano", c: ["#040a17", "#08162a", "#0b1c33", "#22e4d6", "#7c5cf6"] },
+    { id: "recife", name: "Recife", sub: "colorido: coral e turquesa", c: ["#0b1230", "#131b45", "#18225a", "#ff7a59", "#14b8a6"] },
+    { id: "superficie", name: "Superfície", sub: "claro: azul-céu e areia", c: ["#cfe6f5", "#e4f2fb", "#f6fbff", "#0a7a8f", "#6d4ae0"] },
+    { id: "classico", name: "Clássico", sub: "o visual de antes (vermelho)", c: ["#0a0b0e", "#111216", "#15161b", "#e5222e", "#e5222e"] }
+  ];
+  function base() { try { const b = localStorage.getItem(BKEY); return BASES.some(x => x.id === b) ? b : "abismo"; } catch (e) { return "abismo"; } }
+  function applyBase(b) {
+    const el = document.documentElement;
+    if (!b || b === "abismo") el.removeAttribute("data-base"); else el.setAttribute("data-base", b);
+    if (!current) { const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = (getComputedStyle(el).getPropertyValue("--rail") || "#040a17").trim(); }
+  }
+  function setBase(b) { if (!BASES.some(x => x.id === b)) b = "abismo"; try { localStorage.setItem(BKEY, b); } catch (e) {} applyBase(b); }
+  applyBase(base());
+
   // abre já com o último visual usado (o servidor confirma depois de entrar)
   try { const saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved) apply(saved); } catch (e) {}
 
-  window.VyTheme = { KEYS, LABELS, vars, apply, use, problem, valid, contrast, get current() { return current; } };
+  window.VyTheme = { KEYS, LABELS, vars, apply, use, problem, valid, contrast, get current() { return current; }, BASES, base, setBase };
 })();

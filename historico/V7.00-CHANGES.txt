@@ -1,0 +1,37 @@
+VYRON 7.0 — Voz e áudio na versão web (o mesmo tratamento do app para Windows)
+
+Configurações › 🎙️ Voz e áudio (novo, na web e no app Android)
+-------------------------------------------------------------
+• Microfone e saída do som (fone/caixa) — a saída troca na hora (Chrome, Edge e Firefox; no Safari fica a do sistema).
+• Volume do microfone (até 200%) e volume geral do som.
+• Supressão de ruído com IA (RNNoise — a mesma do app para Windows, roda no seu computador): tira teclado, cliques,
+  cachorro latindo e barulho da rua. Ligada no computador; no celular vem desligada (gasta bateria) e pode ligar.
+• Supressão de ruído do navegador, cancelamento de eco e ganho automático (cada um liga e desliga).
+• Sensibilidade (corte de sons de fundo): automática (mede o ruído do ambiente) ou com o limite manual, e um medidor
+  ao vivo (barra verde = transmitindo, traço = o limite).
+• Aperte para falar: uma tecla (escolha qual; vale com a aba do VYRON aberta) ou o botão 🗣️ segurado na sala (celular),
+  com o tempo para soltar.
+• "Testar o microfone": você ouve como chega para os outros (use fone).
+• Tudo fica guardado no navegador.
+
+Onde vale
+---------
+• Salas de voz do servidor próprio (LiveKit), salas no modo vídeo (Tencent) e chamadas diretas.
+• Microfone fechado (mudo/surdo): a IA e o corte de fundo param de processar (economiza processador).
+• Trocar o microfone ou uma opção no meio da sala não derruba a voz (a trilha enviada continua a mesma).
+• Navegador sem esse processamento: a voz vai como antes (o tratamento do próprio navegador).
+• App Android com a "voz nativa (teste)" ligada continua usando o tratamento do Android.
+
+Segurança
+---------
+• A CSP do site ganhou só 'wasm-unsafe-eval' (permite compilar WebAssembly — a IA de ruído). eval de JavaScript continua
+  proibido. A IA vem do próprio servidor (/vendor, a mesma que o app para Windows usa).
+
+Testes (CI)
+-----------
+• test_audio_web.py: Chromium com microfone falso — a cadeia entrega som, o corte no máximo cala, aperte para falar só
+  com a tecla, microfone fechado = silêncio e a cadeia dorme, trocar opção sem trocar a trilha, volume, a IA carrega sob
+  a CSP do site, a tela das configurações e o medidor; e no LiveKit de verdade a outra pessoa recebe o som tratado
+  (e nada com o microfone fechado).
+
+Publicar: só o servidor (deploy-server.ps1). Web: ?v=7000. O app para Windows não mudou (versão 7.0.0).

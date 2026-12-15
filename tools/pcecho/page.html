@@ -1,0 +1,24 @@
+<!doctype html><html><body><script src="pcecho.js"></script><script src="deepfilter.js"></script><script>
+window.run = async () => {
+  const ctx = new AudioContext({ sampleRate: 48000 });
+  const pe = await VyPcEcho.create(ctx, ""); window.__snaps=[]; pe.node.port.addEventListener('message', e => { const m=e.data; if (m.snap) { const r=VyPcEcho.estimate(m); window.__snaps.push({base:m.base, valid:m.valid, len:m.ref.length, r}); } else if (m.rejected!=null) window.__snaps.push({rej:m.rejected}); }); pe.node.port.start && pe.node.port.start();
+  // "música" do PC: ruído; o microfone recebe a mesma música 30 ms depois e mais fraca
+  const N = 48000 * 12, music = new Float32Array(N); let lp = 0;
+  for (let i = 0; i < N; i++) { lp = 0.9 * lp + 0.1 * (Math.random() - 0.5); music[i] = lp * 3 + 0.05 * Math.sin(i / 20) * (i % 9000 < 1500 ? 1 : 0); }
+  const buf = ctx.createBuffer(1, N, 48000), d = buf.getChannelData(0), D = 1440;
+  for (let i = 0; i < N; i++) d[i] = i >= D ? 0.3 * music[i - D] : 0;
+  const src = ctx.createBufferSource(); src.buffer = buf;
+  const an = ctx.createAnalyser(); an.fftSize = 2048;
+  src.connect(pe.node); pe.node.connect(an);
+  const t0 = ctx.currentTime; src.start();
+  // envia a referência em blocos de 10 ms acompanhando o relógio do áudio
+  let sent = 0;
+  const tick = () => { const until = Math.min(N, Math.floor((ctx.currentTime - t0) * 48000) + 480); while (sent + 480 <= until) { const pcm = new Int16Array(960); for (let k = 0; k < 480; k++) { const v = Math.round(music[sent + k] * 32767); pcm[2 * k] = v; pcm[2 * k + 1] = v; } pe.push(pcm, 48000, 2); sent += 480; } };
+  const iv = setInterval(tick, 10);
+  const lv = []; const tmp = new Float32Array(2048);
+  const iv2 = setInterval(() => { an.getFloatTimeDomainData(tmp); let s = 0; for (const x of tmp) s += x * x; lv.push(10 * Math.log10(s / 2048 + 1e-12)); }, 250);
+  await new Promise(r => setTimeout(r, 11000));
+  clearInterval(iv); clearInterval(iv2);
+  return { snaps: window.__snaps, stats: pe.stats(), early: lv.slice(4, 10), late: lv.slice(-8) };
+};
+</script></body></html>

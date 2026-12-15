@@ -244,7 +244,7 @@ internal static class ScreenAudioSources
     }
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int cmd);
 
-    static Dictionary<int, int> ParentMap()
+    internal static Dictionary<int, int> ParentMap()   // v6.38: também usado pelo VoiceGuard
     {
         var map = new Dictionary<int, int>();
         var snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);

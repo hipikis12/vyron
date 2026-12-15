@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <!-- v3.5: só carrega imagens/vídeos pelo proxy do app (media.trtc.example) e miniaturas do YouTube; nada de scripts externos -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https://media.trtc.example https://i.ytimg.com data:; media-src https://media.trtc.example blob:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; font-src 'none'; connect-src https://media.trtc.example; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https://media.trtc.example https://i.ytimg.com data:; media-src https://media.trtc.example blob:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; font-src 'self'; connect-src https://media.trtc.example; base-uri 'none'; form-action 'none'">
 <title>VYRON</title>
 <!-- v2.9 — lista de mensagens no estilo Discord. Hospedada num WebView2 pelo MessageView.cs.
      C# -> JS: chrome.webview.postMessage / PostWebMessageAsJson   JS -> C#: chrome.webview.postMessage({type,...}) -->
 <style>
-:root{
+:root{--onacc:#fff;
   --bg:#313338;--hover:#2e3035;--panel:#2b2d31;--rail:#1e1f22;--text:#dbdee1;--head:#f2f3f5;
   --muted:#949ba4;--int:#b5bac1;--link:#00a8fc;--accent:#5865f2;--red:#f23f43;--green:#23a55a;
   --mention-bg:rgba(240,178,50,.08);--mention-bar:#f0b232;--sep:#3f4147;
@@ -60,7 +60,12 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);overflow:h
 .msg.pending{opacity:.5}
 .avatar{position:absolute;left:16px;top:4px;width:40px;height:40px;border-radius:50%;cursor:pointer;display:flex;align-items:center;
   justify-content:center;color:#fff;font-weight:600;font-size:15px;overflow:hidden;user-select:none}
-.avatar img{width:100%;height:100%;object-fit:cover}
+.avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}   /* v7.25: a foto cobre o círculo inteiro (antes dividia o espaço com a inicial e aparecia um pedaço da letra no canto) */
+.avatar img+.ini{display:none}
+/* v7.04: moldura do Arsenal (items.js) */
+.msg>.vyf{position:absolute;left:16px;top:4px}
+.msg>.vyf>.avatar{position:relative;left:0;top:0}   /* v7.27: dentro da moldura o avatar fica no lugar dela (sem o deslocamento de 16px) */
+.header .vyb{margin-left:6px}
 .avatar:active{transform:translateY(1px)}
 .header{display:flex;align-items:baseline;gap:8px;line-height:22px}
 .name{font-weight:500;color:var(--head);cursor:pointer;white-space:nowrap}
@@ -80,7 +85,7 @@ blockquote{margin:0;padding:0 8px 0 12px;border-left:4px solid #4e5058;border-ra
 .spoiler.shown{background:rgba(255,255,255,.1);color:inherit;cursor:text}
 .spoiler.shown *{visibility:visible}
 .mention{background:rgba(88,101,242,.3);color:#c9cdfb;border-radius:3px;padding:0 2px;font-weight:500;cursor:pointer}
-.mention:hover{background:var(--accent);color:#fff}
+.mention:hover{background:var(--accent);color:var(--onacc)}
 a{color:var(--link);text-decoration:none;cursor:pointer}
 a:hover{text-decoration:underline}
 
@@ -96,12 +101,31 @@ pre .lang{position:absolute;bottom:4px;right:8px;font-size:11px;color:var(--mute
 
 /* anexos e embeds */
 .media{margin-top:4px;max-width:min(400px,100%);max-height:300px;border-radius:8px;display:block;cursor:pointer;background:var(--panel)}
+.deltag{font-size:12px;color:#faa81a;margin:4px 0 2px}
 video.media{cursor:default;background:#000}
+/* v7.31: cartão com botões (loja) */
+.vcard{display:flex;gap:14px;margin-top:4px;width:460px;max-width:100%;box-sizing:border-box;background:var(--panel);border:1px solid #232428;border-left:4px solid var(--accent,#5865f2);border-radius:8px;padding:12px 14px}
+.vcard.k-ticket{border-left-color:#f0b232}.vcard.k-review{border-left-color:#23a55a}
+.vc-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.vc-title{font-weight:700;color:var(--head);font-size:15px;overflow-wrap:anywhere}.vc-title.stars{color:#f0b232;font-size:18px;letter-spacing:1px}
+.vc-price{font-weight:800;font-size:18px;color:#23a55a}.vc-price small{font-weight:500;font-size:12px;color:#949ba4;margin-left:6px}
+.vc-text{overflow-wrap:anywhere;line-height:1.4}
+.vc-fields{display:flex;flex-wrap:wrap;gap:6px 18px}.vc-fields div{display:flex;flex-direction:column}.vc-fields small{color:#949ba4;font-size:11px;text-transform:uppercase;font-weight:700}
+.vc-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:2px}
+.vbtn{width:auto;height:auto;min-width:0;flex:none;white-space:nowrap;line-height:1.3;border:0;border-radius:4px;padding:7px 14px;font:inherit;font-weight:600;cursor:pointer;color:#fff;background:#4e5058}
+.vbtn.success{background:#248046}.vbtn.danger{background:#da373c}.vbtn.primary{background:var(--accent,#5865f2)}
+.vbtn:hover:not(:disabled){filter:brightness(1.12)}.vbtn:disabled{opacity:.5;cursor:default}
+.vc-foot{font-size:12px;color:#949ba4}
+.vc-img{width:96px;height:96px;object-fit:cover;border-radius:8px;flex:none}
+.vc-qr{width:180px;height:180px;background:#fff;border-radius:8px;padding:6px;box-sizing:border-box}
+.vc-code{font-family:Consolas,"Cascadia Mono",monospace;font-size:12px;background:#1e1f22;border-radius:6px;padding:8px 10px;overflow-wrap:anywhere;user-select:all;max-height:200px;overflow:auto}
 .file{display:flex;align-items:center;gap:10px;margin-top:4px;width:432px;max-width:100%;background:var(--panel);border:1px solid #232428;border-radius:8px;padding:10px 12px}
 .file .ficon{font-family:var(--icons);font-size:28px;color:var(--int);width:30px;text-align:center}
 .file .fmeta{min-width:0;flex:1}
 .file .fname{color:var(--link);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
 .file .fname:hover{text-decoration:underline}
+.file.exec{border-color:#f0b232}
+.file .fwarn{color:#f0b232;font-size:12px;line-height:16px;margin-top:4px;white-space:normal}
 .file .fsize{font-size:12px;color:var(--muted)}
 .icon-btn{font-family:var(--icons);font-size:18px;color:var(--int);background:none;border:0;cursor:pointer;width:32px;height:32px;border-radius:4px}
 .icon-btn:hover{color:var(--head);background:rgba(78,80,88,.4)}
@@ -119,6 +143,22 @@ video.media{cursor:default;background:#000}
 .embed.yt{border-left-color:#ff0000}
 .embed .provider{font-size:12px;color:var(--int);margin-top:8px}
 .embed .etitle{color:var(--link);font-weight:600;margin-top:8px;font-size:15px;display:block}
+/* v7.01: prévia de links (título, descrição, imagem) */
+.lp:not(.on){display:none}
+.lp.card{display:flex;gap:16px;margin-top:4px;width:432px;max-width:100%;box-sizing:border-box;background:var(--panel);border-left:4px solid var(--rail);border-radius:4px;padding:8px 16px 16px 12px}
+.lp .lpb{flex:1;min-width:0}
+.lp .lsite{font-size:12px;color:var(--muted);margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lp .ltitle{color:var(--link);font-weight:600;margin-top:8px;font-size:15px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.lp .ltitle:hover{text-decoration:underline}
+.lp .ldesc{margin-top:8px;font-size:14px;line-height:1.35;color:var(--text);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.lp .lmedia{position:relative;display:block;width:fit-content;max-width:100%;margin-top:16px;border-radius:4px;overflow:hidden;line-height:0;cursor:pointer}
+.lp .lmedia img{display:block;max-width:100%;width:auto;height:auto;max-height:300px;border-radius:4px}
+.lp.img .lmedia{margin-top:4px}
+.lp.img .lmedia img{max-width:min(400px,100%);max-height:300px}
+.lp .lthumb{flex:none;width:80px;height:80px;margin-top:8px;border-radius:4px;overflow:hidden;line-height:0;cursor:pointer}
+.lp .lthumb img{width:80px;height:80px;object-fit:cover;display:block}
+.lp .lmedia .play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:56px;height:56px;border-radius:50%;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center}
+.lp .lmedia .play::after{content:"";border-style:solid;border-width:11px 0 11px 18px;border-color:transparent transparent transparent #fff;margin-left:4px}
 .yt-thumb{position:relative;margin-top:16px;width:100%;aspect-ratio:16/9;border-radius:4px;overflow:hidden;cursor:pointer;background:#000}
 .yt-thumb img{width:100%;height:100%;object-fit:cover;display:block}
 .yt-thumb .play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:56px;height:56px;border-radius:50%;
@@ -131,7 +171,7 @@ video.media{cursor:default;background:#000}
 .invite{margin-top:4px;width:432px;max-width:100%;background:var(--panel);border-radius:8px;padding:16px}
 .invite h5{margin:0 0 12px;font-size:12px;font-weight:700;color:var(--int);text-transform:uppercase;letter-spacing:.02em}
 .invite .row{display:flex;align-items:center;gap:16px}
-.invite .sicon{width:50px;height:50px;border-radius:16px;background:var(--accent);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;font-size:18px;flex:none}
+.invite .sicon{width:50px;height:50px;border-radius:16px;background:var(--accent);display:flex;align-items:center;justify-content:center;color:var(--onacc);font-weight:600;font-size:18px;flex:none}
 .invite .info{flex:1;min-width:0}
 .invite .title{font-weight:600;color:var(--head);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .invite .chan{font-size:14px;color:var(--int);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -191,7 +231,7 @@ video.media{cursor:default;background:#000}
 #typing .dots i{width:6px;height:6px;border-radius:50%;background:var(--int);animation:blink 1.4s infinite both}
 #typing .dots i:nth-child(2){animation-delay:.2s}#typing .dots i:nth-child(3){animation-delay:.4s}
 @keyframes blink{0%,80%,100%{opacity:.3;transform:scale(.8)}40%{opacity:1;transform:scale(1)}}
-#jump{position:absolute;left:16px;right:32px;bottom:24px;height:32px;background:var(--accent);color:#fff;border-radius:8px 8px 0 0;padding:0 12px;
+#jump{position:absolute;left:16px;right:32px;bottom:24px;height:32px;background:var(--accent);color:var(--onacc);border-radius:8px 8px 0 0;padding:0 12px;
   font-size:14px;font-weight:600;display:none;align-items:center;justify-content:space-between;cursor:pointer;z-index:3}
 #jump:hover{background:#4752c4}
 #notice{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;color:var(--muted);text-align:center;padding:24px}
@@ -252,7 +292,7 @@ mark{background:rgba(240,178,50,.32);color:inherit;border-radius:2px;padding:0 1
 .threadbar .ticon{font-family:var(--icons);font-size:14px;color:var(--link)}
 .threadbar b{color:var(--link);font-weight:600}
 .threadbar .tlast{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bot-tag{display:inline-block;background:var(--accent);color:#fff;font-size:10px;font-weight:700;line-height:15px;height:15px;padding:0 4px;border-radius:3px;vertical-align:1px;margin-left:-3px;text-transform:uppercase;user-select:none}
+.bot-tag{display:inline-block;background:var(--accent);color:var(--onacc);font-size:10px;font-weight:700;line-height:15px;height:15px;padding:0 4px;border-radius:3px;vertical-align:1px;margin-left:-3px;text-transform:uppercase;user-select:none}
 .avatar.bot{cursor:default;font-family:var(--icons);font-size:20px;font-weight:400}
 .avatar.bot:active{transform:none}
 .name.bot{cursor:default}
@@ -298,6 +338,83 @@ body.thread-open #jump{right:calc(min(420px,60%) + 32px)}
 #lightbox{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;flex-direction:column;z-index:10}
 #lightbox img{max-width:90vw;max-height:80vh;border-radius:4px}
 #lightbox a{margin-top:12px;font-size:14px;color:#fff;opacity:.8}
+
+/* ── v7.05: desenho Mergulho Cósmico (o app põe data-cosmic no <html> nos temas Abismo, Recife e Superfície) ── */
+html[data-cosmic] body{background-color:var(--bg);background-image:radial-gradient(circle at 12% 18%,rgba(140,210,255,.22) 1.5px,transparent 2px),radial-gradient(circle at 63% 9%,rgba(140,210,255,.2) 1px,transparent 1.5px),radial-gradient(circle at 82% 64%,rgba(140,210,255,.22) 1.5px,transparent 2px),radial-gradient(circle at 37% 78%,rgba(140,210,255,.16) 1px,transparent 1.5px),radial-gradient(circle at 92% 28%,rgba(140,210,255,.18) 1px,transparent 1.5px);background-size:420px 360px;background-attachment:fixed}
+html[data-cosmic][data-light] body{background-image:radial-gradient(circle at 12% 18%,rgba(10,122,143,.14) 1.5px,transparent 2px),radial-gradient(circle at 63% 9%,rgba(10,122,143,.12) 1px,transparent 1.5px),radial-gradient(circle at 82% 64%,rgba(10,122,143,.14) 1.5px,transparent 2px)}
+html[data-cosmic] #scroller::-webkit-scrollbar-track{background:transparent;border:0}
+html[data-cosmic] #scroller::-webkit-scrollbar-thumb{background:var(--sep);border-radius:8px}
+html[data-cosmic] .msg{padding:3px 48px 3px 80px}
+html[data-cosmic] .msg.head{margin-top:18px;min-height:46px}
+html[data-cosmic] .msg:hover,html[data-cosmic] .msg.menu-open{background:rgba(88,101,242,.05)}
+html[data-cosmic] .avatar{left:24px;width:42px;height:42px;font-size:15px;font-weight:700}
+html[data-cosmic] .msg>.vyf{left:24px}
+html[data-cosmic] .gutter{width:76px}
+html[data-cosmic] .name{font-weight:700}
+html[data-cosmic] .content{font-size:15px;line-height:1.5}
+html[data-cosmic] .divider{margin:26px 24px 10px;border-top-color:var(--sep)}
+html[data-cosmic] .divider span{text-transform:uppercase;letter-spacing:.08em;font-weight:600;padding:2px 12px}
+html[data-cosmic] .welcome{padding:16px 24px 4px}
+html[data-cosmic] .welcome h1{font-family:"Unbounded","Outfit",sans-serif;font-size:26px;letter-spacing:.01em}
+html[data-cosmic] .welcome .big{background:rgba(88,101,242,.18);color:var(--accent)}
+html[data-cosmic] .mention{background:rgba(88,101,242,.18);color:var(--accent);border-radius:4px;padding:1px 5px;font-weight:600}
+html[data-cosmic] .rx{height:28px;border-radius:14px;padding:0 10px;border:1px solid var(--sep);background:var(--panel);font-family:inherit;color:var(--head)}
+html[data-cosmic] .rx.me{background:rgba(88,101,242,.18);border-color:var(--accent);color:var(--head)}
+html[data-cosmic] .rx:hover{border-color:var(--accent)}
+html[data-cosmic] .embed,html[data-cosmic] .lp.card{background:var(--panel);border:1px solid var(--sep);border-left:4px solid var(--accent);border-radius:8px;padding:12px 14px 14px}
+html[data-cosmic] .embed.yt{border-left-color:#ff0000}
+html[data-cosmic] .lp .lsite{margin-top:0}
+html[data-cosmic] .lp .lmedia,html[data-cosmic] .lp .lmedia img{border-radius:6px}
+html[data-cosmic] .file,html[data-cosmic] .codecard{border-color:var(--sep);border-radius:10px}
+html[data-cosmic] .media{border-radius:10px}
+html[data-cosmic] .toolbar{border-radius:10px;background:var(--panel);box-shadow:0 0 0 1px var(--sep),0 4px 14px rgba(0,0,0,.25)}
+html[data-cosmic] .toolbar button{border-radius:8px}
+html[data-cosmic] #typing{padding-left:80px;color:var(--muted)}
+html[data-cosmic] #typing .dots i{background:var(--accent)}
+html[data-cosmic] #typing .dots i:nth-child(2){opacity:.6}html[data-cosmic] #typing .dots i:nth-child(3){opacity:.3}
+html[data-cosmic] .btn{border-radius:10px;font-family:inherit;font-weight:600}
+html[data-cosmic] blockquote{border-left-color:var(--accent)}
+html[data-cosmic] pre,html[data-cosmic] .content code{border-radius:8px}
+/* v7.17: economia — animações paradas com o VYRON atrás de um jogo */
+.vy-eco *,.vy-eco *::before,.vy-eco *::after{animation-play-state:paused!important}
+/* v7.64: figurinhas e vídeo com menu ⌄ */
+.stk .stk-save{position:absolute;right:4px;top:4px;width:24px;height:24px;border:0;border-radius:12px;background:rgba(0,0,0,.6);color:#fff;font-size:15px;line-height:24px;cursor:pointer;display:none;padding:0}
+.stk:hover .stk-save{display:block}
+.stk .stk-save.done{display:block;background:#23a55a;cursor:default}
+#stkpick{position:fixed;display:none;right:12px;bottom:8px;width:360px;max-height:420px;background:#2b2d31;border-radius:10px;box-shadow:0 0 0 1px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35);padding:10px;z-index:31;flex-direction:column}
+#stkpick.open{display:flex}
+#stkpick .hd{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-weight:600;color:#f2f3f5}
+#stkpick .hd span{flex:1}
+#stkpick button.btn{background:#5865f2;color:#fff;border:0;border-radius:6px;padding:5px 10px;cursor:pointer;font:inherit;font-size:13px}
+#stkpick button.btn.ghost{background:#4e5058}
+#stkpick .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;overflow-y:auto;min-height:80px}
+#stkpick .grid .it{position:relative;aspect-ratio:1;border-radius:8px;cursor:pointer;display:flex;align-items:center;justify-content:center;background:#1e1f22}
+#stkpick .grid .it:hover{background:#404249}
+#stkpick .grid .it img{max-width:90%;max-height:90%;object-fit:contain}
+#stkpick .grid .it .snd{position:absolute;left:3px;bottom:3px;font-size:11px}
+#stkpick .empty{color:#b5bac1;font-size:13px;padding:16px 4px;text-align:center;grid-column:1/-1}
+#stkpick .new{display:none;flex-direction:column;gap:8px;color:#dbdee1;font-size:13px}
+#stkpick.creating .new{display:flex}
+#stkpick.creating .grid{display:none}
+#stkpick .new img{width:120px;height:120px;object-fit:contain;align-self:center;background:#1e1f22;border-radius:8px}
+#stkpick .new .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#stkpick .new .err{color:#f23f43}
+#stkpick .hint{color:#949ba4;font-size:12px;margin-top:6px}
+.stk{position:relative;display:inline-block;margin:2px 0;line-height:0;user-select:none}
+.stk img{width:160px;height:160px;object-fit:contain;display:block}
+.stk.has-snd{cursor:pointer}
+.stk .stk-snd{position:absolute;left:4px;bottom:4px;font-size:13px;line-height:1;background:rgba(0,0,0,.55);border-radius:10px;padding:3px 5px}
+.stk.playing .stk-snd{background:#22e4d6}
+.stk.playing img{transform:scale(1.04);transition:transform .2s}
+.vid{position:relative;display:inline-block;max-width:min(480px,100%);border-radius:8px;overflow:hidden;background:#000;margin-top:4px}
+.vid video.media{display:block;margin:0;max-width:100%;width:100%}
+.vid .vid-more{position:absolute;right:6px;top:6px;width:30px;height:30px;border:0;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;font-size:18px;line-height:26px;cursor:pointer;z-index:2}
+.vid .vid-more:hover{background:rgba(0,0,0,.85)}
+.vid .vid-name{position:absolute;left:8px;top:8px;right:44px;font-size:12px;color:#fff;text-shadow:0 1px 2px #000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;opacity:0;transition:opacity .2s}
+.vid:hover .vid-name{opacity:.9}
+#vidmenu{position:fixed;z-index:100;min-width:190px;background:#111214;border-radius:8px;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+#vidmenu button{display:block;width:100%;text-align:left;background:none;border:0;color:#dbdee1;padding:7px 10px;border-radius:4px;font:inherit;cursor:pointer;white-space:pre}
+#vidmenu button:hover{background:#5865f2;color:#fff}
 </style>
 </head>
 <body>
@@ -310,8 +427,15 @@ body.thread-open #jump{right:calc(min(420px,60%) + 32px)}
 <div id="jump"><span>Você está vendo mensagens antigas</span><span>Ir para o presente ↓</span></div>
 <div id="typing"></div>
 <div id="lightbox"><img alt=""><a>Abrir original</a></div>
+<div id="stkpick"><div class="hd"><span>Minhas figurinhas</span><button class="btn" data-sp="new">＋ Nova</button><button class="btn ghost" data-sp="close" title="Fechar">✕</button></div>
+<div class="grid"></div>
+<div class="new"><img alt="" id="stkPrev"><div class="row"><button class="btn ghost" data-sp="img">Trocar imagem</button><button class="btn ghost" data-sp="snd">Som (opcional)</button><span id="stkSndName"></span></div>
+<div class="row"><label><input type="checkbox" id="stkSendNow" checked> Enviar agora</label></div><div class="row"><button class="btn" data-sp="create">Criar</button><button class="btn ghost" data-sp="cancel">Cancelar</button></div><div class="err" id="stkErr"></div></div>
+<div class="hint">Clique para enviar • botão direito tira da coleção • WEBP/PNG/GIF/JPG até 1 MB</div>
+<input type="file" id="stkImgIn" accept=".webp,.png,.gif,.jpg,.jpeg,image/webp,image/png,image/gif,image/jpeg" hidden><input type="file" id="stkSndIn" accept=".m4a,.mp3,.ogg,.webm,.wav,audio/*" hidden></div>
 <div id="picker"><div class="title">Reagir</div><div class="grid"></div></div>
 <div id="drop"><div class="box"><div class="inner"><div class="ico">&#xE898;</div><h3></h3><p>Você pode adicionar comentários antes de enviar. Segure Shift para enviar direto.</p></div></div></div>
+<script>/*VYITEMS*/</script>
 <script>/*VYVOICE*/</script>
 <script>
 // v5.6: erros desta página vão para os relatórios de erro do app (no máximo 20 por abertura)
@@ -334,7 +458,7 @@ const I = { reply:"\uE97A", copy:"\uE8C8", more:"\uE712", react:"\uE76E", edit:"
 
 const S = {
   me: { id: 0, username: "" }, kind: "text", channel: "", lastRead: 0, hasMore: false, loadingOlder: false,
-  messages: [], byId: new Map(), usernames: [], newMarked: false, editing: null, replying: null, invites: new Map(), codes: new Map(), dmPeer: null,
+  messages: [], byId: new Map(), usernames: [], newMarked: false, editing: null, replying: null, invites: new Map(), previews: new Map(), codes: new Map(), dmPeer: null,
   detached: false, canUpload: false, target: "", results: null, rById: new Map(),
   thread: null, emojis: new Map()   // v5.7: tópico aberto { root, messages, byId, hasMore, replying } e emojis do servidor (nome → url)
 };
@@ -396,7 +520,8 @@ function highlight(code, lang) {
 
 /* ── markdown estilo Discord ─────────────────────────────────────── */
 const YT_RE = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/gi;
-const INVITE_RE = /trtc:\/\/convite\/([a-z0-9]{4,32})/gi;
+const INVITE_RE = /(?:trtc:\/\/convite\/|https?:\/\/[^\s<>]+?\/(?:app\/)?#\/entrar\/)([a-z0-9]{4,32})/gi;   // v7.38: também o link da web
+const INVITE_URL = /^https?:\/\/[^\s<>]+?\/(?:app\/)?#\/entrar\/[a-z0-9]{4,32}$/i;
 function markdown(text) {
   const keep = [];
   const hold = html => "\u0000" + (keep.push(html) - 1) + "\u0000";
@@ -437,8 +562,11 @@ function markdown(text) {
        .replace(/(^|[^\w])_([^_\n]+?)_(?!\w)/g, "$1<i>$2</i>")
        .replace(/~~([^~]+?)~~/g, "<s>$1</s>");
   // menções a membros conhecidos
-  if (S.usernames.length) {
+  if (S.usernames.length || S.kind !== "dm") {
     s = s.replace(/(^|[\s(])@([\w.\-]{2,32})/g, (all, pre, name) => {
+      // v7.75: @all = todos do canal (realçado; não abre perfil)
+      const bare = name.replace(/[.\-]+$/, "");
+      if (S.kind !== "dm" && bare.toLowerCase() === "all") return pre + '<span class="mention mention-all">@all</span>' + esc(name.slice(bare.length));
       const u = S.usernames.find(x => x.toLowerCase() === name.toLowerCase());
       return u ? pre + '<span class="mention" data-mention="' + esc(u) + '">@' + esc(u) + "</span>" : all;
     });
@@ -461,7 +589,7 @@ function jumbo(text) {
   const parts = t.split(/\s+/);
   return parts.length <= 27 && parts.every(p => { const c = /^:([a-z0-9_]{2,32}):$/.exec(p); return c && S.emojis.has(c[1]); });
 }
-const mentionsMe = text => !!S.me.username && new RegExp("(^|[\\s(])@" + S.me.username.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i").test(text || "");
+const mentionsMe = text => (S.kind !== "dm" && /(^|[\s(])@all(?![\w]|\.\w)/i.test(text || "")) || !!S.me.username && new RegExp("(^|[\\s(])@" + S.me.username.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i").test(text || "");
 
 /* ── construção dos elementos ────────────────────────────────────── */
 function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
@@ -469,20 +597,24 @@ function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.
 function avatarHtml(m) {
   if (m.bot) return '<div class="avatar bot" style="background:var(--accent)">' + I.bot + "</div>";   // v5.7: bot/webhook
   const src = proxied(m.avatarUrl);
-  return '<div class="avatar" data-act="user" style="background:' + avatarColor(m.userId) + '">' +
-    (src ? '<img src="' + esc(src) + '" alt="" onerror="this.remove()">' : "") + esc(initials(m.authorName)) + "</div>";
+  const html = '<div class="avatar" data-act="user" style="background:' + avatarColor(m.userId) + '">' +
+    (src ? '<img src="' + esc(src) + '" alt="" onerror="this.remove()">' : "") + '<span class="ini">' + esc(initials(m.authorName)) + "</span></div>";
+  return m.deco && m.deco.frame && window.VyItems ? VyItems.wrap(html, m.deco.frame, 40) : html;   // v7.04
 }
 
 function attachmentHtml(m) {
   const a = m.attachment;
   if (!a) return '<div class="content">' + esc(m.content) + "</div>";
+  if (a.deleteMode) return fileCard(a) + deleteTag(m, a);   // v6.22: some depois de baixado — sem prévia
+  if (a.once && /^(image|video)\//i.test(a.contentType || "")) return '<div class="file"><b>1️⃣ ' + (/^video/i.test(a.contentType) ? "Vídeo" : "Foto") + ' de visualização única</b><div>Abra na versão web ou no app do celular (abre uma vez só).</div></div>';   // v7.73
   const url = MEDIA + "/file/" + a.id;
   const ct = (a.contentType || "").toLowerCase();
   if (ct.startsWith("image/"))
     // v6.11: miniatura leve na conversa (a original abre ao clicar); servidor antigo sem miniatura → a original
     return '<img class="media" data-act="image" data-att="' + a.id + '" src="' + MEDIA + "/thumb/" + a.id + '" onerror="if(!this.dataset.f){this.dataset.f=1;this.src=\'' + url + '\'}" alt="' + esc(a.name) + '" loading="lazy">';
   if (ct.startsWith("video/"))
-    return '<video class="media" controls preload="metadata" src="' + url + '"></video>' + fileCard(a);
+    return '<div class="vid"><video class="media" controls playsinline preload="metadata" controlslist="nodownload" src="' + url + '"></video>' +   // v7.64: menu ⌄ no canto
+      '<button class="vid-more" data-act="vidmenu" data-att="' + a.id + '" title="Opções do vídeo">⌄</button><div class="vid-name">' + esc(a.name) + " · " + fmtBytes(a.size) + "</div></div>";
   if (a.isCode) {
     if (!S.codes.has(a.id)) { S.codes.set(a.id, null); post({ type: "codePreview", attachmentId: a.id }); }
     const pv = S.codes.get(a.id);
@@ -495,9 +627,22 @@ function attachmentHtml(m) {
   return fileCard(a);
 }
 
+/* v6.22: arquivo que some depois de baixado */
+function deleteTag(m, a) {
+  const n = (a.downloadedBy || []).length, mine = m.userId === S.me.id;
+  const what = a.deleteMode === "first" ? "Some depois que a primeira pessoa baixar" : S.kind === "dm" ? "Some depois que a outra pessoa baixar" : "Some depois que todos baixarem";
+  const st = n ? (a.deleteMode === "first" || S.kind === "dm" ? " • já baixado — vai sumir" : " • baixado por " + n) : mine ? " • ninguém baixou ainda" : "";
+  return '<div class="deltag">⏱ ' + esc(what + st) + "</div>";
+}
+// v7.25: arquivo que roda programa ao abrir (a mesma lista do servidor: SecurityPolicy.ExecutableExtensions)
+const EXEC = new Set(["exe","msi","msix","msixbundle","appx","appxbundle","bat","cmd","ps1","psm1","js","jar","dll","sys","reg","apk","xapk","sh","run","appimage","deb","rpm","dmg","pkg","command","iso","img","vhd","vhdx","docm","xlsm","pptm","scr","pif","com","hta","lnk","vbs","vbe","jse","wsf","wsh","cpl","msc"]);
+function isExec(name) { const m = /\.([a-z0-9]+)$/i.exec(name || ""); return !!m && EXEC.has(m[1].toLowerCase()); }
 function fileCard(a) {
-  return '<div class="file"><span class="ficon">' + I.file + '</span><div class="fmeta"><a class="fname" data-act="download" data-att="' + a.id + '">' +
-    esc(a.name) + '</a><div class="fsize">' + fmtBytes(a.size) + '</div></div><button class="icon-btn" title="Baixar" data-act="download" data-att="' + a.id + '">' + I.download + "</button></div>";
+  const ex = isExec(a.name);
+  return '<div class="file' + (ex ? " exec" : "") + '"><span class="ficon">' + I.file + '</span><div class="fmeta"><a class="fname" data-act="download" data-att="' + a.id + '">' +
+    esc(a.name) + '</a><div class="fsize">' + fmtBytes(a.size) + "</div>" +
+    (ex ? '<div class="fwarn">⚠ Arquivo executável: pode instalar ou rodar um programa. Só abra se confiar em quem mandou.</div>' : "") +
+    '</div><button class="icon-btn" title="Baixar" data-act="download" data-att="' + a.id + '">' + I.download + "</button></div>";
 }
 
 function embedsHtml(m) {
@@ -512,7 +657,32 @@ function embedsHtml(m) {
     const code = x[1].toLowerCase(); if (seenInv.has(code)) continue; seenInv.add(code);
     html += inviteHtml(code);
   }
+  // v7.01: os outros links ganham a prévia (o YouTube já tem o player acima)
+  for (const u of linkUrls(text)) if (!YT_ONE.test(u) && !INVITE_URL.test(u)) html += previewHtml(u);   // v7.38: o convite já virou cartão
   return html;
+}
+
+/* v7.01: prévia de links — o app pede ao servidor (que busca a página com segurança); a imagem vem pelo proxy local */
+const LP_RE = /(?<![<\w])https?:\/\/[^\s<>]+[^\s<>.,:;"')\]!?]/gi;   // "<link>" não ganha prévia (como no Discord)
+const YT_ONE = new RegExp(YT_RE.source, "i");
+function linkUrls(text) {
+  const t = String(text || "").replace(/```[\s\S]*?```|`[^`\n]+`/g, " ");
+  const out = [];
+  for (const x of t.matchAll(LP_RE)) { if (!out.includes(x[0])) out.push(x[0]); if (out.length >= 3) break; }
+  return out;
+}
+function previewHtml(url) {
+  if (!S.previews.has(url)) { if (S.previews.size > 600) S.previews.clear(); S.previews.set(url, undefined); post({ type: "linkPreview", url }); }
+  const p = S.previews.get(url);
+  if (!p) return '<div class="lp" data-lp="' + esc(url) + '"></div>';   // ainda carregando (ou sem prévia): não ocupa espaço
+  const im = p.image && typeof p.image.src === "string" && p.image.src.startsWith("/api/embeds/img?") ? p.image : null;
+  const media = im ? '<img alt="" src="' + esc(MEDIA + "/embed?" + im.src.slice(im.src.indexOf("?") + 1)) + '" width="' + (im.w | 0) + '" height="' + (im.h | 0) + '" onerror="this.parentNode.remove()">' + (p.video ? '<div class="play"></div>' : "") : "";
+  if (p.kind === "image") return im ? '<div class="lp on img" data-lp="' + esc(url) + '"><a class="lmedia" data-url="' + esc(url) + '">' + media + "</a></div>" : "";
+  const color = /^#[0-9a-f]{3,6}$/i.test(p.color || "") ? ' style="border-left-color:' + p.color + '"' : "";
+  return '<div class="lp on card" data-lp="' + esc(url) + '"' + color + '><div class="lpb">' +
+    (p.site ? '<div class="lsite">' + esc(p.site) + "</div>" : "") + (p.title ? '<a class="ltitle" data-url="' + esc(url) + '">' + esc(p.title) + "</a>" : "") +
+    (p.description ? '<div class="ldesc">' + esc(p.description) + "</div>" : "") + (im && p.large ? '<a class="lmedia" data-url="' + esc(url) + '">' + media + "</a>" : "") + "</div>" +
+    (im && !p.large ? '<a class="lthumb" data-url="' + esc(url) + '">' + media + "</a>" : "") + "</div>";
 }
 
 function inviteHtml(code) {
@@ -533,7 +703,135 @@ function inviteHtml(code) {
     d.memberCount + " membro" + (d.memberCount === 1 ? "" : "s") + '</span></div></div><button class="btn green" data-act="join" data-code="' + code + '">' + label + "</button></div></div>";
 }
 
+// v7.31: cartão com botões (loja: produto, ticket, avaliação). "staff" = pode gerenciar mensagens (vê "Marcar como vendido").
+const CARD_STYLES = { success: 1, danger: 1, primary: 1, secondary: 1 };
+function cardHtml(m) {
+  const c = m.card; if (!c || typeof c !== "object") return "";
+  const kind = String(c.kind || "").replace(/[^a-z]/g, ""), staff = !!m.canPin, br = s => esc(s || "").replace(/\n/g, "<br>");
+  let h = '<div class="vcard k-' + kind + '"><div class="vc-main">';
+  if (c.title) h += '<div class="vc-title' + (kind === "review" ? " stars" : "") + '">' + esc(c.title) + "</div>";
+  if (c.price) h += '<div class="vc-price">' + esc(c.price) + (c.stock ? "<small>" + esc(c.stock) + "</small>" : "") + "</div>";
+  if (c.text) h += '<div class="vc-text">' + br(c.text) + "</div>";
+  if (c.pix && c.pix.code) {   // v7.33: Pix da própria loja
+    if (/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(c.pix.qr || "")) h += '<img class="vc-qr" src="' + c.pix.qr + '" alt="QR Code Pix">';
+    h += '<div class="vc-code">' + esc(c.pix.code) + "</div>";
+  }
+  if (Array.isArray(c.fields) && c.fields.length) h += '<div class="vc-fields">' + c.fields.slice(0, 10).map(f => "<div><small>" + esc(f[0]) + "</small><b>" + esc(f[1]) + "</b></div>").join("") + "</div>";
+  const btns = (Array.isArray(c.buttons) ? c.buttons : []).filter(b => b && (!b.staff || staff)).slice(0, 5);
+  if (btns.length) h += '<div class="vc-btns">' + btns.map(b => '<button class="vbtn ' + (CARD_STYLES[b.style] ? b.style : "secondary") + '" data-act="cardBtn" data-a="' + esc(String(b.a || "")) + '"' + (b.disabled ? " disabled" : "") + ">" + esc(b.label || "") + "</button>").join("") + "</div>";
+  if (c.footer) h += '<div class="vc-foot">' + esc(c.footer) + "</div>";
+  h += "</div>";
+  const img = proxied(m.cardImg);
+  if (img) h += '<img class="vc-img" src="' + esc(img) + '" alt="">';
+  return h + "</div>";
+}
+
+/* v7.64: figurinha (animada; com som, tocar nela toca o som) */
+/** v7.67.1: a figurinha chegou ao vivo e a imagem ainda não carregou (rede/token) → tenta de novo até 3 vezes */
+function stkRetry(img) {
+  const n = +(img.dataset.try || 0); if (n >= 3) return;
+  img.dataset.try = n + 1;
+  const base = img.src.split("?")[0];
+  setTimeout(() => { img.src = base + "?r=" + (n + 1); }, 600 * (n + 1));
+}
+function stickerHtml(m) {
+  const k = m.sticker.key;
+  return '<div class="stk' + (m.sticker.sound ? " has-snd" : "") + '" data-act="stk" data-key="' + k + '" data-snd="' + (m.sticker.sound ? 1 : 0) + '"' + (m.sticker.sound ? ' title="Tocar o som"' : "") + '>' +
+    '<img src="' + MEDIA + "/sticker/" + k + '/img" alt="Figurinha" decoding="async" draggable="false" onerror="stkRetry(this)">' + (m.sticker.sound ? '<span class="stk-snd">🔊</span>' : "") + stkSaveBtn(k) + "</div>";
+}
+// ── v7.68: figurinhas no app do Windows (coleção, enviar, criar, salvar a de outra pessoa) ──
+let stkMine = null;   // null = ainda não carregou
+function stkSaveBtn(k) { return stkMine && !stkMine.some(x => x.key === k) ? '<button class="stk-save" data-act="stkSave" data-key="' + k + '" title="Salvar nas minhas figurinhas">＋</button>' : ""; }
+function stkGrid() {
+  const g = $("#stkpick .grid");
+  const list = stkMine || [];
+  g.innerHTML = list.length ? list.map(x => '<div class="it" data-key="' + x.key + '" title="Enviar"><img src="' + MEDIA + "/sticker/" + x.key + '/img" alt="" decoding="async" onerror="stkRetry(this)">' + (x.sound ? '<span class="snd">🔊</span>' : "") + "</div>").join("")
+    : '<div class="empty">' + (stkMine ? "Você ainda não tem figurinhas. Toque em ＋ Nova ou salve uma que recebeu (＋ no canto dela)." : "Carregando...") + "</div>";
+}
+function stkOpen(toggle) {
+  const p = $("#stkpick");
+  if (toggle && p.classList.contains("open")) { stkClose(); return; }
+  closePicker(); p.classList.remove("creating"); stkGrid(); p.classList.add("open");
+}
+function stkClose() { $("#stkpick").classList.remove("open", "creating"); stkNew = null; }
+let stkNew = null;
+function stkRead(file) { return new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => no(r.error); r.readAsDataURL(file); }); }
+function stkDur(file) { return new Promise(ok => { const u = URL.createObjectURL(file), a = new Audio(); const done = v => { URL.revokeObjectURL(u); ok(v); }; a.onloadedmetadata = () => done(isFinite(a.duration) ? Math.round(a.duration * 1000) : 0); a.onerror = () => done(0); a.src = u; }); }
+function stkErr(t) { $("#stkErr").textContent = t || ""; }
+$("#stkImgIn").addEventListener("change", e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  if (f.size > 1048576) { stkErr("A figurinha pode ter no máximo 1 MB."); return; }
+  stkNew = stkNew || {}; stkNew.img = f; stkErr("");
+  const pv = $("#stkPrev"); if (pv.src) URL.revokeObjectURL(pv.src); pv.src = URL.createObjectURL(f);
+  $("#stkpick").classList.add("creating");
+});
+$("#stkSndIn").addEventListener("change", async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f || !stkNew) return;
+  if (f.size > 1048576) { stkErr("O som pode ter no máximo 1 MB."); return; }
+  const ms = await stkDur(f);
+  if (ms < 300 || ms > 15000) { stkErr("O som precisa ter de 0,3 a 15 segundos."); return; }
+  stkNew.snd = f; stkNew.ms = ms; stkErr(""); $("#stkSndName").textContent = "🔊 " + f.name + " (" + (ms / 1000).toFixed(1) + " s)";
+});
+$("#stkpick").addEventListener("click", async e => {
+  const b = e.target.closest("[data-sp]");
+  if (b) {
+    const w = b.dataset.sp;
+    if (w === "close") stkClose();
+    else if (w === "new" || w === "img") { if (w === "new") { stkNew = null; $("#stkSndName").textContent = ""; stkErr(""); } $("#stkImgIn").click(); }
+    else if (w === "snd") $("#stkSndIn").click();
+    else if (w === "cancel") { $("#stkpick").classList.remove("creating"); stkNew = null; }
+    else if (w === "create" && stkNew && stkNew.img && !b.disabled) {
+      b.disabled = true; stkErr("Enviando...");
+      try {
+        const o = { type: "stickerCreate", send: $("#stkSendNow").checked, image: await stkRead(stkNew.img), imageName: stkNew.img.name, imageType: stkNew.img.type || "" };
+        if (stkNew.snd) Object.assign(o, { sound: await stkRead(stkNew.snd), soundName: stkNew.snd.name, soundType: stkNew.snd.type || "", soundMs: stkNew.ms });
+        post(o);
+      } catch (x) { stkErr("Não deu para ler o arquivo."); b.disabled = false; }
+    }
+    return;
+  }
+  const it = e.target.closest(".it[data-key]");
+  if (it) { post({ type: "stickerPick", key: it.dataset.key }); stkClose(); }
+});
+$("#stkpick").addEventListener("contextmenu", e => {
+  const it = e.target.closest(".it[data-key]"); if (!it) return;
+  e.preventDefault(); it.style.opacity = ".4"; post({ type: "stickerRemove", key: it.dataset.key });
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && $("#stkpick").classList.contains("open")) stkClose(); });
+let stkAudio = null, stkKey = "";
+function playSticker(el) {
+  const k = el.dataset.key;
+  document.querySelectorAll(".stk.playing").forEach(x => x.classList.remove("playing"));
+  if (stkAudio) { stkAudio.pause(); const same = stkKey === k; stkAudio = null; stkKey = ""; if (same) return; }
+  stkAudio = new Audio(MEDIA + "/sticker/" + k + "/snd"); stkKey = k; el.classList.add("playing");
+  const end = () => { el.classList.remove("playing"); if (stkKey === k) { stkAudio = null; stkKey = ""; } };
+  stkAudio.onended = end; stkAudio.onerror = end; stkAudio.play().catch(end);
+  const me = stkAudio; setTimeout(() => { if (stkAudio === me) { me.pause(); end(); } }, 15500);   // v7.66: no máximo 15 s
+}
+/* v7.64: menu ⌄ do vídeo (baixar, velocidade, tela cheia, janelinha, repetir, som) */
+function vidMenu(btn) {
+  closeVidMenu();
+  const v = btn.closest(".vid").querySelector("video"), att = +btn.dataset.att;
+  const sp = x => (x + "×").replace(".", ",");
+  const items = [["⬇️ Baixar", () => post({ type: "download", attachmentId: att })]]
+    .concat([0.5, 1, 1.25, 1.5, 2].map(x => [(v.playbackRate === x ? "✓ " : "   ") + "Velocidade " + sp(x), () => { v.playbackRate = x; }]))
+    .concat([["⛶ Tela cheia", () => { (v.requestFullscreen ? v.requestFullscreen() : Promise.reject()).catch(() => {}); v.play().catch(() => {}); }]])
+    .concat(document.pictureInPictureEnabled ? [[document.pictureInPictureElement === v ? "🗗 Fechar a janelinha" : "🗗 Janelinha", () => { (document.pictureInPictureElement === v ? document.exitPictureInPicture() : v.requestPictureInPicture()).catch(() => {}); }]] : [])
+    .concat([[(v.loop ? "✓ " : "🔁 ") + "Repetir", () => { v.loop = !v.loop; }], [v.muted ? "🔊 Ligar o som" : "🔇 Sem som", () => { v.muted = !v.muted; }]]);
+  const menu = document.createElement("div"); menu.id = "vidmenu";
+  items.forEach(([t, fn]) => { const b = document.createElement("button"); b.textContent = t; b.onclick = e => { e.stopPropagation(); closeVidMenu(); fn(); }; menu.appendChild(b); });
+  document.body.appendChild(menu);
+  const r = btn.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, r.right - menu.offsetWidth)) + "px";
+  menu.style.top = (r.bottom + 4 + menu.offsetHeight < innerHeight ? r.bottom + 4 : Math.max(8, r.top - menu.offsetHeight - 4)) + "px";
+  setTimeout(() => document.addEventListener("mousedown", vidOutside, true), 0);
+}
+function vidOutside(e) { const m = $("#vidmenu"); if (m && !m.contains(e.target)) closeVidMenu(); }
+function closeVidMenu() { const m = $("#vidmenu"); if (m) m.remove(); document.removeEventListener("mousedown", vidOutside, true); }
+
 function bodyHtml(m) {
+  if (m.sticker && m.sticker.key) return stickerHtml(m);   // v7.64
+  if (m.card) return cardHtml(m);   // v7.31
   if ((m.type || "") === "Voice" && m.attachment && window.VyAudioMsg) return VyAudioMsg.html(m.attachment, voiceCtx(m)) + (m._head ? "" : expiryHtml(m));   // v6.21
   if (m.attachment || ["file","image","video"].includes((m.type || "").toLowerCase())) return attachmentHtml(m);
   return '<div class="content' + (jumbo(m.content) ? " jumbo" : "") + '">' + markdown(m.content) + (m.edited ? '<span class="edited" title="Editada">(editado)</span>' : "") + (m._head ? "" : expiryHtml(m)) + "</div>" + embedsHtml(m);
@@ -565,7 +863,8 @@ function reactionsHtml(m) {
     '<button class="rx rx-add" data-act="pick" title="Adicionar reação">' + I.add + "</button></div>";
 }
 
-const isPin = m => (m.type || "").toLowerCase() === "pin";
+const isPin = m => (m.type || "").toLowerCase() === "pin" || isCallLog(m);
+const isCallLog = m => (m.type || "").toLowerCase() === "call";   // v7.39: 📞 chamada perdida / recusada / duração
 function startsGroup(m, prev) {
   if (!prev) return true;
   if (isPin(prev)) return true;
@@ -608,6 +907,11 @@ function renderOne(m, prev, frag) {
 }
 
 function pinNoticeHtml(m) {
+  if (isCallLog(m)) {   // v7.39
+    const missed = /perdida|não completada/.test(m.content || "") && m.userId !== S.me.id;
+    return '<span class="sicon">📞</span><span class="stext"><b' + (missed ? ' style="color:#f23f43"' : "") + ">" + esc(String(m.content || "").replace(/^📞\s*/, "")) + "</b> · " + esc(m.authorName) + "</span>" +
+      '<span class="time" title="' + esc(m._date.toLocaleString("pt-BR")) + '">' + esc(fmtStamp(m._date)) + "</span>";
+  }
   const where = S.kind === "dm" ? "nesta conversa" : "neste canal";
   return '<span class="sicon">' + I.pin + '</span><span class="stext"><b data-act="user" style="color:' + esc(m.color || "#f2f3f5") + '">' + esc(m.authorName) +
     '</b> fixou <a data-act="jump" data-target="' + esc(m.content) + '">uma mensagem</a> ' + where + '. Veja todas as <a data-act="pins">mensagens fixadas</a>.</span>' +
@@ -618,12 +922,14 @@ function msgInner(m, head, inThread) {
   m._head = head;
   const name = m.bot
     ? '<span class="name bot" style="color:#f2f3f5">' + esc(m.authorName) + '</span><span class="bot-tag" title="Mensagem automática (webhook ou bot)">Bot</span>'
-    : '<span class="name" data-act="user" style="color:' + esc(m.color || "#f2f3f5") + '">' + esc(m.authorName) + "</span>";
+    : '<span class="name' + (m.deco && m.deco.name && window.VyItems ? " " + VyItems.nameClass(m.deco.name) : "") + '" data-act="user" style="color:' + esc(m.color || "#f2f3f5") + '">' + esc(m.authorName) + "</span>" +
+      (m.deco && m.deco.badge && window.VyItems ? " " + VyItems.badgeHtml(m.deco.badge) : "");   // v7.04
+  const bub = !m.bot && m.deco && m.deco.bubble && window.VyItems && !m.attachment && (m.type || "Text") === "Text" ? VyItems.bubbleClass(m.deco.bubble) : "";
   return replyHtml(m) + (head
       ? avatarHtml(m) + '<div class="header">' + name +
         '<span class="time" title="' + esc(m._date.toLocaleString("pt-BR")) + '">' + esc(fmtStamp(m._date)) + "</span>" + expiryHtml(m) + "</div>"
       : '<span class="gutter">' + hhmm(m._date) + "</span>") +
-    bodyHtml(m) + reactionsHtml(m) + (inThread ? "" : threadBarHtml(m)) + toolbarHtml(m, inThread);
+    (bub ? '<div class="' + bub + '">' + bodyHtml(m) + "</div>" : bodyHtml(m)) + reactionsHtml(m) + (inThread ? "" : threadBarHtml(m)) + toolbarHtml(m, inThread);
 }
 
 /* ── v5.7: tópicos ─────────────────────────────────────────────── */
@@ -792,7 +1098,7 @@ function startEdit(m, inThread) {
   const content = node.querySelector(".content"); if (!content) return;
   const box = el("div", "editbox", '<textarea spellcheck="true"></textarea><div class="hint">esc para <a data-act="cancelEdit">cancelar</a> • enter para <a data-act="saveEdit">salvar</a></div>');
   content.replaceWith(box);
-  node.querySelectorAll(".embed,.invite").forEach(e => e.style.display = "none");
+  node.querySelectorAll(".embed,.invite,.lp").forEach(e => e.style.display = "none");
   const ta = box.querySelector("textarea");
   ta.value = m.content;
   const fit = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 400) + "px"; };
@@ -983,6 +1289,11 @@ function handle(d) {
     case "recStart": startVoice(d); break;            // v6.21: gravar áudio (botão 🎙 do campo de mensagem)
     case "recCancel": if (window.VyAudioMsg) VyAudioMsg.cancel(); break;
     case "voiceHeard": voiceHeard(d); break;
+    case "fileDownloaded": {   // v6.22
+      for (const arr of [S.messages, S.thread ? S.thread.messages : [], S.thread ? [S.thread.root] : [], [...S.rById.values()]])
+        for (const m of arr || []) if (m && m.attachment && m.attachment.id === d.attachmentId) { const a = m.attachment; a.downloadedBy = (a.downloadedBy || []).filter(x => x !== d.userId).concat([d.userId]); }
+      rerender(); break;
+    }
     case "reset":
       if (window.VyAudioMsg) { VyAudioMsg.cancel(); VyAudioMsg.stopAll(); }   // v6.21: trocou de conversa
       S.me = d.me || S.me; S.kind = d.kind || "text"; S.channel = d.channel || ""; S.lastRead = d.lastRead || 0; S.dmPeer = d.dmPeer || null;
@@ -1051,6 +1362,15 @@ function handle(d) {
       S.codes.set(d.attachmentId, d.text || "");
       for (const c of document.querySelectorAll('.codecard[data-code="' + d.attachmentId + '"] pre')) c.innerHTML = highlight(d.text || "", d.ext || "");
       break;
+    case "linkPreview": {   // v7.01
+      if (typeof d.url !== "string") break;
+      S.previews.set(d.url, d.data || null);
+      if (!d.data) break;
+      const wasBottom = nearBottom();
+      for (const c of document.querySelectorAll('.lp[data-lp="' + CSS.escape(d.url) + '"]')) c.outerHTML = previewHtml(d.url);
+      if (wasBottom) toBottom();
+      break;
+    }
     case "invite":
       S.invites.set(d.code, d.data || null);
       for (const c of document.querySelectorAll('.invite[data-invite="' + d.code + '"]')) {
@@ -1067,6 +1387,16 @@ function handle(d) {
     case "scrollBottom":
       toBottom();
       break;
+    case "eco":   // v7.17: VYRON atrás de um jogo ou minimizado — animações (nomes, molduras, mascotes, fundo) param
+      document.documentElement.classList.toggle("vy-eco", (+d.level || 0) >= 1);
+      break;
+    case "deco": {   // v7.13: a pessoa trocou de item (moldura, nome, selo, bolha) — muda na hora
+      let hit = false;
+      for (const list of [S.messages, S.thread ? S.thread.messages : [], S.thread ? [S.thread.root] : []])
+        for (const m of list) if (m && m.userId === d.userId) { m.deco = d.deco || null; hit = true; }
+      if (hit) rerender();
+      break;
+    }
     case "update": {
       const m = normalize(d.message), i = S.messages.findIndex(x => x.id === m.id);
       let hit = false;
@@ -1121,7 +1451,16 @@ function handle(d) {
     }
     case "threadInfo": setThreadInfo(d.id, d.count | 0, d.lastAt); break;
     case "threadReplying": setThreadReply(d.id); break;
-    case "emojiPicker": openInsertPicker(); break;   // v5.7.2
+    case "emojiPicker": stkClose(); openInsertPicker(); break;   // v5.7.2
+    case "stickers": {   // v7.68: a coleção (open = abrir o painel; error = falhou ao criar)
+      const had = stkMine;
+      if (Array.isArray(d.list)) stkMine = d.list.filter(x => x && /^[a-f0-9]{32}$/.test(x.key));
+      if (d.error != null) { stkErr(d.error); const c = $('#stkpick [data-sp="create"]'); if (c) c.disabled = false; }
+      else if (d.created) { const c = $('#stkpick [data-sp="create"]'); if (c) c.disabled = false; stkNew = null; $("#stkpick").classList.remove("creating"); }
+      if (d.open) stkOpen(true); else if ($("#stkpick").classList.contains("open")) stkGrid();
+      if (!had || d.refresh) for (const el of document.querySelectorAll(".stk[data-key]")) { if (!el.querySelector(".stk-save") && stkSaveBtn(el.dataset.key)) el.insertAdjacentHTML("beforeend", stkSaveBtn(el.dataset.key)); else if (el.querySelector(".stk-save:not(.done)") && !stkSaveBtn(el.dataset.key)) el.querySelector(".stk-save").remove(); }
+      break;
+    }
     case "threadEdit": { const m = S.thread && S.thread.byId.get(d.only); if (m && m.canEdit) { const n = threadNodeOf(m.id); if (n) n.scrollIntoView({ block: "nearest" }); startEdit(m, true); } break; }
     case "emojis":
       S.emojis = new Map((d.list || []).filter(x => x && /^[a-z0-9_]{2,32}$/.test(x.name) && x.url).map(x => [x.name, x.url]));
@@ -1178,7 +1517,7 @@ document.addEventListener("click", e => {
   const t = e.target;
   const sp = t.closest(".spoiler"); if (sp && !sp.classList.contains("shown")) { sp.classList.add("shown"); return; }
   const a = t.closest("[data-url]"); if (a) { e.preventDefault(); const u = a.dataset.url; const inv = /trtc:\/\/convite\/([a-z0-9]+)/i.exec(u); post(inv ? { type: "joinInvite", code: inv[1].toLowerCase() } : { type: "openUrl", url: u }); return; }
-  const mention = t.closest(".mention"); if (mention) { post({ type: "mention", username: mention.dataset.mention }); return; }
+  const mention = t.closest(".mention:not(.mention-all)"); if (mention) { post({ type: "mention", username: mention.dataset.mention }); return; }
   const act = t.closest("[data-act]");
   if (act && act.dataset.act === "closeSide") { closeSide(true); return; }
   if (act && act.dataset.act === "closeThread") { closeThread(true); return; }
@@ -1217,10 +1556,16 @@ document.addEventListener("click", e => {
       break;
     }
     case "copy": if (m) post({ type: "copy", id: m.id }); break;
+    case "cardBtn":
+      if (m && act.dataset.a === "copypix" && m.card && m.card.pix) { post({ type: "copyText", text: m.card.pix.code || "" }); act.textContent = "Copiado!"; setTimeout(() => act.textContent = "Copiar código Pix", 1500); break; }   // v7.33
+      if (m && !act.disabled) post({ type: "cardAction", id: m.id, action: act.dataset.a }); break;   // v7.31
     case "pins": post({ type: "openPins" }); break;
     case "page": if (!act.disabled) post({ type: "page", skip: Math.max(0, +act.dataset.skip) }); break;
     case "more": if (m) openMenu(act, m); break;
     case "download": post({ type: "download", attachmentId: +act.dataset.att }); break;
+    case "vidmenu": vidMenu(act); break;   // v7.64
+    case "stkSave": if (!act.classList.contains("done")) { act.classList.add("done"); act.textContent = "✓"; post({ type: "stickerSave", key: act.dataset.key }); } break;   // v7.68
+    case "stk": if (act.dataset.snd === "1") playSticker(act); break;   // v7.64
     case "opencode": post({ type: "openCode", attachmentId: +act.dataset.att }); break;
     case "join": post({ type: "joinInvite", code: act.dataset.code }); break;
     case "copycode": {

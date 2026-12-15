@@ -19,6 +19,7 @@ public sealed class Membership(AppDbContext db, IHubContext<ChatHub> hub, LiveKi
     /// </summary>
     public async Task Detach(int serverId, int userId, IReadOnlyCollection<int>? onlyChannels = null, bool notifyRemoved = false, string by = "um moderador")
     {
+        if (onlyChannels == null) PublicServer.MarkLeft(serverId, userId);   // v7.30: saiu/expulso do servidor geral não volta sozinho
         try
         {
             var channels = onlyChannels ?? await db.Channels.AsNoTracking().Where(c => c.ServerId == serverId).Select(c => c.Id).ToListAsync();
@@ -78,6 +79,7 @@ public sealed class Membership(AppDbContext db, IHubContext<ChatHub> hub, LiveKi
         db.Servers.Remove(s);
         await db.SaveChangesAsync();
         Controllers.EmojiController.DeleteFiles(cfg, emojiUrls);
+        PublicServer.Forget(serverId);   // v7.30: o servidor geral foi encerrado
         await DeleteChannelContent(channelIds);   // mensagens e arquivos do servidor também vão embora
     }
 
@@ -95,7 +97,8 @@ public sealed class Membership(AppDbContext db, IHubContext<ChatHub> hub, LiveKi
         await db.ChannelAccesses.Where(a => ids.Contains(a.ChannelId)).ExecuteDeleteAsync();
         PermCache.Bump();   // v6.18
         await db.ServerInvites.Where(i => i.ChannelId != null && ids.Contains(i.ChannelId.Value)).ExecuteDeleteAsync();
-        await db.Webhooks.Where(w => ids.Contains(w.ChannelId)).ExecuteDeleteAsync();   // v5.7: integrações do canal
+        await db.Webhooks.Where(w => ids.Contains(w.ChannelId)).ExecuteDeleteAsync();
+        await db.TvConfigs.Where(t => ids.Contains(t.ChannelId)).ExecuteDeleteAsync();   // v6.23   // v5.7: integrações do canal
         foreach (var id in ids) OutgoingBots.SetChannel(id, false);
         DeleteFiles(stored);
     }
@@ -108,6 +111,7 @@ public sealed class Membership(AppDbContext db, IHubContext<ChatHub> hub, LiveKi
         {
             if (string.IsNullOrWhiteSpace(name) || name.Contains('/') || name.Contains('\\') || name.Contains("..")) continue;
             try { File.Delete(Path.Combine(root, name)); } catch { }
+            R2Store.QueueDelete(name);   // v7.57
         }
     }
 }

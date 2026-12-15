@@ -1,0 +1,22 @@
+VYRON 6.59 — Ajustes do seletor de tela e do painel de planos
+
+Painel › Planos
+---------------
+• O limite da tela pelo app agora fica NA TABELA "O que cada plano pode", na coluna Premium:
+  "Tela pelo app (placa de vídeo) — até": 1080p / 1440p (padrão) / 4K. A linha de baixo passou a se chamar
+  "Tela no Tencent e no navegador — até" (é a que continuava mostrando 1080p: ela não vale para a tela pelo app no
+  Premium). O Grátis usa a mesma das duas linhas.
+
+Compartilhar tela › Janelas
+---------------------------
+• Cada janela aparece com miniatura (como as telas).
+• Fora da lista: pastas/arquivos do Explorador e o Gerenciador de Tarefas — para mostrar isso, transmita a tela.
+• Janela minimizada: volta a aparecer sozinha (sem roubar o foco) e é transmitida pela placa de vídeo. Antes não
+  havia imagem para capturar e a transmissão caía no jeito antigo.
+• Saiu o botão "Jeito antigo (navegador)" (se a tela nativa não começar, o app ainda usa o jeito antigo sozinho;
+  e dá para desligar a tela nativa nas Configurações).
+
+Configurações › Voz e vídeo
+---------------------------
+• Saiu "Qualidade da transmissão" (não era usada pela tela pela placa de vídeo, que é automática). Fica uma nota
+  explicando a qualidade automática.

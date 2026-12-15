@@ -53,6 +53,67 @@ public sealed class ServerController(AppDbContext db, ServerPermissionService pe
         return Ok(new { s.AfkChannelId, s.AfkTimeoutMinutes });
     }
 
+    // ── v6.22: aviso de sala de voz e prazo dos arquivos ────────────────
+    public sealed record AlertSettingsRequest(bool Enabled, List<int>? ChannelIds);
+    public sealed record AlertModeRequest(string? Mode);
+    public sealed record FileSettingsRequest(int RetentionDays, bool? BlockExecutables = null);
+    public static readonly int[] RetentionChoices = [0, 1, 3, 7, 15, 30, 60, 90, 180, 365];
+
+    /// <summary>O que o dono ligou (aviso de sala, salas, prazo dos arquivos) e como você quer o aviso neste servidor.</summary>
+    [HttpGet("alerts")]
+    public async Task<IActionResult> GetAlerts(int serverId)
+    {
+        if (!await db.ServerMembers.AnyAsync(m => m.ServerId == serverId && m.UserId == Uid)) return Forbid();
+        var s = await db.Servers.AsNoTracking().FirstOrDefaultAsync(x => x.Id == serverId); if (s == null) return NotFound();
+        var mode = await db.VoiceAlertPrefs.AsNoTracking().Where(p => p.ServerId == serverId && p.UserId == Uid).Select(p => p.Mode).FirstOrDefaultAsync() ?? "open";
+        return Ok(new { enabled = s.VoiceAlerts, channelIds = VoiceAlerts.ParseChannels(s.VoiceAlertChannels).ToList(), mode, retentionDays = s.FileRetentionDays, retentionChoices = RetentionChoices, blockExecutables = s.BlockExecutables });
+    }
+
+    [HttpPut("alerts")]
+    public async Task<IActionResult> SetAlerts(int serverId, AlertSettingsRequest r)
+    {
+        if (!await perms.Has(serverId, Uid, Perm.ManageServer)) return Forbid();
+        var s = await db.Servers.FirstOrDefaultAsync(x => x.Id == serverId); if (s == null) return NotFound();
+        var ids = (r.ChannelIds ?? new()).Distinct().ToList();
+        if (ids.Count > 0) ids = await db.Channels.Where(c => c.ServerId == serverId && c.Type == "Voice" && ids.Contains(c.Id)).Select(c => c.Id).ToListAsync();
+        s.VoiceAlerts = r.Enabled; s.VoiceAlertChannels = string.Join(",", ids.OrderBy(x => x));
+        await db.SaveChangesAsync();
+        await audit.Add(serverId, Uid, r.Enabled ? "Ligou o aviso de sala de voz" : "Desligou o aviso de sala de voz", null, ids.Count == 0 ? "todas as salas" : $"{ids.Count} sala(s)");
+        await events.ServerUpdated(serverId);
+        return Ok(new { enabled = s.VoiceAlerts, channelIds = ids });
+    }
+
+    /// <summary>Como VOCÊ quer o aviso neste servidor: open (a sala abriu), all (toda entrada), friends (só amigos), off.</summary>
+    [HttpPut("alerts/me")]
+    public async Task<IActionResult> SetMyAlert(int serverId, AlertModeRequest r)
+    {
+        if (!await db.ServerMembers.AnyAsync(m => m.ServerId == serverId && m.UserId == Uid)) return Forbid();
+        var mode = VoiceAlerts.Modes.Contains(r.Mode ?? "") ? r.Mode! : "open";
+        var p = await db.VoiceAlertPrefs.FirstOrDefaultAsync(x => x.ServerId == serverId && x.UserId == Uid);
+        if (p == null) db.VoiceAlertPrefs.Add(new VoiceAlertPref { ServerId = serverId, UserId = Uid, Mode = mode }); else p.Mode = mode;
+        await db.SaveChangesAsync();
+        return Ok(new { mode });
+    }
+
+    /// <summary>Prazo dos arquivos do servidor: arquivos mais velhos que isso são apagados (0 = nunca).</summary>
+    [HttpPut("files")]
+    public async Task<IActionResult> SetFiles(int serverId, FileSettingsRequest r)
+    {
+        if (!await perms.Has(serverId, Uid, Perm.ManageServer)) return Forbid();
+        if (!RetentionChoices.Contains(r.RetentionDays)) return BadRequest("Prazo inválido.");
+        var s = await db.Servers.FirstOrDefaultAsync(x => x.Id == serverId); if (s == null) return NotFound();
+        bool daysChanged = s.FileRetentionDays != r.RetentionDays;
+        bool execChanged = r.BlockExecutables is bool be && be != s.BlockExecutables;
+        s.FileRetentionDays = r.RetentionDays;
+        if (r.BlockExecutables is bool b) s.BlockExecutables = b;
+        await db.SaveChangesAsync();
+        FileRules.Forget(serverId);
+        if (daysChanged || !execChanged) await audit.Add(serverId, Uid, "Mudou o prazo dos arquivos", null, r.RetentionDays == 0 ? "nunca apagar" : $"{r.RetentionDays} dia(s)");
+        if (execChanged) await audit.Add(serverId, Uid, s.BlockExecutables ? "Bloqueou o envio de arquivos executáveis" : "Liberou o envio de arquivos executáveis (com aviso)", null, "canais do servidor");   // v7.25
+        await events.ServerUpdated(serverId);
+        return Ok(new { retentionDays = s.FileRetentionDays, blockExecutables = s.BlockExecutables });
+    }
+
     [HttpDelete("")]
     public async Task<IActionResult> DeleteServer(int serverId)
     {
@@ -74,6 +135,7 @@ public sealed class ServerController(AppDbContext db, ServerPermissionService pe
         PermCache.Bump();   // v6.18: voltar por convite não devolve canais privados
         await db.SaveChangesAsync();
         await membership.Detach(serverId, Uid);   // v5.6.1: para de receber as mensagens do servidor e sai da voz
+        PublicServer.MarkLeft(serverId, Uid);   // v7.30: quem sai do servidor geral não volta sozinho
         await events.RolesChanged(serverId);
         return NoContent();
     }

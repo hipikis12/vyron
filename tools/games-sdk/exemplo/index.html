@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jogo de exemplo — VYRON</title>
+<style>body{font-family:system-ui,sans-serif;background:#0b1c33;color:#e6f1ff;margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh}
+.box{max-width:420px;text-align:center;padding:24px}button{font-size:18px;padding:12px 22px;border-radius:12px;border:0;background:#22e4d6;color:#04201e;cursor:pointer}
+.muted{color:#8aa3c2;font-size:14px}#ppl span{display:inline-block;margin:3px;padding:3px 8px;border-radius:999px;background:#10264a;font-size:13px}</style>
+<script src="vyron-games.js"></script></head>
+<body><div class="box"><h1>🎲 Rodada da sorte</h1><p id="who" class="muted">Conectando ao VYRON…</p><p>Saldo: <b id="bal">—</b> pérolas</p>
+<button id="play" disabled>Jogar (grátis)</button> <button id="hint" disabled>Comprar dica (5 🔱)</button><p id="msg"></p><div id="ppl"></div></div>
+<script>
+(async function () {
+  const $ = id => document.getElementById(id);
+  if (!VyronGames.inVyron) { $("who").textContent = "Abra este jogo pelo VYRON (🕹️ Jogos)."; return; }
+  const v = await VyronGames.connect();
+  $("who").textContent = "Jogando como " + v.me.name + (v.room ? " • com a sala" : "");
+  const s = await (await fetch("api/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ticket: v.ticket }) })).json();
+  if (!s.session) { $("msg").textContent = s.error || "não entrou"; return; }
+  $("bal").textContent = s.balance; $("play").disabled = false; $("hint").disabled = false;
+  VyronGames.on("balance", b => $("bal").textContent = b);
+  VyronGames.on("participants", list => { $("ppl").innerHTML = ""; list.forEach(p => { const e = document.createElement("span"); e.textContent = (p.me ? "⭐ " : "") + p.name; $("ppl").appendChild(e); }); });
+  const call = async (url, body) => (await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ session: s.session }, body)) })).json();
+  $("play").onclick = async () => {                           // rodada grátis: o servidor sorteia e dá o prêmio
+    $("play").disabled = true; $("msg").textContent = "…";
+    try {
+      const r = await call("api/play", { ref: crypto.randomUUID() });
+      if (r.error) { $("msg").textContent = r.error; return; }
+      $("msg").textContent = r.win ? "🎉 Ganhou 3 pérolas!" : "Não foi dessa vez.";
+      if (r.balance != null) $("bal").textContent = r.balance;
+    } finally { $("play").disabled = false; }
+  };
+  $("hint").onclick = async () => {                           // compra com preço fixo
+    $("hint").disabled = true; $("msg").textContent = "…";
+    try {
+      const ref = crypto.randomUUID();
+      let r = await call("api/hint", { ref });
+      if (r.needsApproval) {                                   // acima do limite diário: o VYRON pergunta na tela dele
+        const c = await VyronGames.confirmSpend(r.request);
+        if (c.status !== "approved") { $("msg").textContent = "Compra cancelada."; return; }
+        r = await call("api/confirmed", { request: r.request, ref });
+      }
+      $("msg").textContent = r.hint || r.error || "Compra cancelada.";
+      if (r.balance != null) $("bal").textContent = r.balance;
+    } finally { $("hint").disabled = false; }
+  };
+})();
+</script></body></html>

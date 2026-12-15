@@ -1,0 +1,67 @@
+VYRON 7.40 — desempenho, proteção contra quedas, banco de dados e o relatório de segurança do site
+
+Banco de dados e envio de mensagens
+• Memória rápida (HotCache) para o que muda pouco: canal → servidor/nome, nome do servidor, quem pode ver cada canal (texto e
+  voz) e o cabeçalho de quem escreve (nome, foto, itens). Mudou membro, cargo, canal, acesso, banimento ou servidor → nada
+  antigo vale mais, na hora (mesma regra do cache de permissões da v6.18); além disso, prazo curto em tudo.
+• Enviar mensagem: de 12–15 idas ao banco para poucas. A resposta "enviado" não espera mais os avisos — não lidas, menções,
+  notificação e push saem logo depois, em segundo plano. Mensagem nova não pergunta ao banco por tópico e reações (ainda não tem).
+• Menções: "@nome" procura só os nomes escritos (antes carregava os nomes de todo o público do canal). Quem foi marcado fica
+  gravado na tabela nova MessageMentions; o contador de "menções não lidas" vem dela numa consulta só (antes: uma consulta por
+  canal lendo o texto das mensagens). Menções de mensagens de antes da 7.40 não entram na contagem.
+• Busca: índice de trigramas do PostgreSQL no texto das mensagens (e "@nome" sem diferença de maiúsculas) — criado sozinho
+  ao ligar, sem travar a tabela. No SQLite nada muda.
+• Tarefas de fundo (17: limpezas, pérolas, mensagens temporárias, Steam, Pix…) usam um grupo de conexões próprio e pequeno
+  (Database__BackgroundMaxPool, padrão 3, nenhuma sempre aberta) — não disputam mais as conexões dos pedidos. O Pix das lojas
+  confere a cada 1 min quando não há nenhum esperando (antes: 30 s sempre).
+• Gravações juntas (tudo ou nada): saldo de pérolas + extrato; pagamento aprovado + pérolas/dias de Premium; venda + estoque;
+  ticket da loja (número, canal, acesso e ticket). Uso de convite, estoque e número do ticket somados direto no banco
+  (duas pessoas ao mesmo tempo não passam do limite nem pegam o mesmo número).
+• Limpeza automática a mais: registro dos servidores com mais de 1 ano, links de confirmar e-mail vencidos e menções com mais
+  de 4 meses (relatórios de erro já eram limpos em 90 dias).
+
+Servidor geral (todo mundo é membro)
+• O online/ausente e o jogo de cada pessoa não vão mais para TODO mundo conectado por causa do geral: vão para amigos, DMs,
+  outros servidores em comum e só para quem está com algum canal do geral aberto agora.
+• Aviso de "mensagem nova", voz e modo da sala: só para quem está conectado (a lista inteira de membros não é montada à toa).
+
+Quedas e reinícios
+• Vigia do systemd: o servidor avisa a cada 20 s que está respondendo (pedido local, sem banco); 60 s calado = travou →
+  o systemd reinicia sozinho. Enquanto liga, avisa sem conferir (abrir o banco/criar índice pode demorar).
+• Limite de memória do serviço (MemoryHigh 80%, MemoryMax 90%) e 30 s para desligar com calma (salas salvas pela VoiceSync).
+  O deploy grava isso em /etc/systemd/system/vyron.service.d/v740-vigia.conf (rodar o deploy de novo).
+  Atenção: depois disso, voltar para uma versão ANTERIOR à 7.40 faz o serviço reiniciar a cada minuto (ela não avisa a vigia)
+  — apague esse arquivo se precisar voltar.
+• Reconexão com espera aleatória (web e Windows): 1ª tentativa entre 0 e 3 s, depois a espera de sempre ±30%. Servidor
+  reiniciado não recebe todos os apps no mesmo segundo. Ao ligar, o servidor já carrega canais e nomes dos servidores na memória.
+• App do Windows: um só "motor" de conexões HTTP para o app inteiro (antes cada tela e cada envio de arquivo abria conexão nova).
+
+Painel /admin › ⏱️ Desempenho (função Suporte técnico)
+• Rotas mais pesadas (vezes, média, pior, acima de 1 s, erros), conexões do banco em uso/pico (pedidos e tarefas de fundo),
+  espera por conexão, conexões do tempo real, quem está vendo o geral, aproveitamento da memória rápida, memória e fila do
+  processo e o último aviso da vigia. Atualiza a cada 10 s; "Zerar contagem".
+
+Relatório de segurança do site (scanner)
+• Regra de segurança das páginas (CSP) separada:
+  - site (página inicial, termos, ajuda, download, loja, 404): só arquivos do VYRON — sem estilo embutido, sem blob:,
+    sem WebAssembly, sem Tencent, sem iframe. Os style="" dessas páginas viraram classes;
+  - painel: sem WebAssembly/blob:, folhas de estilo só do VYRON;
+  - app: WebAssembly (supressão de ruído) e YouTube; os endereços do Tencent e o blob: só entram quando o Tencent pode ser
+    usado (reserva ligada no painel, modo "só Tencent" ou servidor com Tencent próprio). Sem o Tencent, a regra sem <style>
+    embutido passa a valer de verdade (antes só avisava).
+• Os processadores de áudio do VYRON viraram arquivos: /app/gate-worklet.js (corte de fundo) e df-bridge-worklet.js (ponte do
+  DeepFilterNet, também no app do Windows) — não precisam mais de blob: nos scripts.
+• O código do painel (/admin/admin.js) só é entregue para quem entrou com uma conta da equipe (na rede permitida); para os
+  outros, 404. A página /admin/ pública tem só o login (entrar.js). /admin/ saiu do robots.txt (já tinha noindex).
+• Erros da API sem detalhes internos: sem o "type"/"traceId" do ASP.NET; dados inválidos → "Valor inválido em …" (sem o texto
+  do leitor de JSON, tipos do .NET ou linha); falha da voz/Tencent → frase genérica + código (detalhe só nos relatórios).
+  Erro 500 com código E500.
+• Nenhum caminho do sistema nas páginas públicas (a ajuda citava /etc/vyron.env).
+• Caddy: a porta 80 (redireciona para HTTPS) também não diz mais "Caddy" (VPS de voz e quem usa -Domain).
+• Firewall da VPS do app: já estava fechado (80/443 só pelo Cloudflare Tunnel desde a v6.13) — o teste de portas confirmou.
+• Ficou de fora, a pedido: endurecer o SSH pelo deploy.
+
+Para publicar
+• Servidor: deploy-server.ps1 (grava a vigia no systemd e cria a tabela/índices sozinho ao ligar).
+• Caddy das VPS de voz: rodar o cluster.sh de novo nelas (só muda o Caddyfile).
+• App do Windows: publish-release.ps1 -Version 7.40.0 (+ deploy-server.ps1 -WithReleases); Store à parte.

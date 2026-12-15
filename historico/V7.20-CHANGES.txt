@@ -1,0 +1,15 @@
+VYRON 7.20 — Ajustes na tela assistida e na rolagem das listas
+
+• Tamanhos da tela (pequena, média e tela cheia): o botão do tamanho em que você JÁ está não aparece mais —
+  só os outros dois (na média: Pequena e Tela cheia; na pequena: Média e Tela cheia; na cheia: Pequena e Média).
+  No app para Windows e na versão web.
+• "Parar de assistir": o botão ficava preto (fundo preto transparente em cima da tela escura). Agora usa a cor do tema,
+  com sombra, e se destaca em qualquer imagem. "Parar transmissão" (a sua tela) continua vermelho.
+• Lista de canais (e também a de servidores e a de membros) no app para Windows: ao rodar a rodinha do mouse, as
+  imagens rolavam e os NOMES ficavam parados. Causa: o desenho do texto ignorava o deslocamento da rolagem. Corrigido em
+  todas as listas que rolam.
+
+Publicar
+--------
+  .\publish-release.ps1 -Version 7.20.0 -NoObfuscate -Msix
+  .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases

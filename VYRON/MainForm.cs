@@ -8,7 +8,7 @@ namespace Vyron;
 /// "Assistir transmissão", anel verde em quem está falando e controles redondos embaixo.
 /// Também roda sozinha (modo de teste com SDKAppID/SecretKey) e como chamada de DM.
 /// </summary>
-public sealed class MainForm : Form, ICallSurface, IServerRoom
+public sealed partial class MainForm : Form, ICallSurface, IServerRoom, IPhoneCamTarget, IVoiceRelief
 {
     private ITRTCCloud? _trtc;   // v3.8: instância única do app (TrtcEngine)
     private readonly VoiceSession? _voiceSession;
@@ -345,7 +345,7 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
     {
         if (_trtc == null || !_inRoom) return;
         volume = Math.Clamp(volume, 0, MaxVolume);
-        _trtc.setRemoteAudioVolume(userId, volume); _remoteVolume[userId] = volume;
+        _trtc.setRemoteAudioVolume(userId, VolumeCurve.Sdk(volume)); _remoteVolume[userId] = volume;   // v7.37: curva do ouvido
         if (remember && ParseUserId(userId) is int uid) UserAudioPrefs.SetVolume(uid, volume);   // v5.5: fica salvo
         SyncScreenAudio(userId);
     }
@@ -460,7 +460,7 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
                 if (s.SpeakerDevice.Length > 0) dm.setCurrentDevice(TXMediaDeviceType.TXMediaDeviceTypeSpeaker, s.SpeakerDevice);
             }
             catch (Exception ex) { Log("Dispositivo de áudio: " + ex.Message); }
-            try { _trtc.setAudioCaptureVolume(s.InputVolume); _trtc.setAudioPlayoutVolume(s.OutputVolume); } catch { }
+            try { _trtc.setAudioCaptureVolume(s.InputVolume); _trtc.setAudioPlayoutVolume(VolumeCurve.Sdk(s.OutputVolume)); } catch { }   // v7.37: curva do ouvido
             // APIs experimentais do TRTC para PC (ignoradas por versões do SDK que não as conhecem)
             Experimental("enableAudioANS", s.NoiseSuppression);
             Experimental("enableAudioAEC", s.EchoCancellation);
@@ -578,6 +578,7 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
     private void ToggleCamera()
     {
         if (_trtc == null || !_inRoom || _localTile == null) return;
+        if (_phoneCam) { StopPhoneIfOn(); return; }   // v6.31: a câmera ligada é a do celular
         if (BlockMedia && !_cameraOn) { ModernDialog.ShowInfo(this, "Sala Ausente", "Na sala Ausente não dá para ligar a câmera."); return; }
         if (!_cameraOn && PlanBlocks("camera")) return;   // v6.0
         if (!_cameraOn && !CameraProbe.HasCamera()) { btnCam.Enabled = false; ModernDialog.ShowInfo(this, "Câmera", "Nenhuma câmera foi encontrada neste computador. Conecte uma câmera e tente de novo."); return; }
@@ -601,10 +602,52 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
             using var picker = new ScreenSharePickerForm(sources, Plan?.MaxQuality);   // v6.0: até a qualidade do plano
             if (picker.ShowDialog(TopLevelControl ?? this) != DialogResult.OK || !picker.SelectedSource.HasValue) return;
             if (IsDisposed || _trtc == null || !_inRoom) return;   // v5.0: a sala pode ter mudado de modo enquanto você escolhia
-            var source = picker.SelectedSource.Value;
+            BeginShare(picker.SelectedSource.Value, picker.Quality, picker.ShareAudio);
+        }
+        catch (Exception ex) { Log($"Erro ao compartilhar: {ex.Message}"); ModernDialog.ShowError(this, "Captura de tela", ex.Message); }
+    }
+
+    /// <summary>
+    /// v6.24: transmite direto a janela do player de TV (sem o seletor), com o som do player — ele roda num processo
+    /// próprio, então o som da sala não volta. Qualidade: a das configurações (até a do plano). Devolve o erro, ou null.
+    /// </summary>
+    public string? ShareWindow(IntPtr hwnd, bool audio = true, string? qualityId = null)
+    {
+        if (_trtc == null || !_inRoom) return "Entre numa sala de voz primeiro.";
+        if (BlockMedia) return "Na sala Ausente não dá para transmitir.";
+        if (PlanBlocks("screen")) return "";
+        if (_screenOn) StopLocalScreenShare();
+        try
+        {
+            var thumb = new SIZE { width = 16, height = 9 }; var icon = new SIZE { width = 16, height = 16 };
+            var sources = _trtc.getScreenCaptureSources(thumb, icon) ?? Array.Empty<TRTCScreenCaptureSourceInfo>();
+            TRTCScreenCaptureSourceInfo? found = null;
+            foreach (var s in sources) if (s.type == TRTCScreenCaptureSourceType.TRTCScreenCaptureSourceTypeWindow && s.sourceId == hwnd) { found = s; break; }
+            if (found == null) return "A janela não apareceu para transmitir. Deixe-a aberta (não minimizada) e tente de novo.";
+            var max = Plan?.MaxQuality;
+            int maxIdx = max == null ? -1 : Array.FindIndex(ScreenQuality.All, q => q.Id == max);
+            var allowed = maxIdx < 0 ? ScreenQuality.All : ScreenQuality.All.Take(maxIdx + 1).ToArray();
+            var want = ScreenQuality.Get(qualityId ?? AppSettings.Current.ScreenQuality);   // v6.33: a TV escolhe a qualidade no próprio player
+            var quality = allowed.Contains(want) ? want : allowed[^1];
+            LastShareQuality = quality.Id;
+            BeginShare(found.Value, quality, audio && ScreenSharePickerForm.AudioSupported);
+            return null;
+        }
+        catch (Exception ex) { Log($"Erro ao transmitir a TV: {ex.Message}"); return ex.Message; }
+    }
+
+    public bool IsSharingScreen => _screenOn;
+    /// <summary>v6.33: qualidade usada na última transmissão (pode ser menor que a pedida, pelo plano).</summary>
+    public string? LastShareQuality { get; private set; }
+    public void StopScreenShare() { if (_screenOn) StopLocalScreenShare(); }
+
+    void BeginShare(TRTCScreenCaptureSourceInfo source, ScreenQuality quality, bool shareAudio)
+    {
+        if (_trtc == null) return;
+        {
             _trtc.selectScreenCaptureTarget(source, new System.Windows.Rect(0, 0, 0, 0), new TRTCScreenCaptureProperty { enableCaptureMouse = true, enableHighLight = false, enableHighPerformance = true });   // v5.7.1: sem a moldura amarela em volta da tela compartilhada
             // v5.6: qualidade escolhida no seletor (até 1080p a 30 fps)
-            _screenQuality = picker.Quality;
+            _screenQuality = quality;
             var enc = _screenQuality.TrtcParams();
             _trtc.setSubStreamEncoderParam(ref enc);
             ApplyScreenQos(_screenQuality);   // v6.20
@@ -614,11 +657,10 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
             _localScreenTile.VideoOn = true; _localScreenTile.Live = true; _localScreenTile.Watching = true;
             _trtc.startScreenCapture(_localScreenTile.Surface.Handle, TRTCVideoStreamType.TRTCVideoStreamTypeSub, ref enc);
             _screenOn = true; btnScreen.Active = true; btnScreen.SetTooltip("Parar transmissão");
-            if (picker.ShareAudio) StartSystemAudio(source);
+            if (shareAudio) StartSystemAudio(source);
             MediaStateChanged?.Invoke(_cameraOn, _screenOn);
             Log($"Compartilhando {(source.type == TRTCScreenCaptureSourceType.TRTCScreenCaptureSourceTypeScreen ? "tela" : "janela")} em {_screenQuality.Label}: {source.sourceName}");
         }
-        catch (Exception ex) { Log($"Erro ao compartilhar: {ex.Message}"); ModernDialog.ShowError(this, "Captura de tela", ex.Message); }
     }
 
     /// <summary>v3.8: o TRTC parou a captura sozinho (janela compartilhada fechada, tela desligada...).</summary>
@@ -780,6 +822,7 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
         StopSystemAudio();
         try { _trtc?.stopScreenCapture(); } catch { }
         ApplyScreenQos(null);   // v6.20: de volta para "nitidez" (o padrão do Tencent)
+        ResetRelief();          // v6.39
         _screenOn = false; btnScreen.Active = false; btnScreen.SetTooltip("Compartilhar tela");
         if (_localScreenTile != null) { _stage.Remove(_localScreenTile); _localScreenTile = null; }
         MediaStateChanged?.Invoke(_cameraOn, _screenOn);
@@ -970,7 +1013,11 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
         ModernTheme.Item(m, _stage.FocusedTile == tile && _stage.Theater ? "Voltar para a grade" : "Ocupar todo o espaço (duplo clique)", (_, _) => _stage.ToggleTheater(tile));   // v5.7.2
         if (tile.IsLocal)
         {
-            if (!tile.IsScreenShare) ModernTheme.Item(m, _cameraOn ? "Desligar câmera" : "Ligar câmera", (_, _) => ToggleCamera());
+            if (!tile.IsScreenShare)
+            {
+                ModernTheme.Item(m, _cameraOn ? "Desligar câmera" : "Ligar câmera", (_, _) => ToggleCamera());
+                if (!_phoneCam) ModernTheme.Item(m, "Usar o celular como câmera", (_, _) => PhoneCamDialog.Open(this, this));   // v6.31
+            }
             else
             {
                 // v5.6: qualidade da transmissão sem parar de compartilhar
@@ -1071,7 +1118,7 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
     void ApplySavedAudio(string userId)
     {
         if (ParseUserId(userId) is not int uid || _trtc == null || !_inRoom) return;
-        if (UserAudioPrefs.Volume(uid) is int v) { v = Math.Clamp(v, 0, MaxVolume); try { _trtc.setRemoteAudioVolume(userId, v); } catch { } _remoteVolume[userId] = v; }
+        if (UserAudioPrefs.Volume(uid) is int v) { v = Math.Clamp(v, 0, MaxVolume); try { _trtc.setRemoteAudioVolume(userId, VolumeCurve.Sdk(v)); } catch { } _remoteVolume[userId] = v; }
         if (UserAudioPrefs.Muted(uid)) { try { _trtc.muteRemoteAudio(userId, true); } catch { } _mutedRemoteAudio.Add(userId); }
     }
 
@@ -1200,6 +1247,7 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
     private void ResetRoomUi()
     {
         bool hadMedia = _cameraOn || _screenOn;
+        ClosePhone();   // v6.31
         StopSystemAudio();
         StopScreenAudioLink();   // v5.2
         _inRoom = false; _speakTimer.Stop(); _foreignTimer.Stop();
@@ -1233,6 +1281,7 @@ public sealed class MainForm : Form, ICallSurface, IServerRoom
         AppSettings.Changed -= OnSettingsChanged; _speakTimer.Stop(); _pttTimer.Stop(); _foreignTimer.Stop();
         StopScreenAudioLink();   // v5.2
         bool hadMedia = _cameraOn || _screenOn;
+        try { ClosePhone(); } catch { }   // v6.31
         _cameraOn = _screenOn = false;
         foreach (var v in _viewers.Values.ToArray()) { try { if (!v.IsDisposed) v.Close(); } catch { } }
         ClosePip(false);   // v5.8.1

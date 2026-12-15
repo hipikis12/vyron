@@ -1,0 +1,50 @@
+VYRON 6.70 — Mascote .glb, boca nas vogais, estilo desenho animado e emoção da IA no rosto
+
+Mascote .glb (personagem que não é humano)
+------------------------------------------
+• "Escolher personagem (.vrm ou .glb)": além do .vrm (VRoid), aceita qualquer modelo .glb (Blender › Exportar glTF
+  binário): bicho, objeto, criatura redonda ou quadrada, sem precisar do esqueleto humano.
+• O tamanho acerta sozinho (modelo feito em centímetros vira ~1,2 m) e os pés ficam no chão.
+• Movimentos que vêm dentro do arquivo são reconhecidos pelo nome: Idle/Parado, Walk/Andar, Talk/Falar, Wave/Acenar,
+  Jump/Pular, Dance/Dançar, Spin/Girar, Celebrate/Comemorar, Happy/Feliz, Surprised/Susto, Sad/Triste. Os outros
+  viram comandos novos do chat (ex.: um movimento "Ataque" vira !ataque). Os comandos de sempre (!oi, !pula…) usam o
+  movimento do arquivo quando ele existe.
+• Sem o movimento no arquivo, o Estúdio mexe o corpo inteiro: estica, amassa, ginga, balança com a voz e respira.
+  Na Cidade 3D ele anda gingando quando não tem "andar".
+• As "formas" (shape keys / morphs) com nomes conhecidos viram rosto: boca (MouthOpen, A, jawOpen, viseme_aa…),
+  vogais (I, U, E, O ou viseme_I…), piscar (Blink, eyesClosed…), sorriso, triste, surpreso e bravo.
+• A etiqueta embaixo do botão diz o que foi encontrado no arquivo (movimentos, comandos novos e rosto).
+• Os .vrma continuam só para personagem .vrm.
+
+Boca nas vogais
+---------------
+• "Boca quando fala": "Forma as vogais (A, E, I, O, U)" (padrão) ou "Só abre e fecha". A boca segue o som da voz
+  (as ressonâncias da fala), em qualquer motor de voz, e se ajusta ao tom/efeito escolhido. É aproximado (vem do som),
+  e precisa que o modelo tenha as formas das vogais (o .vrm do VRoid tem).
+
+Estilo desenho animado
+----------------------
+• "Contorno preto": uma linha preta em volta do personagem, como desenho. Não abre nas quinas de modelos quadrados,
+  acompanha a boca e os movimentos, e respeita cabelo/cílios recortados.
+• "Cores chapadas": luz em 3 degraus em vez de sombra suave (para .glb; o .vrm do VRoid já vem assim).
+• Liga e desliga na hora, sem abrir o modelo de novo.
+
+Emoção da IA no rosto
+---------------------
+• A IA agora marca o tom da resposta ([feliz], [triste], [surpreso], [bravo], [pensativo] ou [neutro]). O app tira a
+  marca do texto (a voz não lê) e o personagem faz a expressão enquanto fala: rosto e cabeça no .vrm, corpo (encolhe,
+  estica, inclina) no mascote.
+• "O rosto mostra a emoção da resposta" em "IA que responde perguntas" (ligado por padrão).
+
+Direitos (importante)
+---------------------
+• Use personagens seus, feitos por você ou com licença que permita uso comercial/em live. Personagens de desenhos e
+  rostos/vozes de pessoas famosas sem autorização podem derrubar a live e a conta.
+
+Testes automáticos
+------------------
+• Mascote de teste gerado no próprio teste (caixa em centímetros, braço, formas de boca/piscar/sorriso, movimentos
+  Idle, Acenar e Ataque): abre, tamanho, movimentos reconhecidos, !ataque, acenar com o movimento do arquivo, esticar
+  sem movimento, gingar andando, vogais (I x A) no mascote e no .vrm, "só abre e fecha", contorno liga/desliga (com
+  normais soldadas), cores chapadas, emoção (triste/surpreso) e desligar a emoção, troca mascote → .vrm.
+• Reconhecimento das vogais com vozes graves e agudas e com o tom mudado.

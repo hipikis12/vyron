@@ -1,0 +1,11 @@
+VYRON 7.07 — App Android 7.7.0
+
+• O app Android ganha versão nova (7.7.0, código 70700) com tudo o que o servidor já tem até a 7.06.
+  O app abre a versão web do servidor, então as novidades da web (6.97–7.06) já aparecem nele; esta versão é para
+  a Google Play aceitar o envio (o número precisa ser maior que o anterior, 6.96.0 / 60960).
+• Nada muda no servidor nem no app para Windows (continuam 7.6.0).
+
+Publicar
+• Google Play: GitHub › Actions › "Compilar VYRON" deste branch › artefato vyron-android-release › o .aab
+  (Play Console › Teste fechado › Criar nova versão › enviar o .aab).
+• Instalar direto no celular: o .apk do mesmo artefato (ou vyron-android-debug para teste).

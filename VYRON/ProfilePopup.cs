@@ -42,6 +42,9 @@ internal sealed class ProfilePopup : Form
     /// <summary>v6.3: denunciar o perfil (userId, nome).</summary>
     public event Action<int, string>? ReportRequested;
     public event Action<int, string>? ConcernRequested;   // v6.3 passo 4
+    /// <summary>v7.15: o cartão é o seu: "🎮 Steam" (conectar / escolher o que aparece).</summary>
+    public event Action? SteamRequested;
+    readonly LinkLabel _steamLink = new() { Text = "🎮 Steam", AutoSize = true, LinkBehavior = LinkBehavior.HoverUnderline };
     readonly LinkLabel _concern = new() { Text = "💛 Estou preocupado", AutoSize = true, LinkBehavior = LinkBehavior.HoverUnderline };
     readonly LinkLabel _report = new() { Text = "⚑ Denunciar", AutoSize = true, LinkBehavior = LinkBehavior.HoverUnderline };
 
@@ -73,12 +76,26 @@ internal sealed class ProfilePopup : Form
         _concern.LinkColor = _concern.ActiveLinkColor = _concern.VisitedLinkColor = ModernTheme.Muted;
         _concern.LinkClicked += (_, _) => { int id = _seed.UserId; var n = Name; Close(); ConcernRequested?.Invoke(id, n); };
         Controls.Add(_concern);
+        _steamLink.Font = ModernTheme.F(8.75f); _steamLink.BackColor = Back;
+        _steamLink.LinkColor = _steamLink.ActiveLinkColor = _steamLink.VisitedLinkColor = ModernTheme.Muted;
+        _steamLink.LinkClicked += (_, _) => { Close(); SteamRequested?.Invoke(); };
+        Controls.Add(_steamLink);
 
-        Deactivate += (_, _) => { if (!_busy) Close(); };
+        // v6.60: fechar DEPOIS da troca de janela ativa terminar. Fechar dentro do próprio Deactivate fazia o Windows ativar
+        // a janela de outro programa (o VYRON "minimizava" e aparecia o que estava atrás) ao clicar, por exemplo, na
+        // barra de servidores com o cartão aberto. E o VYRON volta a ser a janela ativa se o clique foi nele.
+        Deactivate += (_, _) => { if (_busy) return; try { BeginInvoke(new Action(() => { if (!IsDisposed && !_busy) Close(); })); } catch { } };
+        FormClosed += (_, _) =>
+        {
+            var o = Owner;
+            if (o == null || o.IsDisposed || !o.Visible || o.WindowState == FormWindowState.Minimized) return;
+            if (o.Bounds.Contains(Cursor.Position) && Form.ActiveForm == null) { try { o.Activate(); } catch { } }
+        };
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
         AvatarCache.Loaded += OnAvatarLoaded;
         AvatarCache.Tick += OnAvatarTick;   // v4.1: avatar animado sempre toca no cartão
-        FormClosed += (_, _) => { AvatarCache.Loaded -= OnAvatarLoaded; AvatarCache.Tick -= OnAvatarTick; if (ReferenceEquals(_open, this)) _open = null; };
+        ItemArt.Loaded += OnAvatarLoaded;   // v7.13: desenho dos itens (moldura, mascote, banner) ficou pronto
+        FormClosed += (_, _) => { AvatarCache.Loaded -= OnAvatarLoaded; AvatarCache.Tick -= OnAvatarTick; ItemArt.Loaded -= OnAvatarLoaded; if (ReferenceEquals(_open, this)) _open = null; };
         Layout2();
     }
 
@@ -125,6 +142,37 @@ internal sealed class ProfilePopup : Form
     string Status => _card?.Status ?? _seed.Status;
     string Relationship => _card?.Relationship ?? (_seed.UserId == ClientSession.UserId ? "Self" : "");
     bool IsSelf => _seed.UserId == ClientSession.UserId;
+    // v7.13: itens do Arsenal
+    UserCardItems? Items => _card?.Items;
+    List<string> Badges => (Items?.Badges ?? new()).Where(b => ItemArt.Badge(b) != null).OrderBy(b => b == Items?.Deco?.Badge ? 0 : 1).Take(6).ToList();
+    List<string> Showcase => (Items?.Showcase ?? new()).Where(s => s.StartsWith("pet.") || s.StartsWith("frame.") || s.StartsWith("banner.")).Take(3).ToList();
+    const int BadgeRowH = 26, ShowH = 76, SteamLineH = 20;
+
+    // v7.15: cartão Steam (texto) — só o que a pessoa escolheu mostrar
+    static readonly System.Globalization.CultureInfo Br = new("pt-BR");
+    List<(string Text, Color Color)> SteamLines()
+    {
+        var s = _card?.Steam; var list = new List<(string, Color)>();
+        if (s == null) return list;
+        var stats = new List<string>();
+        if (s.TotalHours is int t) stats.Add(t.ToString("N0", Br) + " h no total");
+        if (s.TwoWeeksHours is int w) stats.Add(w.ToString("N0", Br) + " h em 2 semanas");
+        if (s.GameCount > 0) stats.Add(s.GameCount.ToString("N0", Br) + " jogos");
+        if (stats.Count > 0) list.Add((string.Join(" · ", stats), ModernTheme.TextNormal));
+        if (s.NowPlaying != null) list.Add(("● Jogando agora: " + s.NowPlaying.Name, ModernTheme.Green));
+        foreach (var g in (s.Games ?? new()).Where(g => s.NowPlaying == null || g.AppId != s.NowPlaying.AppId).Take(3))
+        {
+            var parts = new List<string>();
+            if (g.Hours is int h) parts.Add(h.ToString("N0", Br) + " h");
+            if (g.Total > 0) parts.Add(g.Got == g.Total ? "100% ★" : (g.Got * 100 / g.Total) + "% das conquistas");
+            list.Add((g.Name + (parts.Count > 0 ? " — " + string.Join(" · ", parts) : ""), ModernTheme.TextNormal));
+        }
+        foreach (var a in (_card?.SteamAwards ?? new()).Take(2))   // v7.16: pódios do ranking
+            list.Add(((a.Place == 1 ? "🥇" : a.Place == 2 ? "🥈" : "🥉") + $" {a.Place}º no ranking de {a.Month} · {a.Server}", Color.FromArgb(255, 217, 138)));
+        if (s.Rare != null) list.Add(("💎 Conquista rara: " + s.Rare.Name + " — " + s.Rare.Percent.ToString("0.#", Br) + "%", Color.FromArgb(196, 181, 253)));
+        if (!s.IsPublic) list.Add(("Perfil da Steam privado: só o nível aparece.", ModernTheme.Muted));
+        return list;
+    }
 
     // ── layout dos controles e da área de informações ──
     void Layout2()
@@ -134,6 +182,7 @@ internal sealed class ProfilePopup : Form
         int y = BannerH + AvatarD / 2 + 12;               // nome
         y += 30;                                           // @usuário
         y += 24 + 10;
+        if (Badges.Count > 0) y += BadgeRowH;              // v7.13: selos
         _infoTop = y;
         int iy = y + 12;
         int textW = inner - 24;
@@ -160,6 +209,8 @@ internal sealed class ProfilePopup : Form
             }
             iy += rowH + 10;
         }
+        if (Showcase.Count > 0) iy += 20 + ShowH;          // v7.13: vitrine
+        if (_card?.Steam != null) iy += 20 + SteamLines().Count * SteamLineH + 8;   // v7.15: Steam
         iy += 20 + 20 + 8;                                 // membro desde
         int mutual = _card?.MutualServers?.Count ?? 0;
         if (!IsSelf && mutual > 0) iy += 20 + 20 + 8;      // servidores em comum
@@ -182,6 +233,8 @@ internal sealed class ProfilePopup : Form
         _quick.Visible = !IsSelf && Relationship != "Blocked";
         if (_quick.Visible) { _quick.SetBounds(Pad, y, inner, 40); y += 40 + 12; }
         else y += 4;
+        _steamLink.Visible = IsSelf && ServerLimits.SteamEnabled;   // v7.15
+        if (_steamLink.Visible) { _steamLink.Location = new Point(Pad, y - 6); y += 20; }
         _report.Visible = !IsSelf;   // v6.3
         _concern.Visible = !IsSelf;   // v6.3 passo 4
         if (_report.Visible) { _concern.Location = new Point(Pad, y - 6); _report.Location = new Point(Pad + _concern.PreferredWidth + 14, y - 6); y += 20; }
@@ -254,19 +307,46 @@ internal sealed class ProfilePopup : Form
         // faixa colorida (cor do cargo ou do avatar)
         var bannerColor = _seed.NameColor is Color nc && nc != ModernTheme.TextNormal ? nc : ModernTheme.AvatarColor(_seed.UserId);
         using (var b = new SolidBrush(bannerColor)) g.FillRectangle(b, 0, 0, W, BannerH);
+        var deco = Items?.Deco;
+        if (ItemArt.Get(Items?.Banner, "banner") is Image ban)   // v7.13: banner do Arsenal (cobre a faixa, cortando em cima e embaixo)
+        {
+            float sc = Math.Max(W / (float)ban.Width, BannerH / (float)ban.Height);
+            float bw = ban.Width * sc, bh = ban.Height * sc;
+            var st = g.Save(); g.SetClip(new Rectangle(0, 0, W, BannerH));
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.DrawImage(ban, (W - bw) / 2f, (BannerH - bh) / 2f, bw, bh);
+            g.Restore(st);
+        }
 
         // avatar com anel da cor do fundo e status
         var ring = new Rectangle(Pad - 6, BannerH - AvatarD / 2 - 6, AvatarD + 12, AvatarD + 12);
         using (var rb = new SolidBrush(Back)) g.FillEllipse(rb, ring);
-        Avatar.Draw(g, new Rectangle(Pad, BannerH - AvatarD / 2, AvatarD, AvatarD), Name, _seed.UserId, AvatarUrl, Status, Back, animate: true);
+        var avRect = new Rectangle(Pad, BannerH - AvatarD / 2, AvatarD, AvatarD);
+        Avatar.Draw(g, avRect, Name, _seed.UserId, AvatarUrl, Status, Back, animate: true);
+        ItemArt.DrawFrame(g, deco?.Frame, avRect);   // v7.13: moldura
+        if (ItemArt.Get(deco?.Pet, "pet") is Image pet)   // v7.13: mascote ao lado
+            g.DrawImage(pet, new Rectangle(W - Pad - 64, BannerH + 4, 64, 64));
 
         // nome e @usuário
         int y = BannerH + AvatarD / 2 + 12;
-        ModernTheme.DrawText(g, Name, ModernTheme.Bold(15f), new Rectangle(Pad, y, inner, 30), ModernTheme.Text);
+        ModernTheme.DrawText(g, Name, ModernTheme.Bold(15f), new Rectangle(Pad, y, inner - (deco?.Pet != null ? 70 : 0), 30), ItemArt.NameColor(deco?.Name) ?? ModernTheme.Text);
         y += 30;
         var handle = Username.Length > 0 ? Username : "";
         var tag = IsSelf ? "  •  você" : Relationship == "Friend" ? "  •  amigo" : "";
         ModernTheme.DrawText(g, handle + tag, ModernTheme.F(10f), new Rectangle(Pad, y, inner, 22), ModernTheme.Interactive);
+        if (Badges.Count > 0)   // v7.13: selos (o equipado primeiro)
+        {
+            int bx = Pad, by = y + 26;
+            foreach (var id in Badges)
+            {
+                var (label, back, fore) = ItemArt.Badge(id)!.Value;
+                int bw = TextRenderer.MeasureText(label, ModernTheme.Bold(8f)).Width + 12;
+                if (bx + bw > W - Pad) break;
+                ModernTheme.FillRound(g, back, new RectangleF(bx, by, bw, 20), 10);
+                ModernTheme.DrawCenter(g, label, ModernTheme.Bold(8f), new Rectangle(bx, by, bw, 20), fore);
+                bx += bw + 6;
+            }
+        }
 
         // quadro de informações
         var box = new Rectangle(Pad, _infoTop, inner, _infoBottom - _infoTop);
@@ -293,7 +373,41 @@ internal sealed class ProfilePopup : Form
             }
             iy = _chips.Max(c => c.Rect.Bottom) + 10;
         }
-        ModernTheme.DrawText(g, "MEMBRO DO TRTCCHAT DESDE", cap, new Rectangle(x, iy, tw, 18), ModernTheme.Text); iy += 20;
+        if (Showcase.Count > 0)   // v7.13: vitrine do perfil
+        {
+            ModernTheme.DrawText(g, "VITRINE", cap, new Rectangle(x, iy, tw, 18), ModernTheme.Text); iy += 20;
+            int sx = x;
+            foreach (var id in Showcase)
+            {
+                var cell = new Rectangle(sx, iy, 88, ShowH - 12);
+                ModernTheme.FillRound(g, ModernTheme.Hover, cell, 10);
+                var kind = id.StartsWith("pet.") ? "pet" : id.StartsWith("frame.") ? "frame" : "banner";
+                if (ItemArt.Get(id, kind) is Image art)
+                {
+                    var box2 = kind == "banner" ? new Rectangle(cell.X + 6, cell.Y + (cell.Height - 28) / 2, cell.Width - 12, 28) : new Rectangle(cell.X + (cell.Width - 52) / 2, cell.Y + (cell.Height - 52) / 2, 52, 52);
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(art, box2);
+                }
+                sx += 88 + 6;
+            }
+            iy += ShowH;
+        }
+        if (_card?.Steam is SteamCard stc)   // v7.15: Steam
+        {
+            ModernTheme.DrawText(g, "STEAM", cap, new Rectangle(x, iy, tw, 18), ModernTheme.Text);
+            var lvl = "Nível " + stc.Level.ToString("N0", Br);
+            int lw = TextRenderer.MeasureText(lvl, ModernTheme.Bold(8f)).Width + 14;
+            ModernTheme.FillRound(g, Color.FromArgb(27, 40, 56), new RectangleF(x + tw - lw, iy - 1, lw, 18), 9);
+            ModernTheme.DrawCenter(g, lvl, ModernTheme.Bold(8f), new Rectangle(x + tw - lw, iy - 1, lw, 18), Color.FromArgb(102, 192, 244));
+            iy += 20;
+            foreach (var (text, color) in SteamLines())
+            {
+                ModernTheme.DrawText(g, text, ModernTheme.F(9.25f), new Rectangle(x, iy, tw, SteamLineH), color, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+                iy += SteamLineH;
+            }
+            iy += 8;
+        }
+        ModernTheme.DrawText(g, "MEMBRO DO VYRON DESDE", cap, new Rectangle(x, iy, tw, 18), ModernTheme.Text); iy += 20;
         var since = _card != null ? _card.MemberSince.ToLocalTime().ToString("d 'de' MMM 'de' yyyy", new System.Globalization.CultureInfo("pt-BR")) : "...";
         ModernTheme.DrawText(g, since, ModernTheme.F(9.75f), new Rectangle(x, iy, tw, 20), ModernTheme.TextNormal); iy += 28;
         int mutual = _card?.MutualServers?.Count ?? 0;

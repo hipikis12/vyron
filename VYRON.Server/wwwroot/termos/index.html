@@ -9,12 +9,13 @@
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" type="image/svg+xml" href="/shared/vyron-logo.svg">
 <link rel="apple-touch-icon" href="/shared/apple-touch-icon.png">
-<link rel="stylesheet" href="/shared/vyron.css?v=6210">
-<link rel="stylesheet" href="/shared/docs.css?v=6210">
+<link rel="stylesheet" href="/shared/vyron.css?v=7740">
+<link rel="stylesheet" href="/shared/docs.css?v=6600">
+<link rel="stylesheet" href="/shared/consent.css?v=7740">
 </head>
 <body>
 <header class="doc-top"><div class="in">
-  <a class="brand" href="/app/"><div class="logo">V</div><b>VYRON</b></a>
+  <a class="brand" href="/"><div class="logo">V</div><b>VYRON</b></a>
   <nav><a href="/baixar/">Baixar</a><a href="/ajuda/">Central de ajuda</a><a href="/termos/" class="on">Termos de uso</a><a href="/app/" class="cta">Abrir o VYRON</a></nav>
 </div></header>
 
@@ -40,7 +41,7 @@
 
 <article>
 <h1>Termos de uso do VYRON</h1>
-<p class="meta">Versão de 12 de outubro de 2026 (revisão 4: Cloudflare, provedores de servidor e e-mail de recuperação de senha) • Vale para o app para Windows, a versão web e todos os servidores criados no VYRON.</p>
+<p class="meta">Versão de 28 de outubro de 2026 (revisão 5: avisos do app para Android pelo Google Firebase) • Vale para o app para Windows, o app para Android, a versão web e todos os servidores criados no VYRON.</p>
 
 <div class="note">Resumo em poucas linhas: use o VYRON com respeito, não publique nada ilegal, cuide da sua senha, e saiba que os donos dos
 servidores e a administração podem moderar o que acontece aqui. Guardamos só o necessário para o serviço funcionar e não vendemos os seus dados.
@@ -198,11 +199,25 @@ comunicação em tempo real da Tencent Cloud (TRTC), que recebe o áudio e o ví
   <li><b>Mercado Pago:</b> o que é necessário para processar o pagamento do Premium.</li>
   <li><b>Cloudflare:</b> o acesso ao site e ao app passa pela rede da Cloudflare (proteção contra ataques e conexão criptografada até o nosso servidor).
     Ela vê o endereço IP e os dados técnicos da conexão para fazer essa proteção (pode processar fora do Brasil, com as garantias do art. 33 da LGPD).</li>
+  <li><b>Google (Firebase Cloud Messaging) — só no app para Android, se você ligar os avisos:</b> o identificador do aparelho e o aviso
+    (quem mandou e o começo da mensagem, ou o nome da sala/chamada) passam pelo serviço de notificações do Google para chegar ao celular com o app
+    fechado (pode processar fora do Brasil, com as garantias do art. 33 da LGPD). Desligue em Configurações › Notificações do app; ao sair da conta
+    naquele celular, ele para de receber.</li>
   <li><b>Provedores de servidor (VPS):</b> onde o VYRON roda (servidor, banco de dados e voz/vídeo), sob contrato e só para hospedar o serviço.</li>
   <li><b>OpenAI e Anthropic (só se a moderação por IA estiver ligada):</b> o texto de mensagens denunciadas, sem nomes, apenas para sugerir uma classificação à
     moderação (empresas que podem processar fora do Brasil, com as garantias do art. 33 da LGPD). Base legal: legítimo interesse (segurança da comunidade).</li>
   <li>Autoridades, quando houver ordem judicial ou obrigação legal.</li>
 </ul>
+<h3 id="steam">8-A. Conta da Steam (opcional)</h3>
+<p>Só se você conectar a sua Steam (Configurações › 🎮 Steam). Você entra no site da Steam — o VYRON nunca recebe a sua senha da Steam, só o seu
+  <b>SteamID público</b>. Com ele lemos pela Steam Web API os dados públicos do seu perfil: nome e avatar da Steam, nível, jogos e horas jogadas (no total e
+  nas últimas 2 semanas), conquistas dos jogos mais jogados e o jogo que você está jogando agora. Guardamos uma cópia para mostrar no seu perfil, em
+  “quem joga o quê” e no ranking dos seus servidores (pontos por horas e conquistas da temporada) e para os desafios da semana. Você escolhe o que aparece
+  (e se participa dos rankings); <b>desconectar apaga tudo</b> o que veio da Steam. Base legal: consentimento (art. 7º, I, da LGPD), que você pode retirar
+  a qualquer momento desconectando. O VYRON não tem ligação com a Valve nem com a Steam.</p>
+<h3 id="email">8-B. Confirmação do e-mail</h3>
+<p>Para proteger a sua conta, conferimos se o e-mail informado existe (se o domínio recebe e-mails e se não é um e-mail temporário) e mandamos um link
+  para você confirmar que ele é seu. Isso serve para recuperar a conta se você esquecer a senha.</p>
 
 <h2 id="seguranca">9. Segurança</h2>
 <p>Usamos conexão criptografada (HTTPS com HSTS), senhas guardadas com bcrypt (algoritmo feito para proteger senhas), bloqueio após tentativas
@@ -243,8 +258,9 @@ continuar usando o serviço depois do aviso significa que você concorda com a n
 <p>Respondemos pedidos sobre dados pessoais em até 15 dias.</p>
 <div class="note warn">Viu algo que viola estes termos? Avise um moderador do servidor ou a administração do VYRON.</div>
 </article>
-<script src="/termos/legal.js?v=6210"></script>
+<script src="/termos/legal.js?v=6600"></script>
 </div>
-<footer class="doc-foot"><span>© VYRON</span><a href="/ajuda/">Central de ajuda</a><a href="/app/">Versão web</a></footer>
+<footer class="doc-foot"><span>© VYRON</span><a href="/ajuda/">Central de ajuda</a><a href="/cookies/">Cookies</a><a href="/app/">Versão web</a></footer>
+<script defer src="/shared/consent.js?v=7740"></script>
 </body>
 </html>

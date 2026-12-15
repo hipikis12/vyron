@@ -1,0 +1,31 @@
+VYRON 7.75 — @all para marcar todos e a tela de quem saiu da sala não fica mais "transmitindo"
+
+@all (web, app do Windows, app Android e servidor)
+• Escrever @all numa mensagem de canal marca TODO MUNDO que vê o canal: conta como menção (número vermelho no canal/servidor),
+  aviso na área de trabalho e notificação no celular — igual a ser marcado pelo nome.
+• Só quem tem a permissão "Gerenciar mensagens" no servidor (dono, administrador, moderador ou cargo com a permissão) pode
+  usar. Sem ela, a mensagem é recusada com o motivo (antes de ser salva) — vale também para editar e responder em tópico.
+  Bots/webhooks e mensagens do sistema não marcam todos. Conversas diretas: @all não faz nada.
+• Ao digitar "@", quem pode usar vê "@all — Todos do canal" no topo da lista (web e app do Windows; também aparece digitando
+  "@to…"). Na mensagem, @all aparece realçado como menção e a mensagem fica destacada para quem foi marcado.
+• O nome de usuário "all" ficou reservado (ninguém consegue se cadastrar com ele).
+• A descrição da permissão "Gerenciar mensagens" (web, Windows, Android e Ajuda) agora cita o @all.
+
+Correção: tela flutuante "fantasma" depois que quem transmitia saiu da sala
+• App do Windows: quando quem transmitia a tela SAÍA da sala (em vez de parar a transmissão), a página da sala não avisava o app
+  que você tinha parado de assistir — a miniatura no canto continuava aparecendo ao ir para um canal de texto, como se a tela
+  ainda estivesse no ar. Agora some na hora.
+• Web/app Android: mesma situação — sair da sala agora também encerra o "assistindo" (e a tela grande dela).
+• Servidor: quem sai da sala tem a tela nativa ("….tela", o ajudante de transmissão do app) retirada da sala na hora; e a
+  conferência de 15 s tira qualquer tela nativa que tenha ficado sozinha na sala (dono fora da sala há mais de 30 s).
+
+Testes
+• tools/servercheck/test_embeds.py: @all de membro comum recusado (403), nome "all" reservado, @all do dono aceito e contado
+  como menção para quem está no canal.
+
+Arquivos: Controllers/ChatController.cs (AllToken, envio/tópico/edição, NotifyActivity), Services/SecurityPolicy.cs,
+Hubs/VoiceRooms.cs, Services/VoiceSync.cs, wwwroot/app/app.js, md.js, app.css, voice.js, manage.js, ajuda/index.html,
+VYRON/Web/chat.html, VYRON/Web/room.html, VYRON/MentionPopup.cs, ChatHomeForm.Messages.cs, ServerSettingsDialog.cs,
+VYRON.Mobile/native/java/NativeManage2.kt. Versões 7.75.0.
+
+Para publicar: -Version 7.75.0 (servidor, Windows e Android 7.75.0)

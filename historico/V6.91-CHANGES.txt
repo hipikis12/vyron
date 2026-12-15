@@ -1,0 +1,19 @@
+VYRON 6.91 — Correção: a web nova não quebra mais com um APK antigo
+
+O problema
+• A web fica no servidor e o app Android só a abre. Publicar a web nova com um APK antigo instalado no celular dava
+  erro: "Native.haptic is not a function" (vibração, v6.88) e "Native.setSecure is not a function" (proteção da tela de
+  login, v6.90). A web chamava comandos nativos que o APK antigo não tem.
+
+A correção
+• native.js: os plugins (VyronNative, App, PushNotifications) passam por uma camada que confere se cada comando existe no
+  APK instalado. Comando que não existe vira uma promessa recusada ("atualize o app"), nunca um erro na página.
+• Os recursos novos só aparecem quando o APK tem: vibração e a opção dela (v6.88), 🔒 Segurança e a proteção das telas
+  sensíveis (v6.90), avisos pelo Android (v6.86), tela do celular (v6.84), sala com a tela desligada (v6.83).
+• Ajuda e termos mostra a versão do app e avisa quando existe um APK mais novo com mais recursos.
+
+Teste no GitHub: tools/page-tests/test_app_mobile.py agora abre a web com um APK ANTIGO simulado (só os comandos da
+v6.84) e com o APK novo: sem erros, e cada recurso aparece só quando o APK tem. O mesmo teste FALHA com a web da v6.90
+(confirmado), então o erro não volta.
+
+Publicar: só o servidor/web (scripts ?v=6910). O APK da v6.90 continua valendo (e é o que tem tudo).

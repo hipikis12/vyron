@@ -1,0 +1,10 @@
+<pt-BR>
+• Fotos e vídeos de visualização única (abrem uma vez, sem print)
+• Criar conta, Arsenal, Minhas compras, Jogos e Steam direto no app
+• Denunciar, bloquear e entrar em servidores sem sair da tela
+</pt-BR>
+<en-US>
+• View-once photos and videos (open once, no screenshots)
+• Sign up, Arsenal, Purchases, Games and Steam right in the app
+• Report, block and join servers without leaving the screen
+</en-US>

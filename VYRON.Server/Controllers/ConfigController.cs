@@ -6,7 +6,7 @@ namespace Vyron.Server.Controllers;
 
 /// <summary>v5.10 — Limites e opções que os apps precisam saber antes de enviar (definidos no painel de administração).</summary>
 [Authorize, ApiController]
-public sealed class ConfigController(SiteConfig site, UsageMonitor usage, Entitlements ents, IConfiguration cfg) : ControllerBase
+public sealed class ConfigController(SiteConfig site, UsageMonitor usage, Entitlements ents, IConfiguration cfg, SteamService steam) : ControllerBase
 {
     /// <summary>v6.2: quem cuida dos dados (LGPD) — os Termos e a tela de cadastro mostram. Público.</summary>
     [AllowAnonymous, HttpGet("api/legal")]
@@ -25,6 +25,6 @@ public sealed class ConfigController(SiteConfig site, UsageMonitor usage, Entitl
         int uid = int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value);
         int maxUp = (int)(await ents.MaxUploadBytes(uid) / 1048576);
         return Ok(new { MaxUploadMB = maxUp, v.MaxImageMB, v.MaxEmojiKB, v.VoiceBackend, VideoOnOwnServer = site.VideoOnOwnServer, VideoNow = usage.VideoAllowedOnOwnServer,
-            Feedback = FeedbackSettings.Public() });   // v6.18: canal "fale com o VYRON" em todos os servidores
+            DirectUploadMB = R2Store.Instance is { DirectMin: > 0 } d2 ? (int)Math.Max(1, d2.DirectMin / 1048576) : 0, Feedback = FeedbackSettings.Public(), Steam = steam.Active, NativeVoice = Features.AndroidNativeVoiceOn });   // v7.52: voz nativa do app Android (painel)   // v7.15: Steam ligada no painel   // v6.18: canal "fale com o VYRON" em todos os servidores
     }
 }

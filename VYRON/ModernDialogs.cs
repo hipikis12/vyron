@@ -247,10 +247,11 @@ internal sealed class ChannelCreateDialog : ModernModal
     readonly InputBox _name = new("novo-canal");
     readonly OptionCard _text = new("#", "Texto", "Envie mensagens, imagens, links e código") { GlyphIsText = true };
     readonly OptionCard _voice = new(ModernTheme.Glyph.Volume, "Voz", "Converse com voz, vídeo e compartilhamento de tela");
+    readonly OptionCard _tv = new(ModernTheme.Glyph.Tv, "TV", "Assista canais e filmes da sua lista IPTV com chat ao lado");   // v6.23
     readonly ToggleSwitch _private = new();
     readonly Label _prefix = new() { Text = "#", ForeColor = ModernTheme.Interactive, Size = new Size(22, 24), TextAlign = ContentAlignment.MiddleCenter, BackColor = ModernTheme.InputDark };
 
-    public string ChannelType => _voice.Selected ? "Voice" : "Text";
+    public string ChannelType => _voice.Selected ? "Voice" : _tv.Selected ? "Tv" : "Text";
     public bool IsPrivate => _private.Checked;
     public string ChannelName
     {
@@ -267,28 +268,32 @@ internal sealed class ChannelCreateDialog : ModernModal
         var capType = ModernTheme.Caption("Tipo de canal"); capType.Location = new Point(16, 0);
         _text.Location = new Point(16, 26); _text.Width = w;
         _voice.Location = new Point(16, 98); _voice.Width = w;
-        var capName = ModernTheme.Caption("Nome do canal"); capName.Location = new Point(16, 178);
-        _name.Location = new Point(16, 204); _name.Width = w;
+        _tv.Location = new Point(16, 170); _tv.Width = w;
+        const int dy = 72;   // v6.23: cartão "TV"
+        var capName = ModernTheme.Caption("Nome do canal"); capName.Location = new Point(16, 178 + dy);
+        _name.Location = new Point(16, 204 + dy); _name.Width = w;
         _prefix.Font = ModernTheme.F(14f);
 
-        var privTitle = new Label { Text = "Canal privado", Font = ModernTheme.Semibold(11f), ForeColor = ModernTheme.Text, Location = new Point(44, 262), AutoSize = true, BackColor = Color.Transparent };
-        var privLock = new Label { Text = ModernTheme.Glyph.Lock, Font = ModernTheme.Icon(13f), ForeColor = ModernTheme.Interactive, Location = new Point(16, 264), Size = new Size(22, 22), BackColor = Color.Transparent };
-        var privDesc = new Label { Text = "Só membros e cargos selecionados poderão ver este canal.", Font = ModernTheme.F(9.5f), ForeColor = ModernTheme.Muted, Location = new Point(16, 290), Size = new Size(w - 60, 20), BackColor = Color.Transparent };
-        _private.Location = new Point(16 + w - _private.Width, 266);
+        var privTitle = new Label { Text = "Canal privado", Font = ModernTheme.Semibold(11f), ForeColor = ModernTheme.Text, Location = new Point(44, 262 + dy), AutoSize = true, BackColor = Color.Transparent };
+        var privLock = new Label { Text = ModernTheme.Glyph.Lock, Font = ModernTheme.Icon(13f), ForeColor = ModernTheme.Interactive, Location = new Point(16, 264 + dy), Size = new Size(22, 22), BackColor = Color.Transparent };
+        var privDesc = new Label { Text = "Só membros e cargos selecionados poderão ver este canal.", Font = ModernTheme.F(9.5f), ForeColor = ModernTheme.Muted, Location = new Point(16, 290 + dy), Size = new Size(w - 60, 20), BackColor = Color.Transparent };
+        _private.Location = new Point(16 + w - _private.Width, 266 + dy);
 
-        Body.Controls.AddRange(new Control[] { capType, _text, _voice, capName, _name, privLock, privTitle, privDesc, _private });
+        Body.Controls.AddRange(new Control[] { capType, _text, _voice, _tv, capName, _name, privLock, privTitle, privDesc, _private });
         _name.Controls.Add(_prefix);
 
-        void select(bool voice)
+        void select(string type)
         {
-            _text.Selected = !voice; _voice.Selected = voice;
-            _prefix.Text = voice ? ModernTheme.Glyph.Volume : "#";
-            _prefix.Font = voice ? ModernTheme.Icon(12f) : ModernTheme.F(14f);
-            _name.Box.PlaceholderText = voice ? "Novo canal de voz" : "novo-canal";
+            bool voice = type == "Voice", tv = type == "Tv";
+            _text.Selected = !voice && !tv; _voice.Selected = voice; _tv.Selected = tv;
+            _prefix.Text = voice ? ModernTheme.Glyph.Volume : tv ? ModernTheme.Glyph.Tv : "#";
+            _prefix.Font = voice || tv ? ModernTheme.Icon(12f) : ModernTheme.F(14f);
+            _name.Box.PlaceholderText = voice ? "Novo canal de voz" : tv ? "TV" : "novo-canal";
         }
-        _text.Click += (_, _) => select(false);
-        _voice.Click += (_, _) => select(true);
-        select(defaultType == "Voice");
+        _text.Click += (_, _) => select("Text");
+        _voice.Click += (_, _) => select("Voice");
+        _tv.Click += (_, _) => select("Tv");
+        select(defaultType == "Voice" ? "Voice" : "Text");
 
         _name.LeftInset = 34;
         _name.Layout += (_, _) => _prefix.Location = new Point(8, (_name.Height - _prefix.Height) / 2);
@@ -297,7 +302,7 @@ internal sealed class ChannelCreateDialog : ModernModal
         AddFooterButton("Cancelar", ButtonKind.Link, DialogResult.Cancel);
         create.Enabled = false;
         _name.Box.TextChanged += (_, _) => create.Enabled = _name.Text.Trim().Length > 0;
-        SetBodyHeight(316);
+        SetBodyHeight(316 + dy);
         Shown += (_, _) => _name.Box.Focus();
     }
 }

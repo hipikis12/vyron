@@ -27,6 +27,7 @@ public sealed class HealthWatch(IServiceProvider services, IConfiguration cfg, L
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         try { await Task.Delay(TimeSpan.FromSeconds(90), stop); } catch (TaskCanceledException) { return; }
         while (!stop.IsCancellationRequested)
         {
@@ -44,10 +45,8 @@ public sealed class HealthWatch(IServiceProvider services, IConfiguration cfg, L
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
         // ── banco ──
-        bool dbOk;
-        try { using var t = CancellationTokenSource.CreateLinkedTokenSource(ct); t.CancelAfter(TimeSpan.FromSeconds(5)); dbOk = await db.Database.CanConnectAsync(t.Token); }
-        catch { dbOk = false; }
-        if (!dbOk) found.Add(("db", "bad", "O banco de dados não responde."));
+        var (dbOk, dbErr) = await Ping(db, TimeSpan.FromSeconds(10), ct);
+        if (!dbOk) found.Add(("db", "bad", "O banco de dados não responde." + (dbErr != null ? " (" + dbErr + ")" : "")));
         bool postgres = (db.Database.ProviderName ?? "").Contains("Npgsql", StringComparison.OrdinalIgnoreCase);
         bool production = OperatingSystem.IsLinux() && File.Exists("/etc/vyron.env");
 
@@ -57,15 +56,24 @@ public sealed class HealthWatch(IServiceProvider services, IConfiguration cfg, L
             var (comment, size) = await DbInfo(db, ct);
             DatabaseBytes = size;
             var b = Parse(comment);
+            // v6.99: banco fora (Supabase): a cópia é feita pela VPS do servidor e a situação fica em Data/db-backup-status.txt
+            var extFile = Path.Combine("Data", "db-backup-status.txt");
+            if (File.Exists(extFile))
+            {
+                var e = Parse(await File.ReadAllTextAsync(extFile, ct));
+                if (e != null && (b == null || e.Value.At > b.Value.At)) b = e;
+            }
             if (b == null) { BackupDb = "sem registro"; if (production) found.Add(("bk-db", "warn", "O banco ainda não registrou nenhuma cópia de segurança. Rode a versão nova do cluster.sh na VPS do banco: sudo bash cluster.sh db")); }
             else
             {
                 BackupDb = $"{Ago(now - b.Value.At)} • {(b.Value.Local == "ok" ? "local ok" : "local FALHOU")} • {Remote(b.Value.Remote)}" + (b.Value.Test is { } td ? $" • restauração testada em {td:dd/MM}" : " • restauração nunca testada");
+                // v7.41: cópia que nunca foi restaurada de verdade = sem garantia (a da Supabase só era listada até a 7.40)
+                if (b.Value.Test == null && production) found.Add(("bk-test", "warn", "A restauração da cópia do banco nunca foi testada. Com a Supabase, na VPS do servidor: sudo bash cluster.sh supabase-backup"));
                 if (b.Value.Local != "ok") found.Add(("bk-db", "bad", "A última cópia de segurança do banco falhou."));
                 else if (now - b.Value.At > TimeSpan.FromHours(36)) found.Add(("bk-db", "bad", $"A última cópia de segurança do banco foi há {Ago(now - b.Value.At)}."));
                 if (b.Value.Remote == "fail") found.Add(("bk-db-r", "bad", "A cópia do banco não foi enviada para fora (R2). Na VPS do banco: sudo bash cluster.sh backup-test --remote"));
                 else if (b.Value.Remote == "off") found.Add(("bk-db-r", "warn", "A cópia do banco fica só dentro da VPS do banco. Configure a cópia externa: sudo bash cluster.sh backup-r2"));
-                if (b.Value.Test is DateTime tested && now - tested > TimeSpan.FromDays(40)) found.Add(("bk-test", "warn", $"A restauração da cópia não é testada desde {tested:dd/MM}. Na VPS do banco: sudo bash cluster.sh backup-test"));
+                if (b.Value.Test is DateTime tested && now - tested > TimeSpan.FromDays(40)) found.Add(("bk-test", "warn", $"A restauração da cópia não é testada desde {tested:dd/MM}. Na VPS que faz a cópia (com a Supabase: a do servidor): sudo bash cluster.sh backup-test"));
             }
         }
         else if (!postgres) BackupDb = "SQLite (sem cópia automática)";
@@ -141,17 +149,34 @@ public sealed class HealthWatch(IServiceProvider services, IConfiguration cfg, L
     /// <summary>Resposta curta para /api/health (sem detalhes internos): banco e voz.</summary>
     public static async Task<(bool Ok, object Body)> Probe(AppDbContext db, LiveKitService livekit, CancellationToken ct)
     {
-        bool dbOk;
-        try { using var t = CancellationTokenSource.CreateLinkedTokenSource(ct); t.CancelAfter(TimeSpan.FromSeconds(4)); dbOk = await db.Database.CanConnectAsync(t.Token); }
-        catch { dbOk = false; }
+        var (dbOk, _) = await Ping(db, TimeSpan.FromSeconds(6), ct);
         var nodes = livekit.Nodes.Where(n => n.Valid).ToList();
         int up = nodes.Count(n => n.Healthy);
         string status = !dbOk ? "down" : nodes.Count > 0 && up < nodes.Count ? "degraded" : "ok";
         return (dbOk, new { status, database = dbOk ? "ok" : "down", voice = nodes.Count == 0 ? "off" : $"{up}/{nodes.Count}", alerts = _alerts.Count(a => a.Level == "bad") });
     }
 
+    /// <summary>
+    /// v7.02 — O banco responde? "SELECT 1" pela conexão de sempre (reaproveitada) e em modo silencioso: se falhar, só o
+    /// monitoramento fica sabendo — não derruba o servidor nem recusa os pedidos das pessoas. Antes: o CanConnect abria uma
+    /// conexão NOVA a cada 5 min e, se ela demorasse, o servidor inteiro recusava pedidos por alguns segundos.
+    /// </summary>
+    static async Task<(bool Ok, string? Error)> Ping(AppDbContext db, TimeSpan limit, CancellationToken ct)
+    {
+        using var quiet = DbGate.Quiet();
+        try
+        {
+            using var t = CancellationTokenSource.CreateLinkedTokenSource(ct); t.CancelAfter(limit);
+            await db.Database.ExecuteSqlRawAsync("SELECT 1", t.Token);
+            return (true, null);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return (false, $"não respondeu em {limit.TotalSeconds:0} s"); }
+        catch (Exception ex) { var d = DbGate.Describe(ex); return (false, d.Length > 200 ? d[..200] + "…" : d); }
+    }
+
     static async Task<(string? Comment, long? Size)> DbInfo(AppDbContext db, CancellationToken ct)
     {
+        using var quiet = DbGate.Quiet();   // v7.02
         var conn = db.Database.GetDbConnection();
         bool opened = false;
         try

@@ -123,7 +123,7 @@ public sealed class MediaController(AppDbContext db, IConfiguration cfg, ServerP
     [AllowAnonymous, HttpGet("media/{kind}/{file}")]
     public IActionResult Get(string kind, string file)
     {
-        if ((kind != "avatars" && kind != "icons" && kind != "emojis" && kind != "promos") || !SafeName.IsMatch(file)) return NotFound();   // v5.7: emojis do servidor; v6.3: imagens das promoções
+        if ((kind != "avatars" && kind != "icons" && kind != "emojis" && kind != "promos" && kind != "products") || !SafeName.IsMatch(file)) return NotFound();   // v7.31: imagens dos produtos das lojas   // v5.7: emojis do servidor; v6.3: imagens das promoções
         var path = Path.Combine(Root(kind), file);
         if (!System.IO.File.Exists(path)) return NotFound();
         var type = Path.GetExtension(file) switch { ".png" => "image/png", ".jpg" => "image/jpeg", ".gif" => "image/gif", _ => "image/webp" };

@@ -1,0 +1,31 @@
+VYRON v6.32 — Estúdio: caneta na tela, cronômetro, contagem antes de gravar e marcadores
+
+CANETA NA TELA (Ctrl+Shift+D ou "✏️ Desenhar na tela")
+- Desenha por cima de QUALQUER programa, no monitor onde está o mouse (como o ZoomIt). Quem grava/transmite a tela
+  inteira pega o desenho junto. (Capturando só uma janela, o desenho não entra — use "Tela inteira".)
+- Barra no alto da tela: caneta, marca-texto, seta, retângulo, círculo, 6 cores, 3 espessuras, Desfazer, Limpar, Sair.
+- Teclas enquanto desenha: P caneta • H marca-texto • A seta • Q retângulo • C círculo • R Y G B W K cores •
+  1 2 3 espessura • Ctrl+Z ou botão direito desfaz • E/Delete apaga • Esc sai.
+- "Manter o desenho na tela ao sair": o desenho fica visível e o mouse volta a funcionar normal por baixo.
+  Ctrl+Shift+X apaga de qualquer programa.
+- No Estúdio: cor e espessura iniciais e "Apagar o desenho".
+
+CRONÔMETRO NA TELA (vai no vídeo)
+- Contagem regressiva com texto (ex.: "Começa em 05:00", "Voltamos em") ou cronômetro que conta o tempo.
+- Começar/Pausar/Zerar; posição em um dos cantos ou no meio.
+
+CONTAGEM ANTES DE GRAVAR / ENTRAR AO VIVO
+- 3, 5 ou 10 segundos: o número aparece na prévia e grande no meio da sua tela (não pega o mouse e some antes de
+  começar). Clicar de novo (ou o atalho) durante a contagem cancela. Vale também para Ctrl+Shift+R e Ctrl+Shift+L.
+
+MARCADORES (Ctrl+Shift+M ou "🔖 Marcar este momento")
+- Gravando ou ao vivo, marque momentos (com nome opcional). Ao parar, eles viram um arquivo
+  "<nome do vídeo> - capítulos.txt" ao lado do vídeo (no ao vivo: "VYRON ao vivo <data> - capítulos.txt"),
+  no formato do YouTube: "00:00 Início", "02:15 Introdução"... é só colar na descrição.
+  (O YouTube pede pelo menos 3 capítulos de 10 segundos ou mais.)
+
+ATALHOS NOVOS (de qualquer programa, com o Estúdio aberto)
+- Ctrl+Shift+D desenhar • Ctrl+Shift+X apagar o desenho • Ctrl+Shift+M marcador.
+
+VERSÕES
+- App para Windows 6.32.0 • servidor 6.32.0 • web 6.32.0-web.

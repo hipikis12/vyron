@@ -1,0 +1,37 @@
+VYRON 7.39 — chamadas que não se perdem (PC, web e Android logados juntos) e chamada em grupo
+
+Central de chamadas (servidor)
+• A chamada passa a ter estado no servidor (antes cada aparelho cuidava sozinho, com um toque só):
+  - toca em TODOS os aparelhos da pessoa (PC, web, celular) e de novo em quem conectar/reconectar enquanto toca;
+    o app Android aberto pelo aviso pergunta ao servidor o que está tocando;
+  - cada aparelho confirma que está tocando → quem liga vê "Tocando no celular e no PC" (ou "offline");
+  - só UM aparelho atende: os outros param e mostram "Chamada atendida no celular/PC/web";
+  - depois de atendida, os sinais da ligação vão só para o aparelho que atendeu. Antes iam para todos — um "desligar"
+    vindo de outro aparelho da mesma pessoa derrubava a ligação (provável causa de "atendeu e caiu");
+  - recusar em qualquer aparelho vale para todos; 40 s sem resposta → "📞 Chamada perdida" gravada na conversa,
+    com aviso (também no celular); recusada e duração da chamada também ficam na conversa;
+  - quem ligou ficou sem conexão por 10 s → a chamada acaba e o outro lado para de tocar;
+  - reconectou no meio da chamada (internet trocou, página recarregou) → volta para a mesma chamada.
+• Motivo do fim de cada chamada e o passo a passo (tocou onde, atendeu em que aparelho, conexão instável/falhou,
+  quem desligou e como): painel /admin › 📞 Chamadas (últimas 300, na memória do servidor).
+• Compatível com o app do Windows antigo (RingDirect/DirectRing/CallSignal continuam; a central cuida dele também).
+
+Chamada em grupo
+• ➕ na chamada chama mais pessoas (só amigos). Com 3 pessoas ou mais a chamada passa sozinha para uma sala privada
+  numa VPS de voz (LiveKit): câmera, tela (PC/web), quem está falando, quem ainda está sendo chamado.
+• Só entra quem foi chamado e atendeu (o passe da sala é dado pela central). Limite: 4 pessoas no Grátis, 10 no Premium
+  (sem planos ligados: 10). Quem não atende recebe "📞 Chamada em grupo perdida" na conversa com quem chamou.
+
+Web e app Android (a mesma web)
+• call.js na central de chamadas; groupcall.js (novo) para o grupo; registro das chamadas na conversa.
+App do Windows
+• Central de chamadas (toque em todos os aparelhos, atendida em outro aparelho, recusar vale para todos), ➕ na barra
+  de voz e chamada em grupo na mesma tela das salas de voz.
+
+Teste novo na CI: tools/servercheck/test_calls.py (a mesma conta em 3 aparelhos + um app antigo, grupo, perdida, recusa).
+
+Versões: servidor e app do Windows 7.39.0; web ?v=7390. O app Android não muda (usa a web do servidor).
+
+Publicar
+  .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR
+  .\publish-release.ps1 -Version 7.39.0 -NoObfuscate -Msix   (o .msix vai pelo Partner Center)

@@ -1,0 +1,41 @@
+VYRON 7.03 — Tema "Mergulho Cósmico" com fontes novas e transmissão de tela mais clara
+
+Tema Mergulho Cósmico (site, versão web, app Android e app para Windows)
+------------------------------------------------------------------------
+• Abismo é o novo padrão: azul profundo, luz ciano (bioluminescência) e roxo de nebulosa.
+• Também: Recife (coral e turquesa), Superfície (claro: céu e areia) e Clássico (o visual vermelho de antes).
+  - Web: Configurações › 🌊 Aparência (vale neste aparelho).
+  - App para Windows: Configurações › Aparência (pede reiniciar, como antes). Quem usava o vermelho padrão passa para o
+    Abismo uma vez; quem quiser o de antes escolhe "Clássico".
+  - O visual 💎 personalizado (Premium) continua por cima do tema.
+• Fontes novas: Outfit no texto e Unbounded nos títulos (licença livre SIL OFL 1.1; as licenças vão junto:
+  /shared/fonts/OFL-*.txt e a pasta "licencas" do app). Ficam no próprio servidor e dentro do VYRON.exe — nada é
+  baixado de fora e nada é instalado no Windows.
+• Texto sobre o destaque fica escuro quando o destaque é claro (contraste legível no ciano e no coral).
+
+Transmissão de tela
+-------------------
+• "Carregando" de verdade:
+  - quem transmite: depois de escolher a tela ou janela, o bloco "Sua tela" mostra "Preparando a sua transmissão…" até
+    entrar no ar (app e web);
+  - quem assiste: depois de clicar em "Assistir", "Carregando a tela…" até o PRIMEIRO QUADRO aparecer (não basta o
+    vídeo existir); depois de 15 s explica que a internet pode estar lenta.
+• "Ver como os outros veem" ficava PRETO no app para Windows: a regra que escolhe a camada normal/leve da tela nativa só
+  olhava as telas que você assiste e desligava a sua prévia no instante em que ela chegava. Corrigido; a prévia mostra
+  "carregando" até o primeiro quadro e uma etiqueta "Prévia: como os outros veem · Parar de ver".
+• Tela cheia para quem assiste:
+  - app para Windows: botão "⛶ Tela cheia" sobre a tela → a sala cobre o monitor inteiro, por cima de tudo, só com a
+    tela assistida e o botão "← Voltar" (ou Esc). A sala não é recriada: som e imagem continuam sem piscar;
+  - web: "⛶ Tela cheia" → a tela sozinha (tela cheia do navegador), sem a faixa e a barra, com "← Voltar" e Esc.
+
+Testes (CI)
+-----------
+• test_pages.py: "carregando" depois de Assistir e ao escolher a tela, a própria prévia continua recebendo quando a
+  imagem chega (o defeito da tela preta), "Parar de ver", tela cheia (pede ao app, esconde o resto, Esc volta).
+
+Publicar
+--------
+• Primeiro o app (gera a pasta Releases):   .\publish-release.ps1 -Version 7.3.0 -NoObfuscate -Msix
+• Depois o servidor com as atualizações:     .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases
+• O .msix novo (publish\store) vai pelo Partner Center.
+Web: ?v=7030.

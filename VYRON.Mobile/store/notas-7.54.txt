@@ -1,0 +1,12 @@
+<pt-BR>
+• Câmera mais nítida nas chamadas e salas, ajustada ao seu celular
+• Fotos enviam mesmo com o app em segundo plano, com aviso de andamento e nova tentativa automática
+• Fotos sem localização (GPS) e já de pé; HEIC vira JPEG
+• O VYRON agora aparece no Compartilhar: envie fotos, vídeos, arquivos e links de outros apps
+</pt-BR>
+<en-US>
+• Sharper camera in calls and rooms, tuned to your phone
+• Photos keep uploading in the background, with progress and automatic retry
+• Photos without location (GPS) and upright; HEIC becomes JPEG
+• VYRON now appears in Share: send photos, videos, files and links from other apps
+</en-US>

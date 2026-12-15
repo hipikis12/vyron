@@ -1,0 +1,27 @@
+VYRON v7.56 — o que mudou
+=========================
+
+1) Criar servidores com limite (menos carga no servidor)
+   • Cada conta: 10 servidores (30 com Premium); contas com menos de 24 horas: 3.
+   • No máximo 5 criações por hora por conta (erro 429 se passar).
+   • Criar o servidor agora é tudo-ou-nada (canais, categorias e dono juntos): não sobra servidor pela metade.
+   • Ajustes no appsettings: Limits:ServersOwned, ServersOwnedPremium, ServersOwnedNewAccount, ServerCreatesPerHour.
+
+2) Arquivos grandes saindo pelo Cloudflare R2 (DESLIGADO por padrão)
+   • Com R2:PublicBase preenchido (ex.: https://arquivos.seudominio.com), os pacotes de atualização (.nupkg),
+     o instalador e os arquivos de Linux/macOS saem direto do R2 (redirecionamento). A lista releases.win.json
+     continua no servidor. O bucket tem os MESMOS nomes de arquivo da pasta Releases.
+   • Enviar para o bucket (exemplo, com rclone):  rclone copy Releases r2:vyron-publico --exclude "releases.*.json"
+   • O bucket de cópias de segurança (vyron-backup) NÃO é usado para isso e nada muda nele.
+   • Anexos de chat continuam no servidor (próxima etapa, com bucket privado e links temporários).
+   • O cache dos anexos já existia (30 dias); nada a fazer.
+
+3) TikTok: chave de transmissão pelo login (opcional, DESLIGADO por padrão)
+   • Estúdio › Ao vivo › "TikTok sem copiar a chave": leia o aviso, ligue, entre com a conta (abre o navegador),
+     escolha título/categoria e clique em "Pegar a chave desta live". O destino TikTok já fica marcado.
+   • Usa o serviço do Streamlabs (terceiro, sem API oficial do TikTok): pode mudar ou parar; a conta precisa ter o TikTok LIVE.
+   • O acesso fica criptografado só no PC (DPAPI); a página nunca recebe o acesso nem a chave.
+   • Ao encerrar o ao vivo (ou fechar o Estúdio) o VYRON avisa o TikTok que acabou. Desligar a opção esquece a conta.
+   • Se falhar, o jeito manual (colar URL e chave) continua igual.
+
+Testes novos: test_friends.py (limite), test_studio_units.py (tela do TikTok), TikTokKeyTests.cs (login, chave e fim).

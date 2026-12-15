@@ -1,0 +1,22 @@
+VYRON 6.85 — App Android: tela do celular sem travar e mais leve na internet móvel
+
+O que travava (v6.84)
+• A tela ia por canvas.captureStream(), que só solta quadro quando a página é PINTADA. Ao sair do VYRON para mostrar
+  outro app, o WebView fica escondido, não pinta → a transmissão congelava para todos.
+• Tela parada (nada mudando no celular) = o Android não manda quadro → a sala achava que a tela "pausou" em 1,5 s.
+• No modo texto a sala usava VP9, que no celular é codificado pelo processador, e podia pedir até 1080p/60 conforme o plano.
+
+O que mudou
+• Os quadros entram por um MediaStreamTrackGenerator (WebView 94+), que não depende de pintar a tela: continua
+  transmitindo com o VYRON em segundo plano. O canvas ficou só de reserva para WebView muito antigo.
+• O app reenvia o último quadro a cada 1 s quando a tela está parada (sem "tela pausada" falsa).
+• Celular: no máximo 720p • 30 fps, nunca VP9 (H.264 do chip quando ele codifica, senão VP8), JPEG um pouco mais leve.
+• A escada automática de qualidade agora também diminui a captura no Android (menos trabalho no celular quando a
+  internet ou o processador não dão conta), não só o que vai para a rede.
+• O WebView fica com prioridade alta mesmo em segundo plano (antes o Android podia rebaixar e engasgar voz/tela).
+• Ajuda e termos › "Diagnóstico da conexão" (só no app): rede do celular, o que está saindo na sala e a tela — para
+  copiar e mandar ao suporte quando algo travar.
+
+Técnico: ScreenCaptureService (reenvio do último quadro, ACTION_CONFIG, teto 720p), plugin screenConfig, MainActivity
+(setRendererPriorityPolicy), native.js (gerador de faixa, applyConstraints → screenConfig, screenStats), voice.js
+(teto e codec no app), app.js (diagnóstico); scripts ?v=6850.

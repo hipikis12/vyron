@@ -1,0 +1,26 @@
+VYRON 6.52 — Laboratório da tela nativa: PCs sem placa de vídeo e rede ruim
+
+Resultado da v6.51
+------------------
+• RX 5600 XT e RX 5700 (prioridade automática = normal): 60 quadros/s, nenhum quadro pulado, 2 pedidos de imagem
+  completa no teste todo, ~1% do processador, sem travar. Trocas de resolução do jogo encaixadas sem recomeçar.
+• NVIDIA (Delta Force, processador no limite, prioridade alta): ~40 quadros/s. A partir de ~2 min o LiveKit baixou a
+  taxa para ~1,6 Mbps (rede congestionada) e quem assistia passou a pedir imagem completa ~8 vezes por segundo.
+  A captura também atrasou (o processador do PC de 6 núcleos estava no limite). A prioridade alta não resolveu.
+
+Mudanças
+--------
+• PC sem codificador de vídeo na placa (sem placa, placa antiga, máquina virtual): detectado na abertura e transmite
+  pelo codificador do Windows no processador — 30 quadros/s, imagem reduzida para até 1280 de largura, até 4 Mbps.
+  Nova opção "Sem placa de vídeo — Windows pelo processador" para testar isso em qualquer PC.
+• Ordem de reserva completa: direto na placa → Windows com cópia → NVIDIA → AMD direto → AMD com cópia →
+  Windows pelo processador → x264 (também reduzido para até 1280 de largura).
+• O registro mostra os codificadores da placa encontrados no PC.
+• Rede ruim: quando chegam muitos pedidos de imagem completa seguidos (4 ou mais em 4 s), elas passam a sair no
+  máximo 1 a cada 1,5 s (antes 2 por segundo, o que piorava a perda). Aparece nas estatísticas.
+
+Como testar
+-----------
+1. NVIDIA com o Delta Force de novo (opções padrão) e comparar os pedidos de imagem completa.
+2. Em qualquer PC, a opção "Sem placa de vídeo" para ver o peso no processador.
+3. Se tiver um PC com vídeo Intel (integrado), testar o padrão — deve usar o codificador da Intel (Quick Sync).

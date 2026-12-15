@@ -132,6 +132,36 @@ bash /root/cluster.sh app                                # o VYRON passa a usar 
 
 A 1ª VPS de voz (`midia`) continua a mesma. Se o objetivo for trocá-la, adicione a nova antes, marque a antiga como "não receber salas novas" e só depois troque o IP dela no `init`.
 
+## 10. Banco na Supabase (v6.99) — e a volta para o banco próprio
+
+O banco continua sendo PostgreSQL; só muda o lugar. Os apps não falam com a Supabase: só o servidor.
+
+**Na Supabase (uma vez)**
+1. Crie um projeto **novo** na região **South America (São Paulo) – sa-east-1**.
+2. Senha do banco **só com letras e números** (o cluster.sh recusa `; " ' $ \` e espaço).
+3. **Connect › Session pooler** → copie o endereço (`postgresql://postgres.REF:[SENHA]@aws-0-sa-east-1.pooler.supabase.com:5432/postgres`)
+   e troque `[SENHA]` pela senha. **Não use** o "Transaction pooler" (porta 6543).
+
+**Na VPS do SERVIDOR**
+```bash
+# do seu PC:  scp deploy/cluster.sh deploy/db-move.sh root@IP_SERVIDOR:/root/
+sudo bash /root/cluster.sh supabase 'postgresql://postgres.REF:SENHA@aws-0-sa-east-1.pooler.supabase.com:5432/postgres'
+sudo bash /root/cluster.sh db-status      # "tabelas abertas para a API: 0"
+```
+O VYRON fica fora do ar 1–3 minutos. Se a cópia ou a troca falharem, ele volta sozinho para o banco próprio.
+
+**Depois**, no painel da Supabase: **Integrations › Data API → desligar**. Deixe a VPS do banco ligada uns dias
+(ela guarda o banco como estava antes da troca); depois pode desligar/cancelar.
+
+**Voltar ao banco próprio**
+- `sudo bash /root/cluster.sh db-back` — copia da Supabase para a VPS do banco (que precisa estar ligada, com o
+  `cluster.sh db`), guarda antes uma cópia do banco próprio antigo e troca. Nada se perde.
+- `sudo bash /root/cluster.sh supabase-off` — volta para o banco próprio **como estava** (sem os dados novos).
+
+**Plano da Supabase:** o grátis tem 500 MB, cota de tráfego, pausa depois de 7 dias sem uso e **não** faz cópia
+diária — a nossa cópia (VPS do servidor, 03:30, R2) cobre isso. Para produção, o **Pro** (US$ 25/mês) é o recomendado.
+Conexões: o servidor usa no máximo 10 (`--pool=N` no comando para mudar).
+
 ## Backups
 - **Banco:** `/var/backups/vyron` na VPS do banco, todo dia, 14 dias. Para restaurar: `pg_restore -c -d vyron arquivo.dump` (como usuário postgres).
 - **Servidor:** chaves e configurações (`Data`, `/etc/vyron.env`) todo dia em `/var/backups/vyron-app`.

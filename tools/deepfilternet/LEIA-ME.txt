@@ -1,0 +1,17 @@
+Supressão de ruído forte (DeepFilterNet 3) — v7.37
+
+O que é: uma IA de remoção de ruído mais forte que o RNNoise (a "normal"). Separa a voz de música, de jogo e de barulho
+de fundo bem melhor, mas usa mais processador. Fica como opção ("Supressão de ruído forte") na web e no app do Windows;
+se o aparelho não der conta, o VYRON volta sozinho para a normal.
+
+Licença: DeepFilterNet, de Hendrik Schröter — MIT ou Apache-2.0 (os dois arquivos de licença vão junto, em
+Vendor/deepfilter/). Código: https://github.com/Rikorose/DeepFilterNet
+
+Instalar (uma vez, na VPS do app):
+    sudo bash build.sh /opt/vyron/Vendor
+
+O script compila uma versão fixa (commit conferido) e põe em Vendor/deepfilter/ os arquivos df.js, df_bg.wasm,
+model.tar.gz e VERSION. O servidor entrega só esses 4 (rota /vendor/deepfilter/{arquivo}); a página e o app nunca
+baixam nada de fora do VYRON. Sem esses arquivos a opção não aparece e tudo segue com o RNNoise.
+
+O GitHub Actions também compila (job "deepfilternet") e guarda os arquivos como artefato, para conferir.

@@ -1,0 +1,56 @@
+VYRON 7.37 — atualização grande da voz (itens 1 a 7 da lista)
+
+1) Aviso falso "voz:app-sem-vps"
+• O app confere cada VPS de voz pelo caminho interno e, se ele falhar, pelo endereço público: a VPS só "não respondeu"
+  se os dois caminhos falharem.
+• Piscada curta (menos de 1 min sem resposta de nenhuma VPS, ou uma resposta atrasada) agora é só anotada; vira erro
+  só se durar 1 minuto (ou 3 lentidões em 5 min). O erro vem com "como o app estava": CPU e memória do app, fila de
+  trabalho e a VPS do app pelo agente de uso (CPU, memória, rede, carga).
+• Admin › Uso: coluna "Resposta ao app" em cada VPS de voz (ms + gráfico dos últimos ~15 min, vermelho = sem resposta,
+  e o aviso quando só respondeu pelo endereço público) e a tabela "Oscilações do app (não contaram como queda)".
+• O aviso do app aparece uma vez só na lista de erros (antes vinha duplicado pelo registro).
+
+2) Volume de cada pessoa na curva do ouvido
+• Antes a barra era linear (o ouvido quase não nota de 100% até ~20%). Agora: até 100% curva cúbica (50% ≈ -18 dB,
+  75% ≈ -7,5 dB); acima de 100% (app do Windows) até 2× (+6 dB).
+• Vale na web (LiveKit, Tencent e voz pelo app Android), no volume de saída e no app do Windows (sala, chamada, som das
+  telas, Tencent). Volumes já guardados são convertidos para a posição nova com o mesmo som.
+
+3) Web: entrou/saiu da sala aparece na hora
+• O aviso do servidor já atualiza a lista (antes ia buscar tudo de novo e às vezes a resposta velha chegava por último).
+• Recarrega as salas quando a conexão volta, quando a aba volta a aparecer e a cada 30 s (rede de segurança).
+• Quem caiu aparece apagado (até 20 s esperando voltar) em vez de sumir/ficar normal — web e Windows.
+
+4) Ordem fixa na sala
+• O servidor guarda a hora em que cada um entrou (mantida ao reconectar, ao trocar de aparelho e no reinício do servidor).
+• Lista ao lado e blocos da sala nessa ordem — web e Windows.
+• Com o Tencent fora da reserva (item 6), começar/parar de transmitir não troca mais a sala de servidor (era isso que
+  reconectava todo mundo e embaralhava a ordem).
+
+5) Windows abaixando o som do PC na call
+• Ao entrar numa sala, o VYRON pede ao Windows para as sessões de som dele não dispararem a atenuação.
+• Uma vez só, um aviso com um clique para desligar a atenuação do Windows ("Comunicações › Não fazer nada").
+• Configurações › Voz: "Não deixar o Windows abaixar o som dos outros programas" (vale na hora; desligar volta ao que era)
+  e a opção do VYRON "Abaixar os outros sons quando alguém falar" (desligada por padrão, com "Quanto abaixar"): só
+  enquanto alguém da sala fala, e devolve o volume de cada programa como estava.
+
+6) Tencent fora da reserva
+• Admin › Configurações › "🎙️ Voz — reserva no Tencent": desligado por padrão. Voz, câmera e tela ficam só nas VPS
+  (uma cobre a outra). Ligando, volta o comportamento antigo. Servidores com Tencent próprio do dono não mudam.
+• Sem nenhuma VPS no ar, a sala tenta reconectar sozinha (2 s, 3 s, 5 s, 8 s e depois a cada 10 s) — web e Windows —
+  até voltar ou a pessoa sair. Desligar a reserva com salas no Tencent traz elas de volta para as VPS em segundos.
+
+7) Som do PC vazando no microfone (crosstalk)
+• App do Windows: "Tirar do microfone o som do PC (anti-vazamento)" (ligado por padrão). O app manda para a sala o som
+  de tudo que toca no PC (menos o VYRON) e um cancelador de eco adaptativo (dois filtros, como o MDF do Speex) tira do
+  microfone a cópia que vazou. O atraso entre os dois é medido sozinho (correlação cruzada, votação e conferência: medida
+  errada é descartada e o microfone sai igual). Testes: simulação com música + voz (eco −29 dB, voz intacta) e no
+  AudioWorklet do Chromium (−40 dB).
+• "Supressão de ruído forte (DeepFilterNet 3)" — web e Windows, como opção: mais forte que o RNNoise com música e jogo.
+  Precisa instalar uma vez na VPS: sudo bash tools/deepfilternet/build.sh /opt/vyron/Vendor (compila uma versão fixa;
+  sem isso a opção não aparece e vale o RNNoise). Se o aparelho não der conta, volta sozinho para o RNNoise.
+• Com o NVIDIA Broadcast instalado, as configurações mostram o microfone dele para escolher (IA da placa RTX).
+
+Testes novos no CI: tools/pcecho (simulação e Chromium) e tools/deepfilternet/test (ponte da IA forte); job
+"deepfilternet" compila o WebAssembly e guarda como artefato.
+Versões: servidor e app do Windows 7.37.0; web ?v=7370.

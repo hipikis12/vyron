@@ -1,0 +1,18 @@
+VYRON v6.36 — Correção do ao vivo (Kick, YouTube, Twitch… com o FFmpeg mais novo)
+
+A CAUSA (achada pelo registro do ao vivo da v6.35)
+- O VYRON baixa sempre o FFmpeg mais recente. Nessa versão, a opção "-thread_queue_size" passou a valer só para
+  a saída, e o FFmpeg recusava o comando inteiro antes de abrir o vídeo:
+  "Option thread_queue_size … cannot be applied to input url pipe:0 … Error opening input files: Invalid argument".
+  Não tinha nada a ver com o Kick nem com o formato do vídeo.
+- Corrigido: a opção saiu do comando (não fazia falta). Testado com o mesmo FFmpeg "latest" que o VYRON baixa e
+  com um FFmpeg antigo: vídeo H.264 copiado, VP8 convertido e vários destinos ao mesmo tempo.
+
+AJUSTES
+- A v6.35 achou que o problema era o formato e passou a converter o vídeo (mais pesado). Agora volta a copiar o
+  H.264 do navegador (mais leve); a troca automática de formato só acontece em erro de vídeo de verdade.
+- Erro de opção do FFmpeg agora aparece com uma mensagem clara (e não como "o FFmpeg não aceitou o vídeo").
+- O motivo mostrado é a linha do FFmpeg que explica o erro, não a última linha genérica.
+
+VERSÕES
+- App para Windows 6.36.0 • servidor 6.36.0 • web 6.36.0-web.

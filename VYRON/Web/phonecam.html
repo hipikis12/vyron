@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src blob: mediastream:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; worker-src blob:">
+<title>Câmera do celular</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+video{width:100%;height:100%;object-fit:cover;display:block}
+video.mirror{transform:scaleX(-1)}
+</style>
+</head>
+<body>
+<video id="v" muted playsinline autoplay></video>
+<script>/*VYPHONECAM*/</script>
+<script>
+// VYRON v6.31 — sala no Tencent: a imagem do celular vira a câmera do app. A página mostra o vídeo (na sua telinha
+// da sala) e entrega cada quadro em I420 1280×720 numa memória compartilhada com o app, que manda para o Tencent
+// (captura personalizada). Um quadro por vez: o próximo só depois do "frameAck" do app.
+"use strict";
+const post = m => { try { chrome.webview.postMessage(m); } catch (e) {} };
+const v = document.getElementById("v");
+const W = 1280, H = 720, FPS_MS = 1000 / 30;
+let shared = null, waiting = false, reader = null, gen = 0, lastSent = 0;
+const cv = new OffscreenCanvas(W, H), cx = cv.getContext("2d", { willReadFrequently: true, alpha: false });
+
+/** RGBA → I420 (BT.601, faixa limitada), direto na memória compartilhada. */
+function toI420(rgba, out) {
+  const ySize = W * H, cw = W >> 1, ch = H >> 1, uOff = ySize, vOff = ySize + cw * ch;
+  for (let y = 0; y < H; y++) {
+    let i = y * W * 4, o = y * W;
+    for (let x = 0; x < W; x++, i += 4) out[o + x] = ((66 * rgba[i] + 129 * rgba[i + 1] + 25 * rgba[i + 2] + 128) >> 8) + 16;
+  }
+  for (let y = 0; y < ch; y++) {
+    let i = (y * 2) * W * 4, o = y * cw;
+    for (let x = 0; x < cw; x++, i += 8) {
+      const r = (rgba[i] + rgba[i + 4] + rgba[i + W * 4] + rgba[i + W * 4 + 4]) >> 2;
+      const g = (rgba[i + 1] + rgba[i + 5] + rgba[i + W * 4 + 1] + rgba[i + W * 4 + 5]) >> 2;
+      const b = (rgba[i + 2] + rgba[i + 6] + rgba[i + W * 4 + 2] + rgba[i + W * 4 + 6]) >> 2;
+      out[uOff + o + x] = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
+      out[vOff + o + x] = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
+    }
+  }
+}
+
+function drawContain(src, sw, sh) {
+  cx.fillStyle = "#000"; cx.fillRect(0, 0, W, H);
+  const s = Math.min(W / sw, H / sh), w = sw * s, h = sh * s;
+  cx.drawImage(src, (W - w) / 2, (H - h) / 2, w, h);
+}
+
+function pump(track) {
+  const my = ++gen;
+  if (reader) { try { reader.cancel(); } catch (e) {} reader = null; }
+  if (!("MediaStreamTrackProcessor" in window)) { fallbackPump(my); return; }
+  const r = new MediaStreamTrackProcessor({ track }).readable.getReader();
+  reader = r;
+  (async () => {
+    try {
+      for (;;) {
+        const { value: f, done } = await r.read();
+        if (done || my !== gen) { if (f) f.close(); break; }
+        const now = performance.now();
+        if (waiting && now - lastSent > 500) waiting = false;   // o app não confirmou: segue
+        if (shared && !waiting && now - lastSent >= FPS_MS - 4) {
+          drawContain(f, f.displayWidth, f.displayHeight);
+          f.close();
+          send(now);
+        } else f.close();
+      }
+    } catch (e) {}
+  })();
+}
+/** Sem MediaStreamTrackProcessor: tira o quadro do próprio <video>. */
+function fallbackPump(my) {
+  const tick = () => {
+    if (my !== gen) return;
+    const now = performance.now();
+    if (waiting && now - lastSent > 500) waiting = false;
+    if (shared && !waiting && v.videoWidth && now - lastSent >= FPS_MS - 4) { drawContain(v, v.videoWidth, v.videoHeight); send(now); }
+    setTimeout(tick, 10);
+  };
+  tick();
+}
+function send(now) {
+  toI420(cx.getImageData(0, 0, W, H).data, shared);
+  waiting = true; lastSent = now;
+  post({ type: "frame", w: W, h: H });
+}
+
+PhoneCam.onTrack = track => {
+  v.srcObject = new MediaStream([track]); v.play().catch(() => {});
+  v.classList.toggle("mirror", PhoneCam.facing === "user");
+  waiting = false; pump(track);
+  post({ type: "phoneTrack", on: true });
+};
+PhoneCam.onEnd = () => {
+  gen++; if (reader) { try { reader.cancel(); } catch (e) {} reader = null; }
+  v.srcObject = null;
+  post({ type: "phoneTrack", on: false });
+};
+
+chrome.webview.addEventListener("sharedbufferreceived", e => {
+  try { shared = new Uint8Array(e.getBuffer()); waiting = false; } catch (err) { post({ type: "log", text: "memória compartilhada: " + err.message }); }
+});
+chrome.webview.addEventListener("message", e => {
+  const m = e.data || {};
+  if (m.type === "frameAck") { waiting = false; return; }
+  if (m.type === "phoneState") return;
+  if (PhoneCam.handle(m)) { if (m.type === "phoneCmd" || m.type === "phoneOffer") setTimeout(() => v.classList.toggle("mirror", PhoneCam.facing === "user"), 800); }
+});
+// espelho conforme a câmera do celular (a da frente espelha, a de trás não)
+setInterval(() => v.classList.toggle("mirror", PhoneCam.facing === "user"), 1000);
+post({ type: "ready" });
+</script>
+</body>
+</html>

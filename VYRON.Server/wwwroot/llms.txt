@@ -1,0 +1,35 @@
+# VYRON
+
+> VYRON é um app brasileiro de comunidades: servidores com canais de texto, salas de voz ("cápsulas") com supressão de ruído por IA, transmissão de tela em até 1080p 60 fps, chamadas de voz e vídeo e itens para personalizar o perfil. É grátis, em português, feito no Brasil e com servidores no Brasil. Site: https://vyronbr.com.br/
+
+## O que o VYRON faz
+- Servidores com canais de texto e de voz, categorias, tópicos (threads), mensagens fixadas, busca, emojis do servidor, cargos com permissões e convites.
+- Salas de voz com supressão de ruído por IA (RNNoise), cancelamento de eco, volume por pessoa até 200% e aperte-para-falar.
+- Transmissão de tela até 1080p a 60 fps (Premium), com o som da tela separado da voz, miniatura, janela flutuante e tela cheia.
+- Mensagens diretas com chamada de voz e vídeo, amigos, bloqueio e controles de privacidade.
+- Mensagens de áudio (inclusive de ouvir uma vez só), arquivos que se apagam sozinhos, prévia de links e mensagens temporárias.
+- Estúdio no app para Windows: gravar tela com câmera, usar o celular como câmera (QR Code) e desenhar na tela.
+- Bots e webhooks com exemplos em Python e Node.js.
+- Moderação: filtro de conteúdo, denúncias, punições com prazo e um botão de apoio que encaminha o CVV (188).
+- Arsenal Abissal: loja de itens (molduras, banners, mascotes, efeitos no nome, selos, bolhas de chat), com uma coleção de temas das regiões do Brasil e edições limitadas numeradas. Os itens são comprados com "pérolas", ganhas usando o app (limite diário) ou compradas, e podem ser dados de presente. Não há caixas de prêmio pagas.
+
+## Plataformas
+- Windows: instalador próprio ou Microsoft Store — https://vyronbr.com.br/baixar/
+- Navegador (Chrome, Edge, Firefox, Safari): https://vyronbr.com.br/app/
+- Celular Android e iPhone: instalado pelo navegador como app (PWA).
+- Mac e Linux: app para desktop — https://vyronbr.com.br/baixar/
+
+## Preço e pagamento
+- Grátis. O Premium é opcional (mais qualidade de tela e personalização).
+- Pagamentos pelo Mercado Pago (PIX, cartão ou boleto). O VYRON não recebe os dados do cartão; o Premium e as pérolas só são liberados depois de o pagamento ser confirmado direto na API do Mercado Pago.
+- Compra de pérolas só para maiores de 18 anos.
+
+## Privacidade e segurança
+- Segue a LGPD: a pessoa pode baixar todos os seus dados e apagar a conta.
+- Senhas com bcrypt, sessão em cookie HttpOnly, lista de aparelhos conectados e "sair de todos".
+
+## Páginas
+- [Página inicial](https://vyronbr.com.br/): visão geral do VYRON.
+- [Baixar](https://vyronbr.com.br/baixar/): instaladores para Windows, Mac e Linux e como instalar no celular.
+- [Central de ajuda](https://vyronbr.com.br/ajuda/): como usar servidores, voz, transmissão de tela, bots e a conta.
+- [Termos de uso e privacidade](https://vyronbr.com.br/termos/)

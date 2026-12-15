@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'self'; script-src 'self'">
+<title>Compartilhar tela</title>
+<link rel="stylesheet" href="picker.css">
+</head>
+<body>
+<h1>O que você quer transmitir?</h1>
+<p class="sub">Todos na sala vão ver. Cuidado com senhas e mensagens na tela.</p>
+<div class="tabs"><button data-t="screen" class="on">Tela inteira</button><button data-t="window">Janelas</button></div>
+<div id="grid" class="grid"><p class="sub">Carregando…</p></div>
+<div class="foot"><button id="cancel">Cancelar</button><button id="go" class="primary" disabled>Transmitir</button></div>
+<script src="picker.js"></script>
+</body>
+</html>

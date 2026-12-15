@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- VYRON v6.87: tela de abertura (Android 7 a 11) — fundo escuro com o "V" no meio. No Android 12+ o sistema usa o
+     ícone do app sobre a cor vyron_splash_bg (tema ajustado pelo scripts/patch-android.mjs). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/vyron_splash_bg" />
+    <item android:width="200dp" android:height="200dp" android:gravity="center" android:drawable="@mipmap/ic_launcher_foreground" />
+</layer-list>

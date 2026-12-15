@@ -1,0 +1,39 @@
+VYRON 6.67 — Cidade 3D mais viva e "Minhas peças"
+
+Rua
+---
+• Pontos de ônibus, bancos, lixeiras, motos estacionadas na beira da rua e faixas de pedestre nas esquinas.
+• Semáforos nas esquinas (verde 14 s, amarelo 3 s, vermelho 10 s): os carros da avenida param na faixa no vermelho
+  (no amarelo, quem está em cima da faixa passa) e, enquanto a avenida está no vermelho, carros cruzam pela rua de lado.
+• Motos costuram um pouco na faixa.
+
+Céu
+---
+• Nuvens andando, sol de dia e lua à noite (as nuvens escurecem à noite).
+
+Sombras
+-------
+• Cidade 3D › "Sombras" (desligado por padrão: pesa na placa de vídeo). Personagem, pessoas, carros e prédios.
+
+Pessoas
+-------
+• Bonés, mochilas e crianças. Uns param para conversar (gesticulando, olhando em volta) e outros sentam nos bancos.
+• Quem passa entre a câmera de trás e o personagem também some nessa hora (antes, só na câmera da frente).
+
+Minhas peças
+------------
+• Cidade 3D › "Minhas peças" › "Escolher pasta…": uma pasta com modelos .glb seus (ex.: os kits grátis da Kenney —
+  City Kit Commercial, City Kit Suburban, Car Kit — pasta "GLB format" com a pasta "Textures" junto).
+• O Estúdio separa: subpastas "predios", "veiculos", "enfeites" ou pelo nome (building/casa/loja…, car/carro/moto/
+  taxi/van…, o resto é enfeite; árvore fica alta). Ruas, chão e calçadas ficam de fora.
+• Acerta o tamanho sozinho (prédio no lote de 6 m, veículo com ~4,4 m, enfeite ~1,4 m, árvore ~5 m) e põe no chão.
+• Texturas de fora do .glb (ex.: Textures/colormap.png) são achadas na mesma pasta.
+• Uso: prédios seus em ~metade dos lotes, um em cada três veículos da avenida é seu (e na rua de lado), enfeites nas
+  calçadas. "Tirar" volta às peças normais.
+• O app entrega a pasta só para leitura (até 80 modelos e 60 imagens, 25 MB cada, 300 MB no total).
+
+Testes automáticos
+------------------
+• Bancos/semáforos/nuvens, luz vermelha certa, carro para na faixa no vermelho e segue no verde, carros na rua de lado,
+  gente sentada, sombras ligam, Minhas peças (separa, tamanho, textura de fora, veículo seu na rua, tirar).
+• Testes de página esperam a condição em vez de tempo fixo (o CI às vezes está lento).

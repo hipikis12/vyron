@@ -90,7 +90,7 @@ if ! grep -q 'MercadoPago__AccessToken' /etc/vyron.env; then
   cat >> /etc/vyron.env <<'ENV'
 # v6.0: Premium pelo Mercado Pago (Seu negócio → Credenciais de produção). Tire o # e preencha:
 #MercadoPago__AccessToken=APP_USR-...
-#MercadoPago__WebhookSecret=...   (Suas integrações → Webhooks: URL https://SEU-DOMINIO/api/billing/mercadopago/webhook, evento Pagamentos)
+#MercadoPago__WebhookSecret=...   (OBRIGATÓRIA desde a v7.82 — sem ela os avisos são recusados. Suas integrações → Webhooks → Assinatura secreta; URL https://SEU-DOMINIO/api/billing/mercadopago/webhook, evento Pagamentos)
 # v6.0: minutos oficiais do Tencent no painel (Tencent Cloud → CAM → subusuário só leitura do TRTC → chave de API):
 #TencentApi__SecretId=...
 #TencentApi__SecretKey=...
@@ -280,6 +280,37 @@ elif TV=$(npm_fetch trtc-sdk-v5 5.18.3 "$VTMP/trtc" trtc.js) && [ -s "$VTMP/trtc
 else
   echo "ATENÇÃO: falha ao baixar o SDK web do Tencent (na web, as salas no modo vídeo ficam indisponíveis até rodar o deploy de novo)"
 fi
+# v6.28: recorte do fundo da câmera no Estúdio do app (MediaPipe Selfie Segmentation). Falhar aqui não atrapalha o resto.
+MPV="selfie_segmentation@0.1.1675465747"
+if [ "$(cat "$APP/Vendor/mp-version" 2>/dev/null)" = "$MPV" ] && [ -f "$APP/Vendor/selfie_segmentation.js" ]; then
+  echo "    recorte do fundo já atualizado ($MPV)"
+elif MPGOT=$(python3 - "$VTMP/mp" <<'PY'
+import base64, hashlib, io, json, os, re, sys, tarfile, urllib.request
+dest = sys.argv[1]; os.makedirs(dest, exist_ok=True)
+d = json.load(urllib.request.urlopen("https://registry.npmjs.org/@mediapipe%2Fselfie_segmentation", timeout=30))
+want = "0.1.1675465747"
+if want not in d["versions"]: want = d["dist-tags"]["latest"]
+dist = d["versions"][want]["dist"]
+data = urllib.request.urlopen(dist["tarball"], timeout=120).read()
+algo, _, digest = dist["integrity"].partition("-")
+if algo != "sha512" or base64.b64encode(hashlib.sha512(data).digest()).decode() != digest: sys.exit("hash não confere")
+names = []
+with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as t:
+    for m in t.getmembers():
+        n = m.name[len("package/"):] if m.name.startswith("package/") else ""
+        if m.isfile() and re.fullmatch(r"selfie_segmentation[a-z0-9_.-]{0,60}", n) and not n.endswith(".d.ts"):
+            with open(os.path.join(dest, n), "wb") as f: f.write(t.extractfile(m).read())
+            names.append(n)
+if "selfie_segmentation.js" not in names: sys.exit("pacote sem o selfie_segmentation.js")
+open(os.path.join(dest, "mp-files"), "w").write("\n".join(names) + "\n")
+print(want)
+PY
+) && cp "$VTMP/mp/"selfie_segmentation* "$VTMP/mp/mp-files" "$APP/Vendor/"; then
+  echo "selfie_segmentation@$MPGOT" > "$APP/Vendor/mp-version"
+  echo "    recorte do fundo: selfie_segmentation@$MPGOT"
+else
+  echo "ATENÇÃO: falha ao baixar o recorte do fundo da câmera (o Estúdio funciona sem ele; rode o deploy de novo)"
+fi
 rm -rf "$VTMP"
 chown -R vyron:vyron "$APP/Vendor"
 
@@ -309,6 +340,19 @@ UNIT
   systemctl daemon-reload
   systemctl enable "$SVC"
 fi
+# v7.40: vigia (o servidor avisa o systemd a cada 20 s que está respondendo; 60 s calado = travou → reinicia sozinho),
+# limite de memória (passou → reinicia em vez de travar a VPS) e 30 s para desligar com calma (salas e avisos salvos)
+mkdir -p "/etc/systemd/system/$SVC.service.d"
+cat > "/etc/systemd/system/$SVC.service.d/v740-vigia.conf" <<'UNIT'
+[Service]
+WatchdogSec=60
+NotifyAccess=main
+MemoryHigh=80%
+MemoryMax=90%
+TimeoutStopSec=30
+LimitNOFILE=65536
+UNIT
+systemctl daemon-reload
 
 # v6.13: na VPS do servidor das 3 VPS o site entra SÓ pelo Cloudflare Tunnel — a publicação nunca mais religa o Caddy
 # (mesmo que o -Domain seja passado por engano) e mantém as portas 80/443 fechadas
@@ -323,7 +367,7 @@ if [ -n "$DOMAIN" ]; then
   command -v caddy >/dev/null 2>&1 || { apt-get update -qq && apt-get install -y -qq caddy; }
   cat > /etc/caddy/Caddyfile <<CADDY
 $DOMAIN {
-    encode gzip
+    encode zstd gzip   # v6.87: zstd (menor e mais rápido) para quem aceita; gzip para o resto
     # v6.2: não anuncia o servidor web (os cabeçalhos de segurança vêm do VYRON)
     header -Server
     # v6.4: o IP real da Cloudflare só vale vindo do túnel — quem manda esse cabeçalho por aqui tem ele apagado
@@ -340,6 +384,11 @@ $DOMAIN {
     handle {
         reverse_proxy 127.0.0.1:5080
     }
+}
+# v7.40: a porta 80 (que só manda para o HTTPS) também não anuncia o Caddy
+http://$DOMAIN {
+    header -Server
+    redir https://{host}{uri} permanent
 }
 CADDY
   systemctl reload caddy || systemctl restart caddy

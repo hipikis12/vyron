@@ -36,6 +36,8 @@ public sealed class DiagnosticsController(AppDbContext db, IConfiguration cfg, L
         {
             if (string.IsNullOrWhiteSpace(r.Message) && string.IsNullOrWhiteSpace(r.Stack)) continue;
             var source = r.Source is "page" or "manual" ? r.Source : "app";   // "server" só o próprio servidor grava
+            // v7.23: conta do Tencent suspensa (só vale aviso de quem está logado): para de mandar salas para lá por 10 min
+            if (Uid != null && TencentHealth.LooksSuspended(r.Message)) TencentHealth.Suspend();
             sink.Enqueue(new ErrorReport
             {
                 Source = source, Kind = r.Kind ?? "", Area = r.Area ?? "", Message = r.Message ?? "", Stack = r.Stack ?? "",
@@ -44,6 +46,63 @@ public sealed class DiagnosticsController(AppDbContext db, IConfiguration cfg, L
             });
         }
         return NoContent();
+    }
+
+    /// <summary>
+    /// v6.95 — O navegador avisa o que a CSP barrou (ou barraria, na regra "só avisando"). Vai para os relatórios de erro
+    /// do painel (origem "csp"), agrupado pela regra + o que foi barrado. Só o caminho da página (sem ?/#) e o arquivo
+    /// do script; nada do conteúdo. Aceita o formato antigo (report-uri: application/csp-report) e o novo (reports+json).
+    /// </summary>
+    [AllowAnonymous, HttpPost("csp"), EnableRateLimiting("diag"), RequestSizeLimit(16 * 1024)]
+    public async Task<IActionResult> Csp()
+    {
+        var sink = ErrorSink.Current; if (sink == null) return NoContent();
+        string raw;
+        using (var rd = new StreamReader(Request.Body)) raw = await rd.ReadToEndAsync();
+        if (raw.Length == 0 || raw.Length > 16 * 1024) return NoContent();
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(raw);
+            var items = new List<System.Text.Json.JsonElement>();
+            if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                foreach (var r in doc.RootElement.EnumerateArray().Take(10))
+                    if (r.TryGetProperty("body", out var b) && b.ValueKind == System.Text.Json.JsonValueKind.Object) items.Add(b);
+            }
+            else if (doc.RootElement.TryGetProperty("csp-report", out var cr) && cr.ValueKind == System.Text.Json.JsonValueKind.Object) items.Add(cr);
+            foreach (var it in items)
+            {
+                string S(params string[] names) { foreach (var n in names) if (it.TryGetProperty(n, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String) return v.GetString() ?? ""; return ""; }
+                var directive = Cut(S("effectiveDirective", "effective-directive", "violated-directive"), 60);
+                var blocked = CleanUri(S("blockedURL", "blocked-uri"));
+                var page = CleanUri(S("documentURL", "document-uri"));
+                var file = CleanUri(S("sourceFile", "source-file"));
+                int line = 0;
+                foreach (var key in new[] { "lineNumber", "line-number" })
+                    if (it.TryGetProperty(key, out var ln) && ln.ValueKind == System.Text.Json.JsonValueKind.Number && ln.TryGetInt32(out var lv)) { line = lv; break; }
+                var only = S("disposition") == "report";
+                if (directive.Length == 0) continue;
+                sink.Enqueue(new ErrorReport
+                {
+                    Source = "csp", Kind = only ? "aviso (só avisando)" : "barrado", Area = directive,
+                    Message = "CSP " + directive + ": " + (blocked.Length > 0 ? blocked : "?") + " em " + (page.Length > 0 ? page : "?"),
+                    Stack = file.Length > 0 ? file + (line > 0 ? ":" + line : "") : "", Os = Cut(Request.Headers.UserAgent.ToString(), 80),
+                    Count = 1, UserId = Uid
+                });
+            }
+        }
+        catch (System.Text.Json.JsonException) { }
+        return NoContent();
+    }
+    static string Cut(string s, int max) => s.Length > max ? s[..max] : s;
+    /// <summary>só esquema + endereço + caminho (sem ?consulta nem #fragmento, que podem ter dados); "inline", "eval" etc. passam</summary>
+    static string CleanUri(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return "";
+        if (Uri.TryCreate(s, UriKind.Absolute, out var u) && (u.Scheme == "http" || u.Scheme == "https" || u.Scheme == "ws" || u.Scheme == "wss"))
+            return Cut(u.GetLeftPart(UriPartial.Path), 200);
+        var i = s.IndexOfAny(new[] { '?', '#', ':' });
+        return Cut(i > 0 && s[i] == ':' ? s[..(i + 1)] : i > 0 ? s[..i] : s, 60);   // blob:, data:, inline, eval
     }
 
     [Authorize, HttpGet("errors")]

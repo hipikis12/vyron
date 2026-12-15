@@ -62,10 +62,12 @@ public sealed class MessageExtras(AppDbContext db, IConfiguration cfg, SiteConfi
         var reactions = await Reactions("d", rows.Select(r => r.Id));
         var replies = await DirectReplies(rows.Select(r => r.ReplyToId));
         var atts = await AttachmentsOf("d", rows.Select(r => r.Id));
+        var stks = await Vyron.Server.Controllers.StickersController.Of(db, rows.Select(r => r.StickerId));   // v7.64
         return rows.Select(m => new DirectMessageDto(m.Id, m.ConversationId, m.SenderUserId, m.Type, m.Content, m.CreatedAt, m.ReplyToId,
             m.ReplyToId is long rid && replies.TryGetValue(rid, out var rp) ? rp : null, m.EditedAt,
             reactions.TryGetValue(m.Id, out var rs) ? rs : new(),
-            atts.TryGetValue(m.Id, out var a) ? a : null, m.PinnedAt, m.ExpiresAt)).ToList();
+            atts.TryGetValue(m.Id, out var a) ? a : null, m.PinnedAt, m.ExpiresAt,
+            m.StickerId is long sk && stks.TryGetValue(sk, out var sd) ? sd : null)).ToList();
     }
 
     // ── v3.3: anexos (canal "c" e DM "d") ──────────────────────
@@ -79,8 +81,14 @@ public sealed class MessageExtras(AppDbContext db, IConfiguration cfg, SiteConfi
         var heard = onceIds.Count == 0 ? new Dictionary<long, List<int>>()
             : (await db.VoiceListens.AsNoTracking().Where(v => v.Scope == scope && onceIds.Contains(v.MessageId)).Select(v => new { v.MessageId, v.UserId }).ToListAsync())
                 .GroupBy(v => v.MessageId).ToDictionary(g => g.Key, g => g.Select(v => v.UserId).ToList());
+        // v6.22: "apagar depois de baixado" — quem já baixou
+        var dlIds = rows.Where(a => a.DeleteMode.Length > 0).Select(a => a.Id).ToList();
+        var dls = dlIds.Count == 0 ? new Dictionary<long, List<int>>()
+            : (await db.FileDownloads.AsNoTracking().Where(d => dlIds.Contains(d.AttachmentId)).Select(d => new { d.AttachmentId, d.UserId }).ToListAsync())
+                .GroupBy(d => d.AttachmentId).ToDictionary(g => g.Key, g => g.Select(d => d.UserId).ToList());
         return rows.GroupBy(a => a.MessageId).ToDictionary(g => g.Key, g => { var a = g.First(); return new AttachmentDto(a.Id, a.MessageId, a.OriginalName, a.StoredName, a.ContentType, a.Size,
-            a.DurationMs, a.Waveform, a.Once, a.Gone, a.Once ? heard.GetValueOrDefault(a.MessageId) ?? new List<int>() : null); });
+            a.DurationMs, a.Waveform, a.Once, a.Gone, a.Once ? heard.GetValueOrDefault(a.MessageId) ?? new List<int>() : null,
+            a.DeleteMode, a.DeleteMode.Length > 0 ? dls.GetValueOrDefault(a.Id) ?? new List<int>() : null); });
     }
 
     public string StorageRoot => Path.GetFullPath(cfg["Storage:Root"] ?? "Uploads");
@@ -91,15 +99,22 @@ public sealed class MessageExtras(AppDbContext db, IConfiguration cfg, SiteConfi
     {
         var root = StorageRoot; Directory.CreateDirectory(root);
         // v5.6.1: extensão limpa (só letras/números, até 10) — o nome interno nunca leva nada estranho do nome original
-        var ext = Path.GetExtension(SecurityPolicy.CleanFileName(file.FileName)).TrimStart('.').ToLowerInvariant();
-        ext = new string(ext.Where(char.IsAsciiLetterOrDigit).Take(10).ToArray());
-        var stored = $"{Guid.NewGuid():N}{(ext.Length > 0 ? "." + ext : "")}";
+        if (file is StagedFile { Remote: true } rem) { rem.Finish(); return rem.RemoteKey; }   // v7.58: já está no R2 com o nome final
+        var stored = NewStoredName(file.FileName);
         if (file is StagedFile staged) { staged.MoveTo(Path.Combine(root, stored)); return stored; }   // v6.18: chegou em pedaços — só move
         await using (var fs = File.Create(Path.Combine(root, stored))) await file.CopyToAsync(fs);
         return stored;
     }
 
-    public void DeleteStored(string storedName) { try { File.Delete(Path.Combine(StorageRoot, storedName)); } catch { } }
+    /// <summary>Nome interno novo (GUID + extensão limpa: só letras/números, até 10).</summary>
+    public static string NewStoredName(string fileName)
+    {
+        var ext = Path.GetExtension(SecurityPolicy.CleanFileName(fileName)).TrimStart('.').ToLowerInvariant();
+        ext = new string(ext.Where(char.IsAsciiLetterOrDigit).Take(10).ToArray());
+        return $"{Guid.NewGuid():N}{(ext.Length > 0 ? "." + ext : "")}";
+    }
+
+    public void DeleteStored(string storedName) { try { File.Delete(Path.Combine(StorageRoot, storedName)); } catch { } R2Store.QueueDelete(storedName); }   // v7.57: e no R2, se estiver lá
 
     /// <summary>Mensagens de texto só podem ter tipos de texto (o cliente não cria avisos de fixação nem anexos falsos).</summary>
     public static string TextType(string? t) => t is "Text" or "Link" or "YouTube" or "Code" ? t : "Text";
@@ -120,12 +135,43 @@ public sealed class MessageExtras(AppDbContext db, IConfiguration cfg, SiteConfi
     }
 
     /// <summary>Texto da mensagem de áudio (aparece em avisos, buscas e versões antigas do app).</summary>
+    /// <summary>v7.73: foto/vídeo de visualização única (abre uma vez por pessoa, sem prévia, sem baixar). Até 100 MB.</summary>
+    public static bool ViewOnceOk(string contentType, long size) => (contentType.StartsWith("image/") || contentType.StartsWith("video/")) && size <= 100L * 1024 * 1024;
+    public static string ViewOnceText(string contentType) => contentType.StartsWith("video/") ? "🎬 Vídeo de visualização única" : "📷 Foto de visualização única";
+
     public static string VoiceText(bool once) => once ? "🎙 Áudio temporário (ouvir uma vez)" : "🎙 Mensagem de áudio";
 
     /// <summary>Áudio temporário que ninguém ouviu some em 14 dias (se não tiver um prazo menor).</summary>
     public static DateTime? VoiceExpiry(DateTime? chosen, bool once) => once ? (chosen is DateTime c && c < DateTime.UtcNow.AddDays(14) ? c : DateTime.UtcNow.AddDays(14)) : chosen;
 
     public static string TypeOf(string contentType) => contentType.StartsWith("video/") ? "Video" : contentType.StartsWith("image/") ? "Image" : "File";
+
+    /// <summary>
+    /// v7.54: tipo da mensagem olhando o arquivo que chegou. Imagem que o navegador não mostra (HEIC/HEIF) ou que não abre
+    /// (cortada no meio, extensão trocada) vira "File" — antes aparecia uma imagem vazia na conversa e parecia enviada.
+    /// Cada caso vai para /admin › Erros (sem o conteúdo, só tipo, extensão e tamanho).
+    /// </summary>
+    public string TypeOfStored(string contentType, string stored, long size)
+    {
+        var t = TypeOf(contentType);
+        if (t != "Image") return t;
+        var ct = contentType.ToLowerInvariant();
+        string? why = null;
+        if (ct.Contains("heic") || ct.Contains("heif")) why = "formato HEIC/HEIF (o navegador não mostra)";
+        else
+        {
+            try
+            {
+                using var codec = SkiaSharp.SKCodec.Create(Path.Combine(StorageRoot, stored));
+                if (codec == null || codec.Info.Width <= 0 || codec.Info.Height <= 0) why = "a imagem não abre (arquivo incompleto ou de outro tipo)";
+            }
+            catch (Exception ex) { why = "a imagem não abre: " + ex.GetType().Name; }
+        }
+        if (why == null) return t;
+        ErrorSink.CaptureMessage("warning", "upload: imagem", "Imagem enviada virou arquivo: " + why,
+            $"tipo {ErrorSink.Clip(contentType, 60)} • extensão {Path.GetExtension(stored)} • {size / 1024} KB");
+        return "File";
+    }
 
     /// <summary>Filtros da busca no estilo do Discord: from:usuario, in:canal, has:file|image|video|link|pin e palavras soltas.</summary>
     public sealed record SearchQuery(List<string> Terms, string? From, string? In, HashSet<string> Has);

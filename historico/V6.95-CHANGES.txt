@@ -1,0 +1,26 @@
+VYRON 6.95 — CSP mais rígida (segurança das páginas)
+
+O que muda
+• A CSP das páginas (web, painel, termos, ajuda, câmera, 404) agora AVISA o servidor quando barra algo
+  (report-uri /api/diagnostics/csp). Um script injetado (XSS) que a CSP segurou aparece no painel:
+  Relatórios de erro › origem "Segurança (CSP)" — com a regra, o que foi barrado, a página e o arquivo/linha.
+  Só esquema + endereço + caminho: ?consulta e #fragmento são cortados (podem ter dados). Nada do conteúdo.
+• Próxima regra, por enquanto SÓ AVISANDO (Content-Security-Policy-Report-Only): nenhum <style> embutido na página —
+  só os .css do próprio VYRON (style-src-elem 'self'). Os atributos style="" continuam (a interface usa).
+  Quando os relatórios ficarem limpos por uns dias (o único suspeito é o SDK web do Tencent, nas salas em modo vídeo),
+  a regra passa a valer de verdade.
+• O código do VYRON já cumpre a regra nova:
+  - 404 e câmera do celular: o estilo saiu do HTML para /shared/404.css e /cam/cam.css;
+  - mensagens de áudio (voicemsg.js, web e app do Windows): folha de estilo "construída" (adoptedStyleSheets) no lugar
+    do <style> (navegador antigo: como antes).
+• O aviso da CSP vem do navegador sem o cabeçalho X-Vyron-Version: essa rota é a única exceção do anti-CSRF (ela só
+  grava o relatório; limite de 30 por minuto por pessoa/IP; até 16 KB).
+
+Testes novos
+• test_app_mobile.py: as páginas com a regra nova de verdade — nenhuma violação (e a 404 com o estilo do .css).
+• servercheck/test_friends.py: cabeçalhos CSP + Report-Only, os dois formatos de aviso e o relatório no painel sem ?/#.
+
+Lazy-load dos scripts de voz/chamada: medido e deixado de lado — com o service worker eles já vêm do cache e o
+voice.js é lido depois da página aparecer (defer); separar daria pouco e arriscaria os avisos de sala/chamada.
+
+Publicar: só o servidor (deploy-server.ps1). Não precisa de APK novo (o 6.94 continua).

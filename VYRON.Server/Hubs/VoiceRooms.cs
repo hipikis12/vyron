@@ -33,6 +33,13 @@ public static class VoiceRooms
         {
             try
             {
+                // v7.37: a lista mostra a pessoa apagada enquanto espera ela voltar (some só se não voltar em 20 s)
+                if (!VoiceTracker.ConnectionsOf(m.UserId).Any(x => x.ConnectionId != connectionId && x.Member.ChannelId == m.ChannelId && !x.Member.Dropping))
+                {
+                    var dropping = m with { Dropping = true };
+                    VoiceTracker.Set(connectionId, dropping);
+                    await Announce(dropping, true);
+                }
                 await Task.Delay(Grace);
                 if (Pending.TryRemove(connectionId, out _)) await LeaveAsync(connectionId);
             }
@@ -48,6 +55,17 @@ public static class VoiceRooms
             if (uid != userId || conn == exceptConnection) continue;
             if (Pending.TryRemove(conn, out _)) await LeaveAsync(conn);
         }
+    }
+
+    /// <summary>v7.37: avisa quem enxerga a sala sobre a pessoa (ex.: caindo, esperando voltar).</summary>
+    static async Task Announce(VoiceMember m, bool joined)
+    {
+        if (_services == null) return;
+        using var scope = _services.CreateScope();
+        var hub = scope.ServiceProvider.GetRequiredService<IHubContext<ChatHub>>();
+        var perms = scope.ServiceProvider.GetRequiredService<ServerPermissionService>();
+        var audience = HotCache.OnlineOnly(await perms.ChannelAudience(m.ChannelId));
+        await hub.Clients.Users(audience).SendAsync("VoiceStateChanged", m, joined);
     }
 
     /// <summary>Tira a conexão da sala de voz e avisa todo mundo (se a pessoa não estiver mais na sala por outra conexão).</summary>
@@ -67,12 +85,14 @@ public static class VoiceRooms
                 var perms = sp.GetRequiredService<ServerPermissionService>();
                 var livekit = sp.GetRequiredService<LiveKitService>();
                 var db = sp.GetRequiredService<AppDbContext>();
-                var audience = (await perms.ChannelAudience(old.ChannelId)).Select(x => x.ToString()).ToList();
+                var audience = HotCache.OnlineOnly(await perms.ChannelAudience(old.ChannelId));
                 await hub.Clients.Users(audience).SendAsync("VoiceStateChanged", old, false);
                 if (livekit.Enabled)
                 {
                     var username = await db.Users.AsNoTracking().Where(x => x.Id == old.UserId).Select(x => x.Username).FirstOrDefaultAsync() ?? "";
                     await livekit.RemoveFromScreenRoom(old.ChannelId, Controllers.TrtcController.TrtcId(old.UserId, username));   // v5.2: saiu da sala = sai do som das telas
+                    // v7.75: a tela nativa dele (ajudante do app, "….tela") sai junto — antes podia continuar na sala e os outros seguiam "vendo" a tela
+                    await livekit.RemoveFrom(LiveKitService.RoomName(old.ChannelId), Controllers.TrtcController.TrtcId(old.UserId, username) + LiveKitService.NativeScreenSuffix);
                 }
                 // v5.4: quem saiu não assiste mais nada, e a tela dele (se transmitia) some
                 async Task viewers(int sharer)

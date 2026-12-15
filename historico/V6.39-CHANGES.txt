@@ -1,0 +1,24 @@
+VYRON v6.39 — Voz em primeiro lugar com jogo pesado (etapa 2): escada automática e selo "PC no limite"
+
+ESCADA AUTOMÁTICA (uma etapa por vez, NUNCA corta a voz)
+- Quando o PC fica no limite — o processador em 90%+ por ~10 s (medido pelo VYRON) ou o navegador avisa que a
+  tela está limitada pelo processador — o VYRON alivia sozinho, no mínimo 8 s entre uma etapa e outra:
+  1) desliga a supressão de ruído com IA (só nesta sala; ela usa o processador)
+  2) a sua tela vai para 30 quadros por segundo   3) 15 quadros
+  4) 720p   5) 540p
+  6) por último, pausa só a imagem da sua tela (a voz continua normal).
+- Sala no Tencent: baixa a qualidade da sua tela pelo "peso" (ex.: 1080p 60 → 1080p 30 → 1080p 15 → 540p 30) e,
+  por último, pausa a imagem da tela.
+- A cada etapa aparece um aviso dizendo o que foi feito, com "Voltar à qualidade anterior" (também no menu do seu
+  status). Voltar desfaz tudo (fps, resolução, tela, IA de ruído) e segura a escada por 3 minutos.
+- Substitui o antigo "60 → 30 fps" automático da sala do servidor do VYRON.
+
+SELO "⚠ PC NO LIMITE" PARA QUEM ASSISTE
+- Enquanto a escada está em ação, quem está na sala vê "⚠" no seu nome (lista da sala) e "⚠ PC no limite" na sua
+  telinha e na sua tela transmitida — nas salas do servidor do VYRON e do Tencent. Na chamada privada, a outra
+  pessoa vê o aviso sobre a sua tela. Se a tela for pausada, o aviso explica que foi para proteger a voz (antes
+  parecia que a janela tinha sido minimizada). Assim ninguém acha que o problema é o servidor ou a internet.
+- O servidor guarda o selo junto do estado de voz (quem entra depois também vê) e tira quando você sai da sala.
+
+VERSÕES
+- App para Windows 6.39.0 • servidor 6.39.0 • web 6.39.0-web. (Precisa atualizar o SERVIDOR para o selo.)

@@ -1,0 +1,40 @@
+VYRON 7.35 — Lojas: 3 jeitos de receber (sem colar o Access Token) • VYRON IA (OpenRouter) no servidor geral •
+tudo com liga/desliga no painel
+
+Painel /admin › Configurações › "🛍️ Lojas" e "🤖 VYRON IA" (equipe técnica)
+• Liga/desliga: lojas inteiras • Pix pela chave • Conectar com Mercado Pago • Sistema da própria loja • IA no atendimento das
+  lojas • IA no geral do servidor geral. Mais: modelo do OpenRouter, respostas por dia e por pessoa/hora, o texto de
+  conhecimento da IA e as últimas respostas dela. Fica em Data/features.json.
+• Lojas desligadas: somem para todo mundo e ninguém compra; produtos e pedidos ficam guardados.
+
+Lojas — como recebem (o dinheiro vai sempre direto para a loja)
+1. Chave Pix (como antes): "copia e cola" com o valor; a equipe confirma.
+2. Conectar com Mercado Pago (OAuth): o dono entra no Mercado Pago e autoriza o VYRON — nenhuma chave é copiada. O token é do
+   VYRON para aquela loja, cifrado, renovado sozinho (faltando 15 dias) e a loja revoga quando quiser (na loja ou no Mercado Pago).
+   Precisa da aplicação do VYRON no Mercado Pago (veja "Configurar" abaixo).
+3. Sistema da própria loja (webhook): as chaves do Mercado Pago ficam SÓ com a loja. O VYRON pede o Pix ao sistema dela
+   (assinado) e o sistema avisa "pago" (assinado, com hora e código único; valor e ticket conferidos). Conector pronto para a
+   Cloudflare (grátis) em /ajuda/conector-loja.js — as instruções estão no começo do arquivo; funciona também com n8n/Make.
+• "Colar o Access Token" acabou: o VYRON recusa token novo colado. Lojas que já tinham continuam funcionando até tirar
+  (aparece o aviso para conectar pelo botão).
+• Ordem quando a loja tem mais de um: sistema da loja → Mercado Pago conectado → chave Pix (cada um só se o painel deixar).
+
+VYRON IA (OpenRouter) — só no canal "geral" do servidor geral, para orientar os novos usuários
+• Desligada por padrão. Ao ligar, ela se apresenta no canal (avisa que é IA e que pode errar).
+• Responde perguntas (com "?") e quem chama @ia / "vyron ia". Usa o resumo do VYRON (llms.txt) + o texto do painel;
+  o que não souber, manda para a Central de ajuda.
+• Vai para o OpenRouter só o texto das últimas 8 mensagens do canal, com os nomes trocados por "Pessoa 1, 2..." — sem conta,
+  sem e-mail. Toda resposta passa pelo filtro de palavras; aparece como "VYRON IA 🤖"; dá para denunciar.
+• Limites: por pessoa por hora, por dia no VYRON inteiro e uma resposta por vez.
+• O atendimento automático das lojas (v7.34) agora também usa o OpenRouter (mesma chave e modelo).
+
+Configurar (em /etc/vyron.env, depois reiniciar o serviço)
+• OpenRouter__ApiKey=sk-or-...                       (IA)
+• MercadoPago__ShopClientId=...  e  MercadoPago__ShopClientSecret=...   (Conectar com Mercado Pago: crie uma aplicação em
+  mercadopago.com.br/developers › Suas integrações; endereço de retorno: https://vyronbr.com.br/api/shop/mp/callback)
+• App__PublicUrl=https://vyronbr.com.br               (já recomendado; usado no retorno do Mercado Pago e nos avisos)
+
+Versões: servidor 7.35.0 • web ?v=7350. App para Windows não mudou (7.34.0).
+
+Publicar
+  .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR

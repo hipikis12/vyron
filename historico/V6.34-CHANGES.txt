@@ -1,0 +1,19 @@
+VYRON v6.34 — Tela + câmera no canto nas salas de voz e "o que a sala vê" no Estúdio
+
+TELA + CÂMERA NA SALA (simples)
+- Numa sala de voz, novo ícone de tela ao lado do celular (embaixo, na barra de canais) — ou no menu do seu status:
+  "Transmitir tela + câmera no canto". Abre o Estúdio com um cartão de 4 passos:
+  1) Escolher tela ou janela • 2) Câmera: a do PC ou a do celular (o QR Code aparece ali mesmo) •
+  3) Onde fica a câmera (cantos e tamanhos P/M/G, ou arraste na prévia) • 4) ▶ Transmitir na sala.
+- A sala vê a tela com a sua câmera pequena no canto. O microfone continua pela própria sala.
+
+O QUE A SALA VÊ (Estúdio › Transmitir na sala)
+- Só o vídeo (padrão): abre a janela "VYRON Estúdio — Saída", que mostra só o vídeo montado — é ELA que vai para a
+  sala. Ninguém vê você mexendo nas configurações. Pode deixar a saída atrás do Estúdio (só não minimize).
+- Janela inteira (com as configurações): como antes, a sala vê a janela do Estúdio inteira.
+- "Janela de saída" abre/fecha a saída; "Tela cheia do vídeo" esconde os controles do próprio Estúdio.
+- Sala no Tencent: começa direto. Sala no servidor do VYRON: o navegador da sala pede a janela — escolha
+  "VYRON Estúdio — Saída" (ou "Estúdio — VYRON" no modo janela inteira).
+
+VERSÕES
+- App para Windows 6.34.0 • servidor 6.34.0 • web 6.34.0-web.

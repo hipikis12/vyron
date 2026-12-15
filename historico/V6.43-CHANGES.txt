@@ -1,0 +1,20 @@
+VYRON v6.43 — Correção definitiva: a dica com o nome de usuário presa no canto da tela
+
+O QUE O DIAGNÓSTICO MOSTROU
+- A caixinha do canto (0,0) é uma janela do navegador interno (msedgewebview2, classe Chrome_WidgetWin_1, 53x25,
+  "sempre por cima" e que não recebe clique), pertencente à janela principal do VYRON: a dica nativa do Chromium.
+- Na v6.42 o atributo "title" só era trocado quando o mouse chegava no elemento. O Chromium lê o texto da dica no
+  mesmo movimento do mouse, antes disso — então às vezes a dica nativa ainda abria (ex.: a dica de uma reação no chat,
+  que mostra quem reagiu) e, se a página fosse escondida naquele instante, ficava presa no canto.
+
+A CORREÇÃO
+- Web/tips.js: um observador troca TODO "title" por "data-vytip" no mesmo instante em que ele aparece na página
+  (HTML inicial, mensagens novas, reações, textos atualizados depois). O navegador nunca tem uma dica nativa para
+  mostrar; a dica é desenhada dentro da página (como na v6.42). O script agora entra no fim do <head>, antes do conteúdo.
+- WebTooltipGuard (novo): rede de segurança. A cada 0,7 s procura dicas do navegador interno que pertençam a uma janela
+  do VYRON e as esconde quando estão longe do mouse, quando a janela dona está minimizada/escondida, ou quando ficaram
+  abertas mais de 15 s (cobre também o que não é página nossa, como o vídeo do YouTube no chat). Só mexe em janelas
+  cuja dona é o próprio VYRON.
+
+VERSÕES
+- App para Windows 6.43.0 • servidor 6.43.0 • web 6.43.0-web.

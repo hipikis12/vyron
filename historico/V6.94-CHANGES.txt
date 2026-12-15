@@ -1,0 +1,33 @@
+VYRON 6.94 — Tela nativa e saída do som no app Android
+
+Tela nativa (o maior ganho)
+• No app Android, "Compartilhar tela" numa sala do servidor próprio (LiveKit) agora vai pelo SDK do LiveKit para
+  Android (io.livekit:livekit-android 2.29.0): o celular entra na sala como "u12_ana.tela" — igual ao app do Windows desde
+  a v6.55 — e a tela é codificada pelo CHIP de vídeo do celular (H.264; sem chip para H.264, VP8).
+• Antes (v6.84) cada quadro virava JPEG, ia para a página e era codificado de novo pelo WebView: esquentava, travava com
+  internet fraca e parava com o app em segundo plano. Agora nada passa pela página.
+• Qualidade: até 1080p (texto: 15 quadros • jogo: 30), sem esticar (mesma proporção da tela), limitada pelo plano;
+  o próprio WebRTC baixa a resolução/quadros quando a internet aperta.
+• Antes de começar: escolha "Texto e apps" ou "Jogo e vídeo" e o aviso de que todos veem o celular (avisos inclusive).
+• Aviso fixo "Transmitindo a sua tela" com "Parar". Se o Android parar a captura, a sala avisa e oferece transmitir de novo.
+• Quem assiste não muda nada (PC, web, app do Windows e APKs antigos já entendem "….tela").
+• Salas no Tencent (modo vídeo), servidor com a tela nativa desligada (Voice__NativeScreen=false) ou falha do SDK:
+  continua o caminho antigo (v6.84) automaticamente. APK antigo + web nova: caminho antigo, sem erro.
+
+Segurança
+• A página pede ao servidor (GET /api/voice/channels/{id}/native-screen, com o cookie da sessão) só o endereço da sala e
+  um passe que SÓ publica a tela (não recebe nada, vale 1 h). O segredo do LiveKit nunca sai do servidor.
+• O app só aceita sala wss:// e um passe no formato JWT; o SDK roda sem mexer no áudio (NoAudioHandler).
+• JitPack só para o grupo com.github.davidliu (o audioswitch do LiveKit) — o resto vem do Google e do Maven Central.
+
+Saída do som (sala e chamada)
+• Botão 🔈: Automático, Alto-falante, Fone do celular (como ligação), Fone com fio e Bluetooth (com o nome do aparelho).
+  Android 12+ escolhe pelo aparelho (setCommunicationDevice); antes, alto-falante/Bluetooth SCO. Vale para a voz do
+  WebView. A escolha é lembrada e volta ao entrar na sala/chamada; se o fone sair, o Android volta ao automático.
+• Na sala/chamada os botões de volume do celular mexem no volume da conversa (não no da campainha).
+
+Ainda não (v6.95): o microfone e o som da sala nativos. Para isso o app precisa entrar na sala com o seu nome e a página
+virar uma espectadora escondida (precisa de passes novos no servidor) — fica para a próxima versão.
+
+Publicar: servidor/web (scripts ?v=6940) E APK novo (6.94.0). O APK fica ~15 MB maior (WebRTC nativo).
+Teste novo: test_app_mobile.py — tela nativa e saída do som só no APK novo, janela de saída do som, escolha lembrada.

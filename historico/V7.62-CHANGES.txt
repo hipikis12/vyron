@@ -1,0 +1,23 @@
+VYRON 7.62 — downloads direto para a pasta Downloads e configurações/perfil nativos no Android
+
+Downloads (app Android)
+• Tocar em "Baixar" (arquivo, foto, vídeo, código, "Baixar os meus dados") em QUALQUER tela — nativa ou da versão completa —
+  agora é o próprio Android que baixa do servidor e grava direto na pasta Downloads do sistema, aos poucos, sem guardar o
+  arquivo na memória antes. Antes, nas telas da versão completa, a página baixava e passava o arquivo para o app em pedaços.
+• Aviso do Android com o andamento; no fim, "Baixado" — tocar abre o arquivo. Falhou: aviso "Não baixou" com o motivo.
+• Arquivos guardados fora (R2) vêm pelo link assinado, sem a sessão. Só anexos e "meus dados" podem ser baixados assim.
+• Android 7 a 9: pede a permissão de gravar na primeira vez.
+
+Configurações e perfil nativos
+• ⚙️ (na gaveta ou no ⋮) abre as Configurações nativas:
+  – Perfil: trocar/remover a foto (reduzida para 512 px), nome de exibição, sobre mim, status (Disponível, Ausente, Não
+    perturbe, Invisível) e quem pode mandar pedido de amizade.
+  – Minha conta: e-mail (adicionar/trocar com a senha, reenviar a confirmação), trocar a senha, onde a conta está conectada
+    (encerrar uma sessão ou sair de todos) e baixar os meus dados.
+  – Este celular: telas nativas liga/desliga e o bloqueio com a digital (confirma com a digital para ligar/desligar, tempo para
+    bloquear de novo, esconder nos recentes, impedir prints).
+  – Voz e áudio, Notificações e som, Mensagens, Aparência, Visual, Minhas compras e Ajuda abrem na versão completa no lugar certo.
+• Cartão de perfil nativo: tocar na foto ou no nome de alguém no chat (ou na lista de amigos) mostra foto, status, sobre mim,
+  servidores em comum e os botões Mensagem / Adicionar amigo / Aceitar pedido. Bloquear e denunciar: "Mais opções" (versão completa).
+
+Para publicar: -Version 7.62.0 (servidor, Windows e Android 7.62.0)

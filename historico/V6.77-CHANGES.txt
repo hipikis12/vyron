@@ -1,0 +1,39 @@
+VYRON 6.77 — Tela transmitida pela web com quadros por segundo baixos: a causa e a correção
+
+A causa (medida)
+----------------
+• No modo "Texto e código" (o padrão), a web transmitia em VP9 com a dica "detail" (detalhe). Com essa dica o
+  navegador entra no modo "tela" e SEGURA os quadros de propósito, mesmo com o PC e a internet sobrando. Medido no
+  Chromium, mesma imagem, mesmo PC:
+    VP9 + "detail":  16 quadros/s      VP9 + "motion": 28–29 quadros/s
+    VP9 em 3 camadas + "detail": nenhum quadro saindo
+  A biblioteca de vídeo (LiveKit) já trocava a dica para "motion" no VP9 justamente por isso — e o VYRON trocava de
+  volta para "detail" logo depois. É um problema conhecido do navegador ("contentHint=detail limits frameRate to 5
+  with VP9", WebRTC 42223195).
+
+A correção
+----------
+• A tela vai sempre com a dica "motion" (web e app). A nitidez do texto continua vindo de "manter a resolução".
+• Texto e código: VP9 com L1T3 (uma resolução, 3 camadas de quadros — quem não assiste em HD recebe 15 quadros/s,
+  como antes).
+• Jogo e vídeo: "equilibrado" (o navegador pode baixar um pouco a resolução para manter os quadros), em vez de
+  "manter a resolução" a qualquer custo.
+
+Teste de codificação de verdade (antes de transmitir)
+-----------------------------------------------------
+• Além do que a v6.76 já media, o navegador codifica por ~3 s uma cena 1080p com bastante detalhe andando (como um jogo),
+  pedindo 60 quadros, com o mesmo codec do modo escolhido, e conta quantos quadros este PC conseguiu. Os selos usam esse
+  número (ex.: "no teste este PC codificou só 20 quadros por segundo em 1080p"). Trocar o modo testa o codec do outro
+  modo. Se o teste não for conclusivo, vale a estimativa pelo número de núcleos.
+
+Diagnóstico (passe o mouse)
+---------------------------
+• Na sua tela ("Saindo: …"): codec e camadas, codificador (placa de vídeo ou processador), o que está limitando agora
+  (processador, internet ou nada), quanto tempo ficou limitado e o alvo de bits.
+• Na tela de quem você assiste ("Chegando: …"): decodificador (placa de vídeo ou processador), quadros descartados e
+  quantas vezes congelou.
+
+Testes automáticos
+------------------
+• A web e o app não transmitem mais com "detail"; teste de codificação (mede ou não conclui); selos usando o teste
+  (20 quadros/s em 1080p → 1080p 60 não, 720p 30 sim; 2 núcleos mas 60 no teste → 1080p 60 ok).

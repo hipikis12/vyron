@@ -83,6 +83,7 @@ public static class Sessions
     {
         await db.UserSessions.Where(x => x.Id == sid && x.RevokedAt == null).ExecuteUpdateAsync(u => u.SetProperty(x => x.RevokedAt, DateTime.UtcNow).SetProperty(x => x.AdminUntil, (DateTime?)null));
         Forget(sid);
+        if (!string.IsNullOrEmpty(sid)) await db.PushSubs.Where(p => p.SessionId == sid).ExecuteDeleteAsync();   // v6.82: o app desta sessão para de receber avisos
     }
 
     public static async Task RevokeAll(AppDbContext db, int userId, string? exceptSid = null)
@@ -90,6 +91,8 @@ public static class Sessions
         await db.UserSessions.Where(x => x.UserId == userId && x.RevokedAt == null && x.Id != (exceptSid ?? ""))
             .ExecuteUpdateAsync(u => u.SetProperty(x => x.RevokedAt, DateTime.UtcNow).SetProperty(x => x.AdminUntil, (DateTime?)null));
         ForgetUser(userId);
+        var keep = exceptSid ?? "";
+        await db.PushSubs.Where(p => p.UserId == userId && p.SessionId != "" && p.SessionId != keep).ExecuteDeleteAsync();   // v6.82
     }
 
     // ── cookie da versão web ───────────────────────────────────
@@ -164,6 +167,7 @@ public sealed class SessionJanitor(IServiceScopeFactory scopes, ILogger<SessionJ
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var _bg = Vyron.Server.Data.DbSetup.Background();   // v7.40: conexões do banco do grupo das tarefas de fundo
         await Task.Delay(TimeSpan.FromMinutes(2), stop);
         while (!stop.IsCancellationRequested)
         {
@@ -180,6 +184,10 @@ public sealed class SessionJanitor(IServiceScopeFactory scopes, ILogger<SessionJ
                 await db.Infractions.Where(x => x.ExpiresAt < year).ExecuteDeleteAsync(stop);
                 await db.Sanctions.Where(x => x.Until < year).ExecuteDeleteAsync(stop);
                 await db.PasswordResets.Where(x => x.CreatedAt < DateTime.UtcNow.AddDays(-7)).ExecuteDeleteAsync(stop);   // v6.4: links de "esqueci a senha"   // 6 meses (Marco Civil) + 1 semana de folga
+                // v7.40: registro dos servidores (auditoria) com mais de 1 ano, links de confirmar e-mail vencidos e menções com mais de 4 meses
+                await db.AuditEntries.Where(x => x.CreatedAt < year).ExecuteDeleteAsync(stop);
+                await db.EmailTokens.Where(x => x.ExpiresAt < DateTime.UtcNow.AddDays(-7)).ExecuteDeleteAsync(stop);
+                await db.MessageMentions.Where(x => x.At < DateTime.UtcNow.AddDays(-120)).ExecuteDeleteAsync(stop);
                 if (n > 0) log.LogInformation("Sessões antigas apagadas: {N}", n);
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning("Limpeza de sessões falhou: {Erro}", ex.Message); }

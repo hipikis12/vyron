@@ -1,0 +1,14 @@
+VYRON 7.29 — Web: botão Enviar (Enter quebra a linha) e a barra Reagir/Responder inteira
+
+• Web e app Android: o campo de mensagem ganhou o botão Enviar (avião de papel) no canto direito.
+  Enter agora quebra a linha; envia pelo botão ou com Ctrl+Enter (⌘+Enter no Mac). Vale também para responder num tópico.
+  Com o campo vazio o botão fica apagado. No celular o teclado não fecha ao tocar em Enviar.
+  (A edição de mensagem continua: Enter salva, Esc cancela.)
+• A barra que aparece ao passar o mouse na mensagem (Reagir, Responder, Tópico, Editar, Excluir, Mais) saía cortada em cima:
+  a otimização de rolagem (content-visibility) recortava tudo que saísse da mensagem. Na mensagem com o mouse em cima o
+  recorte é desligado — a barra aparece inteira.
+
+Versões: servidor 7.29.0 • web ?v=7290. App para Windows não mudou (7.27.0).
+
+Publicar
+  .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR

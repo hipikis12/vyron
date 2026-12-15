@@ -15,6 +15,24 @@ public static class PresenceAudience
 {
     static readonly ConcurrentDictionary<int, (int[] Ids, DateTime At)> Cache = new();
 
+    // ── v7.40: servidor geral (todo mundo é membro) ──────────────────────────────────────────────
+    // Antes, por causa dele, o "online" de cada pessoa ia para TODO mundo conectado. Agora os membros do geral não contam como
+    // "servidor em comum"; o online/jogo vai só para quem está com algum canal do geral aberto agora (e para amigos/DMs/outros servidores).
+    static readonly ConcurrentDictionary<string, (int User, HashSet<int> Channels)> PublicViewers = new();
+    public static void ViewingPublic(string connectionId, int userId, int channelId)
+    {
+        var e = PublicViewers.GetOrAdd(connectionId, _ => (userId, new HashSet<int>()));
+        lock (e.Channels) e.Channels.Add(channelId);
+    }
+    public static void LeftPublicChannel(string connectionId, int channelId)
+    {
+        if (!PublicViewers.TryGetValue(connectionId, out var e)) return;
+        bool empty; lock (e.Channels) { e.Channels.Remove(channelId); empty = e.Channels.Count == 0; }
+        if (empty) PublicViewers.TryRemove(connectionId, out _);
+    }
+    public static void ConnectionGone(string connectionId) => PublicViewers.TryRemove(connectionId, out _);
+    public static int PublicViewerCount => PublicViewers.Count;
+
     public static void Forget(int userId) => Cache.TryRemove(userId, out _);
     /// <summary>Mudou quem pode ver (entrou/saiu de servidor, amizade, DM nova): recalcula na próxima vez.</summary>
     public static void ForgetAll(IEnumerable<int> userIds) { foreach (var u in userIds) Cache.TryRemove(u, out _); }
@@ -25,7 +43,8 @@ public static class PresenceAudience
         {
             try
             {
-                var myServers = db.ServerMembers.AsNoTracking().Where(m => m.UserId == userId).Select(m => m.ServerId);
+                var pub = PublicServer.Id ?? 0;   // v7.40: o geral fica de fora (ver PublicViewers)
+                var myServers = db.ServerMembers.AsNoTracking().Where(m => m.UserId == userId && m.ServerId != pub).Select(m => m.ServerId);
                 var mates = await db.ServerMembers.AsNoTracking().Where(m => myServers.Contains(m.ServerId)).Select(m => m.UserId).Distinct().ToListAsync();
                 var friends = await db.Friendships.AsNoTracking().Where(f => (f.RequesterUserId == userId || f.AddresseeUserId == userId) && f.Status == "Accepted")
                     .Select(f => f.RequesterUserId == userId ? f.AddresseeUserId : f.RequesterUserId).ToListAsync();
@@ -42,6 +61,9 @@ public static class PresenceAudience
                 if (c.Ids == null) return new[] { userId.ToString() };   // banco fora e nada guardado: só os aparelhos dela
             }
         }
-        return c.Ids.Where(PresenceTracker.IsOnline).Select(i => i.ToString()).ToList();
+        var online = new HashSet<int>(c.Ids.Where(PresenceTracker.IsOnline));
+        if (!PublicViewers.IsEmpty && PublicServer.Id is int ps && !PublicServer.HasLeft(ps, userId))
+            foreach (var v in PublicViewers.Values) online.Add(v.User);
+        return online.Select(i => i.ToString()).ToList();
     }
 }

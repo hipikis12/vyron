@@ -4,7 +4,15 @@ namespace Vyron.Server.Hubs;
 
 /// <summary>v3.0: quem está conectado em cada sala de voz (por conexão SignalR).</summary>
 public sealed record VoiceMember(int ServerId, int ChannelId, int UserId, string Name, string AvatarUrl, bool Muted, bool Deafened, bool Video, bool Streaming,
-    bool ServerMuted = false, bool ServerDeafened = false);
+    bool ServerMuted = false, bool ServerDeafened = false, bool Hot = false)   // v6.39: Hot = PC no limite (selo para quem assiste)
+{
+    /// <summary>v6.41: entrou pelo celular (📱 ao lado do nome na lista da sala).</summary>
+    public bool Mobile { get; init; }
+    /// <summary>v7.37: quando entrou na sala — a lista fica sempre nesta ordem (reconectar, trocar de aparelho da sala ou o servidor reiniciar não muda).</summary>
+    public DateTime JoinedAt { get; init; }
+    /// <summary>v7.37: a conexão caiu e a pessoa tem até 20 s para voltar (aparece apagada na lista).</summary>
+    public bool Dropping { get; init; }
+}
 
 public static class VoiceTracker
 {
@@ -27,8 +35,18 @@ public static class VoiceTracker
     public static void ResetMuted(string connectionId) { if (MutedSince.ContainsKey(connectionId)) MutedSince[connectionId] = DateTime.UtcNow; }
 
     /// <summary>Um registro por usuário e sala (várias conexões do mesmo usuário contam uma vez).</summary>
+    /// v7.37: em ordem de entrada; se a pessoa tem uma conexão viva e uma caindo, vale a viva.
     public static List<VoiceMember> InServer(int serverId) =>
-        ByConnection.Values.Where(v => v.ServerId == serverId).GroupBy(v => (v.ChannelId, v.UserId)).Select(g => g.Last()).ToList();
+        ByConnection.Values.Where(v => v.ServerId == serverId).GroupBy(v => (v.ChannelId, v.UserId))
+            .Select(g => g.OrderBy(v => v.Dropping).First() with { JoinedAt = g.Min(v => v.JoinedAt) })
+            .OrderBy(v => v.JoinedAt).ThenBy(v => v.UserId).ToList();
+
+    /// <summary>v7.37: desde quando a pessoa está nesta sala (por qualquer conexão, inclusive uma que caiu e espera voltar).</summary>
+    public static DateTime? JoinedSince(int userId, int channelId)
+    {
+        var t = ByConnection.Values.Where(v => v.UserId == userId && v.ChannelId == channelId && v.JoinedAt != default).Select(v => v.JoinedAt).DefaultIfEmpty().Min();
+        return t == default ? null : t;
+    }
 
     /// <summary>v5.0: alguém na sala está com câmera ou transmitindo a tela?</summary>
     public static bool ChannelHasVideo(int channelId) => ByConnection.Values.Any(v => v.ChannelId == channelId && (v.Video || v.Streaming));

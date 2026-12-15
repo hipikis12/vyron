@@ -1,0 +1,24 @@
+VYRON 7.53 — aviso de cookies, BOOM menor e reconexão do ao vivo
+
+Aviso de cookies e armazenamento (site e versão web)
+• Aviso na primeira visita (página inicial, baixar, loja, termos, ajuda, cookies e app web): "Aceitar tudo" ou "Só o essencial".
+• Essencial (sempre): cookie de login (HttpOnly) e a própria escolha. Opcional (só com aceite): preferências no aparelho
+  (localStorage) e cache de arquivos com versão (service worker).
+• Só o essencial: o app funciona igual, mas as preferências valem só na aba aberta e o cache de arquivos não é usado. Voltar
+  para "essencial" apaga o que já tinha sido guardado. O service worker só é registrado com o aceite.
+• Página /cookies/ explica cada item e permite reabrir a escolha (link "Cookies" no rodapé). Sem anúncios nem análise de terceiros.
+• O app Android instalado não mostra o aviso (as regras dele ficam na loja de aplicativos).
+• Teste novo: tools/page-tests/test_consent.py (CI), e test_sw.py cobre o cache só com aceite.
+
+VYRON BOOM menor
+• Arquivos mais leves: figuras dos bichinhos 288 px / 128 cores (0,2 MB) e músicas mono 32 kHz — a pasta do jogo caiu de 8 MB para 3 MB.
+• Partida menor: mapa "Compacto" (45×25, ou 25×45 em pé) e botão "⚡ Modo leve" no Estúdio (compacto, 3 min, 3 bots, até 20 jogadores).
+
+Reconexão do ao vivo
+• Se o ao vivo cair (internet, destino derrubou), o Estúdio tenta voltar sozinho: 2, 4, 8, 15, 30, 30, 60 e 60 segundos
+  (8 tentativas), mostrando a contagem e o botão "Cancelar reconexão". Encerrar ou cancelar para tudo. Dá para desligar na opção
+  "Reconectar sozinho se o ao vivo cair". O contador zera depois de 45 s estável.
+• Chat do TikTok: se cair depois de ter funcionado, abre de novo sozinho com a mesma espera. Twitch, Kick e YouTube já
+  reconectavam sozinhos.
+
+Para publicar: -Version 7.53.0

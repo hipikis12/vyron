@@ -67,7 +67,8 @@ public sealed class PermCacheInterceptor : SaveChangesInterceptor
         foreach (var e in ctx.ChangeTracker.Entries())
         {
             if (e.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted)) continue;
-            if (e.Entity is UserProfile up) { PermCache.ForgetName(up.UserId); continue; }   // nome novo no "digitando"
+            if (e.Entity is UserProfile up) { PermCache.ForgetName(up.UserId); HotCache.ForgetAuthor(up.UserId); continue; }   // nome novo no "digitando" (v7.40: e no cabeçalho das mensagens)
+            if (e.Entity is User uu) { HotCache.ForgetAuthor(uu.Id); continue; }   // v7.40: trocou o nome de usuário
             if (Watched.Contains(e.Entity.GetType())) Pending.Set(ctx);
         }
     }

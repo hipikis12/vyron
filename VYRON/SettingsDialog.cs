@@ -23,7 +23,6 @@ internal sealed class SettingsDialog : ModernModal
     // voz
     readonly ComboBox _mic = Combo(), _speaker = Combo();
     readonly ComboBox _expChannels = Combo(), _expDms = Combo();   // v5.5: mensagens temporárias
-    readonly ComboBox _screenQuality = Combo();   // v5.6: qualidade da transmissão de tela
     static readonly (int Minutes, string Label)[] Expiries = { (0, "Nunca"), (60, "1 hora"), (1440, "1 dia"), (10080, "1 semana") };
     readonly ModernSlider _inVol = new() { Maximum = 150 }, _outVol = new() { Maximum = 150 }, _release = new() { Maximum = 2000, Step = 20 };
     readonly LevelMeter _meter = new();
@@ -34,11 +33,15 @@ internal sealed class SettingsDialog : ModernModal
     readonly ToggleSwitch _ns = new(), _aec = new(), _agc = new(), _ai = new(), _game = new(), _hideIp = new(), _roomSounds = new();
     bool _hideIpLoading;   // v6.3
     // v4.2: corte de sons de fundo e áudio da transmissão
-    readonly ToggleSwitch _gate = new(), _gateAuto = new(), _screenAudio = new();
+    readonly ToggleSwitch _gate = new(), _gateAuto = new(), _screenAudio = new(), _nativeScreen = new(), _showCursor = new(), _windowCrop = new(), _lightScreen = new(), _bgSaver = new();   // v7.17: PC fraco e economia em segundo plano   // v6.55: tela nativa; v6.57: cursor
     readonly ToggleSwitch _reports = new();   // v5.6: relatórios de erro
     readonly ModernSlider _gateDb = new() { Maximum = 100 };   // 0..100 = -100..0 dB
+    // v7.37: anti-vazamento do som do PC, IA forte, atenuação do Windows e "abaixar os outros sons"
+    readonly ToggleSwitch _pcEcho = new(), _strongNs = new(), _winDuck = new(), _duckOthers = new();
+    readonly ModernSlider _duckPct = new() { Minimum = 10, Maximum = 95, Step = 5 };
+    bool _winDuckLoading;
     // notificações
-    readonly ToggleSwitch _desktop = new(), _sound = new(), _flash = new(), _tray = new();
+    readonly ToggleSwitch _desktop = new(), _sound = new(), _flash = new(), _tray = new(), _autoStart = new();   // v7.42
     // v3.9: aparência
     readonly List<ThemeCard> _themeCards = new();
     string _theme = "red";
@@ -290,6 +293,32 @@ internal sealed class SettingsDialog : ModernModal
         y = ToggleRow(p, _ai, "Supressão de ruído com IA (RNNoise)", "Remove teclado, cliques, cachorro latindo e barulho da rua mantendo só a voz. Roda no seu computador (salas de áudio e DMs).", y, w);
         y = ToggleRow(p, _aec, "Cancelamento de eco", "Evita que o som dos seus alto-falantes volte pelo microfone.", y, w);
         y = ToggleRow(p, _agc, "Controle automático de ganho", "Ajusta o volume do microfone para você não ficar baixo nem estourado.", y, w);
+        // v7.37: item 7 — vazamento do som do PC (cabo do fone/crosstalk ou alto-falante) e IA forte
+        y = ToggleRow(p, _pcEcho, "Tirar do microfone o som do PC (anti-vazamento)",
+            ProcessLoopbackCapture.IsSupported ? "Usa o que está tocando no PC (jogo, música, vídeo) como referência e remove esse som do seu microfone — resolve o vazamento pelo cabo do fone. Salas do servidor VYRON."
+                                               : "Precisa do Windows 10 versão 2004 ou mais novo.", y, w);
+        y = ToggleRow(p, _strongNs, "Supressão de ruído forte (DeepFilterNet)",
+            WebVendor.HasDeepFilter ? "IA mais forte que o RNNoise: separa a voz de música e de jogo. Usa mais processador — em PC simples, deixe desligado."
+                                    : "Ainda não instalada neste servidor (o RNNoise continua valendo). Veja o LEIA-ME de tools/deepfilternet.", y, w);
+        if (!WebVendor.HasDeepFilter) _strongNs.Enabled = false;
+        if (MicDevices.NvidiaBroadcast() is string nv)
+        { Note(p, "💚 NVIDIA Broadcast encontrado: escolha \"" + nv + "\" como microfone acima para usar a IA da sua placa RTX.", 28, y, w, 36); y += 42; }
+
+        // v7.37: item 5 — o Windows abaixando o som do resto do PC nas chamadas
+        Separator(p, y, w); y += 10;
+        Cap(p, "Som dos outros programas nas chamadas", 28, y); y += 30;
+        y = ToggleRow(p, _winDuck, "Não deixar o Windows abaixar o som dos outros programas",
+            "O Windows reduz em 80% o jogo, a música e os vídeos quando percebe uma chamada (Painel de som › Comunicações). Ligado: \"Não fazer nada\" (vale na hora, para todos os programas).", y, w);
+        y = ToggleRow(p, _duckOthers, "Abaixar os outros sons quando alguém falar",
+            "Do VYRON: só enquanto alguém da sala fala, e volta sozinho. Bom para ouvir a call por cima do jogo.", y, w);
+        Cap(p, "Quanto abaixar", 28, y); y += 26;
+        _duckPct.SetBounds(28, y, w, 28); _duckPct.Format = v => $"{v}%"; p.Controls.Add(_duckPct); y += 40;
+        _duckOthers.CheckedChanged += (_, _) => _duckPct.Enabled = _duckOthers.Checked;
+        _winDuck.CheckedChanged += (_, _) =>
+        {
+            if (_winDuckLoading) return;
+            if (!AudioDucking.SetWindowsDucking(_winDuck.Checked)) { _winDuckLoading = true; _winDuck.Checked = !AudioDucking.WindowsDucks; _winDuckLoading = false; }
+        };
 
         // v4.2: o que toca no PC (jogo, música, vídeo) e vaza do alto-falante para o microfone
         Separator(p, y, w); y += 10;
@@ -305,13 +334,25 @@ internal sealed class SettingsDialog : ModernModal
 
         Separator(p, y, w); y += 10;
         Cap(p, "Compartilhamento de tela", 28, y); y += 30;
+        y = ToggleRow(p, _nativeScreen, "Transmitir a tela pela placa de vídeo (recomendado)",
+            "Nas salas do servidor VYRON: mais leve e fluido, e a qualidade se ajusta sozinha ao que o seu PC aguenta (sem precisar escolher). Desligado: usa o jeito antigo (navegador interno).", y, w);   // v6.55
+        y = ToggleRow(p, _showCursor, "Mostrar o cursor do mouse na transmissão",
+            "Quem assiste vê a setinha do mouse se mexendo na sua tela (transmissão pela placa de vídeo).", y, w);   // v6.57
+        if (!Vyron.NativeShare.NativeScreenShare.Win11)   // v6.60: no Windows 11 a janela já sai sem a borda
+            y = ToggleRow(p, _windowCrop, "Transmitir janela sem a borda amarela (Windows 10)",
+                "Recorta a janela da imagem da tela inteira: some a borda amarela, mas o que ficar por cima da janela (outra janela, um aviso) também aparece na transmissão.", y, w);
         y = ToggleRow(p, _screenAudio, "Enviar o som do computador junto com a tela",
             "Quem assiste ouve o jogo ou o vídeo. As vozes da chamada ficam de fora (ninguém se ouve de volta).", y, w);
-        // v5.6: qualidade padrão (também dá para escolher na hora de compartilhar)
-        Cap(p, "Qualidade da transmissão", 28, y); y += 26;
-        foreach (var q in ScreenQuality.All) _screenQuality.Items.Add($"{q.Label}  —  {q.Hint}");
-        _screenQuality.SetBounds(28, y, 380, 30); p.Controls.Add(_screenQuality); y += 40;
-        Note(p, "1080p a 30 fps deixa jogos e vídeos em Full HD, mas precisa de internet boa de quem transmite e de quem assiste. Com internet fraca, use 540p ou 720p.", 28, y, w, 36); y += 46;
+        y = ToggleRow(p, _lightScreen, "Transmitir mais leve (PC fraco)",
+            "Sempre em 720p e 30 quadros/s, sem a camada extra. Mesmo desligado, o VYRON já começa leve sozinho quando percebe que o PC é mais simples, e diminui a resolução se travar.", y, w);   // v7.17
+        // v6.58.1: sem "Qualidade da transmissão": a tela pela placa de vídeo escolhe sozinha (pelo plano e pelo PC)
+        Note(p, "A qualidade é automática: vai até o limite do seu plano e baixa sozinha se o seu PC ou a internet não aguentar. Quem assiste com PC fraco recebe uma versão mais leve.", 28, y, w, 36); y += 46;
+
+        // v7.17: economia com o VYRON minimizado ou atrás de um jogo
+        Separator(p, y, w); y += 10;
+        Cap(p, "Desempenho nos jogos", 28, y); y += 30;
+        y = ToggleRow(p, _bgSaver, "Economizar quando o VYRON estiver minimizado ou atrás de um jogo",
+            "Pausa a imagem das telas e câmeras que você não está vendo, as animações e o chat, e deixa o jogo com a prioridade. A voz continua igual — você fala e ouve normalmente. Tudo volta na hora quando você abre o VYRON.", y, w);
 
         // v5.2: privacidade nas chamadas de DM
         Separator(p, y, w); y += 10;
@@ -350,6 +391,15 @@ internal sealed class SettingsDialog : ModernModal
         y = ToggleRow(p, _sound, "Som de notificação", "Toca um som curto para menções e mensagens diretas.", y, w);
         y = ToggleRow(p, _flash, "Piscar na barra de tarefas", "O botão do VYRON pisca e mostra o número de menções não lidas.", y, w);
         y = ToggleRow(p, _tray, "Fechar minimiza para a bandeja", "O X esconde a janela e o app continua recebendo mensagens e chamadas. Para sair, use o ícone da bandeja.", y, w);
+        if (!AppPaths.Packaged) y = ToggleRow(p, _autoStart, "Abrir junto com o Windows (na bandeja)", "O VYRON abre escondido quando você liga o computador, para tocar nas chamadas e avisar de mensagens.", y, w);   // v7.42
+        else
+        {
+            var st = new ModernButton("Abrir com o Windows…", ButtonKind.Secondary) { Location = new Point(28, y + 4), Height = 32, Width = 190 };
+            st.Click += (_, _) => AutoStart.OpenWindowsStartupSettings();
+            p.Controls.Add(st);
+            Note(p, "O VYRON da Microsoft Store abre com o Windows (na bandeja) — ligue/desligue em Configurações do Windows › Apps › Inicialização.", 228, y + 2, w - 200, 40);
+            y += 48;
+        }
         y = ToggleRow(p, _roomSounds, "Sons de entrada e saída nas salas", "Toca um som quando alguém entra ou sai da sua sala de voz, e quando você conecta ou desconecta.", y, w);   // v5.3
         y = ToggleRow(p, _game, "Mostrar o jogo que estou jogando", "Aparece o ícone e o nome do jogo ao lado do seu nome nas salas, na lista de membros e para os seus amigos.", y, w);   // v5.1
         var test = new ModernButton("Testar som", ButtonKind.Secondary) { Location = new Point(28, y + 4), Height = 32, Width = 120 };
@@ -404,11 +454,18 @@ internal sealed class SettingsDialog : ModernModal
         // v6.12: o que está pesando no PC (app e cada parte do navegador embutido)
         Separator(p, y, w); y += 10;
         Cap(p, "Desempenho e conexão", 28, y); y += 26;
-        Note(p, "Mostra quanto processador e memória cada parte do VYRON está usando agora, e testa cada etapa da conexão até o servidor (DNS, IPv4/IPv6, antivírus, voz).", 28, y, w, 36); y += 42;
-        var perf = new ModernButton("Ver o que está pesando", ButtonKind.Secondary) { Location = new Point(28, y), Height = 34, Width = 210 };
-        perf.Click += (_, _) => { using var d = new PerformanceDialog(); d.ShowModal(this); };
-        p.Controls.Add(perf);
-        var net = new ModernButton("Testar conexão", ButtonKind.Secondary) { Location = new Point(246, y), Height = 34, Width = 160 };   // v6.13
+        // v7.80: o uso do processador e da memória ("Ver o que está pesando") é só para o admin do site
+        bool staff = ChatHomeForm.StaffView;
+        Note(p, staff ? "Mostra quanto processador e memória cada parte do VYRON está usando agora, e testa cada etapa da conexão até o servidor (DNS, IPv4/IPv6, antivírus, voz)."
+                      : "Testa cada etapa da conexão até o servidor (DNS, IPv4/IPv6, antivírus, voz).", 28, y, w, 36); y += 42;
+        int nx = 28;
+        if (staff)
+        {
+            var perf = new ModernButton("Ver o que está pesando", ButtonKind.Secondary) { Location = new Point(28, y), Height = 34, Width = 210 };
+            perf.Click += (_, _) => { using var d = new PerformanceDialog(); d.ShowModal(this); };
+            p.Controls.Add(perf); nx = 246;
+        }
+        var net = new ModernButton("Testar conexão", ButtonKind.Secondary) { Location = new Point(nx, y), Height = 34, Width = 160 };   // v6.13
         net.Click += (_, _) => { using var d = new ConnectionTestDialog(); d.ShowModal(this); };
         p.Controls.Add(net); y += 54;
 
@@ -426,7 +483,7 @@ internal sealed class SettingsDialog : ModernModal
     {
         var p = Page("Aparência");
         Cap(p, "Tema", 28, 56);
-        Note(p, "Escolha a cor da VYRON. Ela aparece nos botões, no canal selecionado, nas menções e no logo.", 28, 80, 560, 20);
+        Note(p, "Abismo, Recife e Superfície mudam o VYRON inteiro (cores e a fonte Outfit). Os clássicos mudam só a cor de destaque.", 28, 80, 560, 20);   // v7.03
         const int cw = 176, ch = 132, gap = 12;
         for (int i = 0; i < ModernTheme.Themes.Length; i++)
         {
@@ -435,7 +492,7 @@ internal sealed class SettingsDialog : ModernModal
             card.Click += (_, _) => SelectTheme(t.Id);
             _themeCards.Add(card); p.Controls.Add(card);
         }
-        int ny = 112 + 2 * (ch + gap) + 8;
+        int ny = 112 + (ModernTheme.Themes.Length + 2) / 3 * (ch + gap) + 8;   // v7.03: 3 linhas de temas
         Note(p, ModernTheme.PremiumActive ? "Seu visual personalizado (💎) está ativo e fica por cima destas cores. Para usá-las de novo, escolha \"Voltar ao padrão\" no editor abaixo."
             : "O novo tema é aplicado quando o VYRON reinicia (você escolhe reiniciar ao salvar).", 28, ny, 560, ModernTheme.PremiumActive ? 36 : 20);
         // v6.1: visual Premium — troca todas as cores e a fonte, no app e na web
@@ -469,11 +526,13 @@ internal sealed class SettingsDialog : ModernModal
         _pttKey.Key = s.PushToTalkKey;
         SetMode(s.PushToTalk);
         _ns.Checked = s.NoiseSuppression; _aec.Checked = s.EchoCancellation; _agc.Checked = s.AutoGain; _ai.Checked = s.AiNoiseSuppression; _hideIpLoading = true; _hideIp.Checked = PrivacyState.HideIp; _hideIpLoading = false;   // v6.3: vem da conta
-        _gate.Checked = s.NoiseGate; _gateAuto.Checked = s.NoiseGateAuto; _gateDb.Value = s.NoiseGateDb + 100; _screenAudio.Checked = s.ShareScreenAudio;
-        _screenQuality.SelectedIndex = Math.Max(0, Array.FindIndex(ScreenQuality.All, q => q.Id == ScreenQuality.Normalize(s.ScreenQuality)));   // v5.6
+        _pcEcho.Checked = s.PcEchoCancel && ProcessLoopbackCapture.IsSupported; _strongNs.Checked = s.StrongNoiseSuppression && WebVendor.HasDeepFilter;   // v7.37
+        _winDuckLoading = true; _winDuck.Checked = !AudioDucking.WindowsDucks; _winDuckLoading = false;
+        _duckOthers.Checked = s.DuckOthers; _duckPct.Value = Math.Clamp(s.DuckOthersPct, 10, 95); _duckPct.Enabled = s.DuckOthers;
+        _gate.Checked = s.NoiseGate; _gateAuto.Checked = s.NoiseGateAuto; _gateDb.Value = s.NoiseGateDb + 100; _screenAudio.Checked = s.ShareScreenAudio; _nativeScreen.Checked = s.ScreenEngine != "browser"; _showCursor.Checked = s.ScreenShowCursor; _windowCrop.Checked = s.ScreenWindowCrop; _lightScreen.Checked = s.ScreenLight; _bgSaver.Checked = s.BackgroundSaver;
         UpdateGateUi();
         _reports.Checked = s.SendErrorReports;   // v5.6
-        _desktop.Checked = s.DesktopNotifications; _sound.Checked = s.NotificationSound; _flash.Checked = s.TaskbarFlash; _tray.Checked = s.CloseToTray; _game.Checked = s.ShowGameActivity; _roomSounds.Checked = s.VoiceRoomSounds;
+        _desktop.Checked = s.DesktopNotifications; _sound.Checked = s.NotificationSound; _flash.Checked = s.TaskbarFlash; _tray.Checked = s.CloseToTray; _autoStart.Checked = s.StartWithWindows; _game.Checked = s.ShowGameActivity; _roomSounds.Checked = s.VoiceRoomSounds;
         SelectTheme(ModernTheme.ThemeOf(s.Theme).Id);
         _expChannels.SelectedIndex = Math.Max(0, Array.FindIndex(Expiries, e => e.Minutes == s.ExpireChannelMinutes));
         _expDms.SelectedIndex = Math.Max(0, Array.FindIndex(Expiries, e => e.Minutes == s.ExpireDmMinutes));
@@ -486,10 +545,10 @@ internal sealed class SettingsDialog : ModernModal
         s.InputVolume = _inVol.Value; s.OutputVolume = _outVol.Value;
         s.PushToTalk = _ptt.Checked; s.PushToTalkKey = _pttKey.Key; s.PushToTalkReleaseMs = _release.Value;
         s.NoiseSuppression = _ns.Checked; s.EchoCancellation = _aec.Checked; s.AutoGain = _agc.Checked; s.AiNoiseSuppression = _ai.Checked; s.HideIpAlways = _hideIp.Checked;
-        s.NoiseGate = _gate.Checked; s.NoiseGateAuto = _gateAuto.Checked; s.NoiseGateDb = _gateDb.Value - 100; s.ShareScreenAudio = _screenAudio.Checked;
-        s.ScreenQuality = ScreenQuality.All[Math.Clamp(_screenQuality.SelectedIndex, 0, ScreenQuality.All.Length - 1)].Id;   // v5.6
+        s.PcEchoCancel = _pcEcho.Checked; s.StrongNoiseSuppression = _strongNs.Checked; s.DuckOthers = _duckOthers.Checked; s.DuckOthersPct = _duckPct.Value; s.DuckingAsked = true;   // v7.37
+        s.NoiseGate = _gate.Checked; s.NoiseGateAuto = _gateAuto.Checked; s.NoiseGateDb = _gateDb.Value - 100; s.ShareScreenAudio = _screenAudio.Checked; s.ScreenEngine = _nativeScreen.Checked ? "" : "browser"; s.ScreenShowCursor = _showCursor.Checked; s.ScreenWindowCrop = _windowCrop.Checked; s.ScreenLight = _lightScreen.Checked; s.BackgroundSaver = _bgSaver.Checked;
         s.ExpireChannelMinutes = Expiries[Math.Max(0, _expChannels.SelectedIndex)].Minutes; s.ExpireDmMinutes = Expiries[Math.Max(0, _expDms.SelectedIndex)].Minutes;   // v5.5
-        s.DesktopNotifications = _desktop.Checked; s.NotificationSound = _sound.Checked; s.TaskbarFlash = _flash.Checked; s.CloseToTray = _tray.Checked; s.ShowGameActivity = _game.Checked; s.VoiceRoomSounds = _roomSounds.Checked;
+        s.DesktopNotifications = _desktop.Checked; s.NotificationSound = _sound.Checked; s.TaskbarFlash = _flash.Checked; s.CloseToTray = _tray.Checked; s.StartWithWindows = _autoStart.Checked; s.ShowGameActivity = _game.Checked; s.VoiceRoomSounds = _roomSounds.Checked;
         s.Theme = _theme;
         s.SendErrorReports = _reports.Checked;   // v5.6
     }
@@ -595,7 +654,9 @@ internal sealed class ThemeCard : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(ModernTheme.BackOf(Parent));
         var r = new RectangleF(1, 1, Width - 3, Height - 3);
-        ModernTheme.FillRound(g, ModernTheme.Rail, r, 8);
+        var full = Theme.Full;   // v7.03: tema completo: o cartão mostra as cores dele
+        ModernTheme.FillRound(g, full?.Rail ?? ModernTheme.Rail, r, 8);
+        if (full != null) ModernTheme.FillRound(g, full.Panel, new RectangleF(10, Height - 58, Width - 21, 48), 6);
         // brilho suave da cor do tema
         using (var path = new GraphicsPath())
         {
@@ -605,8 +666,8 @@ internal sealed class ThemeCard : Control
         }
         VyronLogo.DrawMark(g, new RectangleF(Width / 2f - 30, 14, 60, 56), Theme.Accent);
         using (var dot = new SolidBrush(Theme.Accent)) g.FillEllipse(dot, 12, Height - 42, 14, 14);
-        ModernTheme.DrawText(g, Theme.Name, ModernTheme.Semibold(10f), new Rectangle(32, Height - 50, Width - 36, 18), ModernTheme.Text);
-        ModernTheme.DrawText(g, Theme.Subtitle, ModernTheme.F(8.75f), new Rectangle(32, Height - 31, Width - 36, 18), ModernTheme.Muted);
+        ModernTheme.DrawText(g, Theme.Name, ModernTheme.Semibold(10f), new Rectangle(32, Height - 50, Width - 36, 18), full?.Text ?? ModernTheme.Text);
+        ModernTheme.DrawText(g, Theme.Subtitle, ModernTheme.F(8.75f), new Rectangle(32, Height - 31, Width - 36, 18), full?.Muted ?? ModernTheme.Muted);
         if (_selected || _hover)
         {
             using var path = ModernTheme.RoundRect(r, 8);

@@ -1,0 +1,47 @@
+# v6.62 — Gera VYRON/Web/vendor3d.js (three.js + three-vrm, versões fixas em tools/vrm-bundle/package.json) e grava no
+# mesmo branch. Roda sozinho quando tools/vrm-bundle (versões/entrada) ou este arquivo mudam num envio.
+name: Pacote 3D do Estúdio
+
+on:
+  push:
+    paths:
+      - "tools/vrm-bundle/package.json"
+      - "tools/vrm-bundle/entry.js"
+      - ".github/workflows/vrm-bundle.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  pacote:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Montar o pacote
+        shell: bash
+        run: |
+          set -e
+          cd tools/vrm-bundle
+          npm install --no-audit --no-fund
+          npx esbuild entry.js --bundle --minify --format=iife --global-name=VyVRM --target=chrome110 --legal-comments=eof --outfile=../../VYRON/Web/vendor3d.js
+          cd ../..
+          { echo "three $(node -p "require('./tools/vrm-bundle/node_modules/three/package.json').version")";
+            echo "@pixiv/three-vrm $(node -p "require('./tools/vrm-bundle/node_modules/@pixiv/three-vrm/package.json').version")";
+            echo "@pixiv/three-vrm-animation $(node -p "require('./tools/vrm-bundle/node_modules/@pixiv/three-vrm-animation/package.json').version")";
+            echo "esbuild $(node -p "require('./tools/vrm-bundle/node_modules/esbuild/package.json').version")";
+            echo "sha256 $(sha256sum VYRON/Web/vendor3d.js | cut -d' ' -f1)"; } > tools/vrm-bundle/VERSOES.txt
+          cat tools/vrm-bundle/VERSOES.txt
+          ls -la VYRON/Web/vendor3d.js
+      - name: Gravar no branch
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add VYRON/Web/vendor3d.js tools/vrm-bundle/VERSOES.txt tools/vrm-bundle/package-lock.json
+          git diff --cached --quiet && { echo "sem mudança"; exit 0; }
+          git commit -m "v6.62: pacote 3D do Estúdio (three.js + three-vrm)"
+          git push

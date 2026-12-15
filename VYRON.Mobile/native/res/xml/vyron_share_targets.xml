@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- VYRON v7.54: conversas recentes no "Compartilhar" do Android (Direct Share). Os atalhos vêm do ShareTargets.java. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="br.com.vyronbr.app.ShareActivity">
+        <data android:mimeType="*/*" />
+        <category android:name="br.com.vyronbr.app.SHARE_TARGET" />
+    </share-target>
+</shortcuts>

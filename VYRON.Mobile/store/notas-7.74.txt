@@ -1,0 +1,10 @@
+<pt-BR>
+• Sala de voz com barra mais simples e "Ver na TV"
+• Número de mensagens não lidas no ícone de cada servidor
+• Cargos, emojis, ícone e auditoria do servidor direto no app
+</pt-BR>
+<en-US>
+• Voice rooms with a simpler bar and "Watch on TV"
+• Unread message count on each server icon
+• Server roles, emojis, icon and audit log right in the app
+</en-US>

@@ -1,0 +1,14 @@
+<pt-BR>
+• Atender chamadas não derruba mais a ligação
+• Tela de chamada própria na tela bloqueada, mais rápida
+• Voz das chamadas pelo motor nativo: som estável com a tela desligada
+• Autorizações pedidas logo ao abrir e após atualizar
+• Abre direto no VYRON
+</pt-BR>
+<en-US>
+• Answering calls no longer drops them
+• Faster dedicated incoming call screen on the lock screen
+• Call audio through the native engine: stable with the screen off
+• Permissions asked right at first launch and after updates
+• Opens straight into VYRON
+</en-US>

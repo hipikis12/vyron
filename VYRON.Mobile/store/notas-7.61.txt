@@ -1,0 +1,12 @@
+<pt-BR>
+• Salas de voz e chamadas agora com telas nativas do Android
+• Veja quem está falando, mudo, câmera e saída do som (alto-falante, fone, Bluetooth)
+• Faixa da sala em cima do chat para continuar conversando
+• Atender pelo aviso abre direto na chamada
+</pt-BR>
+<en-US>
+• Voice rooms and calls now use native Android screens
+• See who is talking, mute, camera and sound output (speaker, earpiece, Bluetooth)
+• Room bar above the chat so you can keep chatting
+• Answering from the notification opens the call directly
+</en-US>

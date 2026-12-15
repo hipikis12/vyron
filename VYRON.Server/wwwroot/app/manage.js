@@ -6,15 +6,16 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
   const A = () => window.VyApp;
-  const P = { ManageChannels: 1, ManageMessages: 2, KickMembers: 4, BanMembers: 8, ModerateVoice: 16, ManageRoles: 32, ManageServer: 64 };
+  const P = { ManageChannels: 1, ManageMessages: 2, KickMembers: 4, BanMembers: 8, ModerateVoice: 16, ManageRoles: 32, ManageServer: 64, UseTv: 128 };
   const PERM_INFO = [
     [P.ManageServer, "Gerenciar servidor", "Nome, ícone, sala Ausente e emojis."],
     [P.ManageRoles, "Gerenciar cargos", "Criar/editar cargos abaixo do seu e dar ou tirar esses cargos."],
     [P.ManageChannels, "Gerenciar canais", "Criar, renomear, excluir canais e categorias; integrações."],
-    [P.ManageMessages, "Gerenciar mensagens", "Apagar mensagens de outras pessoas e fixar."],
+    [P.ManageMessages, "Gerenciar mensagens", "Apagar mensagens de outras pessoas, fixar e marcar todos com @all."],
     [P.KickMembers, "Expulsar membros", "Tirar pessoas do servidor (podem voltar com convite)."],
     [P.BanMembers, "Banir membros", "Tirar e impedir a volta com convites."],
-    [P.ModerateVoice, "Moderar voz", "Silenciar, ensurdecer e desconectar nas salas de voz."]
+    [P.ModerateVoice, "Moderar voz", "Silenciar, ensurdecer e desconectar nas salas de voz."],
+    [P.UseTv, "Usar a TV", "Escolher canais, filmes e séries no canal de TV (app para Windows) e transmitir na sala de voz."]   // v6.25
   ];
   const ROLE_NAMES = { Owner: "Dono", Admin: "Admin", Moderator: "Moderador", Member: "Membro" };
   const rank = r => ({ Owner: 4, Admin: 3, Moderator: 2, Member: 1 }[r] || 0);
@@ -44,6 +45,7 @@
     if (can(P.ManageChannels)) {
       items.push("-");
       items.push({ text: "Renomear canal", onClick: () => renameChannel(c) });
+      if (c.type === "Tv") items.push({ text: "Configurar TV (listas e +18)", onClick: () => window.VyApp.need("VyTv").then(m => m.openConfig(c), () => window.VyApp.toast("Não carregou. Tente de novo.")) });   // v6.23 • v7.85: sob demanda
       if (text) items.push({ text: "Integrações (webhooks e bots)", onClick: () => webhooks(c) });
       items.push({ text: "Excluir canal", danger: true, onClick: () => deleteChannel(c) });
     }
@@ -60,11 +62,18 @@
       } }
     ]);
   }
-  function memberMenu(uid, x, y) {
-    const S = A().S, m = S.members.find(z => z.userId === uid); if (!m) return;
-    const me = S.members.find(z => z.userId === S.me.id), s = server();
-    const items = [{ text: "Ver perfil", onClick: () => A().showProfile(uid) }];
-    if (uid !== S.me.id) items.push({ text: "Enviar mensagem", onClick: () => A().dmWith(uid).catch(e => A().toast(e.message)) });
+  // v7.36: o menu da pessoa agora é um só (app.js › userMenu); aqui ficam os itens de moderação do servidor
+  function memberMenu(uid, x, y) { A().userMenu(uid, x, y); }
+  function outranks(uid) {
+    const S = A().S, m = S.members.find(z => z.userId === uid), me = S.members.find(z => z.userId === S.me.id);
+    if (!m || !me) return false;
+    if (uid === S.me.id) return true;
+    return m.role !== "Owner" && (me.role === "Owner" || rank(me.role) > rank(m.role));
+  }
+  function memberModItems(uid) {
+    const S = A().S, m = S.members.find(z => z.userId === uid); if (!m) return [];
+    const me = S.members.find(z => z.userId === S.me.id);
+    const items = [];
     const above = me && (rank(me.role) > rank(m.role) || me.role === "Owner");
     if (uid !== S.me.id && m.role !== "Owner") {
       const mod = [];
@@ -74,10 +83,9 @@
       if (can(P.ManageMessages)) mod.push({ text: "Ver ficha de moderação", onClick: () => showRecord(uid, m.displayName) });
       if (can(P.KickMembers) && above) mod.push({ text: "Expulsar " + m.displayName, danger: true, onClick: () => kick(m) });
       if (can(P.BanMembers) && above) mod.push({ text: "Banir " + m.displayName, danger: true, onClick: () => ban(m) });
-      if (mod.length) items.push("-", ...mod);
+      if (mod.length) items.push(...mod);
     }
-    void s;
-    A().openCtx(x, y, items);
+    return items;
   }
   async function copy(t) { try { await navigator.clipboard.writeText(t); A().toast("Copiado.", true); } catch (e) { A().toast("Não foi possível copiar."); } }
 
@@ -134,7 +142,7 @@
   // ── integrações (webhooks e bots) ──────────────────────────
   async function webhooks(c) {
     const back = A().modal("Integrações de #" + c.name, '<p class="muted" style="margin-top:0">Webhook: outros sistemas mandam avisos para este canal. Bot: comandos como <code>!ping</code> vão para o endereço do seu bot. ' +
-      '<a href="/ajuda/#bots" target="_blank" rel="noopener">Como criar bots</a></p><div id="whList"><p class="muted">Carregando...</p></div>',
+      '<a href="/ajuda/#bots" target="_blank" rel="noopener">Como criar bots</a></p><div id="whList">' + A().skelBlock(3) + '</div>',
       [{ text: "Novo webhook", cls: "primary", onClick: () => { editHook(c, null); return false; } }, { text: "Fechar" }], { wide: true });
     back.dataset.cid = c.id;
     await loadHooks(back, c);
@@ -192,10 +200,11 @@
   function openServerSettings(section) {
     const s = server(); if (!s) return;
     const S = A().S, me = S.members.find(z => z.userId === S.me.id);
-    const secs = [["overview", "Visão geral"], ["roles", "Cargos"], ["members", "Membros"], ["emojis", "Emojis"]];
+    const secs = [["overview", "Visão geral"], ["roles", "Cargos"], ["members", "Membros"], ["emojis", "Emojis"], ["alerts", "Avisos e arquivos"]];   // v6.22
     if (me && (rank(me.role) >= 2 || can(P.ManageServer) || can(P.KickMembers) || can(P.BanMembers) || can(P.ManageRoles))) secs.push(["audit", "Registro de auditoria"]);
     if (can(P.ManageMessages)) secs.push(["reports", "⚑ Denúncias"], ["sanctions", "⏱ Punições"]);          // v6.3: moderação
     if (can(P.ManageServer)) secs.push(["filter", "🛡️ Filtro de palavras"]);
+    if (window.VyShop && (can(P.ManageServer) || can(P.ManageMessages))) secs.push(["shop", "🛍️ Loja"]);   // v7.31
     if (s.role === "Owner" && S.billing && S.billing.serverTencent) secs.push(["tencent", "Tencent próprio"]);   // v6.0: só na web
     if (s.role === "Owner") secs.push(["delete", "Excluir servidor"]);
     const back = A().modal("Configurações do servidor", '<div class="settings"><nav>' + secs.map(([k, t]) => '<button data-sec="' + k + '"' + (k === "delete" ? ' style="color:var(--red)"' : "") + ">" + esc(t) + "</button>").join("") +
@@ -203,16 +212,50 @@
     const show = k => {
       $$("nav button", back).forEach(b => b.classList.toggle("active", b.dataset.sec === k));
       const box = $("#ssSec", back);
-      ({ overview, roles, members, emojis, audit, tencent, reports, sanctions, filter, delete: del })[k](box, back);
+      ({ overview, roles, members, emojis, alerts, audit, tencent, reports, sanctions, filter, shop: b2 => window.VyShop.manage(b2, s.id), delete: del })[k](box, back);
     };
-    $$("nav button", back).forEach(b => b.onclick = () => show(b.dataset.sec));
-    show(secs.some(x => x[0] === section) ? section : "overview");
+    A().sectionNav(back, show, secs.some(x => x[0] === section) ? section : null, "overview");   // v6.88: no celular, lista → página (como as Configurações)
+  }
+
+  // v6.22: aviso "alguém entrou numa sala de voz" (todas as salas ou só algumas) e prazo dos arquivos do servidor
+  async function alerts(box) {
+    const s = server(), ok = can(P.ManageServer), S = A().S;
+    box.innerHTML = "<h3>Avisos e arquivos</h3>" + A().skelBlock(3) + "";
+    let d;
+    try { d = await Api.get("/api/servers/" + s.id + "/alerts"); } catch (e) { box.innerHTML = '<h3>Avisos e arquivos</h3><p class="error-text">' + esc(e.message) + "</p>"; return; }
+    const voices = S.channels.filter(c => c.type === "Voice"), only = new Set(d.channelIds || []);
+    const days = d.retentionChoices || [0, 1, 3, 7, 15, 30, 60, 90, 180, 365];
+    const dl = n => n === 0 ? "Nunca apagar" : n === 1 ? "Apagar arquivos com mais de 1 dia" : "Apagar arquivos com mais de " + n + " dias";
+    const dis = ok ? "" : " disabled";
+    box.innerHTML = '<h3>Avisos e arquivos</h3>' +
+      '<div class="card"><label class="check"><input type="checkbox" id="alOn"' + (d.enabled ? " checked" : "") + dis + "> <b>Avisar os membros quando alguém entrar numa sala de voz</b></label>" +
+      '<p class="muted small">Cada pessoa escolhe no menu do servidor (⌄): quando a sala abrir (padrão), toda entrada, só amigos ou desligado. Chega no app (bandeja), na web e no celular com as notificações ligadas. Sem spam: no máximo um aviso por sala a cada 10 minutos.</p>' +
+      (voices.length ? '<div class="muted small" style="margin:8px 0 4px">Salas com aviso (nenhuma marcada = todas):</div>' + voices.map(v => '<label class="check"><input type="checkbox" class="alCh" value="' + v.id + '"' + (only.has(v.id) ? " checked" : "") + dis + "> 🔊 " + esc(v.name) + "</label>").join("") : "") + "</div>" +
+      '<div class="field"><label>Prazo dos arquivos</label><select class="input" id="flDays"' + dis + ">" + days.map(n => '<option value="' + n + '"' + (n === (d.retentionDays || 0) ? " selected" : "") + ">" + dl(n) + "</option>").join("") + "</select>" +
+      '<small class="muted">Fotos, vídeos, áudios e arquivos mais velhos que isso são apagados de todos os canais (o texto fica). Quem envia também pode escolher um prazo menor ou "apagar depois que baixarem".</small></div>' +
+      // v7.25: executáveis — sempre com aviso no chat; o dono pode bloquear o envio nos canais
+      '<div class="field"><label class="check"><input type="checkbox" id="flExec"' + (d.blockExecutables ? " checked" : "") + dis + "> <b>Bloquear arquivos executáveis nos canais</b></label>" +
+      '<small class="muted">.exe, .msi, .bat, .ps1, .apk e parecidos. Desligado, eles podem ser enviados, mas aparecem com o aviso "só abra se confiar em quem mandou". Não vale para mensagens diretas.</small></div>' +
+      '<div class="error-text" id="alErr"></div>' + (ok ? '<button class="btn success" id="alSave">Salvar alterações</button>' : '<p class="muted">Você precisa da permissão Gerenciar servidor para mudar estas opções.</p>');
+    if (!ok) return;
+    $("#alSave", box).onclick = async () => {
+      const err = $("#alErr", box); err.textContent = "";
+      try {
+        const ids = $$(".alCh", box).filter(x => x.checked).map(x => +x.value);
+        await Api.put("/api/servers/" + s.id + "/alerts", { enabled: $("#alOn", box).checked, channelIds: ids });
+        const nd = +$("#flDays", box).value;
+        const nx = $("#flExec", box).checked;
+        if (nd !== (d.retentionDays || 0) || nx !== !!d.blockExecutables) await Api.put("/api/servers/" + s.id + "/files", { retentionDays: nd, blockExecutables: nx });
+        d.retentionDays = nd; d.blockExecutables = nx;
+        await A().loadServers(); A().toast("Alterações salvas.", true);
+      } catch (e) { err.textContent = e.message; }
+    };
   }
 
   // v6.0: servidor com o Tencent do dono (salas 100% Tencent, pagas por ele). A chave fica cifrada no servidor.
   async function tencent(box) {
     const s = server();
-    box.innerHTML = "<h3>Tencent próprio</h3><p class='muted'>Carregando...</p>";
+    box.innerHTML = "<h3>Tencent próprio</h3>" + A().skelBlock(3) + "";
     let t; try { t = await Api.get("/api/servers/" + s.id + "/tencent"); } catch (e) { box.innerHTML = '<h3>Tencent próprio</h3><p class="error-text">' + esc(e.message) + "</p>"; return; }
     const tier = t.tier || {};
     box.innerHTML = "<h3>Tencent próprio</h3>" +
@@ -290,7 +333,7 @@
 
   async function roles(box) {
     const ok = can(P.ManageRoles), S = A().S;
-    box.innerHTML = '<h3>Cargos</h3><p class="muted">Cargos dão cor ao nome e permissões extras. Os de cima mandam nos de baixo.</p>' + (ok ? '<button class="btn primary sm" id="rNew" style="margin-bottom:12px">Criar cargo</button>' : "") + '<div id="rList"><p class="muted">Carregando...</p></div>';
+    box.innerHTML = '<h3>Cargos</h3><p class="muted">Cargos dão cor ao nome e permissões extras. Os de cima mandam nos de baixo.</p>' + (ok ? '<button class="btn primary sm" id="rNew" style="margin-bottom:12px">Criar cargo</button>' : "") + '<div id="rList">' + A().skelBlock(3) + '</div>';
     let list;
     try { list = await Api.get("/api/servers/" + sid() + "/roles"); } catch (e) { $("#rList", box).innerHTML = '<p class="error-text">' + esc(e.message) + "</p>"; return; }
     const me = S.members.find(z => z.userId === S.me.id), admin = me && rank(me.role) >= 3;
@@ -356,7 +399,7 @@
     const ok = can(P.ManageServer);
     box.innerHTML = '<h3>Emojis</h3><p class="muted">Use escrevendo <code>:nome:</code> nas mensagens e nas reações. PNG, JPG, GIF ou WEBP de até ' + A().S.limits.maxEmojiKB + ' KB (ideal 128×128). Até 50 por servidor.</p>' +
       (ok ? '<div style="display:flex;gap:8px;align-items:flex-end;margin-bottom:12px"><div class="field" style="flex:1;margin:0"><label>Nome do emoji</label><input class="input" id="en" maxlength="32" placeholder="festa_boa"></div><button class="btn primary" id="eUp">Escolher imagem e enviar</button></div><div class="error-text" id="eErr"></div>' : "") +
-      '<div id="eList"><p class="muted">Carregando...</p></div>';
+      '<div id="eList">' + A().skelBlock(3) + '</div>';
     const load = async () => {
       try {
         const list = await Api.get("/api/servers/" + sid() + "/emojis");
@@ -383,7 +426,7 @@
   async function reports(box, back, status) {
     status = status || "open";
     box.innerHTML = '<h3>Denúncias</h3><p class="muted">O que os membros denunciaram neste servidor e o que o filtro automático marcou. Motivos graves (ameaça, risco à vida, menores, dados pessoais) e mensagens diretas vão direto para a equipe do VYRON.</p>' +
-      '<div class="tabs" style="margin-bottom:10px"><button class="btn sm' + (status === "open" ? " primary" : "") + '" data-st="open">Abertas</button> <button class="btn sm' + (status === "all" ? " primary" : "") + '" data-st="all">Todas</button></div><div id="rpList"><p class="muted">Carregando...</p></div>';
+      '<div class="tabs" style="margin-bottom:10px"><button class="btn sm' + (status === "open" ? " primary" : "") + '" data-st="open">Abertas</button> <button class="btn sm' + (status === "all" ? " primary" : "") + '" data-st="all">Todas</button></div><div id="rpList">' + A().skelBlock(3) + '</div>';
     $$("[data-st]", box).forEach(b => b.onclick = () => reports(box, back, b.dataset.st));
     let d; try { d = await Api.get("/api/servers/" + sid() + "/reports?status=" + status); } catch (e) { $("#rpList", box).innerHTML = '<p class="error-text">' + esc(e.message) + "</p>"; return; }
     const list = $("#rpList", box);
@@ -406,7 +449,7 @@
       [{ text: "Cancelar", cls: "link" }, { text: "Silenciar", cls: "danger", onClick: async b => { await Api.post("/api/servers/" + sid() + "/members/" + m.userId + "/timeout", { minutes: +$(".tmDur", b).value, reason: $("#tmWhy", b).value.trim() }); A().toast(m.displayName + " silenciado.", true); } }]);
   }
   async function sanctions(box) {
-    box.innerHTML = "<h3>Punições</h3><p class='muted'>Quem está silenciado agora e a punição automática por pontos.</p><div id='snBox'><p class='muted'>Carregando...</p></div>";
+    box.innerHTML = "<h3>Punições</h3><p class='muted'>Quem está silenciado agora e a punição automática por pontos.</p><div id='snBox'>" + A().skelBlock(3) + "</div>";
     let d; try { d = await Api.get("/api/servers/" + sid() + "/moderation"); } catch (e) { $("#snBox", box).innerHTML = '<p class="error-text">' + esc(e.message) + "</p>"; return; }
     const pts = Object.entries(d.points || {}).filter(([, v]) => v > 0).map(([k, v]) => esc(k) + " " + v).join(" • ");
     $("#snBox", box).innerHTML =
@@ -428,7 +471,7 @@
 
   // ── v6.3: filtro de palavras do servidor ──
   async function filter(box) {
-    box.innerHTML = '<h3>Filtro de palavras</h3><p class="muted">Termos proibidos <b>só neste servidor</b>. A lista do VYRON (ofensas graves, ódio, ameaças) vale sempre, além desta. "Esconde + avisa" deixa a mensagem como spoiler e manda para as Denúncias.</p><div id="flBox"><p class="muted">Carregando...</p></div>';
+    box.innerHTML = '<h3>Filtro de palavras</h3><p class="muted">Termos proibidos <b>só neste servidor</b>. A lista do VYRON (ofensas graves, ódio, ameaças) vale sempre, além desta. "Esconde + avisa" deixa a mensagem como spoiler e manda para as Denúncias.</p><div id="flBox">' + A().skelBlock(3) + '</div>';
     let d; try { d = await Api.get("/api/servers/" + sid() + "/filter"); } catch (e) { $("#flBox", box).innerHTML = '<p class="error-text">' + esc(e.message) + "</p>"; return; }
     $("#flBox", box).insertAdjacentHTML("beforebegin", '<p class="muted small">Lista do VYRON: ' + d.globalCount + " termos (sempre ligada).</p>");
     window.VyMod.renderFilter($("#flBox", box), d, {
@@ -440,7 +483,7 @@
   }
 
   async function audit(box) {
-    box.innerHTML = '<h3>Registro de auditoria</h3><div id="aList"><p class="muted">Carregando...</p></div>';
+    box.innerHTML = '<h3>Registro de auditoria</h3><div id="aList">' + A().skelBlock(3) + '</div>';
     try {
       const list = await Api.get("/api/servers/" + sid() + "/audit");
       $("#aList", box).innerHTML = list.length ? list.map(a => '<div class="card" style="padding:10px 14px"><b style="color:var(--text)">' + esc(a.actor) + "</b> " + esc(String(a.action).toLowerCase()) +
@@ -460,5 +503,5 @@
     };
   }
 
-  window.VyManage = { openServerSettings, newCategory, channelMenu, categoryMenu, memberMenu, webhooks };
+  window.VyManage = { openServerSettings, newCategory, channelMenu, categoryMenu, memberMenu, memberModItems, outranks, webhooks };
 })();

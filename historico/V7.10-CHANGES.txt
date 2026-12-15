@@ -1,0 +1,42 @@
+VYRON 7.10 — Tela cheia ocupando a tela toda, colocar saldo e presentes (itens e Premium)
+
+Tela cheia de quem assiste (app para Windows e web)
+---------------------------------------------------
+• A imagem agora ESTICA até as bordas do monitor (sem as faixas pretas dos lados — por exemplo, quem joga em 4:3
+  esticado aparece igual ao que ele vê). Botão "▭ Original" volta à proporção de verdade; "⤢ Esticar" estica de novo.
+  A escolha fica guardada.
+• Na tela cheia some tudo: nome, "AO VIVO", controles e o ponteiro do mouse. Mexeu o mouse, "← Voltar" e o botão de
+  esticar aparecem por 2,5 s.
+• Continua: janela sem borda do tamanho do monitor, por cima da barra de tarefas; 2 cliques abre/fecha; Esc sai.
+
+Colocar saldo (pérolas)
+-----------------------
+• Botão "➕ Colocar saldo" no topo do Arsenal (app e web): escolhe o pacote e paga pelo Mercado Pago (PIX, cartão ou
+  boleto); as pérolas entram sozinhas quando o pagamento é aprovado. Pacotes: 500, 1.200, 3.000 e 6.500 (novo).
+• Agora vem LIGADO (aparece assim que o MercadoPago__AccessToken estiver no servidor). Só para maiores de 18 anos
+  (data de nascimento da conta). Desliga em /admin › Pérolas e itens.
+
+Presentes com o saldo
+---------------------
+• "🎁 Presentear" em cada item da loja: compra o item para outra pessoa (nome de usuário + recado). Sai do seu saldo e
+  vai direto para o inventário dela, com aviso "Você recebeu … de Fulano". Edição limitada vai com o próximo número.
+• Premium com pérolas: "Para mim" ou "🎁 Dar de presente" (1, 3, 6 ou 12 meses; os dias se somam se a pessoa já tem).
+  Preço no painel (padrão 2.400 pérolas por mês; 0 desliga). Só funciona com os planos ligados.
+• Proteções: até 10 presentes por pessoa por dia (painel), não dá para presentear quem bloqueou você (ou que você
+  bloqueou), item único não se compra de presente (só o dono passa adiante, pelo certificado).
+
+Painel (/admin › Pérolas e itens)
+---------------------------------
+• Novos campos: "Premium de 30 dias com pérolas" e "Presentes por pessoa por dia".
+
+Testes (CI)
+-----------
+• test_items.py: presente sai do saldo de quem dá e chega no inventário de quem recebe, não presenteia a si mesmo,
+  quem já tem nem item único, conta o limite do dia, Premium com pérolas recusado com os planos desligados.
+
+Publicar
+--------
+• .\publish-release.ps1 -Version 7.10.0 -NoObfuscate -Msix   (VYRON-Setup.exe + Releases e o .msix da Store)
+• .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases
+• O .msix vai pelo Partner Center.
+Web: ?v=7100.

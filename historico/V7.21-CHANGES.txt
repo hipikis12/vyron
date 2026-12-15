@@ -1,0 +1,20 @@
+VYRON 7.21 — Escada do processador no limite: sem sobe-e-desce, 10 quadros/s, pausa com som e relatório certo
+
+(Só o app para Windows mudou. O resto continua igual.)
+
+• Sem sobe-e-desce: quando a tela sobe um degrau e o PC não aguenta (desce de novo em até 3 min), a próxima tentativa
+  de subir espera o dobro (1 → 2 → 4 → 8 → 10 min). Volta ao normal quando a escada zera ou você sai da sala.
+• Depois de 540p e 15 quadros/s: 10 quadros/s (mais leve que diminuir a imagem e o jogo continua dando para entender).
+• Último degrau: pausa a IMAGEM da sua tela e mantém o SOM da tela; quem assiste vê "Tela pausada — PC no limite".
+  A imagem volta sozinha quando o PC normaliza (ou em "Voltar à qualidade anterior").
+• PC sem codificador na placa (o processador codifica): ganha também o degrau de 360p, porque aí a resolução pesa.
+• Relatórios: "tela" agora mostra a qualidade que está saindo de verdade (ex.: "placa de vídeo: 540p15, escada degrau 5")
+  em vez da qualidade escolhida para o jeito antigo (navegador).
+
+Escada completa (placa de vídeo): 30 quadros/s → 720p → 20 → 540p → 15 → 10 → imagem pausada (som continua).
+Sem codificador na placa:          … → 540p → 15 → 360p → 10 → imagem pausada.
+
+Publicar
+--------
+  .\publish-release.ps1 -Version 7.21.0 -NoObfuscate -Msix
+  .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases

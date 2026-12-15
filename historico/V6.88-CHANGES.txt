@@ -1,0 +1,20 @@
+VYRON 6.88 — Mais bonito no celular: esqueletos, janelas em tela cheia e vibração leve
+
+Esqueletos no lugar de "Carregando..."
+• Mensagens, lista de canais, amigos, fixadas, conversa com a equipe, Visual e as seções das Configurações do servidor
+  (avisos, cargos, emojis, denúncias, punições, filtro, auditoria, webhooks, Tencent) mostram blocos cinza no formato do
+  que vai aparecer, com um brilho passando. Sem animação para quem pediu "reduzir movimento" no sistema.
+
+Janelas no formato celular (web e app)
+• Configurações do servidor agora funcionam como as Configurações (v6.86): lista das seções na tela toda → tocar abre a
+  página da seção com "‹ Configurações" no topo. Uma função só (sectionNav) cuida das duas.
+• As outras janelas largas (Planos, webhooks, TV, ficha de membro) ocupam a tela toda no celular; botões do rodapé com
+  44 px de altura (fáceis de tocar) e o ✕ maior.
+
+Vibração leve (só no app Android)
+• Entrar na sala ou atender/ligar (confirmação), mutar e ensurdecer, enviar mensagem, abrir o menu do toque longo e
+  sair da sala/desligar. Usa a vibração de toque do próprio Android: não pede permissão e não vibra se a "vibração ao
+  tocar" do celular estiver desligada. Desliga em Configurações › Notificações › "Vibração leve ao tocar".
+
+Testes: tools/page-tests/test_settings_mobile.py também confere a janela larga em tela cheia, o botão do rodapé e o
+esqueleto (Chromium com tela de celular). Scripts ?v=6880.

@@ -1,0 +1,5 @@
+Peças 3D da cidade do Estúdio (v6.64) — Kenney (www.kenney.nl), licença CC0 (domínio público):
+• city/*.glb e city/Textures — Starter Kit City Builder (github.com/KenneyNL/Starter-Kit-City-Builder)
+• city/character.glb — Starter Kit 3D Platformer (personagem quando não há VRM)
+• city/cars — Starter Kit Racing (caminhonetes e moto)
+Os pedestres, os postes, as placas, a chuva e os fogos são feitos pelo próprio Estúdio (sem arquivo).

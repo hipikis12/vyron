@@ -15,7 +15,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
     <!-- v3.4: versão usada pelo instalador/atualizador (o script publish-release.ps1 troca na hora de publicar) -->
-    <Version>6.21.0</Version>
+    <Version>7.86.0</Version>
     <!-- v3.9: marca VYRON (nome no Gerenciador de Tarefas, propriedades do .exe e atalhos) -->
     <Product>VYRON</Product>
     <AssemblyTitle>VYRON</AssemblyTitle>
@@ -27,6 +27,17 @@
     <!-- v3.6: ofuscação ligada pelo publish-release.ps1 (-p:Obfuscate=true); desligada no Visual Studio -->
     <Obfuscate Condition="'$(Obfuscate)' == ''">false</Obfuscate>
   </PropertyGroup>
+  <!-- v7.42: memória — o .NET compacta e devolve a memória livre ao Windows mais cedo (ConserveMemory 7 de 0–9) e sem a
+       coleta em segundo plano (um app de chat não precisa dela; menos memória reservada). Vale também para os processos
+       ajudantes (tela nativa e player de TV), que são o mesmo VYRON.exe. -->
+  <PropertyGroup>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredCompilationQuickJitForLoops>true</TieredCompilationQuickJitForLoops>
+  </PropertyGroup>
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
+    <RuntimeHostConfigurationOption Include="System.GC.RetainVM" Value="false" />
+  </ItemGroup>
   <ItemGroup>
     <Content Include="TRTCSDK\Plugins\x86_64\*.dll">
       <Link>%(Filename)%(Extension)</Link>
@@ -36,23 +47,109 @@
   <ItemGroup>
     <!-- v2.9: página da lista de mensagens (MessageView) -->
     <EmbeddedResource Include="Web\chat.html" LogicalName="chat.html" />
-    <EmbeddedResource Include="Web\voicemsg.js" LogicalName="voicemsg.js" />   <!-- v6.21: igual a VYRON.Server/wwwroot/shared/voicemsg.js -->
+    <EmbeddedResource Include="Web\voicemsg.js" LogicalName="voicemsg.js" />
+    <EmbeddedResource Include="Web\items.js" LogicalName="items.js" />   <!-- v7.04: igual a VYRON.Server/wwwroot/shared/items.js (molduras, nomes, selos) -->   <!-- v6.21: igual a VYRON.Server/wwwroot/shared/voicemsg.js -->
     <!-- v4.1: chamada de DM em P2P (WebRTC) -->
     <EmbeddedResource Include="Web\call.html" LogicalName="call.html" />
     <EmbeddedResource Include="Web\room.html" LogicalName="room.html" />
+    <!-- v7.37: anti-vazamento do som do PC e a IA forte (DeepFilterNet) — arquivos ao lado da sala (o worklet e o Worker precisam de endereço) -->
+    <EmbeddedResource Include="Web\pcecho-worklet.js" LogicalName="pcecho-worklet.js" />
+    <EmbeddedResource Include="Web\pcecho.js" LogicalName="pcecho.js" />
+    <EmbeddedResource Include="Web\deepfilter.js" LogicalName="deepfilter.js" />   <!-- igual a VYRON.Server/wwwroot/app/deepfilter.js -->
+    <EmbeddedResource Include="Web\df-worker.js" LogicalName="df-worker.js" />
+    <EmbeddedResource Include="Web\df-bridge-worklet.js" LogicalName="df-bridge-worklet.js" />   <!-- v7.40: igual a VYRON.Server/wwwroot/app/df-bridge-worklet.js -->     <!-- igual a VYRON.Server/wwwroot/app/df-worker.js -->
+    <EmbeddedResource Include="Web\phonecam.js" LogicalName="phonecam.js" />   <!-- v6.31: câmera do celular nas chamadas (vai dentro das páginas) -->
+    <EmbeddedResource Include="Web\phonecam.html" LogicalName="phonecam.html" />
+    <EmbeddedResource Include="Web\relief.js" LogicalName="relief.js" />
+    <EmbeddedResource Include="Web\tips.js" LogicalName="tips.js" />   <!-- v6.42/v6.43: dicas dentro das páginas (sem a dica nativa presa no canto) -->   <!-- v6.39: escada que protege a voz (vai dentro das páginas) -->   <!-- v6.26: Estúdio -->
     <EmbeddedResource Include="Web\screenaudio.html" LogicalName="screenaudio.html" />
     <!-- v3.8: o mesmo ícone para as janelas e a bandeja -->
     <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
+    <!-- v7.03: fontes da marca (Outfit e Unbounded, licença SIL OFL 1.1 — os textos da licença vão junto do app) -->
+    <EmbeddedResource Include="Fonts\Outfit-Regular.ttf" LogicalName="fonts/Outfit-Regular.ttf" />
+    <EmbeddedResource Include="Fonts\Outfit-SemiBold.ttf" LogicalName="fonts/Outfit-SemiBold.ttf" />
+    <EmbeddedResource Include="Fonts\Outfit-Bold.ttf" LogicalName="fonts/Outfit-Bold.ttf" />
+    <EmbeddedResource Include="Fonts\Unbounded-Bold.ttf" LogicalName="fonts/Unbounded-Bold.ttf" />   <!-- v7.05: títulos (feito do unbounded.woff, peso 700) -->
+    <EmbeddedResource Include="Fonts\outfit.woff2" LogicalName="fonts/outfit.woff2" />
+    <EmbeddedResource Include="Fonts\unbounded.woff" LogicalName="fonts/unbounded.woff" />
+    <None Update="Fonts\OFL-Outfit.txt" CopyToOutputDirectory="PreserveNewest" Link="licencas\OFL-Outfit.txt" />
+    <None Update="Fonts\OFL-Unbounded.txt" CopyToOutputDirectory="PreserveNewest" Link="licencas\OFL-Unbounded.txt" />
   </ItemGroup>
+  <!--
+    v6.72 — O Estúdio como complemento: studio.html, tiktokchat.js, vendor3d.js e city/ vão num .zip separado
+    (studio-pack.zip) em vez de dentro do VYRON.exe. O SHA-256 do .zip vai gravado no app (StudioPack.Sha256): o app só
+    instala exatamente esse arquivo. Compilando no PC, o .zip vai para a pasta do VYRON.exe (usado direto, sem baixar);
+    na publicação ele NÃO entra no instalador — o publish-release.ps1 copia para Releases\studio\.
+  -->
   <ItemGroup>
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
-    <PackageReference Include="DotNetZip" Version="1.16.0" />
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="8.0.10" />
+    <VyPackFile Include="Web\studio.html;Web\tiktokchat.js;Web\vendor3d.js" />
+    <VyPackCity Include="Web\city\**\*" />
+    <VyPackBoom Include="Web\boom\**\*" />   <!-- v7.46: jogo do chat (VYRON BOOM, edição TikTok) -->
+    <UpToDateCheckInput Include="@(VyPackFile);@(VyPackCity);@(VyPackBoom)" />   <!-- o Visual Studio recompila quando a página muda -->
+    <!-- v6.73: a v6.72 gerava estes arquivos na pasta do projeto (caminho errado); se sobrou algum, fica de fora -->
+    <Compile Remove="StudioPack.g.cs" />
+    <None Remove="StudioPack.g.cs;studio-pack.zip;studiopack\**" />
+    <Content Remove="studiopack\**" />
+    <EmbeddedResource Remove="studiopack\**" />
+  </ItemGroup>
+  <!-- v6.73: os caminhos são montados DENTRO do alvo (o IntermediateOutputPath só existe depois que o projeto é lido) -->
+  <Target Name="VyStudioPackPaths">
+    <PropertyGroup>
+      <VyPackDir>$([System.IO.Path]::Combine($(MSBuildProjectDirectory), $(IntermediateOutputPath)))</VyPackDir>
+      <VyPackStage>$([System.IO.Path]::Combine($(VyPackDir), 'studiopack'))\</VyPackStage>
+      <VyPackZip>$([System.IO.Path]::Combine($(VyPackDir), 'studio-pack.zip'))</VyPackZip>
+      <VyPackCs>$([System.IO.Path]::Combine($(VyPackDir), 'StudioPack.g.cs'))</VyPackCs>
+    </PropertyGroup>
+  </Target>
+  <Target Name="VyStudioPackZip" DependsOnTargets="VyStudioPackPaths" Inputs="@(VyPackFile);@(VyPackCity);@(VyPackBoom);$(MSBuildProjectFullPath)" Outputs="$(VyPackZip)">
+    <RemoveDir Directories="$(VyPackStage)" />
+    <Copy SourceFiles="@(VyPackFile)" DestinationFolder="$(VyPackStage)" />
+    <Copy SourceFiles="@(VyPackCity)" DestinationFiles="@(VyPackCity->'$(VyPackStage)city\%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="@(VyPackBoom)" DestinationFiles="@(VyPackBoom->'$(VyPackStage)boom\%(RecursiveDir)%(Filename)%(Extension)')" />
+    <ZipDirectory SourceDirectory="$(VyPackStage)" DestinationFile="$(VyPackZip)" Overwrite="true" />
+  </Target>
+  <Target Name="VyStudioPackInfo" DependsOnTargets="VyStudioPackZip" BeforeTargets="BeforeBuild">
+    <GetFileHash Files="$(VyPackZip)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="VyPackHash" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(VyPackCs)" Overwrite="true" WriteOnlyWhenDifferent="true"
+      Lines="// gerado na compilação (VYRON.csproj, v6.72) — não edite;namespace Vyron%3B;internal static partial class StudioPack { public const string Sha256 = &quot;$(VyPackHash.ToLowerInvariant())&quot;%3B }" />
+    <!-- o publish-release.ps1 pede uma cópia num lugar fixo (-p:VyStudioPackOut=...): é ESTE .zip que vai para o servidor -->
+    <Copy SourceFiles="$(VyPackZip)" DestinationFiles="$(VyStudioPackOut)" Condition="'$(VyStudioPackOut)' != ''" />
+    <ItemGroup>
+      <Compile Include="$(VyPackCs)" />
+      <None Include="$(VyPackZip)" Link="studio-pack.zip" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+    </ItemGroup>
+  </Target>
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <PackageReference Include="System.Speech" Version="8.0.0" />   <!-- v6.61: voz do Windows que lê o chat no Estúdio -->
+    <PackageReference Include="QRCoder" Version="1.6.0" />   <!-- v6.30: QR Code da câmera do celular no Estúdio -->
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="8.0.33" />   <!-- v6.98: correção de segurança (8.0.10 tinha falha grave) -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
     <!-- v3.4: instalador (Setup.exe) e atualização automática -->
     <PackageReference Include="Velopack" Version="0.0.*" />
     <!-- v4.0: "manter conectado" — token salvo criptografado com o DPAPI do Windows -->
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <!-- v6.23: tocador do canal de TV (IPTV) — LibVLC toca TS/HLS/MP4/MKV, áudio AC3/MP2 e HEVC direto, inclusive http -->
+    <PackageReference Include="LibVLCSharp.WinForms" Version="3.9.*" />
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.*" />
+    <!-- v6.44: laboratório da tela nativa — conversa com o livekit_ffi (LiveKit Rust SDK) em Protobuf.
+         O C# do protocolo (NativeShare\Protocol\*.proto, livekit-ffi v0.12.83) é gerado na compilação. -->
+    <PackageReference Include="Google.Protobuf" Version="3.28.3" />
+    <PackageReference Include="Grpc.Tools" Version="2.67.0" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+  </ItemGroup>
+  <ItemGroup>
+    <Protobuf Include="NativeShare\Protocol\*.proto" ProtoRoot="NativeShare\Protocol" GrpcServices="None" Access="Internal" />
+  </ItemGroup>
+  <!-- v6.23: só o LibVLC de 64 bits (o app é x64) e sem os módulos que o VYRON não usa (interface, scripts, visualizações,
+       retransmissão), para o pacote ficar menor e o player abrir mais rápido. Vai para libvlc\win-x64 ao lado do VYRON.exe. -->
+  <PropertyGroup>
+    <VlcWindowsX64Enabled>true</VlcWindowsX64Enabled>
+    <VlcWindowsX86Enabled>false</VlcWindowsX86Enabled>
+  </PropertyGroup>
+  <ItemGroup>
+    <VlcWindowsX64ExcludeFiles Include="lua\%2A%2A;plugins\lua\%2A;plugins\gui\%2A;plugins\visualization\%2A;plugins\services_discovery\%2A;plugins\control\%2A;plugins\stream_out\%2A;plugins\access_output\%2A;plugins\mux\%2A;plugins\video_splitter\%2A" />
   </ItemGroup>
   <!--
     v3.6 — Ofuscação com Obfuscar (ferramenta "obfuscar.console", instalada pelo publish-release.ps1).
@@ -85,7 +182,7 @@
   &lt;Var name="RenameProperties" value="false" /&gt;;
   &lt;Var name="RenameEvents" value="true" /&gt;;
   &lt;Var name="RenameFields" value="true" /&gt;;
-  &lt;Var name="UseUnicodeNames" value="true" /&gt;;
+  &lt;Var name="UseUnicodeNames" value="false" /&gt;;
   &lt;Var name="HideStrings" value="true" /&gt;;
   &lt;Var name="OptimizeMethods" value="true" /&gt;;
   &lt;Var name="SuppressIldasm" value="true" /&gt;;
@@ -94,6 +191,7 @@
     &lt;SkipNamespace name="trtc" /&gt;;
     &lt;SkipNamespace name="liteav" /&gt;;
     &lt;SkipNamespace name="tencentyun" /&gt;;
+    &lt;SkipType rx="f__AnonymousType" skipMethods="true" skipFields="true" skipProperties="true" skipStringHiding="true" /&gt;;
   &lt;/Module&gt;;
 &lt;/Obfuscator&gt;</_ObfConfig>
     </PropertyGroup>

@@ -1,0 +1,34 @@
+VYRON 7.73 — foto/vídeo de visualização única e o resto do app Android nas telas nativas
+
+Visualização única (foto ou vídeo)
+• No app Android: ＋ › "1️⃣ Visualização única (foto ou vídeo)". Na conversa não aparece prévia nem o nome do arquivo — só o
+  cartão "📷 Foto" / "🎬 Vídeo" com o número 1.
+• Quem recebe abre UMA vez: a tela fica protegida (sem print nem gravação de tela), sem salvar, baixar, encaminhar ou
+  compartilhar. Foto fica só na memória; vídeo é cifrado em pedaços num arquivo de passagem e zerado ao fechar. Terminou o
+  vídeo, fecha sozinho. Quem enviou não abre de novo. Na DM, depois de aberta, o arquivo some do servidor (com a miniatura).
+• Ninguém abriu: some sozinha em 14 dias. Até 100 MB. Funciona em canais (cada pessoa abre uma vez) e em conversas diretas.
+• Servidor (precisou mudar): "once" agora vale para foto/vídeo no envio de canal e de DM; o POST /api/files/{id}/listen
+  entrega a foto/vídeo uma vez por pessoa (vídeo grande sai lido do disco); download direto e miniatura continuam recusados.
+  Arquivo que não é foto/vídeo com "once" é recusado. Os apps Windows e web mostram o cartão "abra no app Android".
+
+Telas nativas no Android (antes abriam a versão completa)
+• Criar conta (com o mesmo desafio anti-robô, idade mínima e termos) e "Esqueci a senha".
+• ＋ na barra: criar servidor ou entrar com convite.
+• Perfil de outra pessoa: bloquear/desbloquear, remover amizade, "💛 Estou preocupado" e denunciar. Mensagem: "⚑ Denunciar
+  mensagem" no toque longo (canal e DM).
+• Excluir a conta (senha + digitar EXCLUIR).
+• 🔱 Arsenal Abissal (botão na barra e em Configurações › Mais): pérolas do dia, progresso de voz e mensagens, loja com
+  coleções e promoção, edição limitada, presentear, Premium com pérolas, inventário (equipar/tirar, vitrine do perfil com até
+  3 itens), extrato e certificado. Os desenhos dos itens vêm do MESMO items.js da página (convertido em SVG na hora de montar
+  o app e desenhado nativo). Comprar pérolas com dinheiro continua só na versão web (regra das lojas de apps).
+• 🛍️ Minhas compras: pedidos, abrir o ticket, conversa guardada, entrega (com copiar) e avaliar com estrelas.
+• Cartões da loja no chat (produto, ticket, avaliação): título, preço, texto, Pix (QR e copiar), campos e os botões
+  funcionando aqui (comprar, termos, entrega, avisar estoque, disputa, fechar ticket...). Botões da equipe só para a equipe.
+• 🕹️ Jogos: catálogo, saldo e limite de pérolas por dia; "Jogar" abre o jogo direto (ele roda no site dele, isolado).
+• 🎮 Steam: conectar pelo site da Steam (volta sozinho), atualizar, desconectar, o que aparece no perfil e desafios da semana.
+• ❓ Ajuda e termos.
+• Fica na versão completa só o que é de dono de servidor/loja (cargos, emojis, loja do servidor, auditoria) e o Visual Premium.
+
+Testes (Android)
+• Emulador (Android 10 e 15): "Criar conta" e "Esqueci a senha" abrem as telas nativas e o voltar funciona; o desenho dos
+  itens vai dentro do APK. Servidor: visualização única (sem prévia, uma vez, quem enviou não abre, some na DM, só foto/vídeo).

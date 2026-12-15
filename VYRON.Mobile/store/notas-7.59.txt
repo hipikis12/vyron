@@ -1,0 +1,12 @@
+<pt-BR>
+• Novo: telas nativas do Android para entrar, servidores, canais e chat — mais rápidas e leves
+• Chat com fotos em tela cheia, downloads direto para Downloads e áudios tocando no app
+• Aviso de menção abre direto na conversa
+• Dá para voltar às telas antigas em Configurações › Notificações e som
+</pt-BR>
+<en-US>
+• New: native Android screens for sign-in, servers, channels and chat — faster and lighter
+• Chat with full-screen photos, downloads straight to Downloads and voice messages playing in the app
+• Mention notifications open the conversation directly
+• You can switch back to the old screens in Settings › Notifications and sound
+</en-US>

@@ -17,10 +17,16 @@
       this.onstatechange = null;            // (state) => void
       this.onreconnected = null;            // () => void
       this._ping = null; this._watchdog = null; this._lastSeen = 0;
+      this._waiters = [];                   // v7.71: invoke() feito enquanto conecta espera a conexão (antes falhava na hora)
     }
     on(name, fn) { const k = name.toLowerCase(); if (!this.handlers.has(k)) this.handlers.set(k, []); this.handlers.get(k).push(fn); }
     off(name) { this.handlers.delete(name.toLowerCase()); }
-    _set(s) { this.state = s; try { this.onstatechange && this.onstatechange(s); } catch (e) { console.error(e); } }
+    _set(s) {
+      if (s === "connected") { const w = this._waiters; this._waiters = []; for (const x of w) x.res(); }
+      else if (s === "disconnected" && this.stopped) { const w = this._waiters; this._waiters = []; for (const x of w) x.rej(new Error("Sem conexão de tempo real.")); }
+      this._set0(s);
+    }
+    _set0(s) { this.state = s; try { this.onstatechange && this.onstatechange(s); } catch (e) { console.error(e); } }
 
     start() { this.stopped = false; return this._connect(false); }
     stop() {
@@ -36,7 +42,7 @@
         if (!token) { reject(new Error("Sem sessão.")); return; }
         const proto = location.protocol === "https:" ? "wss:" : "ws:";
         // v6.2: com a sessão em cookie o navegador manda o cookie sozinho (token "cookie" = não vai na URL)
-        const url = proto + "//" + location.host + this.path + "?" + (token !== "cookie" ? "access_token=" + encodeURIComponent(token) + "&" : "") + "client=web&v=6.21.0-web";   // v5.9.2: o servidor sabe que é a web
+        const url = proto + "//" + location.host + this.path + "?" + (token !== "cookie" ? "access_token=" + encodeURIComponent(token) + "&" : "") + "client=web&v=6.60.0-web";   // v5.9.2: o servidor sabe que é a web
         this._set("connecting");
         let ws;
         try { ws = new WebSocket(url); } catch (e) { this._retry(); reject(e); return; }
@@ -80,7 +86,10 @@
       if (this.stopped) return;
       this._set("connecting");
       const delays = [0, 2000, 5000, 10000, 15000, 30000];
-      const wait = delays[Math.min(this.attempt, delays.length - 1)];
+      // v7.40: espera aleatória — quando o servidor reinicia, milhares de páginas voltavam no MESMO segundo e derrubavam o banco.
+      // 1ª tentativa: 0 a 3 s; depois a espera da tabela ±30%.
+      const base = delays[Math.min(this.attempt, delays.length - 1)];
+      const wait = this.attempt === 0 ? Math.random() * 3000 : base * (0.7 + Math.random() * 0.6);
       this.attempt++;
       setTimeout(() => { if (!this.stopped && !this.ws) this._connect(true).catch(() => {}); }, wait);
     }
@@ -116,6 +125,10 @@
     }
 
     invoke(target, ...args) {
+      // v7.71: ainda conectando (a página abriu e já entrou na conversa) → espera até 15 s em vez de falhar
+      if (this.state !== "connected" && !this.stopped)
+        return new Promise((res, rej) => { const w = { res, rej }; this._waiters.push(w); setTimeout(() => { const i = this._waiters.indexOf(w); if (i >= 0) { this._waiters.splice(i, 1); rej(new Error("Sem conexão de tempo real.")); } }, 15000); })
+          .then(() => this.invoke(target, ...args));
       return new Promise((resolve, reject) => {
         const id = String(this.nextId++);
         if (!this._send({ type: 1, invocationId: id, target, arguments: args })) { reject(new Error("Sem conexão de tempo real.")); return; }

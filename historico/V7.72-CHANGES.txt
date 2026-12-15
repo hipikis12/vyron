@@ -1,0 +1,35 @@
+VYRON 7.72 — tela flutuante na sala, transmissão aberta direto, entrar mais rápido e criptografia mais leve (sobre a 7.71)
+
+Sala de voz no app Android
+• Tela flutuante (picture-in-picture): assistindo a uma transmissão ou câmera na sala e saindo para outro app, a imagem continua
+  numa janelinha flutuante por cima (dá para mover e voltar tocando nela). Também vale quem entra só para assistir.
+• Se alguém já está transmitindo quando você entra, a transmissão abre direto (sem precisar tocar em "Assistir").
+• Selo "AO VIVO" na lista de salas de quem está transmitindo; tocar nele entra e já abre a transmissão.
+
+Entrar na sala mais rápido
+• A biblioteca de voz, os servidores de conexão (TURN) e o registro na sala agora são pedidos AO MESMO TEMPO (antes, um depois
+  do outro).
+• A voz nativa do app e a página conectam juntas (antes a página esperava o app terminar). Se a voz nativa falhar, entra sozinho
+  do jeito de antes.
+• O microfone não é mais "testado" pela página a cada entrada: o app confere a permissão e só pergunta se ainda não foi liberada.
+• Assistir (modo só ver) não segura mais a entrada; a volta para a tela nativa depois de conectar ficou ~3x mais rápida
+  (confere a cada 200 ms e abre em 250 ms, antes 600/700 ms).
+
+Criptografia no celular — mais rápida, mesma proteção
+• "Envelope": uma chave de dados AES-256 aleatória cifra/decifra dentro do app; ela só fica gravada EMBRULHADA pela chave do
+  Android Keystore (que continua sem sair do aparelho). Cifrar ficou várias vezes mais rápido porque não vai mais ao chip de
+  segurança a cada arquivo. Os arquivos da v7.70 continuam abrindo; sair da conta troca a chave de dados.
+• Áudios guardados agora ficam em PEDAÇOS de 64 KB cifrados à parte (cada pedaço amarrado à sua posição): o áudio é cifrado
+  enquanto baixa (nada aberto no disco) e, ao ouvir de novo, só o pedaço que está tocando é decifrado — o áudio inteiro não vai
+  mais para a memória.
+• Miniaturas das fotos das conversas ficam guardadas CIFRADAS (até ~50 MB): reabrir a conversa mostra na hora, sem baixar de
+  novo. As de mensagens temporárias nunca vão para o disco; mensagem apagada/que sumiu apaga a miniatura guardada.
+
+Figurinhas sem cifra (pedido)
+• Imagem e som das figurinhas ficam guardados no celular SEM criptografia (são públicos e se repetem muito): abrem e tocam na
+  hora. A pasta é limitada a ~40 MB (sai a mais antiga).
+
+Servidor
+• Abrir anexo: a conferência de quem pode ver já traz se a mensagem some sozinha — uma ida ao banco a menos por foto/arquivo.
+
+Segurança mantida: segredos só no servidor, chaves nunca na página; o cookie da sessão não vai para o R2 nem para outros hosts.

@@ -1,0 +1,30 @@
+VYRON 6.58 — Tela nativa: limite do Premium no painel e camada leve para quem assiste com PC/internet fraca
+
+Painel de administração › Planos
+-------------------------------
+• "Limite da tela nativa no Premium (e com os planos desligados)": 1080p, 1440p (padrão) ou 4K. A transmissão pela
+  placa de vídeo vai até a resolução do monitor de quem transmite, sem passar deste limite. O Grátis continua na
+  "Qualidade máxima da tela" do plano (720p 60).
+
+Quem assiste com PC ou internet fraca
+-------------------------------------
+• Quem transmite pela placa de vídeo agora manda também uma CAMADA LEVE (540p, ou 360p quando a tela sai em 720p;
+  30 quadros/s; ~1,5 Mbps / 0,7 Mbps), com um segundo codificador na mesma placa — custa pouco para quem transmite.
+• Quem assiste (app e site) recebe a normal; o automático mede a cada 2 s se o aparelho está dando conta (quadros
+  que não conseguiu mostrar, travadas, perda de pacotes). 3 medições ruins seguidas → passa para a leve, sem tela
+  preta na troca. Com folga por 30 s, tenta a normal de novo (e espera mais a cada vez que precisou voltar).
+• Botão na tela que você assiste: "Qualidade: automática (normal/leve)" → "normal" → "leve" (fica salvo).
+• Tela transmitida pelo jeito antigo (navegador) ou pelo processador (PC sem codificador na placa) continua com uma
+  camada só.
+
+Testes automáticos
+------------------
+• GitHub: a mesma pessoa publica as duas faixas ("tela" e "tela-leve") e quem assiste decodifica a leve (320×180).
+• Página da sala: Assistir recebe a normal; "leve" troca para a leve; "automática" volta para a normal.
+
+Como testar
+-----------
+1. Atualizar SERVIDOR e app. No painel › Planos, conferir o novo limite (1440p).
+2. Transmitir de um PC forte; assistir de um PC fraco (ou com a internet ocupada): depois de alguns segundos ruins
+   deve aparecer "Recebendo a tela em qualidade leve…" e o botão mostrar "automática (leve)".
+3. No registro da transmissão (tela-nativa-sala.log) deve aparecer "Camada leve: 960×540 …" e "Camada leve publicada".

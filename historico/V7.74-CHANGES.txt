@@ -1,0 +1,29 @@
+VYRON 7.74 — sala de voz de volta na página (com barra enxuta e TV), não lidas nos ícones dos servidores e mais administração nativa
+
+Sala de voz (app Android)
+• A sala de voz voltou a ser a da página, como era antes (a tela nativa da sala não abre mais para salas de voz; chamadas de
+  conversa direta continuam como estavam). Entrar numa sala pelas telas nativas abre a página na sala; a barra "Na sala" das
+  telas nativas volta para ela; sair da sala volta sozinho para as telas nativas.
+• Barra mais enxuta no celular: 🎙️ Mic, 📷 Câmera, 🖥️ Tela, ⋯ Mais e Sair. No ⋯: ensurdecer, 📺 Ver na TV, janelinha,
+  saída do som, trocar câmera, ver todos, jogar com a sala e tela cheia. No computador a barra continua igual.
+• 📺 Ver na TV na sala da página: com a TV ligada como segunda tela (Miracast/"Transmitir tela", HDMI), a TV mostra SÓ a
+  transmissão que você está vendo (ou a primeira tela compartilhada) em tela cheia e o celular continua com a sala; tocar de
+  novo para. Sem segunda tela, abre a escolha de TV do Android (espelhar). A imagem vai do celular para a TV pelo passe de
+  "só assistir" do app (sem som e sem aparecer na sala); nada passa pelo servidor do VYRON.
+• A janelinha flutuante continua: assistindo uma transmissão e saindo para outro app, a imagem fica por cima.
+
+Não lidas nos ícones dos servidores (app Android)
+• Cada servidor mostra o número de mensagens não lidas no ícone (cinza) — vermelho com o número de menções a você.
+• Servidor: /api/unread agora diz também quantas mensagens não lidas tem cada canal (uma consulta a mais, só nos canais com
+  novidade, contando só mensagens de outras pessoas).
+
+Administração do servidor nas telas nativas (antes: versão completa)
+• Cargos: criar, editar (nome, cor, aparecer separado, permissões), mudar a ordem e excluir; dar ou tirar cargos de um membro.
+• Emojis do servidor: enviar (com nome) e remover. Ícone do servidor: trocar e remover.
+• Avisos de sala de voz (todas ou só algumas salas), prazo dos arquivos e bloquear programas.
+• Registro de auditoria e excluir o servidor (dono, digitando o nome).
+• Ficam na versão completa: filtro de palavras, denúncias, punições, loja do servidor e o Visual Premium.
+
+Testes
+• Página no app: sala de voz fica na página (sem capa, sem pular para a tela nativa), sair volta para as telas nativas, a TV
+  está disponível. Servidor: o número de não lidas por canal.

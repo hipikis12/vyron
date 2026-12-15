@@ -137,6 +137,9 @@ internal sealed class IconButton : Control
     public Color? GlyphColor { get; set; }
     /// <summary>Cor de fundo fixa (quando o controle fica sobre uma área pintada, ex.: o campo do composer).</summary>
     public Color? Back { get; set; }
+    /// <summary>v7.05: fundo sempre pintado (botão "Enviar" no destaque, "+" redondo) e o raio dos cantos.</summary>
+    public Color? Fill { get; set; }
+    public float Radius { get; set; } = 4;
 
     public IconButton(string glyph, string? tooltip = null, int size = 32)
     {
@@ -156,7 +159,8 @@ internal sealed class IconButton : Control
         var back = Back ?? ModernTheme.BackOf(Parent);
         g.Clear(back);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        if (_hover || _active) ModernTheme.FillRound(g, HoverBack ?? ModernTheme.Selected, new RectangleF(0, 0, Width - 1, Height - 1), 4);
+        if (Fill is Color fc) ModernTheme.FillRound(g, fc, new RectangleF(0, 0, Width - 1, Height - 1), Radius);
+        if (_hover || _active) ModernTheme.FillRound(g, HoverBack ?? ModernTheme.Selected, new RectangleF(0, 0, Width - 1, Height - 1), Radius);
         var color = _strike ? ModernTheme.Red : _hover ? (HoverColor ?? ModernTheme.TextNormal) : (GlyphColor ?? ModernTheme.Interactive);
         if (!Enabled) color = ModernTheme.Blend(color, back, .55f);
         ModernTheme.DrawCenter(g, _glyph, ModernTheme.Icon(GlyphSize), ClientRectangle, color);
@@ -181,6 +185,10 @@ internal sealed class InputBox : Panel
 
     public bool Error { get => _error; set { _error = value; Invalidate(); } }
     public Color Fill { get => _fill; set { _fill = value; BackColor = value; Box.BackColor = value; Invalidate(); } }
+    /// <summary>v7.05: raio dos cantos (o Mergulho Cósmico usa cantos mais redondos).</summary>
+    public float Radius { get; set; } = 4;
+    /// <summary>v7.05: contorno fino (null = sem contorno).</summary>
+    public Color? Border { get; set; }
 
     public InputBox(string placeholder = "", bool password = false, bool multiline = false)
     {
@@ -222,10 +230,16 @@ internal sealed class InputBox : Panel
         var g = e.Graphics;
         g.Clear(ModernTheme.BackOf(Parent));
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        ModernTheme.FillRound(g, _fill, new RectangleF(0, 0, Width - 1, Height - 1), 4);
+        ModernTheme.FillRound(g, _fill, new RectangleF(0, 0, Width - 1, Height - 1), Radius);
+        if (Border is Color bc && !_error)
+        {
+            using var bp = ModernTheme.RoundRect(new RectangleF(.5f, .5f, Width - 2, Height - 2), Radius);
+            using var bpen = new Pen(bc, 1f);
+            g.DrawPath(bpen, bp);
+        }
         if (_error)
         {
-            using var path = ModernTheme.RoundRect(new RectangleF(.5f, .5f, Width - 2, Height - 2), 4);
+            using var path = ModernTheme.RoundRect(new RectangleF(.5f, .5f, Width - 2, Height - 2), Radius);
             using var pen = new Pen(ModernTheme.Red, 1.2f);
             g.DrawPath(pen, path);
         }
@@ -447,13 +461,21 @@ internal static class AvatarCache
     /// <summary>Esquece uma imagem animada que não vai mais ser usada (prévia do avatar escolhido).</summary>
     public static void Forget(Image img) { lock (Timing) { if (Timing.Remove(img, out var t)) t.Source.Dispose(); } }
 
+    /// <summary>v7.17: com o VYRON atrás de um jogo/minimizado, a batida da animação para (o quadro atual fica).</summary>
+    public static bool Paused
+    {
+        get => _paused;
+        set { if (_paused == value) return; _paused = value; if (_timer != null) _timer.Enabled = !value; }
+    }
+    static bool _paused;
+
     /// <summary>Liga a batida da animação (thread da interface).</summary>
     public static void EnsureTimer()
     {
-        if (_timer != null) return;
+        if (_timer != null) { if (!_paused) _timer.Enabled = true; return; }
         _timer = new System.Windows.Forms.Timer { Interval = 60 };
         _timer.Tick += (_, _) => Tick?.Invoke();
-        _timer.Start();
+        if (!_paused) _timer.Start();
     }
 
     /// <summary>Escolhe o quadro do GIF: animate = pelo relógio; senão o primeiro.</summary>

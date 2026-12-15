@@ -1,3 +1,64 @@
+# VYRON nas lojas (v7.76)
+- **Android:** [Google Play](https://play.google.com/store/apps/details?id=br.com.vyronbr.app)
+- **Windows:** [Microsoft Store](https://apps.microsoft.com/detail/9NKD5NVW05XS?hl=pt-BR&gl=BR) (ID 9NKD5NVW05XS) ou o instalador em https://vyronbr.com.br/baixar/
+
+# VYRON v7.51 — Documentação e testes do Estúdio
+Guias em português (arquitetura, Estúdio, testes, como contribuir), mapa comentado no código do Estúdio e testes
+automáticos novos: C# (prompt da IA e leitores de chat da Twitch, YouTube e Kick) e funções da página. Sem mudança
+para quem usa. Detalhes: `V7.51-CHANGES.txt`.
+
+**Documentação:** [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md) · [`docs/ESTUDIO.md`](docs/ESTUDIO.md) ·
+[`docs/TESTES.md`](docs/TESTES.md) · [`CONTRIBUINDO.md`](CONTRIBUINDO.md) · [`SEGURANCA.md`](SEGURANCA.md)
+
+# VYRON v6.92 — Câmera que abre no celular
+Corrige "Não foi possível ligar a câmera: Could not start video source": a câmera abre com tentativas, solta a anterior
+antes e explica quando outro app está usando. Detalhes: `V6.92-CHANGES.txt`.
+
+# VYRON v6.91 — Correção: web nova com APK antigo
+Com um APK mais antigo que a web do servidor, o app dava erro ("Native.haptic is not a function"). Agora cada recurso
+nativo só aparece se o APK instalado tiver. Detalhes: `historico/V6.91-CHANGES.txt`.
+
+# VYRON v6.90 — Segurança do app Android
+Bloqueio com digital ou senha do celular, login/senha/pagamento sem print, conversas escondidas nos apps recentes e um
+script para criar a chave de assinatura da Play Store. Detalhes: `historico/V6.90-CHANGES.txt`.
+
+# VYRON v6.89 — Barra de navegação embaixo no celular
+Servidores, Mensagens, Notificações e Você embaixo; servidores dentro da gaveta; tela Notificações com menções, DMs,
+pedidos e novidades; lista de mensagens mais leve. Detalhes: `historico/V6.89-CHANGES.txt`.
+
+# VYRON v6.88 — Mais bonito no celular
+Esqueletos no lugar de "Carregando...", Configurações do servidor e janelas largas em tela cheia no celular e vibração
+leve no app Android. Detalhes: `historico/V6.88-CHANGES.txt`.
+
+# VYRON v6.87 — Ícone do VYRON no Android e abertura mais rápida
+Ícone e tela de abertura próprios no app Android; a web abre sem travar nos scripts e guarda os arquivos que não mudam
+no aparelho; versões travadas e CI com o mínimo de permissão. Detalhes: `historico/V6.87-CHANGES.txt`.
+
+# VYRON v6.86 — Configurações no celular e avisos "entrou na sala" no app Android
+Configurações em tela cheia no celular (lista → página, sem texto espremido) e os avisos de sala/DM/menção pelo
+Android com o app em segundo plano, como no PC. Detalhes: `historico/V6.86-CHANGES.txt`.
+
+# VYRON v6.85 — Tela do celular sem travar
+A transmissão da tela do app Android continua com o VYRON em segundo plano e com a tela parada, e ficou mais leve
+(até 720p, sem VP9). Novo "Diagnóstico da conexão" no app. Detalhes: `historico/V6.85-CHANGES.txt`.
+
+# VYRON v6.84 — Transmitir a tela do celular (app Android)
+Na sala de voz e na chamada, o botão 🖥️ agora funciona no app Android (Android 10+): a tela vai para todos, como no PC.
+Detalhes: `historico/V6.84-CHANGES.txt`.
+
+# VYRON v6.83 — Sala de voz com a tela desligada e chamada que toca como ligação (Android)
+Aviso fixo "Na sala de voz" com Sair mantém o som com a tela apagada; chamada recebida com Atender/Recusar, toque e tela
+cheia por cima da tela bloqueada. Detalhes: `historico/V6.83-CHANGES.txt`. Play Console: `ANDROID.md`.
+
+# VYRON v6.82 — Avisos no celular (app Android)
+Mensagem direta, menção, chamada e sala de voz chegam com o app fechado (Firebase Cloud Messaging). A chave que manda os
+avisos fica só no servidor e cada celular fica preso à sessão de login. Como ligar: `ANDROID.md`. Detalhes: `historico/V6.82-CHANGES.txt`.
+
+# VYRON v6.81 — App para Android
+Casca do Capacitor 8 (pasta `VYRON.Mobile`) que abre a versão web do servidor, com microfone/câmera, anexos salvos em
+Download/VYRON e o botão Voltar do Android. Nenhum segredo no app. Como gerar e assinar: `ANDROID.md`.
+Detalhes: `historico/V6.81-CHANGES.txt`.
+
 # VYRON v6.15 — Transmissão na qualidade escolhida
 Modo Jogo segura a resolução (antes ficava em 540p) e o bloco da sua tela mostra o que está saindo de verdade.
 Detalhes: `V6.15-CHANGES.txt`.

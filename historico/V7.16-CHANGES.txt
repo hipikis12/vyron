@@ -1,0 +1,53 @@
+VYRON 7.16 — E-mails conferidos e confirmados + Steam fases 2, 3 e 4 (quem joga o quê, ranking e desafios)
+
+1) E-mails (alguns cadastros vinham com e-mail inválido)
+-------------------------------------------------------
+No cadastro e ao trocar o e-mail, além do formato, o servidor agora recusa:
+  • erro de digitação nos provedores comuns, com a sugestão do certo (gmial.com, hotmial.com, gmail.com.br, outlok.com, .con...);
+  • e-mail descartável/temporário (mailinator, 10minutemail, yopmail, temp-mail... ~70 domínios);
+  • domínio que não recebe e-mail (confere o DNS/MX na hora; se o DNS não responder, deixa passar).
+Confirmação: o cadastro (e a troca de e-mail) manda o link "Confirme o seu e-mail" (vale 48 h, uma vez).
+  • Web: faixa "Confirme o seu e-mail" com "Mandar de novo"; e-mail com problema mostra "Corrigir e-mail".
+  • App para Windows: lembrete (no máximo 1 vez por semana) para corrigir ou mandar o link de novo.
+  • Minha conta mostra ✓ confirmado / não confirmado / ⚠ problema. A conta continua funcionando sem confirmar.
+Painel › 📧 E-mails (Moderação ou Suporte técnico):
+  • números (confirmados, com problema, cadastros da semana) e as regras (domínio, descartável, link de confirmação);
+  • "🔎 Conferir todos os e-mails agora": confere os que JÁ estão cadastrados e marca os inválidos;
+  • lista: com problema / não confirmados / sem e-mail / todos — "Mandar link" e "Está certo" por conta.
+  Conta falsa/robô: desative em 👤 Usuários.
+
+2) Steam — fase 2: quem joga o quê
+----------------------------------
+Menu do servidor › 🎮 Jogos e ranking (web e app para Windows) › 🕹️ Quem joga o quê: os jogos de quem conectou a Steam,
+quem está jogando agora, quem está em sala de voz, e o botão "Chamar" (abre a conversa com o convite já escrito).
+
+3) Steam — fase 3: ranking do servidor (temporada do mês)
+---------------------------------------------------------
+  • Pontos: 1 por hora jogada na temporada (contando no máximo 6 h por dia) + conquistas desbloqueadas na temporada
+    (comum 10 · rara 40 · muito rara 120, pela % de jogadores no mundo).
+  • Abas: Geral, Conquistas e os jogos mais jogados do servidor (horas no jogo). Temporada anterior também.
+  • Fim do mês: o pódio (1º, 2º, 3º) vira selo no perfil e as pérolas caem sozinhas (padrão 1.500 / 800 / 400) —
+    só em servidores com pelo menos 10 pessoas pontuando, e cada pessoa ganha prêmio de no máximo 1 servidor por temporada.
+  • O dono (ou admin) do servidor liga/desliga o ranking do servidor. Cada pessoa pode sair dos rankings
+    (Configurações › 🎮 Steam › "Participar dos rankings").
+  • Os dados são lidos em segundo plano (a cada 3 h por pessoa, dentro do limite de pedidos do dia).
+
+4) Steam — fase 4: desafios da semana
+-------------------------------------
+3 desafios por semana (trocam toda segunda): 5 conquistas, 1 conquista rara, jogo novo, jogar o mesmo jogo que um
+amigo, jogar o que alguém dos seus servidores jogou, 3 h na semana. Botão "Resgatar" (o servidor confere de novo com a
+Steam); no máximo 300 pérolas por semana. Em Configurações › 🎮 Steam e em 🎮 Jogos e ranking › Desafios.
+
+Painel › 🎮 Steam: cada fase liga/desliga (Quem joga o quê, Ranking, Desafios), mínimo de pessoas e pérolas do pódio,
+máximo de pérolas por semana nos desafios.
+
+Termos de uso: novos itens 8-A (Steam) e 8-B (confirmação do e-mail).
+
+Publicar
+--------
+  .\publish-release.ps1 -Version 7.16.0 -NoObfuscate -Msix
+  .\deploy-server.ps1 -Server root@IP_DO_SERVIDOR -WithReleases
+  (o .msix vai pelo Partner Center)
+O banco ganha sozinho: EmailTokens, SteamStats, SteamAwards e as colunas Users.EmailConfirmedAt/EmailIssue e Servers.SteamRankingOff.
+Depois de publicar: Painel › 📧 E-mails › "Conferir todos os e-mails agora".
+O envio dos e-mails de confirmação usa o mesmo e-mail do "esqueci a senha" (Mail__From no /etc/vyron.env).

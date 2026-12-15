@@ -1,0 +1,20 @@
+VYRON 7.77 — Entrar com Google (versão web)
+
+• Tela de entrar e de cadastro da versão web: botão "Entrar com Google" / "Criar conta com Google" (só no navegador; os apps
+  do Windows e do Android continuam com o login deles). Aparece quando o servidor tem Google__ClientId e Google__ClientSecret.
+• Segurança: OpenID Connect com código + PKCE (S256), state amarrado ao navegador por cookie cifrado (contra login forçado),
+  nonce, troca do código no servidor com a chave secreta e id_token conferido (assinatura RS256 com as chaves públicas do
+  Google, emissor, público, azp, validade, nonce e e-mail verificado). Escopo mínimo: openid, email e profile.
+• Contas: a ligação é pelo "sub" do Google (tabela nova ExternalLogins). Mesmo e-mail de uma conta existente → junta SÓ se o
+  e-mail estiver verificado no Google E confirmado no VYRON (e avisa por e-mail); e-mail ainda não confirmado no VYRON → não
+  junta e explica o caminho (entrar com senha, confirmar, conectar). E-mail novo → completa o cadastro (nome de usuário,
+  nascimento com idade mínima e termos), e-mail já confirmado, senha aleatória ("Esqueci a senha" cria uma).
+• Configurações › Minha conta (web): Conectar Google / Desconectar (pede a senha; e-mail de aviso nos dois casos).
+• Conta desativada não entra; excluir a conta apaga a ligação; nome de usuário sugerido a partir do e-mail.
+• Manutenção: /api/auth/google passa (como o login) para a equipe conseguir entrar.
+• Rotas sem login novas (conferidas no CI): GET enabled, POST start, GET callback, GET pending, POST complete.
+• Testes: tests/VYRON.Tests/GoogleIdTokenTests.cs (token válido, aud/iss/nonce/azp errados, vencido, outra chave, alg none,
+  kid desconhecido, corpo trocado, e-mail não verificado); servercheck: sem configuração o botão some e o início é recusado.
+• Passo a passo da configuração: LOGIN-GOOGLE.md.
+
+Para publicar: -Version 7.77.0. Só o servidor/site muda (deploy-server).

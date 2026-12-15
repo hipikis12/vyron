@@ -1,0 +1,24 @@
+VYRON v6.30 — Estúdio: câmera do celular pelo QR Code
+
+CÂMERA DO CELULAR
+- No Estúdio, em Câmera → "📱 Câmera do celular (QR Code)": aparece um QR Code. Aponte a câmera do celular e toque
+  no link — abre uma página do VYRON (sem instalar nada; Safari no iPhone, Chrome no Android). Toque em "Ligar a
+  câmera" e a imagem aparece na telinha do Estúdio (e na gravação, no ao vivo e na sala, como qualquer câmera).
+- No PC: Trocar câmera (frente/trás), Lanterna (quando o celular tem), Qualidade 720p ou 1080p, Novo QR Code.
+  No celular: os mesmos botões e "Parar". A câmera de trás não é espelhada (a da frente segue "Espelhar a câmera").
+- Fundo desfocado / cor sólida também funcionam com a câmera do celular.
+- Se a conexão cai (Wi-Fi fraco, tela apagou), o celular tenta de novo sozinho; a tela do celular fica acesa
+  enquanto manda a imagem (quando o navegador deixa).
+
+COMO FUNCIONA / SEGURANÇA
+- A imagem vai DIRETO do celular para o PC (WebRTC). Quando a conexão direta não fecha (4G, roteador fechado),
+  passa pelo TURN do VYRON, com credencial temporária. O servidor só repassa os dois "convites" da conexão.
+- O código do QR tem uma chave de 192 bits depois do "#" do endereço — essa parte nunca vai para o servidor no
+  endereço (nem para registros/Cloudflare); o celular manda a chave só num cabeçalho e o servidor guarda só o hash.
+  A página tira a chave da barra de endereço assim que abre.
+- Os pareamentos ficam só na memória do servidor: somem em 15 min sem uso (no máximo 12 h), até 3 por conta, e
+  "Sem câmera"/fechar o Estúdio apaga na hora. Limite de pedidos por IP no lado do celular.
+- Dica: mesmo Wi-Fi do PC e celular na tomada.
+
+VERSÕES
+- App para Windows 6.30.0 • servidor 6.30.0 • web 6.30.0-web.

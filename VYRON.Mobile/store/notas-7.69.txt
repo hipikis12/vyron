@@ -1,0 +1,10 @@
+<pt-BR>
+• Salas de voz: câmeras e telas direto no app, sem pular de tela
+• Botões da sala mais simples (o resto no ⋯ Mais)
+• Veja a transmissão na TV
+</pt-BR>
+<en-US>
+• Voice rooms: cameras and screens right in the app, no screen jumping
+• Simpler room buttons (the rest under ⋯ More)
+• Watch the stream on your TV
+</en-US>

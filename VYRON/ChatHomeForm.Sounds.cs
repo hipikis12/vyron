@@ -33,7 +33,7 @@ public sealed partial class ChatHomeForm
         bool was = _roomPeople.Contains(m.UserId);
         bool now = joined && m.ChannelId == _voiceChannel.Id;
         if (now) _roomPeople.Add(m.UserId); else _roomPeople.Remove(m.UserId);
-        if (now && !was) { if (!SoundsMuted) VoiceSounds.Join(); }
-        else if (!now && was) { if (!SoundsMuted) VoiceSounds.Leave(); }
+        if (now && !was) { if (!SoundsMuted) VoiceSounds.Join("otherJoin"); }
+        else if (!now && was) { if (!SoundsMuted) VoiceSounds.Leave("otherLeave"); }
     }
 }

@@ -1,0 +1,34 @@
+VYRON 7.45 — Estúdio: live interativa no TikTok ("Jogos do chat") + login do TikTok que funciona + 🕹️ Jogos à vista no Windows
+
+Estúdio › aba TikTok › "Jogos do chat (live interativa)" (liga com "Ligar os jogos do chat")
+• Meta da live: barra no vídeo que o chat enche junto (comentário +1, seguidor +5, presente soma como participação).
+  Encheu → confete, festa na Cidade 3D (ou o personagem dança) e a próxima meta cresce 50%.
+• Votação a cada 2/3/5/10 min: 3 opções do que dá para fazer agora (correr, atravessar, fogos, chuva, festa, dançar,
+  pular, acenar, girar, comemorar). O chat comenta 1, 2 ou 3; um voto por pessoa (trocar de ideia move o voto); barras
+  ao vivo; o que ganhar acontece. A voz não lê os votos.
+• Pergunta relâmpago a cada 3/5/10/15 min: 30 perguntas prontas em português ou as suas ("pergunta = resposta", uma por
+  linha; com 3 ou mais só as suas). Vale o primeiro que acertar (aceita acento e frase: "acho que é Brasília!"), +10 pontos.
+• Evento com hora marcada: relógio no vídeo ("Fogos na live — 4:59, fique até lá!"); no último minuto o relógio fica fixo.
+• Ranking dos 5 mais ativos + prefeito(a): o mais ativo (10+ pontos) manda por 10 min — !festa, !fogos e !chuva sem
+  esperar a vez (uma a cada 20 s).
+• Missão do dia (todo mundo junto): 25 comandos, 15 pessoas diferentes comentando ou 20 votos (troca a cada dia).
+• Seguidor vira morador: o nome aparece em cima dos pedestres da Cidade 3D e fica guardado para as próximas lives
+  (até 60); quando volta e comenta: "🏠 Fulano voltou para a cidade!".
+• Nome de quem mandou o comando em cima do personagem ("🎮 leo_gamer !pula").
+• Aviso "🤖 Personagem controlado pelo chat" (conteúdo com IA/automação deixa o TikTok mais tranquilo).
+• A voz anuncia votação, pergunta, quem ganhou e o prefeito (opcional).
+• Botões para testar sem live: Simular votação, Simular pergunta, Encher a meta, Zerar placar, Apagar moradores.
+• Regras do TikTok respeitadas: nada pede presente nem sorteia coisa paga; presente só soma como qualquer participação.
+
+Chat do TikTok — login
+• Antes: "Continuar com o Google/Facebook/Apple" não fazia nada (a janela só aceitava tiktok.com).
+• Agora: a janela aceita as páginas de login do Google, Facebook, Apple e X; a janelinha de login abre presa à do chat
+  (mesmo perfil separado), com as mesmas travas (sem câmera/microfone/downloads), e fecha sozinha no fim.
+• Botões no topo: "📱 Entrar com código QR" (o jeito mais garantido: escaneie com o app do TikTok no celular) e
+  "↩ Voltar para a live". Endereços bloqueados ficam no tiktok-chat.log (só o domínio).
+
+App do Windows — Jogos à vista
+• Botão 🕹️ na barra da esquerda (embaixo do 🔱 Arsenal) e 🕹️ "Jogar com a sala" na barra da sala de voz.
+
+Testes: page-tests do Estúdio com votação (um voto por pessoa), pergunta (primeiro que acerta), meta, morador salvo,
+prefeito e desenho sem erro.
