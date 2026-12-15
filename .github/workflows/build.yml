@@ -935,7 +935,7 @@ jobs:
       - uses: actions/checkout@v5   # v7.28: só o conferidor da barra de cima
         with:
           sparse-checkout: tools/androidcheck
-      - uses: actions/download-artifact@v6
+      - uses: actions/download-artifact@v8
         with:
           name: vyron-android-r8-teste
           path: r8
