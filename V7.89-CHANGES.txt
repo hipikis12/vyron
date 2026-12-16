@@ -1,0 +1,36 @@
+VYRON 7.89 — verificações sem função cortadas + transmissão mais leve pelo sintoma
+
+1) Levantamento das verificações que rodavam sem precisar (e o que mudou)
+App Windows
+• Relógio da escada de qualidade (_hotTimer): rodava a cada 5 s desde que o app abria, mesmo sem sala → agora só
+  durante a sala/chamada.
+• Relógio do "digitando…": rodava 1×/s o tempo todo → agora só enquanto alguém está digitando.
+• Lembrete da sala para voltar depois de reiniciar (_resumeTouch): depois da primeira chamada, continuava a cada 60 s
+  para sempre → para ao sair da sala.
+• Proteção das dicas do navegador interno (WebTooltipGuard): varria todas as janelas do Windows a cada 0,7 s o tempo
+  todo, até na bandeja → para depois de 10 s com o VYRON escondido/minimizado (volta na hora ao aparecer).
+• Detector de jogo (a cada 15 s): lia a versão do .exe no disco a cada vez, para cada janela de jogo → o nome fica
+  guardado por caminho (lê uma vez só).
+• Cronômetro das salas (7.87): agora para quando todas as salas esvaziam.
+• Chamada privada (call.html): ainda tinha a verificação do processador que a 7.88 tirou da sala (selo "PC no limite"
+  para a outra pessoa e escada com IA/pausa) → saiu.
+Web e Android
+• Lista das salas de voz: pedia ao servidor a cada 30 s, mesmo com o tempo real conectado → com o tempo real
+  conectado, a cada 5 min (sem tempo real continua 30 s). Menos pedidos ao servidor por pessoa com a página aberta.
+• "Digitando…": redesenhava a cada 3 s → só com alguém digitando.
+Já estavam certas (conferidas): medidas de vídeo que chega (só com alguém sendo assistido), medida da transmissão (só
+transmitindo), anel de fala (só na sala), economia em segundo plano (consulta barata da janela da frente a cada 2 s),
+envio de relatórios de erro, procura de atualização (de hora em hora), tarefas do servidor.
+
+2) Transmissão mais leve pelo sintoma (sem medir o PC)
+• Sala (Windows), chamada privada (Windows) e web/Android: quando o próprio navegador diz que a tela está limitada pelo
+  processador e os quadros caem abaixo de 75% do pedido por ~9 s, desce UM degrau em silêncio — placa de vídeo (só na
+  sala), 30 fps, 15 fps, 720p, 540p. Depois de ~1 min estável, tenta subir de novo (se o PC não aguentar, espera mais
+  antes de tentar outra vez).
+• Sem medir o processador do PC, sem listar processos, sem aviso, sem selo "PC no limite", sem desligar a IA de ruído
+  e sem pausar a tela. Usa a medida da transmissão que a sala já fazia (custo extra zero).
+• Web: continua o aviso só quando é a internet que não aguenta.
+
+Arquivos: VYRON/ChatHomeForm.cs, ChatHomeForm.VoiceResume.cs, ModernPanels.cs, WebTooltipGuard.cs, GameDetector.cs,
+VYRON/Web/relief.js, room.html, call.html, VYRON.Server/wwwroot/app/app.js, caps.js, tools/page-tests/test_caps.py.
+Versões: 7.89.0 (Windows, servidor, Android, ?v=7890).

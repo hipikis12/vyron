@@ -685,6 +685,7 @@ Relief.setup({
   aiBack: async () => { aiSuspended = false; settings = Object.assign({}, settings, { ai: true }); await setupMic(); },
   pause: async on => { if (tS && screenTrack) { try { await tS.sender.replaceTrack(on ? null : screenTrack); } catch (e) {} } },
   notify: (text, important) => { reliefNote(text + (important ? " Sua voz continua normal." : "")); },
+  silent: true, steps: ["fps30", "fps15", "res720", "res540"],   // v7.89: em silêncio, sem selo, sem IA nem pausa
 });
 function reliefNote(text) {
   $("reliefText").textContent = text; $("relief").style.display = "flex";
@@ -701,7 +702,7 @@ function watchCallLoad() {
     try { (await tS.sender.getStats()).forEach(r => { if (r.type === "outbound-rtp" && (r.kind === "video" || r.mediaType === "video")) top = r; }); } catch (e) { return; }
     if (!top) return;
     if (top.qualityLimitationReason === "cpu" && (top.framesPerSecond || 0) < (quality.fps || 30) * 0.75) bad++; else bad = Math.max(0, bad - 1);
-    if (bad >= 3) { bad = 0; hotNow = true; await Relief.step("tela limitada pelo PC"); sendState(); }
+    if (bad >= 3) { bad = 0; await Relief.step("tela limitada"); }   // v7.89: pelo sintoma, em silêncio (sem "PC no limite" para a outra pessoa)
   }, 3000);
 }
 
@@ -935,8 +936,8 @@ chrome.webview.addEventListener("message", async ev => {
       break;
     }
     case "leave": leave(); break;
-    case "relieve": hotNow = true; await Relief.step("processador do PC"); sendState(); break;   // v6.39
-    case "hotState": hotNow = !!m.on; sendState(); break;   // v6.41
+    case "relieve": break;   // v7.88: o app não mede mais o processador
+    case "hotState": break;   // v7.88: sem selo "PC no limite"
     case "reliefRestore": await Relief.restore(); sendState(); break;
     case "reliefUp": await Relief.up(); sendState(); break;   // v6.41
   }

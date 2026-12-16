@@ -111,8 +111,7 @@ public sealed partial class ChatHomeForm : Form
         _sidebar.Voice.GamesClicked += () => { if (_voice != null && _voiceChannel is { Id: > 0 } vc) ArsenalForm.OpenPlay(this, vc.Id); else ArsenalForm.OpenPlay(this); };   // v7.45
         _sidebar.Voice.NativeLabClicked += OpenNativeLab;     // v6.44
         // v7.88: a verificação do processador saiu (avisos "Processador no limite", selo e escada por processador)
-        _hotTimer.Tick += async (_, _) => await HotTick();   // v6.41: tira o selo e sobe a qualidade quando o PC normaliza
-        _hotTimer.Start();
+        _hotTimer.Tick += async (_, _) => await HotTick();   // v6.41: sobe a qualidade quando a transmissão normaliza (v7.89: só durante a sala/chamada)
 
         // Usuário
         _sidebar.User.MicClicked += ToggleMic;
@@ -138,8 +137,7 @@ public sealed partial class ChatHomeForm : Form
         _view.MentionClicked += name => { var m = _members.Members.FirstOrDefault(x => x.Username.Equals(name, StringComparison.OrdinalIgnoreCase)); if (m != null) ShowProfile(m.UserId, Cursor.Position); };
         _view.QuoteRequested += q => InsertInComposer(q, newLineBefore: true);
         _view.TypeToComposer += k => InsertInComposer(k, newLineBefore: false);
-        _typingTick.Tick += (_, __) => RenderTyping();
-        _typingTick.Start();
+        _typingTick.Tick += (_, __) => RenderTyping();   // v7.89: liga só quando alguém digita (RenderTyping)
 
         // convites abertos a partir das DMs (outra janela)
         Action<string> onInvite = code => BeginInvoke(new Action(async () => { Activate(); await JoinByCode(code); }));
@@ -542,6 +540,8 @@ public sealed partial class ChatHomeForm : Form
             _ => "Várias pessoas estão digitando..."
         };
         if (text != _lastTypingText) { _lastTypingText = text; _view.SetTyping(text); }
+        // v7.89: o relógio do "digitando" só roda enquanto alguém está digitando (antes: 1×/s o tempo todo)
+        if (_typers.Count > 0) { if (!_typingTick.Enabled) _typingTick.Start(); } else _typingTick.Stop();
     }
     string _lastTypingText = "";
 
@@ -605,6 +605,7 @@ public sealed partial class ChatHomeForm : Form
         _afkMuted = IsAfk(server, c);   // v5.2
         _voice = v; _voiceChannel = c; _voiceServer = server; _voiceServerName = where;
         VoiceGuard.Start();   // v6.38: voz com prioridade (v7.88: sem a verificação do processador)
+        _hotTimer.Start();    // v7.89: só durante a sala/chamada (antes rodava a cada 5 s desde que o app abria)
         if (c.Id > 0) SaveVoiceResume(); else ClearVoiceResume();   // v6.14: lembra a sala (chamada de DM não volta sozinha)
         _sidebar.Voice.SetGames(c.Id > 0);   // v7.45: 🕹️ "Jogar com a sala" na barra da voz
         _contentHost.Controls.Add(v);
@@ -668,6 +669,7 @@ public sealed partial class ChatHomeForm : Form
     {
         if (_keepVoiceSeat) return;   // v5.0: troca entre só áudio e vídeo — continua na mesma sala
         VoiceGuard.Stop(); CornerToast.CloseIfOpen();   // v6.38
+        _hotTimer.Stop();   // v7.89
         _reliefLevel = 0; _hotSent = false; _lastPressure = DateTime.MinValue; _upWait = TimeSpan.FromSeconds(60); _lastUp = DateTime.MinValue;   // v6.39; v7.21 (o servidor tira o selo junto com a saída da sala)
         _voiceGen++;
         if (!SoundsMuted) VoiceSounds.Leave();   // v5.3: desconectou
@@ -740,7 +742,7 @@ public sealed partial class ChatHomeForm : Form
         // v7.21: subiu e o PC não aguentou (desceu de novo em até 3 min) → espera o dobro antes de tentar subir outra vez (até 10 min)
         if (down && _lastUp != DateTime.MinValue && DateTime.UtcNow - _lastUp < TimeSpan.FromMinutes(3)) _upWait = TimeSpan.FromSeconds(Math.Min(600, _upWait.TotalSeconds * 2));
         if (level == 0) _upWait = TimeSpan.FromSeconds(60);
-        if (down) { _lastPressure = DateTime.UtcNow; await SetHot(true); }
+        if (down) _lastPressure = DateTime.UtcNow;   // v7.89: sem selo "PC no limite" (a escada é silenciosa)
         if (text.Length > 0)
         {
             _sidebar.Voice.Note((down ? "⚠ " : "") + text, 5000);

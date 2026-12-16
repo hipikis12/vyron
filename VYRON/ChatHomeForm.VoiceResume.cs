@@ -35,10 +35,10 @@ public sealed partial class ChatHomeForm
         if (_resumeTouch == null)
         {
             _resumeTouch = new System.Windows.Forms.Timer { Interval = 60_000 };
-            _resumeTouch.Tick += (_, _) => { if (_voice != null && _voiceChannel?.Id > 0) SaveVoiceResume(); };
-            _resumeTouch.Start();
+            _resumeTouch.Tick += (_, _) => { if (_voice != null && _voiceChannel?.Id > 0) SaveVoiceResume(); else _resumeTouch?.Stop(); };   // v7.89: para ao sair da sala
             FormClosed += (_, _) => _resumeTouch?.Dispose();
         }
+        if (!_resumeTouch.Enabled) _resumeTouch.Start();
     }
 
     static void ClearVoiceResume() { try { File.Delete(VoiceResumePath); } catch { } }

@@ -1428,7 +1428,15 @@
   }
   // v7.37: depois de a conexão voltar, de a aba voltar a aparecer e a cada 30 s (rede de segurança) a lista das salas é conferida
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.serverId > 0) loadVoice(); });
-  setInterval(() => { if (document.visibilityState === "visible" && S.serverId > 0 && S.me) loadVoice(); }, 30000);
+  // v7.89: com o tempo real conectado as mudanças já chegam na hora — a conferência pelo servidor passa a ser a cada 5 min
+  // (antes: um pedido ao servidor a cada 30 s por pessoa com a página aberta). Sem tempo real, continua a cada 30 s.
+  let voiceCheckAt = Date.now();
+  setInterval(() => {
+    if (document.visibilityState !== "visible" || !(S.serverId > 0) || !S.me) return;
+    const live = rt && rt.state === "connected";
+    if (live && Date.now() - voiceCheckAt < 5 * 60000) return;
+    voiceCheckAt = Date.now(); loadVoice();
+  }, 30000);
   async function loadEmojis() {
     const sid = S.serverId; if (!sid) return;
     try {
@@ -2457,7 +2465,7 @@
     const names = [...S.typers.values()].map(v => v.name);
     el.innerHTML = names.length === 0 ? "" : names.length === 1 ? "<b>" + esc(names[0]) + "</b> está digitando..." : names.length < 4 ? "<b>" + esc(names.join(", ")) + "</b> estão digitando..." : "Várias pessoas estão digitando...";
   }
-  setInterval(renderTyping, 3000);
+  setInterval(() => { if (S.typers.size || ($("#typing") && $("#typing").innerHTML)) renderTyping(); }, 3000);   // v7.89: só com alguém digitando
   function sendTyping() {
     if (!rt || Date.now() - S.lastTyping < 3000) return;
     S.lastTyping = Date.now();

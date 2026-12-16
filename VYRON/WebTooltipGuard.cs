@@ -27,8 +27,16 @@ internal static class WebTooltipGuard
         _timer.Start();
     }
 
+    static DateTime _hiddenSince = DateTime.MaxValue;
     static void Tick()
     {
+        // v7.89: com o VYRON todo escondido (bandeja) ou minimizado há mais de 10 s não há dica para esconder — para de varrer as
+        // janelas do Windows (antes: a cada 0,7 s o tempo todo). Os primeiros 10 s cobrem a dica que fica presa ao minimizar.
+        bool anyVisible = false;
+        try { foreach (Form f in Application.OpenForms) if (f.Visible && f.WindowState != FormWindowState.Minimized) { anyVisible = true; break; } } catch { anyVisible = true; }
+        if (anyVisible) _hiddenSince = DateTime.MaxValue;
+        else if (_hiddenSince == DateTime.MaxValue) _hiddenSince = DateTime.UtcNow;
+        else if (DateTime.UtcNow - _hiddenSince > TimeSpan.FromSeconds(10)) return;
         _alive.Clear();
         var now = DateTime.UtcNow;
         GetCursorPos(out var cur);

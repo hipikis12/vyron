@@ -4,6 +4,9 @@
 // Quem chama: o app (processador ≥ 90% por ~10 s, a cada ~10 s enquanto continuar) e a própria página (o navegador diz
 // que a tela está limitada pelo processador). Mínimo de 8 s entre etapas. "Voltar à qualidade anterior" desfaz tudo e
 // segura a escada por 3 minutos. A página que usa chama Relief.setup({...}).
+// v7.88/v7.89: o app não mede mais o processador. Só a própria transmissão decide (o navegador diz "limitada pelo
+// processador" e os quadros caem por ~9 s) e a escada é silenciosa (setup({ silent: true, steps: [...] })): sem aviso,
+// sem selo "PC no limite", sem desligar a IA e sem pausar — só placa de vídeo, quadros e resolução, um degrau por vez.
 "use strict";
 (function () {
   const post = m => { try { chrome.webview.postMessage(m); } catch (e) {} };
@@ -43,6 +46,7 @@
     const now = Date.now();
     if (now < S.holdUntil || now - S.last < 8000) return false;
     for (const s of STEPS) {
+      if (c.steps && !c.steps.includes(s.id)) continue;   // v7.89
       if (S.done.has(s.id) || !s.ok(c)) continue;
       S.last = now;
       let text = null;
@@ -50,8 +54,8 @@
       S.done.add(s.id);
       if (!text) continue;
       S.stack.push(s.id); S.level = S.stack.length;
-      post({ type: "relief", level: S.level, step: s.id, why: why || "", text });
-      c.notify("PC no limite: " + text, s.id === "pause");
+      post({ type: "relief", level: S.level, step: s.id, why: why || "", text: c.silent ? "" : text });
+      if (!c.silent) c.notify("PC no limite: " + text, s.id === "pause");
       return true;
     }
     return false;
@@ -64,7 +68,7 @@
     if (S.paused && c.pause) { try { await c.pause(false); } catch (e) {} }
     if (S.aiWasOn && c.aiBack) { try { await c.aiBack(); } catch (e) {} }
     S.level = 0; S.done.clear(); S.stack = []; S.fpsCap = 0; S.resCap = 0; S.orig = null; S.paused = false; S.aiWasOn = false;
-    post({ type: "relief", level: 0, step: "restore", text: "Qualidade de volta ao normal." });
+    post({ type: "relief", level: 0, step: "restore", text: c.silent ? "" : "Qualidade de volta ao normal." });
   }
 
   /**
@@ -90,7 +94,7 @@
              id === "fps15" ? "a sua tela voltou para 30 quadros por segundo." : "a sua tela voltou para os quadros normais.";
     }
     S.level = S.stack.length;
-    post({ type: "relief", level: S.level, step: "up", text: text ? "PC normal: " + text : "" });
+    post({ type: "relief", level: S.level, step: "up", text: text && !c.silent ? "PC normal: " + text : "" });
     return true;
   }
 

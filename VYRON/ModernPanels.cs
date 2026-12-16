@@ -521,8 +521,7 @@ internal sealed class ChannelList : ScrollCanvas
     public ChannelList()
     {
         Dock = DockStyle.Fill; BackColor = ModernTheme.Panel; Resize += (_, _) => Build(); Activities.Changed += Invalidate;
-        _clock.Tick += (_, _) => { if (Visible && VoiceUsers.Values.Any(l => l.Count > 0)) Invalidate(); };
-        _clock.Start();
+        _clock.Tick += (_, _) => { if (!VoiceUsers.Values.Any(l => l.Count > 0)) { _clock.Stop(); return; } if (Visible) Invalidate(); };   // v7.89: para quando as salas esvaziam
     }
     protected override void Dispose(bool disposing) { if (disposing) { Activities.Changed -= Invalidate; _clock.Dispose(); } base.Dispose(disposing); }
 
@@ -570,6 +569,7 @@ internal sealed class ChannelList : ScrollCanvas
 
     void Build()
     {
+        if (!_clock.Enabled && VoiceUsers.Values.Any(l => l.Count > 0)) _clock.Start();   // v7.89: cronômetro das salas só com gente
         _rows.Clear();
         int y = 8, w = Width - 16;
         if (!string.IsNullOrEmpty(_feedbackName)) { _rows.Add(new Row(RowKind.Feedback, new Rectangle(8, y, w, 34), null, null, null)); y += 40; }   // v6.18

@@ -114,7 +114,20 @@ internal static class GameDetector
     /// <summary>Atualiza na hora (ex.: ligou/desligou a opção nas Configurações).</summary>
     public static void Rescan() => ThreadPool.QueueUserWorkItem(_ => Scan());
 
+    static readonly Dictionary<string, string?> NameCache = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>v7.89: guarda o resultado por caminho do .exe (antes lia a versão do arquivo no disco a cada 15 s por janela).
+    /// O Minecraft (javaw) depende do título da janela, então não entra na memória.</summary>
     static string? GameName(string path, string title)
+    {
+        if (Path.GetFileNameWithoutExtension(path).Equals("javaw", StringComparison.OrdinalIgnoreCase)) return GameNameUncached(path, title);
+        lock (NameCache)
+            if (NameCache.TryGetValue(path, out var hit)) return hit;
+        var name = GameNameUncached(path, title);
+        lock (NameCache) { if (NameCache.Count > 500) NameCache.Clear(); NameCache[path] = name; }
+        return name;
+    }
+
+    static string? GameNameUncached(string path, string title)
     {
         var exe = Path.GetFileNameWithoutExtension(path);
         if (Known.TryGetValue(exe, out var known)) return known;

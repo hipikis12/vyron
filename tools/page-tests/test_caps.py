@@ -78,7 +78,7 @@ with sync_playwright() as p:
       const st3 = {}, net = []; for (let i = 0; i < 3; i++) net.push(VyCaps.ladderStep(st3, { reason: 'bandwidth', fps: 30, targetFps: 30, targetKbps: 7000, availKbps: 2500 }, 0));
       return { cpu: out.slice(0, 3), up: out.slice(3).filter(Boolean), up2, net, why: st3.why }; }"""
     r = pg.evaluate(LAD)
-    check(r["cpu"] == ["", "", ""], f"caps: v7.88 — sem verificação do processador, PC limitado não desce a qualidade ({r['cpu']})")
+    check(r["cpu"] == ["", "", "down"], f"caps: tela limitada pelo processador por ~9 s → desce um degrau em silêncio ({r['cpu']})")
     check(r["up"] == ["up"], f"caps: ~1 min estável e com folga → sobe um degrau ({r['up']})")
     check(r["up2"] == "", "caps: sem folga de internet para o degrau de cima → não sobe")
     check(r["net"][-1] == "down" and r["why"] == "net", "caps: internet sem dar conta → desce (motivo: internet)")

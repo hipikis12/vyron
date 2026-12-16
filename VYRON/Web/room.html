@@ -1237,6 +1237,8 @@ Relief.setup({
   toHw: screenToHw,
   pause: async on => { if (!screenPub) return; try { if (on) await screenPub.mute(); else await screenPub.unmute(); } catch (e) {} },
   notify: (text, important) => toast(text + (important ? " Sua voz continua normal." : "")),   // v6.41: mensagem curta (a qualidade volta sozinha quando o PC normaliza)
+  // v7.89: sem aviso e sem selo; só placa de vídeo, quadros e resolução (nunca desliga a IA nem pausa a tela)
+  silent: true, steps: ["hw", "fps30", "fps15", "res720", "res540"],
 });
 function paintHot(identity) {
   const on = peerHot.has(identity);
@@ -1252,7 +1254,13 @@ function watchLoad(pub) {
     try { (await s.getStats()).forEach(r => { if (r.type === "outbound-rtp" && (r.kind === "video" || r.mediaType === "video") && (!top || (r.frameWidth || 0) > (top.frameWidth || 0))) top = r; }); } catch (e) { return; }
     if (!top) return;
     { const t = screenTileOf(me.identity), o = t && t.querySelector(".outq"); if (o) { o.textContent = outText(top); o.title = "Pedido: " + quality.label + (screenCodec ? " • " + screenCodec.toUpperCase() : ""); } }   // v6.15
-    // v7.88: a verificação do processador saiu (antes: tela limitada pelo PC → escada IA/fps/resolução/pausa e aviso)
+    // v7.89: pelo sintoma, sem medir o PC — o próprio navegador diz que a tela está limitada pelo processador e os quadros
+    // caem abaixo de 75% do pedido por ~9 s → desce UM degrau em silêncio (o app sobe de novo depois de ~1 min estável)
+    const cpu = top.qualityLimitationReason === "cpu", fps = top.framesPerSecond || 0;
+    if (cpu && fps < quality.fps * 0.75) bad++; else bad = Math.max(0, bad - 1);
+    if (bad < 3) return;
+    bad = 0;
+    if (await Relief.step("tela limitada (" + Math.round(fps) + " fps)")) logHost("transmissão mais leve (" + Math.round(fps) + " fps): degrau " + Relief.level);
   }, 3000);
 }
 
