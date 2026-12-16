@@ -68,10 +68,26 @@ public sealed class PushSender(IServiceProvider services, IConfiguration cfg, Fc
         Deliver(userIds, JsonSerializer.SerializeToUtf8Bytes(payload, WebJson), null, topic, ttlSeconds);
     }
 
+    /// <summary>v7.87: avisos de mensagem/menção que foram para o celular de cada pessoa (para tirar quando ela ler).</summary>
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<(int UserId, string Tag), DateTime> ShownOnPhone = new();
+
+    /// <summary>v7.87: a pessoa leu (em qualquer aparelho) — tira o aviso desta conversa/canal do celular. Só manda se um aviso
+    /// foi mesmo para lá nas últimas 24 h (ler não gera push à toa).</summary>
+    public void ClearApp(int userId, string tag)
+    {
+        if (!fcm.Enabled || !ShownOnPhone.TryRemove((userId, tag), out var at) || DateTime.UtcNow - at > TimeSpan.FromDays(1)) return;
+        Deliver([userId], null, new AppPush("clear", "", "", "mensagens", tag, 3600, new Dictionary<string, string> { ["tag"] = tag }, DataOnly: true), "", 3600);
+    }
+
     /// <summary>v6.82: aviso só para o app Android (mensagem direta, menção, chamada) — o navegador continua como antes.</summary>
     public void SendApp(IReadOnlyCollection<int> userIds, AppPush p)
     {
         if (userIds.Count == 0 || !fcm.Enabled) return;
+        if (p.Kind is "dm" or "mention" && p.Tag.Length > 0)   // v7.87
+        {
+            foreach (var u in userIds) ShownOnPhone[(u, p.Tag)] = DateTime.UtcNow;
+            if (ShownOnPhone.Count > 50_000) foreach (var old in ShownOnPhone.Where(x => DateTime.UtcNow - x.Value > TimeSpan.FromDays(1)).Select(x => x.Key).ToList()) ShownOnPhone.TryRemove(old, out _);
+        }
         Deliver(userIds, null, p, "", p.TtlSeconds);
     }
 

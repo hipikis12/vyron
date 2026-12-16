@@ -106,6 +106,7 @@ public sealed partial class ChatHomeForm
     {
         if (messageId <= 0) return;
         _unread.Remove(channelId);
+        InAppToast.Dismiss($"ch-{channelId}");   // v7.87: abriu → o aviso desta sala some
         RefreshUnreadUi();
         _ = _api.MarkRead(channelId, messageId).ContinueWith(_ => { }, TaskScheduler.Default);
     }

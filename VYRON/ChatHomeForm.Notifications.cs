@@ -88,6 +88,7 @@ public sealed partial class ChatHomeForm
     void RegisterNotificationHandlers(HubConnection hub)
     {
         hub.On<MentionNotificationItem>("MentionNotification", n => BeginInvoke(() => OnMention(n)));
+        hub.On<string, long, long>("ReadSync", (kind, id, _) => { try { BeginInvoke(() => OnReadSync(kind, id)); } catch { } });   // v7.87
     }
 
     bool WindowFocused => Visible && WindowState != FormWindowState.Minimized && (Form.ActiveForm == this || ContainsFocus);
@@ -122,6 +123,27 @@ public sealed partial class ChatHomeForm
         Close();
     }
 
+    // ── v7.87: lido aqui ou em outro aparelho → o "não lida" e o aviso somem na hora ──
+    void OnReadSync(string kind, long id)
+    {
+        if (IsDisposed) return;
+        var key = kind + "-" + id;
+        InAppToast.Dismiss(key);
+        if (kind == "ch")
+        {
+            if (_unread.Remove((int)id)) RefreshUnreadUi();
+        }
+        else if (kind == "dm")
+        {
+            if (_dms.Any(d => d.Id == id && d.Unread > 0))
+            {
+                _dms = _dms.Select(d => d.Id == id ? d with { Unread = 0 } : d).ToList();
+                _dmList.SetItems(_dms);
+                UpdateHomeBadge();
+            }
+        }
+    }
+
     // ── chegadas ───────────────────────────────────────────────
     void OnMention(MentionNotificationItem n)
     {
@@ -133,7 +155,7 @@ public sealed partial class ChatHomeForm
         {
             if (n.ThreadId is long root) { await OpenFromNotification(n.ServerId, n.ChannelId, root); if (n.ChannelId == _channelId) await OpenThread(root); }
             else await OpenFromNotification(n.ServerId, n.ChannelId, n.MessageId);
-        });
+        }, key: $"ch-{n.ChannelId}");
     }
 
     void OnDirectNotification(DirectNotificationItem n)
@@ -147,20 +169,20 @@ public sealed partial class ChatHomeForm
                 await LoadDms();
                 var d = _dms.FirstOrDefault(x => x.Id == n.ConversationId);
                 if (d != null) { await OpenDm(d); await JumpToMessage(n.MessageId, null); }
-            }, "dm");
+            }, "dm", key: $"dm-{n.ConversationId}");
         }
         _ = LoadDms();
     }
 
     /// <summary>Som + aviso do Windows + piscar, conforme as configurações e o status.</summary>
-    void Alert(string title, string text, bool sameConversation, Func<Task> open, string sound = "notify")
+    void Alert(string title, string text, bool sameConversation, Func<Task> open, string sound = "notify", string? key = null)
     {
         var s = AppSettings.Current;
         if (DoNotDisturb) return;
         bool focused = WindowFocused;
         if (s.NotificationSound && (!focused || !sameConversation)) NotifySound.Play(sound);   // v6.22: som escolhido no painel
         // v7.13: com o VYRON na frente, mas em outra conversa: aviso dentro do app (antes só tocava o som)
-        if (focused) { if (!sameConversation && s.DesktopNotifications) InAppToast.Show(this, title, text, open); return; }
+        if (focused) { if (!sameConversation && s.DesktopNotifications) InAppToast.Show(this, title, text, open, key); return; }
         if (s.TaskbarFlash) TaskbarAttention.Flash(this);
         if (s.DesktopNotifications)
         {

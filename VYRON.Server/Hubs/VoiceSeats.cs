@@ -131,7 +131,7 @@ public static class VoiceSeats
                     false, false, false, false, mod.Mute, mod.Deaf) { Mobile = IsMobile(connectionId), JoinedAt = DateTime.UtcNow };
             }
             if (VoiceTracker.ConnectionsOf(userId).Count > 0) return false;   // entrou sozinho enquanto isso
-            VoiceTracker.Set(connectionId, m);
+            m = VoiceTracker.Set(connectionId, m);   // v7.87: com o início da sala
             var audience = HotCache.OnlineOnly(await perms.ChannelAudience(channelId));
             await hub.Clients.Users(audience).SendAsync("VoiceStateChanged", m, true);
             foreach (var (sharer, names) in ScreenWatchers.InChannel(channelId)) await hub.Clients.Client(connectionId).SendAsync("ScreenViewers", channelId, sharer, names);

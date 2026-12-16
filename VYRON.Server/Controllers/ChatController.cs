@@ -454,6 +454,9 @@ namespace Vyron.Server.Controllers;
   if(rs==null){rs=new ChannelReadState{ChannelId=channelId,UserId=Uid};db.ChannelReadStates.Add(rs);}
   if(r.MessageId>rs.LastReadMessageId){rs.LastReadMessageId=r.MessageId;rs.UpdatedAt=DateTime.UtcNow;}
   await db.SaveChangesAsync();
+  // v7.87: leu aqui → some o "não lida" e o aviso nos outros aparelhos da pessoa (outro PC, web, celular)
+  try{await hub.Clients.User(Uid.ToString()).SendAsync("ReadSync","ch",(long)channelId,rs.LastReadMessageId);}catch{}
+  push.ClearApp(Uid,$"ch-{channelId}");
   return Ok();
  }
 

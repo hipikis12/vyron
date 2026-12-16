@@ -12,6 +12,8 @@ public sealed record VoiceMember(int ServerId, int ChannelId, int UserId, string
     public DateTime JoinedAt { get; init; }
     /// <summary>v7.37: a conexão caiu e a pessoa tem até 20 s para voltar (aparece apagada na lista).</summary>
     public bool Dropping { get; init; }
+    /// <summary>v7.87: desde quando a sala tem gente (o primeiro entrou) — o cronômetro da sala. Some quando a sala esvazia.</summary>
+    public DateTime RoomSince { get; init; }
 }
 
 public static class VoiceTracker
@@ -19,13 +21,36 @@ public static class VoiceTracker
     static readonly ConcurrentDictionary<string, VoiceMember> ByConnection = new();
 
     public static VoiceMember? Get(string connectionId) => ByConnection.TryGetValue(connectionId, out var v) ? v : null;
-    public static void Set(string connectionId, VoiceMember m)
+    /// <summary>v7.87: início de cada sala com gente (cronômetro). Começa com o primeiro que entra; sai quando a sala esvazia
+    /// (quem caiu e tem 20 s para voltar ainda conta). Depois de o servidor reiniciar, quem volta com o lugar guardado
+    /// (JoinedAt antigo) traz o início de volta.</summary>
+    static readonly ConcurrentDictionary<int, DateTime> RoomStart = new();
+    public static DateTime? RoomSince(int channelId) => RoomStart.TryGetValue(channelId, out var t) ? t : null;
+    static void ForgetIfEmpty(int channelId)
     {
+        if (!ByConnection.Values.Any(v => v.ChannelId == channelId)) RoomStart.TryRemove(channelId, out _);
+    }
+
+    /// <summary>Grava a pessoa na sala e devolve o registro com o início da sala (RoomSince) — é ele que deve ser avisado.</summary>
+    public static VoiceMember Set(string connectionId, VoiceMember m)
+    {
+        var since = RoomStart.GetOrAdd(m.ChannelId, _ => m.JoinedAt != default && m.JoinedAt < DateTime.UtcNow ? m.JoinedAt : DateTime.UtcNow);
+        if (m.JoinedAt != default && m.JoinedAt < since) { RoomStart[m.ChannelId] = m.JoinedAt; since = m.JoinedAt; }
+        m = m with { RoomSince = since };
+        ByConnection.TryGetValue(connectionId, out var before);
         ByConnection[connectionId] = m;
+        if (before != null && before.ChannelId != m.ChannelId) ForgetIfEmpty(before.ChannelId);
         // v5.2: desde quando está silenciado (mic ou fone) — para mandar para a sala Ausente
         if (m.Muted || m.Deafened) MutedSince.TryAdd(connectionId, DateTime.UtcNow); else MutedSince.TryRemove(connectionId, out _);
+        return m;
     }
-    public static VoiceMember? Remove(string connectionId) { MutedSince.TryRemove(connectionId, out _); return ByConnection.TryRemove(connectionId, out var v) ? v : null; }
+    public static VoiceMember? Remove(string connectionId)
+    {
+        MutedSince.TryRemove(connectionId, out _);
+        if (!ByConnection.TryRemove(connectionId, out var v)) return null;
+        ForgetIfEmpty(v.ChannelId);   // v7.87: sala vazia → o cronômetro some
+        return v;
+    }
 
     static readonly ConcurrentDictionary<string, DateTime> MutedSince = new();
     /// <summary>v5.2: (conexão, quem, desde quando silenciado) de todo mundo silenciado agora.</summary>
@@ -38,7 +63,7 @@ public static class VoiceTracker
     /// v7.37: em ordem de entrada; se a pessoa tem uma conexão viva e uma caindo, vale a viva.
     public static List<VoiceMember> InServer(int serverId) =>
         ByConnection.Values.Where(v => v.ServerId == serverId).GroupBy(v => (v.ChannelId, v.UserId))
-            .Select(g => g.OrderBy(v => v.Dropping).First() with { JoinedAt = g.Min(v => v.JoinedAt) })
+            .Select(g => g.OrderBy(v => v.Dropping).First() with { JoinedAt = g.Min(v => v.JoinedAt), RoomSince = RoomSince(g.Key.ChannelId) ?? g.Min(v => v.RoomSince) })
             .OrderBy(v => v.JoinedAt).ThenBy(v => v.UserId).ToList();
 
     /// <summary>v7.37: desde quando a pessoa está nesta sala (por qualquer conexão, inclusive uma que caiu e espera voltar).</summary>

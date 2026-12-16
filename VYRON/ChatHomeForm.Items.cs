@@ -61,6 +61,7 @@ internal sealed class InAppToast : Control
 {
     static InAppToast? _current;
     readonly string _title, _text;
+    string? _key;   // v7.87: conversa do aviso ("ch-5", "dm-12") — some quando ela é lida
     readonly Func<Task> _open;
     readonly System.Windows.Forms.Timer _timer = new() { Interval = 6000 };
     bool _hover;
@@ -74,10 +75,16 @@ internal sealed class InAppToast : Control
         _timer.Start();
     }
 
-    public static void Show(Form owner, string title, string text, Func<Task> open)
+    /// <summary>v7.87: leu a conversa (aqui ou em outro aparelho) — o aviso dela some na hora.</summary>
+    public static void Dismiss(string key)
+    {
+        try { if (_current is { } c && c._key == key) c.Close(); } catch { }
+    }
+
+    public static void Show(Form owner, string title, string text, Func<Task> open, string? key = null)
     {
         try { _current?.Close(); } catch { }
-        var t = new InAppToast(title, text, open);
+        var t = new InAppToast(title, text, open) { _key = key };
         owner.Controls.Add(t);
         t.Location = new Point(owner.ClientSize.Width - t.Width - 24, owner.ClientSize.Height - t.Height - 96);
         t.Anchor = AnchorStyles.Right | AnchorStyles.Bottom;

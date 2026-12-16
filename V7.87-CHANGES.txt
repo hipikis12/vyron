@@ -1,0 +1,45 @@
+VYRON 7.87
+
+Conferência da 7.86 (último commit antes desta): documentada (V7.86-CHANGES.txt, agora em historico/), versões iguais
+em todos os lugares; CI verde no que importa (os jobs do Linux/Android/deepfilternet falharam só por cota de artefatos
+do GitHub; o teste dos "jogos do chat" da web falhou uma vez e passou ao repetir).
+
+1) Cronômetro da sala de voz
+• Ao lado do nome de cada sala de voz aparece há quanto tempo ela tem gente ("12:34", "1:02:03"). Começa quando o
+  primeiro entra e some quando a sala fica vazia. Quem cai e volta em até 20 s não zera o tempo.
+• Servidor: VoiceTracker guarda o início de cada sala com gente (RoomSince em cada pessoa da lista); depois de o
+  servidor reiniciar, quem volta com o lugar guardado traz o início de volta.
+• App Windows (lista de canais, pílula verde, atualiza 1×/s), web e Android (página).
+
+2) Aviso de mensagem nova some assim que você lê — em qualquer aparelho
+• Ao ler um canal ou uma conversa (aqui ou em outro aparelho), o servidor avisa os seus outros aparelhos ("ReadSync"):
+  – web: o "não lida" some na hora e as notificações do navegador daquela conversa fecham (antes ficavam na central
+    de notificações); clicar na notificação abre a conversa; voltar para a janela com a conversa aberta também fecha;
+  – app Android: o aviso some da barra de notificações mesmo com o app fechado (push silencioso "clear"; só é enviado
+    se um aviso daquela conversa foi para o celular nas últimas 24 h — ler não gera push à toa);
+  – app Windows: o "não lida" some na hora e o aviso dentro do app daquela conversa fecha (também ao abrir a conversa).
+
+3) Dica do app para quem transmite a tela pelo navegador
+• Uma faixa pequena no canto (some sozinha em 12 s): "No app do Windows a transmissão fica mais leve e com mais
+  qualidade" [Baixar] — ou o app do Android no celular. Aparece 15 s depois de começar e, se continuar transmitindo, a
+  cada 20 min (no máximo 3 vezes). ✕ esconde por 7 dias. Não aparece no app (Windows/Android) nem no iPhone/Mac/Linux.
+
+Arquivos: VYRON.Server/Hubs/VoiceTracker.cs, ChatHub.cs, VoiceRooms.cs, VoiceSeats.cs,
+VYRON.Server/Controllers/ChatController.cs, SocialController.cs, VYRON.Server/Services/PushSender.cs,
+VYRON.Server/wwwroot/app/app.js, voice.js, app.css, VYRON/ModernPanels.cs, ApiModels.cs, ChatHomeForm.cs,
+ChatHomeForm.Notifications.cs, ChatHomeForm.Messages.cs, ChatHomeForm.Home.cs, ChatHomeForm.Items.cs,
+VYRON.Mobile/native/java/VyronMessagingService.java.
+Versões: 7.87.0 (Windows, servidor, Android, ?v=7870).
+
+Atenção: o GitHub abriu PRs automáticos (dependabot) para atualizar bibliotecas, alguns para versões maiores
+(EF Core/Npgsql 9, SignalR Client 11, WebView2) — NÃO juntar sem testar: o projeto é .NET 8.
+
+Ajustes de voz e tela (testados no app com várias pessoas na sala)
+• Ao clicar numa sala de voz o microfone entra MUDO (reconexão automática e troca de modo mantêm o estado).
+• Pular de uma sala para outra: o chat não pisca mais, não toca "saiu" + "entrou" e a limpeza de memória espera 1,5 s.
+• Arrastar uma pessoa para outra sala ou o Ausente: um cartão dela acompanha o mouse e voa até a sala.
+• Corrigido: quem arrastava ia junto para a sala. No Windows Forms o Click chega antes do MouseUp; agora o clique
+  durante o arraste é descartado (vale também para reordenar canais).
+• Tela nativa: o passe da sala é pedido em paralelo com a classificação do PC (início da transmissão medido em ~1,5 s);
+  o registro mostra o tempo de cada etapa em milissegundos.
+• Erros de mensagens da sala (LiveRoomForm) agora vão para o registro; a entrada na sala registra quem a chamou.

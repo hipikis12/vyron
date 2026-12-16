@@ -837,7 +837,8 @@ public sealed partial class ChatHomeForm : Form
         Name = m.Name, Seed = m.UserId, AvatarUrl = string.IsNullOrWhiteSpace(m.AvatarUrl) ? null : m.AvatarUrl,
         Muted = m.Muted, Deafened = m.Deafened, Video = m.Video, Streaming = m.Streaming, Speaking = speaking,
         ServerMuted = m.ServerMuted, ServerDeafened = m.ServerDeafened, Hot = m.Hot, Mobile = m.Mobile,
-        JoinedAt = m.JoinedAt is { } j && j.Year > 2000 ? j.ToUniversalTime() : DateTime.MaxValue, Dropping = m.Dropping   // v7.37
+        JoinedAt = m.JoinedAt is { } j && j.Year > 2000 ? j.ToUniversalTime() : DateTime.MaxValue, Dropping = m.Dropping,   // v7.37
+        RoomSince = m.RoomSince is { } rs && rs.Year > 2000 ? (rs.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(rs, DateTimeKind.Utc) : rs.ToUniversalTime()) : DateTime.MaxValue   // v7.87
     };
 
     void OnVoiceState(VoiceMemberItem m, bool joined)
