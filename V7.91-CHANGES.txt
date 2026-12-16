@@ -18,4 +18,4 @@ VYRON 7.91 — animações que gastavam sem precisar + "Reduzir animações"
 Arquivos: VYRON/Motion.cs (novo), ModernControls.cs (AvatarCache), ModernPanels.cs, ProfilePopup.cs, VideoTile.cs,
 ImageTools.cs, MessageView.cs (html[data-calm]), SettingsDialog.cs, AppSettings.cs, Web/items.js =
 wwwroot/shared/items.js.
-Versões: 7.91.0 (Windows, servidor, Android, ?v=7910).
+Versões: 7.91.0 (Windows, servidor, Android, ?v=7910 no app e na página inicial).
