@@ -1473,7 +1473,7 @@
         if (voice) {
           const dragOk = uid => uid === S.me.id || can(PERM.ModerateVoice);   // v6.11: arrastar para outra sala (o servidor confere o cargo)
           if (people.length) h += '<div class="voice-users">' + people.map(v => '<div class="voice-user' + (dragOk(v.userId) ? " drag" : "") + (v.dropping ? " dropping" : "") + '" data-act="vuser" data-uid="' + v.userId + '" data-from="' + c.id + '"' + (v.dropping ? ' title="A conexão caiu — esperando voltar (até 20 s)"' : dragOk(v.userId) ? ' title="Clique para ver as opções — arraste para outra sala de voz"' : ' title="Clique para ver as opções"') + ">" + avatar(v.userId, v.name, v.avatarUrl) + "<span>" + esc(v.name) + "</span>" + gameIcon(v.userId) + '<span class="flags">' +   // v7.38: jogo
-            (v.mobile ? '<span title="No celular">📱</span>' : "") + (v.hot ? '<span title="PC no limite">⚠️</span>' : "") +   // v6.41
+            (v.mobile ? '<span title="No celular">📱</span>' : "") +    // v6.41 (v7.88: sem selo "PC no limite")
             (v.streaming ? "🖥️" : "") + (v.video ? "📷" : "") + (v.muted || v.serverMuted ? "🔇" : "") + (v.deafened || v.serverDeafened ? "🎧" : "") + "</span></div>").join("") + "</div>";
         }
       }

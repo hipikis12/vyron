@@ -1,0 +1,19 @@
+VYRON 7.88 — sem a verificação do processador
+
+Saiu do VYRON a verificação do processador:
+• App Windows: não mede mais o processador a cada 2 s durante a sala/chamada. Saíram junto:
+  – os avisos "Processador no limite (xx%) — programa usa yy%" e "Processador normal de novo";
+  – o registro "voz:processador" em /admin › Erros;
+  – a "escada" que, com o processador no limite, desligava a IA de ruído, baixava quadros/resolução e pausava a tela;
+  – a transmissão nativa começando em 30 quadros/s quando o processador já estava no limite;
+  – o selo "⚠ PC no limite" (na lista da sala, nos vídeos da sala e na página "Online agora" do /admin).
+• Sala (página do app Windows): a tela não desce mais de qualidade nem pausa por "limitado pelo processador".
+• Web e Android: a qualidade da transmissão só desce sozinha quando a INTERNET não aguenta (continua igual); o aviso
+  "O seu PC está no limite para transmitir" saiu.
+• Continua: a voz com prioridade "acima do normal" no Windows durante a sala/chamada (não é verificação — só dá
+  preferência ao microfone); a escolha inicial da qualidade pelo tipo de PC; "Ver o que está pesando" (só admin,
+  manual); o aviso "A sua internet está no limite" na web.
+
+Arquivos: VYRON/VoiceGuard.cs, VYRON/ChatHomeForm.cs, VYRON/NativeShare/NativeScreenShare.cs, VYRON/Web/room.html,
+VYRON.Server/wwwroot/app/voice.js, caps.js, app.js, VYRON.Server/wwwroot/admin/admin.js, tools/page-tests/test_caps.py.
+Versões: 7.88.0 (Windows, servidor, Android, ?v=7880; painel ?v=7880).

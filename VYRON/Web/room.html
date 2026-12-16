@@ -1252,13 +1252,7 @@ function watchLoad(pub) {
     try { (await s.getStats()).forEach(r => { if (r.type === "outbound-rtp" && (r.kind === "video" || r.mediaType === "video") && (!top || (r.frameWidth || 0) > (top.frameWidth || 0))) top = r; }); } catch (e) { return; }
     if (!top) return;
     { const t = screenTileOf(me.identity), o = t && t.querySelector(".outq"); if (o) { o.textContent = outText(top); o.title = "Pedido: " + quality.label + (screenCodec ? " • " + screenCodec.toUpperCase() : ""); } }   // v6.15
-    const cpu = top.qualityLimitationReason === "cpu", fps = top.framesPerSecond || 0;
-    if (cpu && fps < quality.fps * 0.75) bad++; else bad = Math.max(0, bad - 1);
-    if (bad < 3) return;
-    bad = 0;
-    // v6.39: a escada (IA de ruído → fps → resolução → pausa) no lugar do 60 → 30 de antes
-    if (await Relief.step("tela limitada pelo PC (" + Math.round(fps) + " fps)")) logHost("PC no limite (" + Math.round(fps) + " fps): etapa " + Relief.level);
-    else if (!warned) { warned = true; toast("Seu PC está no limite para transmitir (" + Math.round(fps) + " fps). Feche programas pesados ou escolha uma qualidade menor."); logHost("PC no limite (" + Math.round(fps) + " fps)"); }
+    // v7.88: a verificação do processador saiu (antes: tela limitada pelo PC → escada IA/fps/resolução/pausa e aviso)
   }, 3000);
 }
 
@@ -1738,7 +1732,7 @@ chrome.webview.addEventListener("message", async ev => {
     case "relieve": await Relief.step("processador do PC"); break;   // v6.39: o app mediu o processador no limite
     case "reliefRestore": await Relief.restore(); break;
     case "reliefUp": await Relief.up(); break;   // v6.41: PC normal de novo → sobe um degrau
-    case "peerHot": if (m.on) peerHot.add(m.identity); else peerHot.delete(m.identity); paintHot(m.identity); break;
+    case "peerHot": break;   // v7.88: sem selo "PC no limite"
     case "cpuWarn": showNotice((m.text || "Processador no limite.") + " Se estiver transmitindo, escolha uma qualidade menor.", "Entendi", () => {}); break;   // v6.38
   }
 });

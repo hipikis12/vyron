@@ -449,7 +449,6 @@
       out.push(micOff ? pill(c.deafened || c.serverDeafened ? "🔇 ensurdecido" : "🎙️ mudo", "off") : pill("🎤 áudio", "ok"));
       if (!screen && !cam) out.push("<span class='muted small'>só áudio</span>");
       if (c.serverMuted || c.serverDeafened) out.push("<span class='muted small'>(pelo moderador)</span>");
-      if (c.hot) out.push(pill("🔥 PC no limite", "off"));
       if (!m) out.push("<span class='muted small' title='O servidor de voz não mostrou essa pessoa agora (pode estar conectando, ou é uma sala no Tencent). Vale o que o app informou.'>conforme o app</span>");
       return out.join(" ");
     };

@@ -117,11 +117,9 @@ internal sealed class NativeScreenShare
             if (tier.MaxHeight > 0) maxH = maxH > 0 ? Math.Min(maxH, tier.MaxHeight) : tier.MaxHeight;
             fps = Math.Min(fps, tier.Fps);
             int kbps = tier.Kbps;
-            // v7.17.1: o processador JÁ está no limite (jogo pesado aberto) → começa em 30 quadros/s e o codificador no modo rápido
-            bool hot = VoiceGuard.IsHot;
-            if (hot) fps = Math.Min(fps, 30);
-            int speed = tier.Level >= PcTier.Level.Fraco || hot ? (PcTier.HasHardwareEncoder() ? 33 : 0) : -1;
-            Log($"PC: {tier.Label} ({tier.Why}) → começa em até {(maxH > 0 ? maxH + "p" : "o limite")} {fps} quadros/s" + (kbps > 0 ? $", {kbps / 1000.0:0.#} Mbps" : "") + (tier.LowLayer ? "" : ", sem camada extra") + (hot ? ", processador já no limite" : "") + (speed >= 0 ? $", codificador rápido ({speed})" : ""));
+            // v7.88: sem a verificação do processador (antes: processador no limite → começava em 30 quadros/s)
+            int speed = tier.Level >= PcTier.Level.Fraco ? (PcTier.HasHardwareEncoder() ? 33 : 0) : -1;
+            Log($"PC: {tier.Label} ({tier.Why}) → começa em até {(maxH > 0 ? maxH + "p" : "o limite")} {fps} quadros/s" + (kbps > 0 ? $", {kbps / 1000.0:0.#} Mbps" : "") + (tier.LowLayer ? "" : ", sem camada extra") + (speed >= 0 ? $", codificador rápido ({speed})" : ""));
             if (tier.Level >= PcTier.Level.Fraco) _status($"{tier.Label}: transmitindo mais leve ({maxH}p, {fps} quadros/s) para não travar o jogo nem a voz.");
             Log($"--- início: {(Window != IntPtr.Zero ? "janela • " : "")}monitor {MonitorIndex} ({screen.DeviceName} {screen.Bounds.Width}×{screen.Bounds.Height}) • limite {(maxH > 0 ? maxH + "p" : "do PC")} {fps} fps • som {(audio ? "sim" : "não")} • cursor {(AppSettings.Current.ScreenShowCursor ? "sim" : "não")}");
             // 1) LiveKit nativo (conferido pelo SHA-256; baixa uma vez só)

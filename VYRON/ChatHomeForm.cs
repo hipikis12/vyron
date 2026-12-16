@@ -110,22 +110,7 @@ public sealed partial class ChatHomeForm : Form
         _sidebar.Voice.ScreenCamClicked += OpenStudioQuick;   // v6.34
         _sidebar.Voice.GamesClicked += () => { if (_voice != null && _voiceChannel is { Id: > 0 } vc) ArsenalForm.OpenPlay(this, vc.Id); else ArsenalForm.OpenPlay(this); };   // v7.45
         _sidebar.Voice.NativeLabClicked += OpenNativeLab;     // v6.44
-        // v6.38: processador no limite durante a sala/chamada → avisa (a voz já está com prioridade maior)
-        // v6.41: só uma mensagem curta no canto (some sozinha), sem janela com botões
-        VoiceGuard.Overloaded += (pct, heavy, heavyPct) =>
-        {
-            if (_voice == null || IsDisposed || !StaffView) return;   // v7.80: só o admin vê o uso do processador
-            var text = $"Processador no limite ({pct}%)" + (heavy.Length > 0 ? $" — {heavy} usa {heavyPct}%" : "") + ".";
-            _sidebar.Voice.Note("⚠ " + text, 6000);
-            CornerToast.Show(this, "⚠ " + text);
-        };
-        VoiceGuard.Recovered += () => { if (_voice != null && !IsDisposed && StaffView) _sidebar.Voice.Note("Processador normal de novo.", 4000); };
-        VoiceGuard.Pressure += pct =>   // v6.39: próxima etapa da escada
-        {
-            if (_voice is not IVoiceRelief r || _voice.IsDisposed) return;
-            _lastPressure = DateTime.UtcNow; _ = SetHot(true);
-            r.Relieve();
-        };
+        // v7.88: a verificação do processador saiu (avisos "Processador no limite", selo e escada por processador)
         _hotTimer.Tick += async (_, _) => await HotTick();   // v6.41: tira o selo e sobe a qualidade quando o PC normaliza
         _hotTimer.Start();
 
@@ -619,7 +604,7 @@ public sealed partial class ChatHomeForm : Form
         _video = _streaming = false; _serverMuted = _serverDeafened = false;
         _afkMuted = IsAfk(server, c);   // v5.2
         _voice = v; _voiceChannel = c; _voiceServer = server; _voiceServerName = where;
-        VoiceGuard.Start();   // v6.38: voz com prioridade + aviso de processador no limite
+        VoiceGuard.Start();   // v6.38: voz com prioridade (v7.88: sem a verificação do processador)
         if (c.Id > 0) SaveVoiceResume(); else ClearVoiceResume();   // v6.14: lembra a sala (chamada de DM não volta sozinha)
         _sidebar.Voice.SetGames(c.Id > 0);   // v7.45: 🕹️ "Jogar com a sala" na barra da voz
         _contentHost.Controls.Add(v);
@@ -767,8 +752,8 @@ public sealed partial class ChatHomeForm : Form
     {
         if (_voice == null || IsDisposed) return;
         var calm = DateTime.UtcNow - _lastPressure;
-        if (_hotSent && calm > TimeSpan.FromSeconds(30) && !VoiceGuard.IsHot) await SetHot(false);
-        if (_reliefLevel > 0 && calm > _upWait && !VoiceGuard.IsHot && DateTime.UtcNow - _lastUp > TimeSpan.FromSeconds(30) && _voice is IVoiceRelief r)
+        if (_hotSent && calm > TimeSpan.FromSeconds(30)) await SetHot(false);
+        if (_reliefLevel > 0 && calm > _upWait && DateTime.UtcNow - _lastUp > TimeSpan.FromSeconds(30) && _voice is IVoiceRelief r)
         {
             _lastUp = DateTime.UtcNow;
             r.Recover();
@@ -830,7 +815,7 @@ public sealed partial class ChatHomeForm : Form
     {
         Name = m.Name, Seed = m.UserId, AvatarUrl = string.IsNullOrWhiteSpace(m.AvatarUrl) ? null : m.AvatarUrl,
         Muted = m.Muted, Deafened = m.Deafened, Video = m.Video, Streaming = m.Streaming, Speaking = speaking,
-        ServerMuted = m.ServerMuted, ServerDeafened = m.ServerDeafened, Hot = m.Hot, Mobile = m.Mobile,
+        ServerMuted = m.ServerMuted, ServerDeafened = m.ServerDeafened, Hot = false, Mobile = m.Mobile,   // v7.88: sem selo "PC no limite"
         JoinedAt = m.JoinedAt is { } j && j.Year > 2000 ? j.ToUniversalTime() : DateTime.MaxValue, Dropping = m.Dropping,   // v7.37
         RoomSince = m.RoomSince is { } rs && rs.Year > 2000 ? (rs.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(rs, DateTimeKind.Utc) : rs.ToUniversalTime()) : DateTime.MaxValue   // v7.87
     };
@@ -843,7 +828,7 @@ public sealed partial class ChatHomeForm : Form
         if (joined) PutVoiceUser(m.ChannelId, FromState(m, wasSpeaking));
         _sidebar.Channels.RefreshVoice();
         SyncRoomOrder();   // v7.37
-        if (joined && _voiceChannel?.Id == m.ChannelId) { Room?.SetUserDeafened(m.UserId, m.Deafened || m.ServerDeafened); Room?.SetUserHot(m.UserId, m.Hot); }   // v6.39
+        if (joined && _voiceChannel?.Id == m.ChannelId) { Room?.SetUserDeafened(m.UserId, m.Deafened || m.ServerDeafened); }   // v6.39 (v7.88: sem selo "PC no limite")
         Room?.RecheckForeign();
     }
 

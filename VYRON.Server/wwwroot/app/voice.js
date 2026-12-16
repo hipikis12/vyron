@@ -947,7 +947,7 @@
       if (act === "down") {
         const d = stepDown(cur, mode);
         if (d) await setQuality(d.id, true);   // v6.79: ajuste silencioso (volta a subir sozinho quando melhorar)
-        else if (!warned) { warned = true; A().toast((st.why === "net" ? "A sua internet" : "O seu PC") + " está no limite para transmitir. " + (st.why === "net" ? "Pause downloads e, se puder, use cabo." : "Feche programas pesados.")); }
+        else if (!warned && st.why === "net") { warned = true; A().toast("A sua internet está no limite para transmitir. Pause downloads e, se puder, use cabo."); }   // v7.88: sem aviso de processador
       } else if (act === "up" && up) await setQuality(up.id, true);
     }, 3000);
   }

@@ -255,7 +255,7 @@
    * boas seguidas (~60 s) com folga de internet para o degrau de cima.
    */
   C.ladderStep = (st, s, nextUpKbps) => {
-    const cpuBad = s.reason === "cpu" && s.fps < s.targetFps * 0.75;
+    const cpuBad = false;   // v7.88: a verificação do processador saiu (só a internet desce a qualidade)
     const netBad = s.reason === "bandwidth" && s.availKbps > 0 && s.availKbps < s.targetKbps * 0.6;
     if (cpuBad || netBad) { st.bad = (st.bad || 0) + 1; st.good = 0; st.why = cpuBad ? "cpu" : "net"; }
     else { st.bad = Math.max(0, (st.bad || 0) - 1); }
