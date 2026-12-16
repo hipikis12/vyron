@@ -473,9 +473,28 @@ internal static class AvatarCache
     public static void EnsureTimer()
     {
         if (_timer != null) { if (!_paused) _timer.Enabled = true; return; }
-        _timer = new System.Windows.Forms.Timer { Interval = 60 };
-        _timer.Tick += (_, _) => Tick?.Invoke();
+        _timer = new System.Windows.Forms.Timer { Interval = FastMs };
+        _timer.Tick += (_, _) =>
+        {
+            // v7.91: ninguém desenhou um GIF animado em ~1 s (saiu da tela, mouse saiu, janela fechada) → a batida
+            // cai para 1×/s só para conferir; o próximo desenho animado (mouse em cima, cartão aberto) volta na hora.
+            _drawn = false;
+            Tick?.Invoke();
+            if (_drawn) _idleTicks = 0;
+            else if (++_idleTicks >= 16 && _timer.Interval != SlowMs) _timer.Interval = SlowMs;
+        };
         if (!_paused) _timer.Start();
+    }
+
+    const int FastMs = 60, SlowMs = 1000;
+    static bool _drawn;
+    static int _idleTicks;
+
+    /// <summary>v7.91: um GIF animado acabou de ser desenhado tocando — a batida fica (ou volta) rápida.</summary>
+    static void Drawing()
+    {
+        _drawn = true; _idleTicks = 0;
+        if (_timer != null && _timer.Interval != FastMs) _timer.Interval = FastMs;
     }
 
     /// <summary>Escolhe o quadro do GIF: animate = pelo relógio; senão o primeiro.</summary>
@@ -495,6 +514,7 @@ internal static class AvatarCache
     /// <summary>Desenha preenchendo o quadrado (corta o centro de imagens não quadradas), no quadro certo.</summary>
     public static void DrawCover(Graphics g, Image img, Rectangle r, bool animate)
     {
+        if (animate && IsAnimated(img)) Drawing();   // v7.91
         SelectFrame(img, animate);
         int side = Math.Min(img.Width, img.Height);
         var src = new Rectangle((img.Width - side) / 2, (img.Height - side) / 2, side, side);

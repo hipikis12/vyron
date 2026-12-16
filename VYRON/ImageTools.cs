@@ -104,7 +104,7 @@ internal sealed class ImagePreview : Control
         Invalidate();
     }
 
-    void OnTick() { var img = _local ?? AvatarCache.Get(Url); if (AvatarCache.IsAnimated(img)) Invalidate(); }
+    void OnTick() { if (!Visible || !IsHandleCreated) return; var img = _local ?? AvatarCache.Get(Url); if (AvatarCache.IsAnimated(img)) Invalidate(); }   // v7.91: escondida não redesenha
 
     protected override void OnPaint(PaintEventArgs e)
     {

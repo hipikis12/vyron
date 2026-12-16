@@ -56,6 +56,7 @@ internal sealed class AppSettings
     // v7.37: som dos outros programas durante as chamadas
     /// <summary>"Abaixar os outros sons quando alguém falar" (do VYRON; desligado por padrão) e quanto abaixar (10–95%).</summary>
     public bool DuckOthers { get; set; }
+    public bool ReduceMotion { get; set; }   // v7.91: Aparência → Reduzir animações
     public int DuckOthersPct { get; set; } = 60;
     /// <summary>O que estava na opção "Comunicações" do Windows antes de o VYRON desligar (-1 = não mexeu).</summary>
     public int WindowsDuckingBefore { get; set; } = -1;

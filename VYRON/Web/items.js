@@ -104,6 +104,7 @@
   function entry(el, id) {
     if (!el || ENTRIES.indexOf(id) < 0) return;
     try { if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return; } catch (e) {}
+    if (document.documentElement.hasAttribute("data-calm")) return;   // v7.91: Reduzir animações (app Windows)
     const box = document.createElement("span"); box.className = "vye vye-" + id.slice(6); box.setAttribute("aria-hidden", "true");
     if (id === "entry.splash") {
       let h = '<i class="ring"></i>';
@@ -183,6 +184,7 @@
 .vye-bandeirinhas .corda i{position:static;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-top:16px solid}
 @keyframes vycorda{0%{transform:translateY(-30px);opacity:0}25%{transform:translateY(6px);opacity:1}80%{opacity:1}100%{transform:translateY(0);opacity:0}}
 @media (prefers-reduced-motion:reduce){.vyn-mare,.vyn-frevo{animation:none}}
+html[data-calm] .vyn-mare,html[data-calm] .vyn-frevo{animation:none}
 `;
   (function inject() {
     try { const sh = new CSSStyleSheet(); sh.replaceSync(CSS); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; return; } catch (e) {}

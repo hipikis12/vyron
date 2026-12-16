@@ -38,6 +38,7 @@ internal sealed class SettingsDialog : ModernModal
     readonly ModernSlider _gateDb = new() { Maximum = 100 };   // 0..100 = -100..0 dB
     // v7.37: anti-vazamento do som do PC, IA forte, atenuação do Windows e "abaixar os outros sons"
     readonly ToggleSwitch _pcEcho = new(), _strongNs = new(), _winDuck = new(), _duckOthers = new();
+    readonly ToggleSwitch _calm = new();   // v7.91: reduzir animações
     readonly ModernSlider _duckPct = new() { Minimum = 10, Maximum = 95, Step = 5 };
     bool _winDuckLoading;
     // notificações
@@ -508,6 +509,10 @@ internal sealed class SettingsDialog : ModernModal
             if (d.RestartWanted) { AccountAction = "theme"; DialogResult = DialogResult.Retry; Close(); }
         };
         p.Controls.Add(edit);
+        // v7.91: reduzir animações (o que fica animando sem parar)
+        ny += 52;
+        Separator(p, ny, 560); ny += 16;
+        ToggleRow(p, _calm, "Reduzir animações", "Fotos e ícones em GIF ficam parados (tocam com o mouse em cima), nomes com efeito de cor ficam parados e sem efeitos de entrada. Menos processador. Liga sozinho se o Windows estiver com as animações desligadas.", ny, 560);
         return p;
     }
 
@@ -534,6 +539,7 @@ internal sealed class SettingsDialog : ModernModal
         _reports.Checked = s.SendErrorReports;   // v5.6
         _desktop.Checked = s.DesktopNotifications; _sound.Checked = s.NotificationSound; _flash.Checked = s.TaskbarFlash; _tray.Checked = s.CloseToTray; _autoStart.Checked = s.StartWithWindows; _game.Checked = s.ShowGameActivity; _roomSounds.Checked = s.VoiceRoomSounds;
         SelectTheme(ModernTheme.ThemeOf(s.Theme).Id);
+        _calm.Checked = s.ReduceMotion;   // v7.91
         _expChannels.SelectedIndex = Math.Max(0, Array.FindIndex(Expiries, e => e.Minutes == s.ExpireChannelMinutes));
         _expDms.SelectedIndex = Math.Max(0, Array.FindIndex(Expiries, e => e.Minutes == s.ExpireDmMinutes));
     }
@@ -550,6 +556,7 @@ internal sealed class SettingsDialog : ModernModal
         s.ExpireChannelMinutes = Expiries[Math.Max(0, _expChannels.SelectedIndex)].Minutes; s.ExpireDmMinutes = Expiries[Math.Max(0, _expDms.SelectedIndex)].Minutes;   // v5.5
         s.DesktopNotifications = _desktop.Checked; s.NotificationSound = _sound.Checked; s.TaskbarFlash = _flash.Checked; s.CloseToTray = _tray.Checked; s.StartWithWindows = _autoStart.Checked; s.ShowGameActivity = _game.Checked; s.VoiceRoomSounds = _roomSounds.Checked;
         s.Theme = _theme;
+        s.ReduceMotion = _calm.Checked;   // v7.91
         s.SendErrorReports = _reports.Checked;   // v5.6
     }
 

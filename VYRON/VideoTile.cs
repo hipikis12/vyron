@@ -206,7 +206,7 @@ public sealed class VideoTile : Panel
             else
             {
                 int d = Math.Clamp((int)(Math.Min(Width, Height) * .36f), 40, 120);
-                Avatar.Draw(g, new Rectangle((Width - d) / 2, (Height - d) / 2, d, d), _name, Seed, AvatarUrl, animate: true);
+                Avatar.Draw(g, new Rectangle((Width - d) / 2, (Height - d) / 2, d, d), _name, Seed, AvatarUrl, animate: !Motion.Reduced);   // v7.91
                 if (_speaking)
                 {
                     using var halo = new Pen(ModernTheme.Accent, 3f);   // v3.9: cor do tema
@@ -223,7 +223,7 @@ public sealed class VideoTile : Panel
         }
     }
 
-    void OnAvatarTick() { if (Visible && !_videoOn && !IsScreenShare && AvatarCache.IsAnimated(AvatarUrl)) Invalidate(); }
+    void OnAvatarTick() { if (Visible && !Motion.Reduced && !_videoOn && !IsScreenShare && AvatarCache.IsAnimated(AvatarUrl)) Invalidate(); }
     protected override void Dispose(bool disposing) { if (disposing) { AvatarCache.Loaded -= Invalidate; AvatarCache.Tick -= OnAvatarTick; _hoverTimer?.Dispose(); } base.Dispose(disposing); }
 
     /// <summary>Crachá no canto do bloco: ícones de mic/fone desligados + nome.</summary>

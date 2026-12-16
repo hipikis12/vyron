@@ -267,6 +267,11 @@ internal sealed class MessageView : UserControl
             int hi = html.IndexOf("<html", StringComparison.OrdinalIgnoreCase);
             if (hi >= 0) html = html.Insert(hi + 5, ModernTheme.IsLight ? " data-cosmic data-light" : " data-cosmic");
         }
+        if (Motion.Reduced)   // v7.91: reduzir animações (html[data-calm] no items.js: nomes com cor parada, sem efeitos de entrada)
+        {
+            int hi = html.IndexOf("<html", StringComparison.OrdinalIgnoreCase);
+            if (hi >= 0) html = html.Insert(hi + 5, " data-calm");
+        }
         if (ModernTheme.Family == "Outfit")   // v7.03: tema Mergulho Cósmico — a fonte vem junto com a página
         {
             int head = html.IndexOf("<head>", StringComparison.OrdinalIgnoreCase);

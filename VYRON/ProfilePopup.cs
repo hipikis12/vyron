@@ -100,7 +100,7 @@ internal sealed class ProfilePopup : Form
     }
 
     void OnAvatarLoaded() { if (!IsDisposed) Invalidate(); }
-    void OnAvatarTick() { if (!IsDisposed && AvatarCache.IsAnimated(AvatarUrl)) Invalidate(new Rectangle(Pad - 8, BannerH - AvatarD / 2 - 8, AvatarD + 16, AvatarD + 16)); }
+    void OnAvatarTick() { if (!IsDisposed && Visible && !Motion.Reduced && AvatarCache.IsAnimated(AvatarUrl)) Invalidate(new Rectangle(Pad - 8, BannerH - AvatarD / 2 - 8, AvatarD + 16, AvatarD + 16)); }
 
     /// <summary>Mostra o cartão perto do ponto (tela). leftOf = abre à esquerda do ponto (lista de membros).</summary>
     public static ProfilePopup Open(Form owner, ApiClient api, Seed seed, Point screen, bool leftOf = false)
@@ -322,7 +322,7 @@ internal sealed class ProfilePopup : Form
         var ring = new Rectangle(Pad - 6, BannerH - AvatarD / 2 - 6, AvatarD + 12, AvatarD + 12);
         using (var rb = new SolidBrush(Back)) g.FillEllipse(rb, ring);
         var avRect = new Rectangle(Pad, BannerH - AvatarD / 2, AvatarD, AvatarD);
-        Avatar.Draw(g, avRect, Name, _seed.UserId, AvatarUrl, Status, Back, animate: true);
+        Avatar.Draw(g, avRect, Name, _seed.UserId, AvatarUrl, Status, Back, animate: !Motion.Reduced);   // v7.91
         ItemArt.DrawFrame(g, deco?.Frame, avRect);   // v7.13: moldura
         if (ItemArt.Get(deco?.Pet, "pet") is Image pet)   // v7.13: mascote ao lado
             g.DrawImage(pet, new Rectangle(W - Pad - 64, BannerH + 4, 64, 64));

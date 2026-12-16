@@ -361,7 +361,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
                         var state = g.Save();
                         g.SetClip(clip);
                         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        AvatarCache.DrawCover(g, icon, r, animate: sel || hov);
+                        AvatarCache.DrawCover(g, icon, r, animate: hov || (sel && !Motion.Reduced));   // v7.91: reduzir animações = só com o mouse em cima
                         g.Restore(state);
                     }
                     else
@@ -390,7 +390,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
     void OnAvatarTick()
     {
         foreach (var s in _slots)
-            if (s.Kind == Kind.Server && (IsSelected(s) || s.Key == _hoverKey) && AvatarCache.IsAnimated(s.Server!.IconUrl)) { Invalidate(new Rectangle(s.Rect.X, s.Rect.Y - ScrollY, s.Rect.Width, s.Rect.Height)); }
+            if (s.Kind == Kind.Server && ((IsSelected(s) && !Motion.Reduced) || s.Key == _hoverKey) && AvatarCache.IsAnimated(s.Server!.IconUrl)) { Invalidate(new Rectangle(s.Rect.X, s.Rect.Y - ScrollY, s.Rect.Width, s.Rect.Height)); }
     }
 
     protected override void Dispose(bool disposing) { if (disposing) { AvatarCache.Loaded -= Invalidate; AvatarCache.Tick -= OnAvatarTick; _timer.Dispose(); _tip.Dispose(); } base.Dispose(disposing); }

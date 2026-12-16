@@ -1,0 +1,21 @@
+VYRON 7.91 — animações que gastavam sem precisar + "Reduzir animações"
+
+1) Relógio dos GIFs (para todo mundo, sem mudar o visual)
+• Depois que aparecia a primeira foto/ícone em GIF animado, o app Windows redesenhava a cada 60 ms para sempre (só
+  parava minimizado ou atrás de jogo), mesmo com o GIF fora da tela. Agora, se nenhum GIF animado foi desenhado em
+  ~1 s, a batida cai para 1×/s; o próximo GIF que aparecer tocando (mouse em cima, cartão de perfil, sala) volta na
+  hora para a velocidade normal.
+• A prévia da foto em Configurações não redesenha escondida.
+
+2) Nova opção: Configurações → Aparência → "Reduzir animações" (desligada por padrão)
+• Ícone do servidor aberto, cartão de perfil e quadrado da sala: GIF parado no primeiro quadro (no servidor e na
+  lista de membros toca com o mouse em cima, como antes).
+• Nomes com efeito "maré" e "frevo": cor parada. Efeitos de entrada (foguete, fogos, bandeirinhas...): desligados.
+• Liga sozinha quando o Windows está com "Efeitos de animação" desligado (Acessibilidade → Efeitos visuais).
+• No app vale na hora; nas páginas (chat, sala) vale quando abrem de novo (ou ao reiniciar o VYRON).
+• Na web os nomes e efeitos de entrada já seguiam o "reduzir movimento" do sistema; continua assim.
+
+Arquivos: VYRON/Motion.cs (novo), ModernControls.cs (AvatarCache), ModernPanels.cs, ProfilePopup.cs, VideoTile.cs,
+ImageTools.cs, MessageView.cs (html[data-calm]), SettingsDialog.cs, AppSettings.cs, Web/items.js =
+wwwroot/shared/items.js.
+Versões: 7.91.0 (Windows, servidor, Android, ?v=7910).
