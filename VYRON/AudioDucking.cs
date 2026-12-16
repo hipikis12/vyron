@@ -195,6 +195,7 @@ internal sealed class OtherAppsDucker : IDisposable
     readonly System.Threading.Timer _release;
     readonly object _gate = new();
     HashSet<int>? _mine;
+    DateTime _mineAt;   // v7.90: a lista dos processos do VYRON não é refeita a cada vez que alguém fala
     bool _down, _disposed;
 
     public OtherAppsDucker() { _release = new System.Threading.Timer(_ => Restore(), null, Timeout.Infinite, Timeout.Infinite); }
@@ -213,7 +214,7 @@ internal sealed class OtherAppsDucker : IDisposable
         lock (_gate)
         {
             if (_disposed || _down) return;
-            _mine ??= AudioDucking.OwnProcessTree();
+            if (_mine == null || DateTime.UtcNow - _mineAt > TimeSpan.FromMinutes(2)) { _mine = AudioDucking.OwnProcessTree(); _mineAt = DateTime.UtcNow; }   // v7.90: guarda 2 min
             float factor = (100 - pct) / 100f;
             try
             {
@@ -247,8 +248,7 @@ internal sealed class OtherAppsDucker : IDisposable
                 });
             }
             catch (Exception ex) { ErrorReporter.Crumb("audio", "devolver o volume dos outros sons: " + ex.Message); }
-            _saved.Clear();
-            _mine = null;   // processos novos do VYRON (WebView2) entram na próxima vez
+            _saved.Clear();   // v7.90: a lista dos processos do VYRON é refeita a cada 2 min (antes: toda vez)
         }
     }
 

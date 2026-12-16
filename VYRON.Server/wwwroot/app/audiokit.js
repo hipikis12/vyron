@@ -34,8 +34,9 @@
   const listeners = { send: new Set(), out: new Set(), meter: new Set(), notice: new Set() };
   const emit = (k, v) => { for (const f of listeners[k]) { try { f(v); } catch (e) {} } };
 
-  async function openRaw() {
-    const a = { echoCancellation: P.aec, noiseSuppression: P.ns, autoGainControl: P.agc, channelCount: 1 };
+  // v7.90: com a IA de ruído pronta, a supressão de ruído do navegador fica desligada (eram duas fazendo o mesmo trabalho)
+  async function openRaw(aiWill) {
+    const a = { echoCancellation: P.aec, noiseSuppression: P.ns && !aiWill, autoGainControl: P.agc, channelCount: 1 };
     if (P.micId) a.deviceId = { exact: P.micId };
     try { return await navigator.mediaDevices.getUserMedia({ audio: a, video: false }); }
     catch (e) {
@@ -72,7 +73,6 @@
   async function build() {
     if (S.building) return S.building;
     S.building = (async () => {
-      const raw = await openRaw();
       if (!S.ctx) {
         S.ctx = newCtx();
         await S.ctx.audioWorklet.addModule(GATE_URL);
@@ -82,6 +82,9 @@
         S.gate.connect(S.gain); S.gain.connect(S.open); S.open.connect(S.dest);
         S.out = S.dest.stream.getAudioTracks()[0];
       }
+      // v7.90: a IA é carregada antes de abrir o microfone — se ela vai rodar, o navegador não precisa tirar o ruído também
+      const aiWill = !!P.ai && !S.noAi48 && await loadAi(S.ctx);
+      const raw = await openRaw(aiWill);
       try { await S.ctx.resume(); } catch (e) {}
       if (S.raw) S.raw.getTracks().forEach(t => t.stop());
       if (S.src) { try { S.src.disconnect(); } catch (e) {} }

@@ -93,9 +93,10 @@
     const node = new AudioWorkletNode(ctx, "vyron-pcecho", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: "explicit" });
     let stats = null;
     let vote = voter();
+    let idle = 0;   // v7.90: retratos seguidos com som do PC tocando e nenhum vazamento achado (fone de ouvido)
     node.port.onmessage = e => {
       const m = e.data || {};
-      if (m.snap) { const off = vote(estimate(m)); if (off != null) node.port.postMessage({ offset: off }); }
+      if (m.snap) { const off = vote(estimate(m)); if (off != null) { idle = 0; node.port.postMessage({ offset: off }); } else idle++; }
       else if (m.rejected != null) vote.reject(m.rejected);
       else if (m.stats) stats = m;
     };
@@ -105,7 +106,9 @@
       enabled(on) { node.port.postMessage({ enabled: !!on }); },
       /** o processamento de áudio dormiu (microfone mudo): os relógios se separaram — mede tudo de novo */
       reset() { vote = voter(); node.port.postMessage({ reset: true }); },
-      stats: () => stats
+      stats: () => stats,
+      idleSnaps: () => idle,   // v7.90
+      resetIdle() { idle = 0; }
     };
   }
 

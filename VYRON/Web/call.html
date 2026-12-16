@@ -219,7 +219,8 @@ async function findDevice(kind, name) {
 
 async function openMic() {
   const deviceId = await findDevice("audioinput", settings.micName);
-  const audio = { echoCancellation: settings.aec, noiseSuppression: settings.ns, autoGainControl: settings.agc, channelCount: 1, sampleRate: 48000 };
+  // v7.90: com a IA de ruído pronta, o navegador não tira o ruído também (eram duas fazendo o mesmo trabalho)
+  const audio = { echoCancellation: settings.aec, noiseSuppression: settings.ns && !(settings.ai && aiReady), autoGainControl: settings.agc, channelCount: 1, sampleRate: 48000 };
   if (deviceId) audio.deviceId = { exact: deviceId };
   try { return await navigator.mediaDevices.getUserMedia({ audio, video: false }); }
   catch (e) {
@@ -245,10 +246,11 @@ async function loadAi() {
 
 /** Liga o microfone ao envio passando por um ganho (volume de entrada) e pelo medidor de fala. */
 async function setupMic() {
+  if (!audioCtx) audioCtx = new AudioContext({ sampleRate: 48000 });
+  if (settings.ai) await loadAi();   // v7.90: antes de abrir o microfone (decide a supressão do navegador)
   const stream = await openMic();
   if (rawMic) rawMic.getTracks().forEach(t => t.stop());
   rawMic = stream;
-  if (!audioCtx) audioCtx = new AudioContext({ sampleRate: 48000 });
   try { await audioCtx.resume(); } catch (e) {}
   if (micSource) { try { micSource.disconnect(); } catch (e) {} }
   if (aiNode) { try { aiNode.disconnect(); } catch (e) {} }

@@ -1,0 +1,37 @@
+VYRON 7.90 — áudio sem processamento extra
+
+Conferência das configurações de áudio (Windows, web, Android) atrás de recurso pesando no processador sem
+necessidade. O que mudou:
+
+1) Supressão de ruído em dobro
+• Com a "Supressão de ruído com IA" ligada (padrão no PC), o navegador também tirava ruído do microfone — duas fazendo o
+  mesmo trabalho (mais processador e voz mais "abafada"). Agora, com a IA funcionando, a supressão do navegador fica
+  desligada; se a IA não abrir neste PC, a do navegador volta sozinha. Na sala e na chamada privada do app Windows e na
+  web (no celular a IA já era desligada por padrão; lá continua a do aparelho).
+• O cancelamento de eco e o ganho automático do navegador continuam (são outra coisa).
+
+2) Anti-vazamento do som do PC (padrão ligado no app Windows)
+• Ele captura todo o som do PC (jogo, música) e o compara com o microfone para tirar o que vazou da caixa de som.
+  Antes ficava capturando e medindo o tempo todo, mesmo com o microfone fechado e mesmo com fone de ouvido (quando não
+  vaza nada). Agora:
+  – microfone fechado (mudo, ensurdecido): para de capturar o som do PC (no "aperte para falar" continua, para não
+    perder o começo da fala);
+  – ~60 s com som do PC tocando e nenhum vazamento achado no microfone (fone de ouvido): dorme 10 min — sem captura e
+    sem a medida (que fazia uma conta pesada a cada 1,5 s) — e depois confere de novo. Quem usa caixa de som continua
+    com ele funcionando normalmente.
+• Religar/pausar não reabre o microfone (sem corte na voz).
+
+3) Anel de quem está falando
+• Mede o som de cada pessoa 12×/s (era 16×/s) em janelas menores (512 amostras, ~11 ms) — mesmo resultado na tela
+  (o anel segura 300 ms), menos conta.
+
+4) "Abaixar os outros sons quando alguém fala" (opcional, desligado por padrão)
+• A lista dos processos do VYRON era refeita toda vez que alguém começava a falar; agora fica guardada por 2 min.
+
+Conferidos e mantidos: corte de sons de fundo (roda na thread de áudio, 10 leituras/s para o medidor), IA forte
+(DeepFilterNet — desligada por padrão e volta sozinha para a normal se pesar), voz em 40 kbps com DTX (não manda nada
+no silêncio) e RED (proteção contra perda de pacotes, custo quase nenhum), som da tela só transmitindo, processamento
+inteiro dormindo com o microfone fechado (v6.12).
+
+Arquivos: VYRON/Web/room.html, call.html, pcecho.js, VYRON/AudioDucking.cs, VYRON.Server/wwwroot/app/audiokit.js.
+Versões: 7.90.0 (Windows, servidor, Android, ?v=7900).

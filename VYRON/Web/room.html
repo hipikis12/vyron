@@ -266,7 +266,9 @@ async function findDevice(kind, name) {
 
 async function openMic() {
   const deviceId = await findDevice("audioinput", settings.micName);
-  const audio = { echoCancellation: settings.aec, noiseSuppression: settings.ns, autoGainControl: settings.agc, channelCount: 1, sampleRate: 48000 };
+  // v7.90: com a IA de ruído ligada (e funcionando), a supressão de ruído do navegador fica desligada — eram duas fazendo o
+  // mesmo trabalho (mais processador e voz mais "abafada"). Se a IA não abrir, o navegador volta a cuidar (aiBroken).
+  const audio = { echoCancellation: settings.aec, noiseSuppression: settings.ns && !(settings.ai && !aiBroken), autoGainControl: settings.agc, channelCount: 1, sampleRate: 48000 };
   if (deviceId) audio.deviceId = { exact: deviceId };
   try { return await navigator.mediaDevices.getUserMedia({ audio, video: false }); }
   catch (e) {
@@ -341,6 +343,9 @@ function gateSettings() { return { on: !!settings.gate, auto: settings.gateAuto 
 
 // ── v7.37: anti-vazamento do som do PC (pcecho.js) e IA forte (deepfilter.js) ──
 let pcEcho = null, pcEchoTried = false, dfNode = null, dfSlow = false;
+let aiBroken = false;     // v7.90: a IA de ruído não abriu neste PC → a supressão do navegador volta
+let pcEchoNap = 0;        // v7.90: até quando o anti-vazamento dorme (nenhum vazamento do som do PC medido — fone de ouvido)
+let pcEchoInChain = false;
 async function loadPcEcho() {
   if (pcEcho || pcEchoTried || !audioCtx || !window.VyPcEcho) return !!pcEcho;
   pcEchoTried = true;
@@ -383,6 +388,13 @@ async function setupMic() {
     sendTrack = dest.stream.getAudioTracks()[0];
   }
   gainNode.gain.value = Math.max(0, settings.inVol) / 100;
+  await linkChain();
+  // v7.90: a IA foi pedida mas não abriu → reabre o microfone com a supressão de ruído do navegador
+  if (settings.ai && settings.ns && !aiBroken && !aiReady && !dfNode) { aiBroken = true; return setupMic(); }
+}
+
+/** v7.90: liga microfone → (anti-vazamento) → (IA) → corte de fundo, sem reabrir o microfone. */
+async function linkChain() {
   if (micSource) { try { micSource.disconnect(); } catch (e) {} }
   if (aiNode) { try { aiNode.disconnect(); } catch (e) {} }
   if (dfNode) { try { dfNode.disconnect(); } catch (e) {} }   // v7.37
@@ -395,11 +407,26 @@ async function setupMic() {
   else if (settings.ai && await loadAi()) { aiNode.connect(gateNode); micTarget = aiNode; }
   else micTarget = gateNode;
   // v7.37: o som do PC que vazou sai antes de tudo (a IA e o corte de fundo recebem o microfone já limpo)
-  if (settings.pcEcho && await loadPcEcho()) { pcEcho.node.connect(micTarget); micTarget = pcEcho.node; pcEcho.enabled(true); post({ type: "pcEcho", on: true }); }
-  else { if (pcEcho) pcEcho.enabled(false); post({ type: "pcEcho", on: false }); }
+  // v7.90: dorme quando não há vazamento (fone de ouvido) — a captura do som do PC e a medida param; acorda a cada 10 min
+  if (settings.pcEcho && Date.now() >= pcEchoNap && await loadPcEcho()) { pcEcho.node.connect(micTarget); micTarget = pcEcho.node; pcEcho.enabled(true); pcEchoInChain = true; post({ type: "pcEcho", on: transmitting() || !!settings.ptt }); }
+  else { if (pcEcho) pcEcho.enabled(false); pcEchoInChain = false; post({ type: "pcEcho", on: false }); }
   micSource.connect(micTarget); micLinked = true;
   syncMicPower(transmitting());   // v6.12
 }
+
+// v7.90: anti-vazamento só quando tem o que tirar.
+//  • Microfone fechado (mudo, ensurdecido, "aperte para falar" solto): o app para de capturar o som do PC.
+//  • ~60 s com som do PC tocando e nenhum vazamento achado no microfone (fone de ouvido): dorme 10 min (sem captura,
+//    sem medida) e depois confere de novo.
+setInterval(() => {
+  if (!pcEchoInChain || !pcEcho || !pcEcho.idleSnaps) return;
+  if (pcEcho.idleSnaps() >= 40) {
+    pcEchoNap = Date.now() + 10 * 60000; pcEcho.resetIdle();
+    logHost("anti-vazamento: o som do PC não vaza no microfone (fone?) — pausado por 10 min");
+    linkChain();
+  }
+}, 15000);
+setInterval(() => { if (pcEchoNap && Date.now() >= pcEchoNap && settings.pcEcho) { pcEchoNap = 0; linkChain(); } }, 30000);
 
 /**
  * v6.12 — Microfone fechado (mudo, ensurdecido, silenciado pelo moderador ou "aperte para falar" solto):
@@ -412,6 +439,8 @@ function syncMicPower(on) {
   if (micSource && micTarget && on !== micLinked) {
     try { if (on) micSource.connect(micTarget); else micSource.disconnect(); } catch (e) {}
     micLinked = on;
+    // v7.90: som do PC só capturado com o microfone aberto (no "aperte para falar" fica ligado, para não perder o começo da fala)
+    if (pcEchoInChain && !settings.ptt) { post({ type: "pcEcho", on }); if (on && pcEcho) pcEcho.reset(); }
   }
   if (!audioCtx) return;
   const sleep = !on && !screenAudioPub && !settings.ptt;
@@ -504,11 +533,11 @@ function talkWatch(id, mst) {
   const ctx = talkCtx(); if (!ctx) return;
   try {
     const src = ctx.createMediaStreamSource(new MediaStream([mst]));
-    const an = ctx.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = 0;
+    const an = ctx.createAnalyser(); an.fftSize = 512; an.smoothingTimeConstant = 0;   // v7.90: 512 amostras (~11 ms) bastam
     src.connect(an);   // só mede: quem toca o som é o elemento de áudio de sempre
     TALK.an.set(id, { src, an, buf: new Float32Array(an.fftSize), alive: false });
   } catch (e) { return; }
-  if (!TALK.timer) TALK.timer = setInterval(talkTick, 60);
+  if (!TALK.timer) TALK.timer = setInterval(talkTick, 80);   // v7.90: 12×/s (era 16×/s) — o anel segura 300 ms
 }
 function talkUnwatch(id) { const a = TALK.an.get(id); if (a) { try { a.src.disconnect(); } catch (e) {} TALK.an.delete(id); } TALK.last.delete(id); }
 function talkReset() { for (const id of [...TALK.an.keys()]) talkUnwatch(id); TALK.server = new Set(); TALK.last.clear(); clearInterval(TALK.timer); TALK.timer = 0; }
