@@ -15,7 +15,7 @@
     "android:release": "node scripts/setup-android.mjs && cd android && node ../scripts/gradle.mjs bundleRelease assembleRelease"
   },
   "dependencies": {
-    "@capacitor/android": "^8.5.2",
+    "@capacitor/android": "^9.2.0",
     "@capacitor/app": "^8.1.1",
     "@capacitor/core": "^8.5.2",
     "@capacitor/push-notifications": "^8.0.0"
