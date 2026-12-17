@@ -24,7 +24,12 @@ VYRON 7.92 — voz nativa em Rust (teste), sala mais leve fora da tela e ajustes
   – Medido: a IA gasta ~0,5% de um núcleo; com o microfone aberto o app todo fica em ~13% (eco do WebRTC, Opus e envio).
 • Firewall: o pacote da Loja (desktop2:FirewallRules) e o Setup.exe (FirewallRule.cs) já criam a regra do VYRON.exe —
   o aviso do Windows só aparece para um VYRON.exe solto (builds de teste).
-• Ainda não tem no motor: a IA "forte" (DeepFilterNet) e o anti-vazamento do som do PC.
+• Anti-vazamento do som do PC no motor ("Tirar do microfone o som do PC"): o app captura o som do PC (menos o VYRON)
+  só com o microfone aberto e manda para o motor, que usa um segundo cancelador de eco do WebRTC (AEC3, acha o atraso
+  sozinho) antes da IA. Sem vazamento por ~60 s com som tocando (fone): pausa 10 min, como na página.
+  Medido na Futebol vazia com um toque do Windows: ligou na hora (1.512 de 1.521 trechos), tirou ~6 dB e o microfone
+  ficou fechado pelo corte em 92% do tempo.
+• Ainda não tem no motor: a IA "forte" (DeepFilterNet).
 
 2) Sala de voz não desenha quando não está na tela
 • No chat de texto, na tela de amigos ou com o VYRON minimizado, a página da sala seguia desenhando (avatares em GIF

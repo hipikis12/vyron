@@ -502,6 +502,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
                 var reason = (string?)n["reason"];
                 if (reason is "saiu" or null) break;
                 _nvUp = false;
+                SyncNativePc();
                 int code = (int?)n["code"] ?? 0;
                 if (code == 2)   // a mesma conta entrou nesta sala em outro aparelho: não é queda, não volta sozinho
                 {
@@ -521,6 +522,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
             }
             case "mic": ErrorReporter.Crumb("voz", (bool?)n["capturing"] == true ? "voz nativa: microfone ligado" : "voz nativa: microfone parado (mudo)"); break;
             case "warn": case "fault": ErrorReporter.Crumb("voz", "voz nativa: " + (string?)n["msg"]); break;
+            case "pcnap": NativePcNap(); break;   // v7.92: nada vaza do som do PC (fone): para a captura por 10 min
             case "talk":   // v7.92: o motor já manda quem fala (medido na hora, mesma regra da página)
             {
                 var ids = (n["ids"] as JsonArray)?.Select(x => (string?)x ?? "").Where(x => x.Length > 0).ToArray() ?? Array.Empty<string>();
@@ -547,6 +549,49 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         Vyron.NativeVoice.VyronCore.SetMicMuted(!_nvMicOpen);
         // para o suporte: quanto o tratamento do microfone já trabalhou (trechos de 10 ms: total, pela IA, cortados)
         if (!_nvMicOpen) ErrorReporter.Crumb("voz", "voz nativa: tratamento do microfone " + Vyron.NativeVoice.VyronCore.AudioStats());
+        SyncNativePc();
+    }
+
+    // ── v7.92: anti-vazamento do som do PC na voz nativa ──
+    // Mesmo comportamento da página: o som do PC (tudo menos o VYRON) só é capturado com o microfone aberto e a opção
+    // ligada; o motor tira do microfone o que vazou dele. Sem vazamento por ~60 s com som tocando (fone): para 10 min.
+    ProcessLoopbackCapture? _nvPc;
+    DateTime _nvPcNapUntil = DateTime.MinValue;
+
+    void SyncNativePc()
+    {
+        bool want = _nv && _nvUp && !_closed && _nvMicOpen && !_nvDeaf && AppSettings.Current.PcEchoCancel
+                    && ProcessLoopbackCapture.IsSupported && DateTime.UtcNow >= _nvPcNapUntil;
+        if (_nv) Vyron.NativeVoice.VyronCore.SetPcEcho(want);
+        if (!want)
+        {
+            var old = _nvPc; _nvPc = null;
+            if (old != null) { _ = Task.Run(old.Dispose); ErrorReporter.Crumb("voz", "voz nativa: anti-vazamento parado"); }   // parar espera a thread: fora da interface
+            return;
+        }
+        if (_nvPc != null) return;
+        var cap = new ProcessLoopbackCapture();
+        cap.DataAvailable += (data, rate) =>   // thread de captura → direto para o motor
+        {
+            if (ReferenceEquals(_nvPc, cap)) Vyron.NativeVoice.VyronCore.PushPc(data, data.Length, rate, ProcessLoopbackCapture.Channels);
+        };
+        cap.Failed += msg =>
+        {
+            ErrorReporter.Crumb("voz", "voz nativa: som do PC não capturado: " + msg);
+            try { BeginInvoke(() => { if (ReferenceEquals(_nvPc, cap)) { _nvPcNapUntil = DateTime.UtcNow.AddMinutes(10); SyncNativePc(); } }); } catch { }
+        };
+        _nvPc = cap;
+        cap.StartExcludingSelf();
+        ErrorReporter.Crumb("voz", "voz nativa: anti-vazamento ligado (som do PC como referência)");
+    }
+
+    async void NativePcNap()
+    {
+        _nvPcNapUntil = DateTime.UtcNow.AddMinutes(10);
+        ErrorReporter.Crumb("voz", "voz nativa: o som do PC não vaza no microfone (fone?) — anti-vazamento pausado por 10 min " + Vyron.NativeVoice.VyronCore.AudioStats());
+        SyncNativePc();
+        await Task.Delay(TimeSpan.FromMinutes(10) + TimeSpan.FromSeconds(1));
+        if (!_closed && !IsDisposed) SyncNativePc();
     }
 
     /// <summary>O microfone e a saída escolhidos no app (pelo nome do Windows); sem escolha = o padrão do Windows.</summary>
@@ -793,7 +838,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         void apply()
         {
             Post(new { type = "settings", settings = PageSettings() }); ApplyPtt();
-            if (_nv) Vyron.NativeVoice.VyronCore.SetAudio(AppSettings.Current);   // v7.92: IA, corte e volume na hora
+            if (_nv) { Vyron.NativeVoice.VyronCore.SetAudio(AppSettings.Current); SyncNativePc(); }   // v7.92: IA, corte, volume e anti-vazamento na hora
         }
         if (InvokeRequired) BeginInvoke(apply); else apply();
     }
@@ -879,6 +924,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         {
             Vyron.NativeVoice.VyronCore.Event -= OnNativeVoice;
             _nvUp = false;
+            SyncNativePc();   // para a captura do som do PC
             if (ReferenceEquals(Vyron.NativeVoice.VyronCore.Owner, this)) _ = Vyron.NativeVoice.VyronCore.DisconnectAsync();
         }
         try { _web.CoreWebView2?.PostWebMessageAsJson("{\"type\":\"leave\"}"); } catch { }

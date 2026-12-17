@@ -11,6 +11,8 @@
 //!   {"t":"speakers","ids":["...",...]}            quem está falando agora
 //!   {"t":"talk","ids":["...",...]}                quem está falando AGORA (medido no som que chega, como a página:
 //!                                                 ~-38 dB, segura 300 ms; só quando a lista muda)
+//!   {"t":"pcnap"}                                 ~60 s de som do PC tocando sem vazar no microfone (fone de ouvido):
+//!                                                 o app pode parar a captura do som do PC por um tempo
 //!   {"t":"reconnecting"} / {"t":"reconnected"}    a rede piscou e o motor está voltando sozinho / voltou
 //!   {"t":"disconnected","reason":"...","code":2}  saiu ("saiu") ou caiu de vez (code = motivo do LiveKit: 2 = a mesma
 //!                                                 conta entrou em outro aparelho, 4 = removido pelo servidor)
@@ -19,7 +21,8 @@
 //! Volume por pessoa: vy_set_volumes (usa um remendo pequeno no webrtc-sys/libwebrtc, ver native/vendor/VYRON-PATCH.txt).
 //! Servidores STUN/TURN do VYRON: vy_set_ice antes de vy_connect (os mesmos da página; sem lista = os do LiveKit).
 //! Seu microfone: vy_set_audio com as configurações de voz do app (eco/ganho/ruído do WebRTC, IA de ruído RNNoise,
-//! corte de fundo e volume — ver capture.rs). Ainda não tem: a IA "forte" (DeepFilterNet) e o anti-vazamento do som do PC.
+//! corte de fundo e volume — ver capture.rs); anti-vazamento do som do PC com vy_set_pc_echo + vy_push_pc.
+//! Ainda não tem: a IA "forte" (DeepFilterNet).
 
 mod capture;
 
@@ -230,6 +233,23 @@ pub unsafe extern "C" fn vy_set_audio(json_text: *const c_char) {
     })
 }
 
+/// Anti-vazamento do som do PC ligado (1) ou desligado (0). Com ele ligado, o app manda o som do PC com vy_push_pc.
+#[unsafe(no_mangle)]
+pub extern "C" fn vy_set_pc_echo(on: i32) {
+    guarded("anti-vazamento", (), || capture::set_pc_echo(on != 0))
+}
+
+/// Som do PC (tudo menos o VYRON): PCM 16 bits intercalado, `samples` = total de amostras (todos os canais).
+/// Chamado na thread de captura do app.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vy_push_pc(data: *const i16, samples: usize, rate: i32, channels: i32) {
+    if data.is_null() || samples == 0 || channels <= 0 {
+        return;
+    }
+    let s = unsafe { std::slice::from_raw_parts(data, samples) };
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| capture::push_pc(s, rate, channels as usize)));
+}
+
 /// Números do tratamento do microfone (trechos tratados, pela IA, fechados pelo corte; liberar com vy_free).
 #[unsafe(no_mangle)]
 pub extern "C" fn vy_audio_stats() -> *mut c_char {
@@ -390,6 +410,9 @@ async fn talk(room: Arc<Room>, mic: LocalAudioTrack) {
     let me = room.local_participant().identity().as_str().to_string();
     loop {
         tick.tick().await;
+        if capture::PC_NAP.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            emit(json!({"t": "pcnap"}));   // o som do PC não vaza no microfone (fone?): o app pode parar a captura
+        }
         if mine.loud(&mic).await {
             LOUD.lock().get_or_insert_with(HashMap::new).insert(me.clone(), Instant::now());
         }

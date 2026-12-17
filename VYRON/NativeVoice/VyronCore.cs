@@ -32,6 +32,8 @@ internal static class VyronCore
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern int vy_set_ice(byte[] json);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_set_audio(byte[] json);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern IntPtr vy_audio_stats();
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_set_pc_echo(int on);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_push_pc(byte[] data, nuint samples, int rate, int channels);
 
     static readonly EventCallback Callback = OnNative;   // guardado: o motor chama este ponteiro enquanto o app roda
     static bool _hooked;
@@ -109,7 +111,13 @@ internal static class VyronCore
         aec = s.EchoCancellation, agc = s.AutoGain, ns = s.NoiseSuppression, ai = s.AiNoiseSuppression,
         gate = s.NoiseGate, gateAuto = s.NoiseGateAuto, gateDb = s.NoiseGateDb, inVol = s.InputVolume
     })));
-    /// <summary>Números do tratamento do microfone: {"frames","ai","closed","rate"} (trechos de 10 ms).</summary>
+    /// <summary>Anti-vazamento do som do PC no motor (o app manda o som com <see cref="PushPc"/>).</summary>
+    public static void SetPcEcho(bool on) => vy_set_pc_echo(on ? 1 : 0);
+    /// <summary>Som do PC (PCM 16 bits intercalado, como a captura entrega). Chamado na thread de captura.</summary>
+    public static void PushPc(byte[] pcm, int bytes, int rate, int channels) =>
+        vy_push_pc(pcm, (nuint)(Math.Min(bytes, pcm.Length) / 2), rate, channels);
+    /// <summary>Números do tratamento do microfone: {"frames","ai","closed","rate","pc","pcDb"} (trechos de 10 ms;
+    /// pc = trechos pelo anti-vazamento, pcDb = quanto ele tirou na última janela com som do PC).</summary>
     public static string AudioStats()
     {
         var p = vy_audio_stats();
