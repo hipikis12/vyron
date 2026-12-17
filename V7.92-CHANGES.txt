@@ -14,8 +14,17 @@ VYRON 7.92 — voz nativa em Rust (teste), sala mais leve fora da tela e ajustes
   "A mesma conta entrou em outro aparelho" e "removido pelo servidor" não reconectam.
 • Laboratório (botão direito no botão de tela → "Laboratório: voz nativa") para testar o motor sozinho.
 • Medido na Geral (6 pessoas, mudo): −47 MB de memória; processador igual.
-• Pendente antes de liberar para todos: regra de firewall no pacote (sem ela o Windows pergunta na 1ª vez que a voz
-  nativa conecta direto); filtro de ruído com IA no motor.
+• Seu microfone no motor, a mesma cadeia da página sem nada repetido: eco e ganho do WebRTC → IA de ruído (RNNoise,
+  em Rust) → corte de fundo → volume do microfone, seguindo Configurações › Voz (antes o motor ligava eco/ruído/ganho do
+  WebRTC sempre, sem olhar as configurações).
+  – Com a IA ligada, a supressão de ruído do WebRTC fica desligada (as duas faziam o mesmo; igual à página desde a 7.90).
+  – O corte de fundo usa a medida de voz que a IA já calcula: só abre com som acima do limite E com cara de voz
+    (teclado e cliques que a IA deixa passar não abrem o microfone). Mesmos números da página (ruído + 10 dB, 450 ms).
+  – IA, corte e volume mudam na hora; eco/ganho/ruído do WebRTC na próxima entrada.
+  – Medido: a IA gasta ~0,5% de um núcleo; com o microfone aberto o app todo fica em ~13% (eco do WebRTC, Opus e envio).
+• Firewall: o pacote da Loja (desktop2:FirewallRules) e o Setup.exe (FirewallRule.cs) já criam a regra do VYRON.exe —
+  o aviso do Windows só aparece para um VYRON.exe solto (builds de teste).
+• Ainda não tem no motor: a IA "forte" (DeepFilterNet) e o anti-vazamento do som do PC.
 
 2) Sala de voz não desenha quando não está na tela
 • No chat de texto, na tela de amigos ou com o VYRON minimizado, a página da sala seguia desenhando (avatares em GIF
@@ -31,8 +40,8 @@ VYRON 7.92 — voz nativa em Rust (teste), sala mais leve fora da tela e ajustes
 Compilar o motor: native/build.ps1 (Rust + ferramentas C++ do Visual Studio; compila em D:\vyt por causa do limite de
 260 caracteres) → native/bin/vyron_core.dll (fora do git), que o VYRON.csproj copia quando existe. Sem a DLL a opção de
 voz nativa não aparece e nada muda.
-native/vendor: cópias de webrtc-sys 0.4.0 e libwebrtc 0.5.0 (Apache 2.0) com o remendo do volume por pessoa
-(ver native/vendor/VYRON-PATCH.txt).
+native/vendor: cópias de webrtc-sys 0.4.0 e libwebrtc 0.5.0 (Apache 2.0) com os remendos do volume por pessoa e do
+processador no fim da captura do microfone (ver native/vendor/VYRON-PATCH.txt). RNNoise: nnnoiseless 0.5.2 (BSD-3).
 
 Arquivos: VYRON/NativeVoice/VyronCore.cs e NativeVoiceLabForm.cs (novos), LiveRoomForm.cs, Web/room.html, ApiClient.cs,
 ApiModels.cs, AppSettings.cs, ChatHomeForm.cs, ChatHomeForm.LiveVoice.cs, ChatHomeForm.Afk.cs, ChatHomeForm.Memory.cs,

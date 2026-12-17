@@ -47,6 +47,50 @@
 #include "webrtc-sys/src/peer_connection.rs.h"
 #include "webrtc-sys/src/peer_connection_factory.rs.h"
 
+#include <atomic>
+#include "modules/audio_processing/audio_buffer.h"
+
+// ── VYRON (remendo) ──────────────────────────────────────────────────────────
+// 1) Um processador no fim da captura do microfone (depois do eco/ganho do WebRTC): o app registra uma função que
+//    recebe cada trecho de 10 ms (float na escala de 16 bits) e o trata no lugar — no VYRON, RNNoise + corte de fundo.
+// 2) Eco, ganho e ruído do WebRTC no microfone do dispositivo escolhidos pelo app (antes: sempre os três ligados), para
+//    a supressão de ruído do WebRTC não rodar junto com a IA de ruído.
+using VyronCaptureHook = void (*)(float* data, size_t frames, int sample_rate_hz);
+static std::atomic<VyronCaptureHook> g_vyron_hook{nullptr};
+static std::atomic<int> g_vyron_opts{7};   // bit 0 eco, bit 1 ganho, bit 2 ruído
+
+extern "C" void vyron_set_capture_hook(VyronCaptureHook hook) {
+  g_vyron_hook.store(hook);
+}
+extern "C" void vyron_set_device_audio_options(int aec, int agc, int ns) {
+  g_vyron_opts.store((aec ? 1 : 0) | (agc ? 2 : 0) | (ns ? 4 : 0));
+}
+
+namespace {
+class VyronCapturePost final : public webrtc::CustomProcessing {
+ public:
+  void Initialize(int sample_rate_hz, int /*num_channels*/) override {
+    rate_ = sample_rate_hz;
+  }
+  void Process(webrtc::AudioBuffer* audio) override {
+    VyronCaptureHook hook = g_vyron_hook.load();
+    size_t ch = audio->num_channels();
+    if (!hook || ch == 0) return;
+    float* const* data = audio->channels();
+    size_t n = audio->num_frames();
+    hook(data[0], n, rate_);
+    for (size_t c = 1; c < ch; c++)
+      for (size_t i = 0; i < n; i++) data[c][i] = data[0][i];
+  }
+  std::string ToString() const override { return "VyronCapturePost"; }
+  void SetRuntimeSetting(webrtc::AudioProcessing::RuntimeSetting) override {}
+
+ private:
+  int rate_ = 48000;
+};
+}  // namespace
+// ─────────────────────────────────────────────────────────────────────────────
+
 namespace livekit_ffi {
 namespace {
 
@@ -208,7 +252,11 @@ PeerConnectionFactory::PeerConnectionFactory(
       std::move(std::make_unique<livekit_ffi::VideoDecoderFactory>());
   dependencies.audio_encoder_factory = webrtc::CreateBuiltinAudioEncoderFactory();
   dependencies.audio_decoder_factory = webrtc::CreateBuiltinAudioDecoderFactory();
-  dependencies.audio_processing_builder = std::make_unique<webrtc::BuiltinAudioProcessingBuilder>();
+  {   // VYRON: processador no fim da captura (ver o topo do arquivo)
+    auto apm_builder = std::make_unique<webrtc::BuiltinAudioProcessingBuilder>();
+    apm_builder->SetCapturePostProcessing(std::make_unique<VyronCapturePost>());
+    dependencies.audio_processing_builder = std::move(apm_builder);
+  }
 
   webrtc::EnableMedia(dependencies);
   peer_factory_ =
@@ -263,9 +311,10 @@ std::shared_ptr<AudioTrack> PeerConnectionFactory::create_device_audio_track(
     rust::String label) const {
   // Create an audio source that uses the ADM for capture
   webrtc::AudioOptions audio_options;
-  audio_options.echo_cancellation = true;
-  audio_options.auto_gain_control = true;
-  audio_options.noise_suppression = true;
+  const int vy = g_vyron_opts.load();   // VYRON: escolhidos pelo app
+  audio_options.echo_cancellation = (vy & 1) != 0;
+  audio_options.auto_gain_control = (vy & 2) != 0;
+  audio_options.noise_suppression = (vy & 4) != 0;
 
   webrtc::scoped_refptr<webrtc::AudioSourceInterface> audio_source =
       peer_factory_->CreateAudioSource(audio_options);

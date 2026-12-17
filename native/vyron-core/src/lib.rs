@@ -18,7 +18,10 @@
 //!
 //! Volume por pessoa: vy_set_volumes (usa um remendo pequeno no webrtc-sys/libwebrtc, ver native/vendor/VYRON-PATCH.txt).
 //! Servidores STUN/TURN do VYRON: vy_set_ice antes de vy_connect (os mesmos da página; sem lista = os do LiveKit).
-//! Ainda não tem: filtro de ruído DeepFilterNet.
+//! Seu microfone: vy_set_audio com as configurações de voz do app (eco/ganho/ruído do WebRTC, IA de ruído RNNoise,
+//! corte de fundo e volume — ver capture.rs). Ainda não tem: a IA "forte" (DeepFilterNet) e o anti-vazamento do som do PC.
+
+mod capture;
 
 use std::collections::HashMap;
 use std::ffi::{c_char, CStr, CString};
@@ -206,6 +209,33 @@ pub unsafe extern "C" fn vy_free(p: *mut c_char) {
     }
 }
 
+/// Configurações de voz do seu microfone (JSON como o da página: {"aec","agc","ns","ai","gate","gateAuto","gateDb","inVol"}).
+/// Eco/ganho/ruído do WebRTC valem na próxima entrada; IA, corte de fundo e volume na hora.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vy_set_audio(json_text: *const c_char) {
+    let s = unsafe { text(json_text) };
+    guarded("configurações de voz", (), || {
+        let v: serde_json::Value = serde_json::from_str(&s).unwrap_or_default();
+        let b = |k: &str| v[k].as_bool().unwrap_or(true);
+        capture::configure(
+            b("aec"),
+            b("agc"),
+            b("ns"),
+            b("ai"),
+            b("gate"),
+            b("gateAuto"),
+            v["gateDb"].as_i64().unwrap_or(-50) as i32,
+            v["inVol"].as_f64().unwrap_or(100.0) as f32 / 100.0,
+        );
+    })
+}
+
+/// Números do tratamento do microfone (trechos tratados, pela IA, fechados pelo corte; liberar com vy_free).
+#[unsafe(no_mangle)]
+pub extern "C" fn vy_audio_stats() -> *mut c_char {
+    owned(capture::stats().to_string())
+}
+
 /// Microfones e saídas de som: {"mics":[{"id","name"}],"speakers":[...]} (liberar com vy_free).
 #[unsafe(no_mangle)]
 pub extern "C" fn vy_devices() -> *mut c_char {
@@ -265,7 +295,7 @@ pub unsafe extern "C" fn vy_connect(url: *const c_char, token: *const c_char, mi
 
 async fn connect(url: &str, token: &str, mic_muted: bool) -> Result<(Engine, UnboundedReceiver<RoomEvent>, String), String> {
     let audio = PlatformAudio::new().map_err(|e| format!("áudio do PC: {e}"))?;
-    // mesmo tratamento do navegador: eco, ruído e ganho pelo WebRTC (no PC não há o do hardware)
+    // eco, ruído e ganho pelo WebRTC em software (o do hardware fica desligado); quais deles, o app escolhe (vy_set_audio)
     let _ = audio.configure_audio_processing(AudioProcessingOptions {
         echo_cancellation: true,
         noise_suppression: true,

@@ -1,5 +1,6 @@
-Cópias de webrtc-sys 0.4.0 e libwebrtc 0.5.0 (crates.io, licença Apache 2.0) com um remendo do VYRON:
-volume por pessoa nas faixas de áudio recebidas.
+Cópias de webrtc-sys 0.4.0 e libwebrtc 0.5.0 (crates.io, licença Apache 2.0) com remendos do VYRON:
+
+1) Volume por pessoa nas faixas de áudio recebidas.
 
 webrtc-sys
   include/livekit/audio_track.h   AudioTrack::set_volume(double) const
@@ -9,6 +10,16 @@ webrtc-sys
 libwebrtc
   src/native/audio_track.rs       RtcAudioTrack::set_volume -> sys_handle.set_volume
   src/audio_track.rs              RtcAudioTrack::set_volume (público)
+
+2) Tratamento do microfone do dispositivo (v7.92, filtro de ruído).
+
+webrtc-sys
+  src/peer_connection_factory.cpp
+    • VyronCapturePost: processador no fim da captura (BuiltinAudioProcessingBuilder::SetCapturePostProcessing), que
+      chama a função registrada pelo app com cada trecho de 10 ms (float na escala de 16 bits) e copia o canal 0 para
+      os outros. extern "C" vyron_set_capture_hook(fn) — no VYRON: native/vyron-core/src/capture.rs (RNNoise + corte).
+    • extern "C" vyron_set_device_audio_options(aec, agc, ns): eco/ganho/ruído do WebRTC no microfone do dispositivo
+      (create_device_audio_track), antes fixos em ligados.
 
 Usado por native/vyron-core via [patch.crates-io]. Ao trocar a versão do livekit, copiar as versões novas destes dois
 crates e refazer as mesmas linhas (procure "VYRON" nos arquivos).

@@ -30,6 +30,8 @@ internal static class VyronCore
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_set_volumes(byte[] json);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_debug_drop();
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern int vy_set_ice(byte[] json);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_set_audio(byte[] json);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern IntPtr vy_audio_stats();
 
     static readonly EventCallback Callback = OnNative;   // guardado: o motor chama este ponteiro enquanto o app roda
     static bool _hooked;
@@ -88,6 +90,7 @@ internal static class VyronCore
         await prev.ConfigureAwait(false);
         Hook(); Owner = owner;
         vy_set_ice(Utf8(iceJson ?? "[]"));   // sempre: uma entrada nunca herda a lista de outra
+        SetAudio(AppSettings.Current);       // o tratamento do microfone com as configurações de agora
         return vy_connect(Utf8(url), Utf8(token), micMuted ? 1 : 0) == 0;
     }
     public static void SetMicMuted(bool muted) => vy_set_mic_muted(muted ? 1 : 0);
@@ -98,6 +101,20 @@ internal static class VyronCore
     /// <summary>Servidores STUN/TURN para as próximas entradas, no formato do navegador ([{urls, username, credential}]);
     /// "[]" = os do servidor LiveKit. Devolve quantos o motor aceitou.</summary>
     public static int SetIce(string json) => vy_set_ice(Utf8(json));
+    /// <summary>Tratamento do seu microfone com as configurações de voz do app: eco/ganho/ruído do WebRTC (a supressão do
+    /// WebRTC fica desligada com a IA ligada — as duas faziam o mesmo), IA de ruído (RNNoise), corte de fundo e volume.
+    /// Eco/ganho/ruído valem na próxima entrada; o resto na hora.</summary>
+    public static void SetAudio(AppSettings s) => vy_set_audio(Utf8(System.Text.Json.JsonSerializer.Serialize(new
+    {
+        aec = s.EchoCancellation, agc = s.AutoGain, ns = s.NoiseSuppression, ai = s.AiNoiseSuppression,
+        gate = s.NoiseGate, gateAuto = s.NoiseGateAuto, gateDb = s.NoiseGateDb, inVol = s.InputVolume
+    })));
+    /// <summary>Números do tratamento do microfone: {"frames","ai","closed","rate"} (trechos de 10 ms).</summary>
+    public static string AudioStats()
+    {
+        var p = vy_audio_stats();
+        try { return Marshal.PtrToStringUTF8(p) ?? "{}"; } finally { vy_free(p); }
+    }
     /// <summary>Só para teste: derruba a conexão do motor como uma queda de rede.</summary>
     public static void DebugDrop() => vy_debug_drop();
     public static bool SetMicDevice(string id) => vy_set_mic_device(Utf8(id)) == 0;

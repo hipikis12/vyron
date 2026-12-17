@@ -545,6 +545,8 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         if (!_nvUp) return;   // ainda entrando: vale quando conectar
         Vyron.NativeVoice.VyronCore.SetDeaf(_nvDeaf);
         Vyron.NativeVoice.VyronCore.SetMicMuted(!_nvMicOpen);
+        // para o suporte: quanto o tratamento do microfone já trabalhou (trechos de 10 ms: total, pela IA, cortados)
+        if (!_nvMicOpen) ErrorReporter.Crumb("voz", "voz nativa: tratamento do microfone " + Vyron.NativeVoice.VyronCore.AudioStats());
     }
 
     /// <summary>O microfone e a saída escolhidos no app (pelo nome do Windows); sem escolha = o padrão do Windows.</summary>
@@ -788,7 +790,11 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
     void OnSettingsChanged()
     {
         if (IsDisposed) return;
-        void apply() { Post(new { type = "settings", settings = PageSettings() }); ApplyPtt(); }
+        void apply()
+        {
+            Post(new { type = "settings", settings = PageSettings() }); ApplyPtt();
+            if (_nv) Vyron.NativeVoice.VyronCore.SetAudio(AppSettings.Current);   // v7.92: IA, corte e volume na hora
+        }
         if (InvokeRequired) BeginInvoke(apply); else apply();
     }
 

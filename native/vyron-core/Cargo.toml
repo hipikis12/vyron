@@ -12,10 +12,13 @@ crate-type = ["cdylib", "rlib"]
 livekit = { version = "0.13.0", features = ["native-tls"] }
 parking_lot = "0.13.0"
 futures-util = "0.3.34"
+# RNNoise em Rust (BSD-3): a mesma IA de ruído que a página usa (ali em WebAssembly)
+nnnoiseless = { version = "0.5.2", default-features = false }
 serde_json = "1.0.157"
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "sync", "macros", "time"] }
 
-# Cópias com um remendo: volume por pessoa (o SDK só liga/desliga o som de cada um).
+# Cópias com remendos: volume por pessoa (o SDK só liga/desliga o som de cada um) e o processador no fim da captura
+# do microfone (IA de ruído + corte de fundo), com eco/ganho/ruído do WebRTC escolhidos pelo app.
 # Ver native/vendor/VYRON-PATCH.txt. Ao subir a versão do livekit, refazer o remendo na versão nova.
 [patch.crates-io]
 webrtc-sys = { path = "../vendor/webrtc-sys" }
