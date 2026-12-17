@@ -1,0 +1,14 @@
+Cópias de webrtc-sys 0.4.0 e libwebrtc 0.5.0 (crates.io, licença Apache 2.0) com um remendo do VYRON:
+volume por pessoa nas faixas de áudio recebidas.
+
+webrtc-sys
+  include/livekit/audio_track.h   AudioTrack::set_volume(double) const
+  src/audio_track.cpp             chama track()->GetSource()->SetVolume(v), com v limitado a 0..10
+  src/audio_track.rs              fn set_volume(self: &AudioTrack, volume: f64) na ponte cxx
+
+libwebrtc
+  src/native/audio_track.rs       RtcAudioTrack::set_volume -> sys_handle.set_volume
+  src/audio_track.rs              RtcAudioTrack::set_volume (público)
+
+Usado por native/vyron-core via [patch.crates-io]. Ao trocar a versão do livekit, copiar as versões novas destes dois
+crates e refazer as mesmas linhas (procure "VYRON" nos arquivos).

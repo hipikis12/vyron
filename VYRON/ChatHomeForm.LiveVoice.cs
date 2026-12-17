@@ -12,6 +12,7 @@ namespace Vyron;
 public sealed partial class ChatHomeForm
 {
     bool _keepVoiceSeat;        // fechando a sala só para trocar de modo
+    bool _roomHop;              // fechando a sala antiga porque você clicou em outra sala (a interface não volta ao chat)
     bool _switchingMode;
     string? _pendingMedia;      // "camera"/"screen" para ligar quando a sala chegar ao modo vídeo
     int _voiceGen;              // muda ao sair da sala: uma conexão em andamento que ficou velha é descartada
@@ -33,11 +34,13 @@ public sealed partial class ChatHomeForm
     }
 
     /// <summary>Pergunta ao servidor como entrar na sala e abre a sala certa.</summary>
-    async Task ConnectVoice(ChannelItem c, ServerItem? server, string where, bool switching, bool quiet = false, bool force = false)
+    async Task ConnectVoice(ChannelItem c, ServerItem? server, string where, bool switching, bool quiet = false, bool force = false,
+        [System.Runtime.CompilerServices.CallerFilePath] string callerFile = "", [System.Runtime.CompilerServices.CallerLineNumber] int callerLine = 0)
     {
+        await Vyron.NativeVoice.NativeVoiceLabForm.StopForPageJoin();   // v7.92: o teste da voz nativa sai antes (a mesma pessoa não entra duas vezes)
         int gen = ++_voiceGen;
         _modeWatchChannel = c.Id; _modeDirty = false;
-        ErrorReporter.Crumb("voz", $"conectando na sala {c.Id}{(switching ? " (troca de modo)" : "")}{(force ? " (entrando de novo)" : "")}");
+        ErrorReporter.Crumb("voz", $"conectando na sala {c.Id}{(switching ? " (troca de modo)" : "")}{(force ? " (entrando de novo)" : "")} [chamado de {System.IO.Path.GetFileName(callerFile)}:{callerLine}]");
         try { gen = await ConnectVoiceCore(c, server, where, switching, gen, quiet, force); }
         finally { if (_modeWatchChannel == c.Id) _modeWatchChannel = 0; }
         // a sala mudou de modo enquanto você conectava: confere de novo (não faz nada se já está no modo certo)
@@ -103,7 +106,7 @@ public sealed partial class ChatHomeForm
     {
         VoiceConnectInfo info;
         if (!quiet && _voiceRetry != null && _voiceRetry.Channel.Id != c.Id) StopVoiceRetry();   // v7.37: escolheu outra sala
-        try { info = await _api.VoiceConnect(c.Id); }
+        try { info = await _api.VoiceConnect(c.Id, Vyron.NativeVoice.VyronCore.RoomsWanted); }   // v7.92: voz nativa (teste)
         catch (Exception ex)
         {
             ErrorReporter.Crumb("voz", $"pedido de entrada na sala {c.Id} falhou: {ex.Message}");
@@ -133,15 +136,20 @@ public sealed partial class ChatHomeForm
         // v5.6: o servidor próprio não funcionou para você há pouco → pede o Tencent antes de abrir (sem ficar tentando de novo)
         if (info.IsLiveKit && LiveKitBlocked && !switching && _voice == null && await AskTrtc(c, "lembrado: o servidor de mídia falhou há pouco nesta conexão"))
         {
-            try { info = await _api.VoiceConnect(c.Id); } catch { }
+            try { info = await _api.VoiceConnect(c.Id, Vyron.NativeVoice.VyronCore.RoomsWanted); } catch { }
             if (gen != _voiceGen) return -1;
         }
         ErrorReporter.Crumb("voz", $"sala {c.Id}: abrindo {(info.IsLiveKit ? "servidor próprio (só áudio)" : "Tencent (vídeo)")}");
+        // entrar numa sala por clique: o microfone começa mudo (antes herdava o estado e podia entrar aberto na frente de todos).
+        // Troca de modo, reconexão e "voltar sozinho" (quiet) mantêm o estado de antes.
+        if (!switching && !quiet && !_micMuted) { _micMuted = true; SyncAudioUi(); }
         bool show = !switching || _surface == Surface.Voice;
         var pending = _pendingMedia; _pendingMedia = null;
         try
         {
             _keepVoiceSeat = switching;
+            // v7.87: pulou de uma sala para outra — a tela e a barra de voz ficam no lugar (sem piscar o chat nem tocar "saiu" + "entrou")
+            _roomHop = !switching && _voice != null && _voiceChannel != null && _voiceChannel.Id != c.Id;
             if (info.IsLiveKit) StartLiveRoom(info, c, where, server, show);
             else
             {
@@ -149,7 +157,13 @@ public sealed partial class ChatHomeForm
                 if (_voice is MainForm mf) { mf.Plan = info.Ent; mf.OwnTencent = info.OwnTencent; mf.PremiumRequested += () => BeginInvoke(new Action(OpenPremium)); }   // v6.0
             }
         }
-        finally { _keepVoiceSeat = false; }
+        finally
+        {
+            bool hopped = _roomHop;
+            _keepVoiceSeat = false; _roomHop = false;
+            // a sala nova não abriu (erro): termina a limpeza que o pulo adiou, para não ficar uma tela de voz vazia
+            if (hopped && _voice == null) { _sidebar.Voice.SetGames(false); _sidebar.Voice.Visible = false; if (_surface == Surface.Voice) ShowTextSurface(); }
+        }
         if (!switching) AfterVoiceOpened();   // v7.37
         gen = _voiceGen;
         try

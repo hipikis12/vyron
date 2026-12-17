@@ -1,0 +1,40 @@
+VYRON 7.92 — voz nativa em Rust (teste), sala mais leve fora da tela e ajustes trazidos da 7.87
+
+1) Voz nativa nas salas (TESTE, desligada por padrão)
+• Botão direito no botão de tela → "Voz nativa nas salas (teste)". Vale na próxima vez que entrar numa sala.
+• O som da sala sai do navegador interno e vai para um motor próprio em Rust (native/vyron-core → vyron_core.dll),
+  com o áudio do WebRTC (eco, ruído e ganho). A página continua desenhando a sala: entra escondida ("….app"), só assiste.
+• Mudo de verdade: com o microfone mudo a captura PARA (sem processamento de áudio e sem o ícone de microfone do Windows).
+• Volume por pessoa (0–200%, mesma conta da página) e silenciar só para você. O motor toca só a VOZ de cada um: o som
+  de uma tela compartilhada continua com a página, só para quem assiste aquela tela.
+• Anel de quem fala medido na hora no som que chega (~-38 dB, segura 300 ms); o seu, pelas estatísticas de envio.
+• Servidores TURN do VYRON (os mesmos da página).
+• Reconexão: a rede piscou → o motor volta sozinho ("Reconectando a voz..."); caiu de vez → entra de novo só o motor
+  (0,5 s, 2 s, 5 s); não voltou ou caiu mais de 3 vezes em 3 min → a sala inteira entra de novo (caminho de sempre).
+  "A mesma conta entrou em outro aparelho" e "removido pelo servidor" não reconectam.
+• Laboratório (botão direito no botão de tela → "Laboratório: voz nativa") para testar o motor sozinho.
+• Medido na Geral (6 pessoas, mudo): −47 MB de memória; processador igual.
+• Pendente antes de liberar para todos: regra de firewall no pacote (sem ela o Windows pergunta na 1ª vez que a voz
+  nativa conecta direto); filtro de ruído com IA no motor.
+
+2) Sala de voz não desenha quando não está na tela
+• No chat de texto, na tela de amigos ou com o VYRON minimizado, a página da sala seguia desenhando (avatares em GIF
+  recompondo a janela ~20×/s). Agora ela fica "escondida" para o navegador interno; som, conexão e anéis continuam.
+  Na Geral: ~29% → ~17–21% de um núcleo com a sala fora da tela; placa de vídeo parada. Visual igual.
+• Com a janela flutuante do navegador (Picture-in-Picture) aberta, continua desenhando como antes.
+
+3) Trazidos da 7.87 (ajustes de voz e tela)
+• Arrastar outra pessoa para outra sala não leva mais quem arrastou junto.
+• Coleta de memória depois de sair da sala espera a tela voltar ao chat.
+• Transmitir a tela: o passe da sala é pedido já no começo (a tela aparece antes para os outros).
+
+Compilar o motor: native/build.ps1 (Rust + ferramentas C++ do Visual Studio; compila em D:\vyt por causa do limite de
+260 caracteres) → native/bin/vyron_core.dll (fora do git), que o VYRON.csproj copia quando existe. Sem a DLL a opção de
+voz nativa não aparece e nada muda.
+native/vendor: cópias de webrtc-sys 0.4.0 e libwebrtc 0.5.0 (Apache 2.0) com o remendo do volume por pessoa
+(ver native/vendor/VYRON-PATCH.txt).
+
+Arquivos: VYRON/NativeVoice/VyronCore.cs e NativeVoiceLabForm.cs (novos), LiveRoomForm.cs, Web/room.html, ApiClient.cs,
+ApiModels.cs, AppSettings.cs, ChatHomeForm.cs, ChatHomeForm.LiveVoice.cs, ChatHomeForm.Afk.cs, ChatHomeForm.Memory.cs,
+ModernPanels.cs, NativeShare/NativeScreenShare.cs, VYRON.csproj; native/ (novo).
+Versão: 7.92.0 (só o app Windows; servidor e Android seguem 7.91).

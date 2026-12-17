@@ -144,6 +144,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
     public LiveRoomForm(VoiceConnectInfo info, string myName, string? myAvatar)
     {
         _info = info; _myName = myName; _myAvatar = myAvatar;
+        _nv = Vyron.NativeVoice.VyronCore.RoomsWanted && info.IsLiveKit && !string.IsNullOrEmpty(info.Viewer?.Token);   // v7.92
         Text = $"{info.ChannelName} • VYRON"; BackColor = Color.Black;
         _fallback.Font = ModernTheme.F(11f);
         Controls.Add(_web); Controls.Add(_fallback);
@@ -153,6 +154,43 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         GameDetector.Changed += OnGameChanged;   // v6.40
         HandleCreated += async (_, _) => await InitAsync();
         FormClosing += (_, _) => Shutdown();
+        VisibleChanged += (_, _) => { HookHost(); SyncWebVisible(); };   // v7.92
+        ParentChanged += (_, _) => HookHost();
+    }
+
+    // ── v7.92: a página só desenha quando a sala está na tela ─────────────────
+    // No chat de texto (a sala fica escondida atrás) ou com o VYRON minimizado, o navegador interno não ficava sabendo
+    // (a detecção de "janela coberta" é desligada de propósito) e seguia desenhando a sala que ninguém via: avatares
+    // animados (GIF) recompondo a janela ~20×/s — ~8% de um núcleo na placa de vídeo + ~4% na página, na sala Geral.
+    // Agora a página fica "escondida" para o navegador nesses casos: para de desenhar; o som, a conexão e os avisos de quem
+    // fala continuam (o app já desliga a economia de segundo plano do navegador). Com a janela flutuante do navegador
+    // (Picture-in-Picture) aberta, fica como antes.
+    Form? _host;
+    bool _webFailed;
+    void HookHost()
+    {
+        var f = TopLevel ? this : FindForm();
+        if (ReferenceEquals(f, _host)) return;
+        if (_host != null && !ReferenceEquals(_host, this)) _host.Resize -= OnHostResize;
+        _host = f;
+        if (f != null && !ReferenceEquals(f, this)) f.Resize += OnHostResize;
+    }
+    void OnHostResize(object? s, EventArgs e) => SyncWebVisible();
+    // O controle WinForms só repassa ao navegador as mudanças do PRÓPRIO Visible; aqui quem some é a janela da sala (o pai),
+    // então o aviso vai direto no controlador do navegador, que o controle guarda internamente.
+    static readonly System.Reflection.FieldInfo? ControllerField = typeof(Microsoft.Web.WebView2.WinForms.WebView2)
+        .GetFields(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+        .FirstOrDefault(f => f.FieldType == typeof(CoreWebView2Controller));
+    void SyncWebVisible()
+    {
+        if (_closed || IsDisposed || _webFailed) return;
+        bool on = Visible && (_host == null || _host.WindowState != FormWindowState.Minimized) || NativePipActive;
+        try
+        {
+            if (ControllerField?.GetValue(_web) is not CoreWebView2Controller ctl) return;   // ainda abrindo: vale ao terminar de abrir
+            if (ctl.IsVisible != on) ctl.IsVisible = on;
+        }
+        catch { }
     }
 
     // ── WebView2 ───────────────────────────────────────────────
@@ -215,12 +253,13 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
             };
             core.WebMessageReceived += OnWebMessage;
             core.Navigate($"https://{PageHost}/room.html");
+            HookHost(); SyncWebVisible();   // v7.92: entrou com a sala fora da tela (troca de sala pelo chat, por exemplo)
         }
         catch (Exception ex)
         {
             if (_closed || IsDisposed) return;
             ErrorReporter.Capture("erro", "livekit:abrir", ex);   // v5.6
-            _web.Visible = false;
+            _webFailed = true; _web.Visible = false;
             _fallback.Text = "Não foi possível entrar na sala de voz.\n\n" + ex.Message;
             _fallback.Visible = true;
             ConnectFailed?.Invoke(ex.Message);
@@ -284,7 +323,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
                 case "pipReturn": PipReturnRequested?.Invoke(); break;
                 case "pipClose": PipCloseRequested?.Invoke(); break;
                 case "pipDrag": StartPipDrag(); break;
-                case "nativePip": NativePipActive = (bool?)d!["on"] == true; PipChanged?.Invoke(); break;
+                case "nativePip": NativePipActive = (bool?)d!["on"] == true; SyncWebVisible(); PipChanged?.Invoke(); break;
                 case "screenQuality":   // v5.11: qualidade escolhida antes/durante a transmissão fica salva
                 {
                     var q = ScreenQuality.Get((string?)d!["id"]);
@@ -306,6 +345,12 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
                     break;
                 }
                 case "screenAudio": if ((bool?)d!["on"] == true) StartScreenAudio(d); else StopScreenAudio(); break;
+                case "nativeMic": _nvMicOpen = (bool?)d!["open"] == true; _nvDeaf = (bool?)d["deaf"] == true; ApplyNativeMic(); break;   // v7.92
+                case "nativeOut": OnNativeOut(d!["off"] as JsonArray); OnNativeVolumes(d["vol"]); break;                            // v7.92
+                case "nativeTestDrop":   // v7.92: só no teste com a porta de depuração do navegador interno — simula a voz caindo
+                    if (_nv && Environment.GetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")?.Contains("--remote-debugging-port") == true)
+                        Vyron.NativeVoice.VyronCore.DebugDrop();
+                    break;
                 case "pcEcho": PcEchoReference((bool?)d!["on"] == true); break;   // v7.37
                 case "pcEchoStats": ErrorReporter.Crumb("livekit", "anti-vazamento: " + ((string?)d!["text"] ?? "")); break;
                 case "strongSlow": ErrorReporter.Crumb("livekit", "IA forte pesou: voltou para o RNNoise"); break;
@@ -336,7 +381,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
                 case "jsError": ErrorReporter.FromPage("room.html", d!); break;               // v5.6
             }
         }
-        catch { }
+        catch (Exception ex) { ErrorReporter.Crumb("livekit", "mensagem da página falhou: " + ex.Message); }   // antes: erro engolido sem registro
     }
 
     bool _initStarted;
@@ -364,13 +409,15 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         }
         if (_closed || IsDisposed) return;
         _ready = true;
+        _nvIce = ice is JsonArray ? ice.ToJsonString() : null;   // v7.92: o motor nativo entra pelos mesmos servidores TURN
         var init = new JsonObject
         {
             ["type"] = "init",
             ["gaming"] = GameDetector.Current?.Name ?? "",   // v6.40: jogando → modo Jogo (placa de vídeo) já marcado
             ["me"] = JsonSerializer.SerializeToNode(new { id = ClientSession.UserId, name = _myName, identity = _info.Identity, avatar }),
             ["url"] = _info.Url,
-            ["token"] = _info.Token,
+            ["token"] = _nv ? _info.Viewer!.Token : _info.Token,   // v7.92: com a voz nativa a página entra escondida e só assiste
+            ["nativeVoice"] = _nv,
             ["settings"] = JsonSerializer.SerializeToNode(PageSettings()),
             ["muted"] = InitialMicMuted || InitialDeafened,
             ["deaf"] = InitialDeafened,
@@ -389,6 +436,182 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         try { _web.CoreWebView2.PostWebMessageAsJson(init.ToJsonString()); } catch { }
         while (_pending.Count > 0) { try { _web.CoreWebView2.PostWebMessageAsJson(_pending.Dequeue()); } catch { } }
         ApplyPtt();
+        if (_nv) await StartNativeVoice();   // v7.92: entra ao mesmo tempo que a página
+    }
+
+    // ── v7.92 (teste): som da sala pelo motor nativo (Rust) ────────────────
+    // O motor entra com o passe normal (é ele quem os outros veem e ouvem); a página entra escondida ("….app") e só desenha:
+    // não abre o microfone, não recebe o som de ninguém (menos trabalho no navegador interno). Ela avisa o estado do microfone
+    // ("nativeMic": mudo, ensurdecido, apertar para falar, moderação) e quem você silenciou ("nativeOut"); o motor manda o
+    // nível de cada um e a página acende os anéis ("nativeTalk").
+    readonly bool _nv;
+    bool _nvUp, _nvMicOpen, _nvDeaf;
+    readonly HashSet<string> _nvOff = new();
+    long _nvTalkSig;
+
+    async Task StartNativeVoice()
+    {
+        Vyron.NativeVoice.VyronCore.Event += OnNativeVoice;
+        _nvDeaf = InitialDeafened || _serverDeaf;
+        bool muted = InitialMicMuted || InitialDeafened || _serverMute || _serverDeaf;
+        _nvMicOpen = !muted;
+        ErrorReporter.Crumb("voz", "voz nativa: entrando pelo motor (a página só assiste)");
+        bool ok;
+        ErrorReporter.Crumb("voz", $"voz nativa: {(_nvIce == null ? "sem servidores TURN do VYRON (usa os do LiveKit)" : JsonNode.Parse(_nvIce)!.AsArray().Count + " servidores ICE do VYRON")}");
+        try { ok = await Vyron.NativeVoice.VyronCore.ConnectAsync(this, _info.Url!, _info.Token!, muted, _nvIce); }
+        catch (Exception ex) { ok = false; ErrorReporter.Crumb("voz", "voz nativa: motor indisponível: " + ex.Message); }
+        if (!ok && !_closed) NativeVoiceFailed("o motor não começou a entrar");
+    }
+
+    void NativeVoiceFailed(string why)
+    {
+        if (_closed) return;
+        ErrorReporter.Report("livekit", "Voz nativa (teste) não entrou: " + why, kind: "Conexão");
+        ConnectFailed?.Invoke("Voz nativa (teste): " + why);
+    }
+
+    void OnNativeVoice(JsonNode n)   // thread do motor
+    {
+        if (_closed || IsDisposed || !ReferenceEquals(Vyron.NativeVoice.VyronCore.Owner, this)) return;
+        try { BeginInvoke(() => HandleNativeVoice(n)); } catch { }
+    }
+
+    void HandleNativeVoice(JsonNode n)
+    {
+        if (_closed) return;
+        switch ((string?)n["t"])
+        {
+            case "connected":
+                _nvUp = true;
+                ErrorReporter.Crumb("voz", $"voz nativa: conectado em {(long?)n["ms"]} ms");
+                ApplyNativeMic();
+                foreach (var id in _nvOff) Vyron.NativeVoice.VyronCore.SetUserEnabled(id, false);
+                if (_nvVol != null) Vyron.NativeVoice.VyronCore.SetVolumes(_nvVol);
+                ApplyNativeDevices();
+                if (_nvRetrying) { _nvRetrying = false; _nvTries = 0; Post(new { type = "nativeLink", up = true }); ErrorReporter.Crumb("voz", "voz nativa: voltou"); }
+                break;
+            case "error":
+                if (_nvRetrying) { _ = NativeRetry((string?)n["msg"] ?? "erro desconhecido"); break; }
+                NativeVoiceFailed((string?)n["msg"] ?? "erro desconhecido");
+                break;
+            // a rede piscou: o próprio motor está voltando (a sala continua; só o aviso na página)
+            case "reconnecting": ErrorReporter.Crumb("voz", "voz nativa: reconectando"); Post(new { type = "nativeLink", up = false, text = "Reconectando a voz..." }); break;
+            case "reconnected": ErrorReporter.Crumb("voz", "voz nativa: reconectado"); Post(new { type = "nativeLink", up = true }); break;
+            case "disconnected":
+            {
+                var reason = (string?)n["reason"];
+                if (reason is "saiu" or null) break;
+                _nvUp = false;
+                int code = (int?)n["code"] ?? 0;
+                if (code == 2)   // a mesma conta entrou nesta sala em outro aparelho: não é queda, não volta sozinho
+                {
+                    ErrorReporter.Crumb("livekit", "voz nativa: a mesma conta entrou nesta sala em outro aparelho");
+                    if (Dropped != null) Dropped.Invoke(ElsewhereReason);
+                    break;
+                }
+                if (code == 4)   // removido pelo servidor (moderação): o aviso chega pelo tempo real e fecha a sala
+                {
+                    ErrorReporter.Crumb("livekit", "voz nativa: removido da sala pelo servidor");
+                    Dropped?.Invoke("removido pelo servidor");
+                    break;
+                }
+                ErrorReporter.Report("livekit", "Voz nativa caiu: " + reason, kind: "Queda");
+                _ = NativeRetry(reason);
+                break;
+            }
+            case "mic": ErrorReporter.Crumb("voz", (bool?)n["capturing"] == true ? "voz nativa: microfone ligado" : "voz nativa: microfone parado (mudo)"); break;
+            case "warn": case "fault": ErrorReporter.Crumb("voz", "voz nativa: " + (string?)n["msg"]); break;
+            case "talk":   // v7.92: o motor já manda quem fala (medido na hora, mesma regra da página)
+            {
+                var ids = (n["ids"] as JsonArray)?.Select(x => (string?)x ?? "").Where(x => x.Length > 0).ToArray() ?? Array.Empty<string>();
+                Post(new { type = "nativeTalk", ids });
+                break;
+            }
+            case "levels":   // motor antigo (nível do servidor)
+            {
+                // quem passa de ~-28 dB está falando (o anel segura um pouco na página)
+                var ids = (n["l"] as JsonObject)?.Where(kv => ((float?)kv.Value ?? 0) > 0.04f).Select(kv => kv.Key).OrderBy(x => x, StringComparer.Ordinal).ToArray() ?? Array.Empty<string>();
+                long sig = string.Join("|", ids).GetHashCode();
+                if (sig == _nvTalkSig) break;
+                _nvTalkSig = sig;
+                Post(new { type = "nativeTalk", ids });
+                break;
+            }
+        }
+    }
+
+    void ApplyNativeMic()
+    {
+        if (!_nvUp) return;   // ainda entrando: vale quando conectar
+        Vyron.NativeVoice.VyronCore.SetDeaf(_nvDeaf);
+        Vyron.NativeVoice.VyronCore.SetMicMuted(!_nvMicOpen);
+    }
+
+    /// <summary>O microfone e a saída escolhidos no app (pelo nome do Windows); sem escolha = o padrão do Windows.</summary>
+    void ApplyNativeDevices()
+    {
+        var s = AppSettings.Current;
+        string mic = P2PCallForm.DeviceName(TXMediaDeviceType.TXMediaDeviceTypeMic, s.MicDevice) ?? "";
+        string spk = P2PCallForm.DeviceName(TXMediaDeviceType.TXMediaDeviceTypeSpeaker, s.SpeakerDevice) ?? "";
+        if (mic.Length == 0 && spk.Length == 0) return;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                if (mic.Length > 0 && Vyron.NativeVoice.VyronCore.DeviceIdByName(true, mic) is { Length: > 0 } m) Vyron.NativeVoice.VyronCore.SetMicDevice(m);
+                if (spk.Length > 0 && Vyron.NativeVoice.VyronCore.DeviceIdByName(false, spk) is { Length: > 0 } o) Vyron.NativeVoice.VyronCore.SetSpeakerDevice(o);
+            }
+            catch (Exception ex) { ErrorReporter.Crumb("voz", "voz nativa: dispositivo: " + ex.Message); }
+        });
+    }
+
+    // ── v7.92: a voz caiu de vez (o motor desistiu de voltar sozinho) → entra de novo SÓ com o motor ─────────────
+    // A página e a sala ficam como estão (antes: a sala inteira fechava e reabria). Mesmo passe de entrada; até 3 tentativas
+    // (0,5 s, 2 s, 5 s). Não voltou, ou caiu mais de 3 vezes em 3 minutos → o app faz o caminho de sempre (passe novo, e
+    // depois de várias quedas o servidor reserva).
+    string? _nvVol;
+    string? _nvIce;   // servidores STUN/TURN do VYRON (os mesmos da página), para o motor
+    bool _nvRetrying;
+    int _nvTries;
+    readonly List<DateTime> _nvDrops = new();
+
+    async Task NativeRetry(string why)
+    {
+        if (_closed || !ReferenceEquals(Vyron.NativeVoice.VyronCore.Owner, this)) return;
+        var now = DateTime.UtcNow;
+        if (!_nvRetrying) { _nvDrops.RemoveAll(t => (now - t).TotalMinutes > 3); _nvDrops.Add(now); }
+        if (++_nvTries > 3 || _nvDrops.Count > 3)
+        {
+            ErrorReporter.Crumb("voz", $"voz nativa: não voltou sozinha ({why}); a sala entra de novo");
+            _nvRetrying = false; _nvTries = 0; _nvDrops.Clear();
+            if (Dropped != null) Dropped.Invoke("voz nativa: " + why); else DisconnectRequested?.Invoke();
+            return;
+        }
+        _nvRetrying = true;
+        Post(new { type = "nativeLink", up = false, text = "A voz caiu, entrando de novo..." });
+        ErrorReporter.Crumb("voz", $"voz nativa: entrando de novo, tentativa {_nvTries} ({why})");
+        await Task.Delay(_nvTries switch { 1 => 500, 2 => 2000, _ => 5000 });
+        if (_closed || !ReferenceEquals(Vyron.NativeVoice.VyronCore.Owner, this)) return;
+        await Vyron.NativeVoice.VyronCore.DisconnectAsync();   // solta a conexão morta (o "saiu" que ela avisa é ignorado)
+        if (_closed) return;
+        bool ok;
+        try { ok = await Vyron.NativeVoice.VyronCore.ConnectAsync(this, _info.Url!, _info.Token!, !_nvMicOpen || _nvDeaf, _nvIce); }
+        catch { ok = false; }
+        if (!ok && !_closed) await NativeRetry("o motor não começou a entrar");
+    }
+
+    void OnNativeVolumes(JsonNode? vol)
+    {
+        if (vol is not JsonObject) return;
+        _nvVol = vol.ToJsonString();
+        if (_nvUp) Vyron.NativeVoice.VyronCore.SetVolumes(_nvVol);
+    }
+
+    void OnNativeOut(JsonArray? list)
+    {
+        var now = new HashSet<string>((list ?? new JsonArray()).Select(x => (string?)x ?? "").Where(x => x.Length > 0));
+        foreach (var id in now.Except(_nvOff).ToList()) { _nvOff.Add(id); if (_nvUp) Vyron.NativeVoice.VyronCore.SetUserEnabled(id, false); }
+        foreach (var id in _nvOff.Except(now).ToList()) { _nvOff.Remove(id); if (_nvUp) Vyron.NativeVoice.VyronCore.SetUserEnabled(id, true); }
     }
 
     void OnParticipants(JsonArray? list)
@@ -640,11 +863,18 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         PhoneCamDialog.TargetGone(this);   // v6.31
         GameDetector.Changed -= OnGameChanged;   // v6.40
         AppSettings.Changed -= OnSettingsChanged;
+        if (_host != null && !ReferenceEquals(_host, this)) _host.Resize -= OnHostResize;   // v7.92
         _pttTimer.Stop();
         _dragTimer.Stop();   // v6.6
         StopScreenAudio();   // v5.10
         PcEchoReference(false);   // v7.37
         if (ReferenceEquals(_native, Vyron.NativeShare.NativeScreenShare.Current)) Vyron.NativeShare.NativeScreenShare.StopCurrent();   // v6.55
+        if (_nv)   // v7.92: o motor sai em segundo plano (a próxima sala espera ele terminar)
+        {
+            Vyron.NativeVoice.VyronCore.Event -= OnNativeVoice;
+            _nvUp = false;
+            if (ReferenceEquals(Vyron.NativeVoice.VyronCore.Owner, this)) _ = Vyron.NativeVoice.VyronCore.DisconnectAsync();
+        }
         try { _web.CoreWebView2?.PostWebMessageAsJson("{\"type\":\"leave\"}"); } catch { }
         try { _web.CoreWebView2?.Navigate("about:blank"); } catch { }   // solta o microfone na hora
     }

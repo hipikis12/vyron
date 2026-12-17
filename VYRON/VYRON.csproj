@@ -15,7 +15,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
     <!-- v3.4: versão usada pelo instalador/atualizador (o script publish-release.ps1 troca na hora de publicar) -->
-    <Version>7.91.0</Version>
+    <Version>7.92.0</Version>
     <!-- v3.9: marca VYRON (nome no Gerenciador de Tarefas, propriedades do .exe e atalhos) -->
     <Product>VYRON</Product>
     <AssemblyTitle>VYRON</AssemblyTitle>
@@ -39,6 +39,8 @@
     <RuntimeHostConfigurationOption Include="System.GC.RetainVM" Value="false" />
   </ItemGroup>
   <ItemGroup>
+    <!-- v7.92: motor nativo de voz em Rust (native\vyron-core). Só entra quando foi compilado (native\build.ps1 → native\bin). -->
+    <Content Include="..\native\bin\vyron_core.dll" Condition="Exists('..\native\bin\vyron_core.dll')" Link="vyron_core.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="TRTCSDK\Plugins\x86_64\*.dll">
       <Link>%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

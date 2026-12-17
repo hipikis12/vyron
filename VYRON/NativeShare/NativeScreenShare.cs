@@ -84,7 +84,7 @@ internal sealed class NativeScreenShare
 
     void Log(string line)
     {
-        lock (_log) { _log.Add($"{DateTime.Now:HH:mm:ss} {line}"); if (_log.Count > 3000) _log.RemoveRange(0, 1000); }
+        lock (_log) { _log.Add($"{DateTime.Now:HH:mm:ss.fff} {line}"); if (_log.Count > 3000) _log.RemoveRange(0, 1000); }
     }
 
     void SaveLog()
@@ -105,6 +105,10 @@ internal sealed class NativeScreenShare
     {
         try
         {
+            // v7.87: o passe da sala (pedido ao servidor, ida e volta pela internet) começa já, enquanto o PC é classificado e o
+            // monitor é conferido — antes ele só era pedido depois disso e a tela demorava mais para aparecer para os outros.
+            var startedAt = System.Diagnostics.Stopwatch.StartNew();
+            var passTask = AskPass(_channelId);
             ShareAudio = audio;
             MonitorHandle = MonitorFromPoint(new POINT { X = screen.Bounds.Left + screen.Bounds.Width / 2, Y = screen.Bounds.Top + screen.Bounds.Height / 2 }, 2);
             int idx = -1;
@@ -131,7 +135,8 @@ internal sealed class NativeScreenShare
             }
             if (_stopping) { Finish(); return; }
             // 2) passe da sala
-            var (url, token, problem) = await AskPass(_channelId);
+            var (url, token, problem) = await passTask;
+            Log($"tempo: passe da sala pronto em {startedAt.ElapsedMilliseconds} ms");
             if (problem != null) { Fail(problem); return; }
             if (_stopping) { Finish(); return; }
             // 3) processo
@@ -143,6 +148,7 @@ internal sealed class NativeScreenShare
                 WorkingDirectory = AppContext.BaseDirectory
             };
             var p = Process.Start(psi) ?? throw new InvalidOperationException("O processo da tela nativa não abriu.");
+            Log($"tempo: processo da tela aberto em {startedAt.ElapsedMilliseconds} ms");
             _proc = p; _in = p.StandardInput; _in.AutoFlush = true;
             var reader = p.StandardOutput;
             new Thread(() => ReadLoop(p, reader)) { IsBackground = true, Name = "tela-nativa-sala" }.Start();

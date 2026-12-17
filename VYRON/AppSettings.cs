@@ -57,6 +57,8 @@ internal sealed class AppSettings
     /// <summary>"Abaixar os outros sons quando alguém falar" (do VYRON; desligado por padrão) e quanto abaixar (10–95%).</summary>
     public bool DuckOthers { get; set; }
     public bool ReduceMotion { get; set; }   // v7.91: Aparência → Reduzir animações
+    /// <summary>v7.92 (teste): som das salas pelo motor nativo (Rust) — a página da sala só desenha. Desligado por padrão.</summary>
+    public bool NativeVoiceRooms { get; set; }
     public int DuckOthersPct { get; set; } = 60;
     /// <summary>O que estava na opção "Comunicações" do Windows antes de o VYRON desligar (-1 = não mexeu).</summary>
     public int WindowsDuckingBefore { get; set; } = -1;

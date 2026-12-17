@@ -1,7 +1,7 @@
 {
-  "comentario": "v6.93 — Identidade do VYRON na Microsoft Store. Troque pelos valores do Partner Center (seu app › Gerenciamento de produtos › Identidade do produto): Package/Identity/Name, Package/Identity/Publisher e Package/Properties/PublisherDisplayName. Enquanto estiver com 'Teste', o .msix serve só para testar no seu PC.",
-  "identityName": "VYRON.Teste",
-  "publisher": "CN=VYRON Teste",
-  "publisherDisplayName": "VYRON",
-  "displayName": "VYRON"
+  "comentario": "v7.91 — Identidade do VYRON na Microsoft Store.",
+  "identityName": "Charlyhipe.VYRONBR",
+  "publisher": "CN=D077515E-85CC-4B1A-98EE-6F23385B5DB7",
+  "publisherDisplayName": "Charly hipe",
+  "displayName": "VYRONBR"
 }

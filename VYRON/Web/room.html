@@ -234,6 +234,21 @@ const logHost = text => post({ type: "log", text: String(text) });   // v5.6: ra
 
 // ── estado ──────────────────────────────────────────────────
 let me = null, room = null, micPub = null, connected = false, leaving = false, joinedAt = 0;
+// v7.92 (teste): voz nativa — o som passa pelo motor do app (Rust); esta página entra escondida ("….app") e só desenha:
+// não abre o microfone, não publica nada e não recebe o som de ninguém. Você aparece aqui como participante remoto.
+let nativeVoice = false;
+const isMeNv = id => nativeVoice && !!me && id === me.identity;
+let nvMeDeco = false;
+/** v7.92: a moldura e a entrada vêm nos dados do passe normal — que agora é do motor (o passe escondido não tem):
+ *  quando "você" aparece pelo motor, o seu bloco é refeito com eles. */
+function nvMeTile(p) {
+  refreshMuteIcon(p);
+  if (nvMeDeco || !p.metadata) return;
+  nvMeDeco = true;
+  removeTile(me.identity); ensureTile(me.identity, me.name, p.metadata);
+  tileOf(me.identity).querySelector(".nm").textContent = me.name + " (você)";
+  paintMicButton(); refreshMuteIcon(p);
+}
 let iceServers = [];   // v5.6: TURN do servidor VYRON (quem tem UDP bloqueado passa por ele)
 let settings = { micName: "", speakerName: "", ns: true, aec: true, agc: true, ai: true, inVol: 100, outVol: 100, ptt: false,
                  gate: true, gateAuto: true, gateDb: -50, pcEcho: false, strong: false };
@@ -452,18 +467,22 @@ const transmitting = () => !muted && !deaf && !serverMute && !serverDeaf && (!se
 
 async function applyMute() {
   const on = transmitting();
+  if (nativeVoice) { post({ type: "nativeMic", open: on, deaf: deaf || serverDeaf }); paintMicButton(); applyPlayback(); return; }   // v7.92
   if (on) syncMicPower(true);   // v6.12: acorda antes de abrir o microfone
   const t = micPub && micPub.track;
   if (t) { try { if (on && t.isMuted) await t.unmute(); else if (!on && !t.isMuted) await t.mute(); } catch (e) {} }
   else if (sendTrack) sendTrack.enabled = on;
   if (!on) syncMicPower(false);   // v6.12
+  paintMicButton();
+  applyPlayback();
+}
+function paintMicButton() {
   const off = muted || deaf || serverMute || serverDeaf;
   $("bMic").classList.toggle("off", off);
   $("bMic").innerHTML = off ? "&#xEC54;" : "&#xE720;";
   $("bMic").dataset.tip = serverMute || serverDeaf ? "Silenciado no servidor" : off ? "Reativar microfone" : "Silenciar";
   const mine = me && tileOf(me.identity);
   if (mine) { mine.classList.toggle("muted", off); mine.classList.toggle("deaf", deaf || serverDeaf); }
-  applyPlayback();
 }
 
 /** v7.37: barra (0–200%) → ganho como o ouvido percebe: cúbica até 100% (50% ≈ -18 dB), depois linear até 2× (+6 dB). */
@@ -471,7 +490,14 @@ const volGain = pct => { pct = +pct || 0; return pct <= 0 ? 0 : pct <= 100 ? Mat
 /** Volume (0–200%, passa por um amplificador do LiveKit) / silenciar só para você / ensurdecer. */
 function applyPlayback() {
   if (!room) return;
-  for (const p of room.remoteParticipants.values()) {
+  if (nativeVoice) {   // v7.92: quem toca é o motor — silenciados, o volume de cada um e o volume geral (mesma conta da página)
+    const off = [...mutedForMe];
+    const out = Math.min(1, volGain(settings.outVol));
+    const g = {};
+    for (const [id, v] of volumes) g[id] = volGain(v) * out;
+    post({ type: "nativeOut", off, vol: { def: out, g } });
+  }
+  else for (const p of room.remoteParticipants.values()) {
     const id = p.identity;
     const off = deaf || serverDeaf || mutedForMe.has(id);
     const v = off ? 0 : volGain(volumes.has(id) ? volumes.get(id) : 100) * Math.min(1, volGain(settings.outVol));
@@ -553,7 +579,7 @@ function talkTick() {
   const next = new Set();
   for (const [id, t] of TALK.last) if (now - t < 300) next.add(id);
   for (const id of TALK.server) { const a = TALK.an.get(id); if (!a || !a.alive) next.add(id); }
-  const myself = room && room.localParticipant ? room.localParticipant.identity : "";
+  const myself = nativeVoice && me ? me.identity : room && room.localParticipant ? room.localParticipant.identity : "";   // v7.92
   if (!transmitting()) next.delete(myself);
   for (const id of mutedForMe) next.delete(id);
   if (next.size === TALK.cur.size && [...next].every(x => TALK.cur.has(x))) return;
@@ -638,7 +664,7 @@ function updateSharing() {
 function participantsChanged() {
   if (!room) return;
   const list = [];
-  for (const p of room.remoteParticipants.values()) if (!isNativeScreen(p.identity)) list.push({ identity: p.identity, name: p.name || p.identity, muted: !p.isMicrophoneEnabled });
+  for (const p of room.remoteParticipants.values()) if (!isNativeScreen(p.identity) && !isMeNv(p.identity)) list.push({ identity: p.identity, name: p.name || p.identity, muted: !p.isMicrophoneEnabled });
   post({ type: "participants", list });
   const n = list.length + 1;
   setStatus(connected ? (n === 1 ? "Só você na sala" : n + " pessoas na sala") : "Conectando...", connected ? "ok" : "warn");
@@ -1075,6 +1101,7 @@ function onRemotePub(pub, p) {
     else applyLayer(sid);   // v6.58: tela nativa com camada leve
   }
   else if (pub.source === S.ScreenShareAudio) { try { pub.setSubscribed(watching.has(p.identity)); } catch (e) {} }
+  else if (nativeVoice && pub.kind === "audio") return;   // v7.92: o som é do motor
   else { try { if (!pub.isSubscribed) pub.setSubscribed(true); } catch (e) {} }
 }
 
@@ -1539,8 +1566,9 @@ async function connect(url, token) {
     publishDefaults: { dtx: true, red: true, forceStereo: false, audioPreset: { maxBitrate: 40000 } }
   });
   const E = LK.RoomEvent;
-  room.on(E.ParticipantConnected, p => { if (isNativeScreen(p.identity)) return; ensureTile(p.identity, p.name, p.metadata); refreshMuteIcon(p); participantsChanged(); })
+  room.on(E.ParticipantConnected, p => { if (isNativeScreen(p.identity)) return; if (isMeNv(p.identity)) { nvMeTile(p); return; } ensureTile(p.identity, p.name, p.metadata); refreshMuteIcon(p); participantsChanged(); })
       .on(E.ParticipantDisconnected, p => {
+        if (isMeNv(p.identity)) return;   // v7.92: o motor saiu/reconecta — o seu bloco fica
         if (isNativeScreen(p.identity)) {   // v6.55: a tela nativa saiu (a pessoa continua na sala)
           const sid = baseOf(p.identity);
           if (!(room.remoteParticipants.get(sid) || {}).getTrackPublication?.(LK.Track.Source.ScreenShare)) { removeScreenTile(sid); if (watching.delete(sid)) post({ type: "watch", identity: sid, on: false }); }
@@ -1585,7 +1613,7 @@ async function connect(url, token) {
       .on(E.LocalTrackUnpublished, pub => { if (pub.source === LK.Track.Source.Microphone) talkUnwatch(room.localParticipant.identity); })
       .on(E.TrackMuted, (pub, p) => { if (p !== room.localParticipant) { if (pub.source === LK.Track.Source.ScreenShare) paintPaused(screenTileOf(baseOf(p.identity)), true, pausedText(p)); refreshMuteIcon(p); participantsChanged(); } })
       .on(E.TrackUnmuted, (pub, p) => { if (p !== room.localParticipant) { if (pub.source === LK.Track.Source.ScreenShare) paintPaused(screenTileOf(baseOf(p.identity)), false); refreshMuteIcon(p); participantsChanged(); } })
-      .on(E.ActiveSpeakersChanged, speakers => { TALK.server = new Set(speakers.map(s => s.identity)); talkTick(); })   // v7.02: só vale para quem não dá para medir aqui
+      .on(E.ActiveSpeakersChanged, speakers => { if (nativeVoice) return; TALK.server = new Set(speakers.map(s => s.identity)); talkTick(); })   // v7.02: só vale para quem não dá para medir aqui
       .on(E.ConnectionQualityChanged, (q, p) => {
         if (p === room.localParticipant && (q === LK.ConnectionQuality.Poor || q === LK.ConnectionQuality.Lost)) logHost("minha conexão: " + q);
         const t = tileOf(p.identity); if (!t) return;
@@ -1597,7 +1625,7 @@ async function connect(url, token) {
       .on(E.Reconnected, () => { participantsChanged(); logHost("reconectado"); })
       .on(E.MediaDevicesError, e => logHost("erro no dispositivo de áudio: " + (e && e.message)))
       .on(E.ParticipantPermissionsChanged, (prev, p) => {
-        if (p !== room.localParticipant) return;
+        if (p !== room.localParticipant || nativeVoice) return;
         const can = !p.permissions || p.permissions.canPublish !== false;
         if (!can) {                          // o servidor tirou a permissão (moderador)
           micPub = null;
@@ -1621,7 +1649,7 @@ async function connect(url, token) {
   const t0 = performance.now();
   logHost("conectando (" + iceServers.length + " servidores ICE)");
   // v5.6: o TURN do servidor VYRON entra na lista — quem tem UDP bloqueado (rede de empresa, 4G com CGNAT...) passa por ele
-  const opts = { autoSubscribe: !videoMode, peerConnectionTimeout: 20000, websocketTimeout: 20000 };   // v5.10: com vídeo, tela só para quem assiste
+  const opts = { autoSubscribe: !videoMode && !nativeVoice, peerConnectionTimeout: 20000, websocketTimeout: 20000 };   // v5.10: com vídeo, tela só para quem assiste
   if (iceServers.length) opts.rtcConfig = { iceServers };
   await room.connect(url, token, opts);
   connected = true; joinedAt = Date.now();   // v7.04
@@ -1630,10 +1658,11 @@ async function connect(url, token) {
   ensureTile(me.identity, me.name, (room.localParticipant && room.localParticipant.metadata) || "");
   { const nm = tileOf(me.identity).querySelector(".nm"); nm.textContent = me.name + " (você)"; }
   for (const p of room.remoteParticipants.values()) {
-    if (!isNativeScreen(p.identity)) { ensureTile(p.identity, p.name, p.metadata); refreshMuteIcon(p); }
+    if (isMeNv(p.identity)) nvMeTile(p);
+    else if (!isNativeScreen(p.identity)) { ensureTile(p.identity, p.name, p.metadata); refreshMuteIcon(p); }
     if (videoMode) for (const pub of p.trackPublications.values()) onRemotePub(pub, p);   // v5.10
   }
-  await publishMic();
+  if (nativeVoice) await applyMute(); else await publishMic();   // v7.92: com a voz nativa, só conta ao app o estado do microfone
   participantsChanged();
   post({ type: "connected" });
 }
@@ -1652,12 +1681,13 @@ $("bMic").onclick = () => {
   if (deaf) { deaf = false; muted = false; } else muted = !muted;
   applyMute(); post({ type: "mic", muted, deaf });
 };
-$("bCam").onclick = () => { if (ent && ent.camera === false && !camPub) { toast("A câmera não está liberada no seu plano."); if (ent.plansOn) post({ type: "openPremium" }); return; } videoMode ? toggleCamera() : post({ type: "wantVideo", kind: "camera" }); };       // v5.10: no servidor próprio (v6.0: plano)
+$("bCam").onclick = () => { if (nativeVoice) { toast("Na voz nativa (teste) a câmera ainda não funciona. Desligue no menu do botão de tela."); return; } if (ent && ent.camera === false && !camPub) { toast("A câmera não está liberada no seu plano."); if (ent.plansOn) post({ type: "openPremium" }); return; } videoMode ? toggleCamera() : post({ type: "wantVideo", kind: "camera" }); };       // v5.10: no servidor próprio (v6.0: plano)
 $("bScreen").onclick = () => {
   if (nativeOn) { post({ type: "stopNative" }); return; }   // v6.55: parar a tela nativa
   if (ent && ent.screen === false && !screenPub) { toast("Transmitir a tela não está liberado no seu plano."); if (ent.plansOn) post({ type: "openPremium" }); return; }
   if (!videoMode) { post({ type: "wantVideo", kind: "screen" }); return; }
   if (nativeAvail && !screenPub) { post({ type: "nativeScreen" }); return; }   // v6.55: o app escolhe o monitor e transmite pela placa
+  if (nativeVoice) { toast("Na voz nativa (teste) só a transmissão pela placa de vídeo funciona."); return; }   // v7.92: o passe escondido não publica
   toggleScreen();
 };
 $("bHang").onclick = () => post({ type: "hangup" });
@@ -1682,6 +1712,7 @@ chrome.webview.addEventListener("message", async ev => {
       if (Array.isArray(m.qualities)) qualities = m.qualities; audioCapable = m.audioCapable !== false;   // v5.11
       ent = m.ent || null;   // v6.0
       nativeAvail = !!m.native;   // v6.55
+      nativeVoice = !!m.nativeVoice;   // v7.92
       gamingName = m.gaming || "";   // v6.40
       { const cur = qualities.find(x => x.id === quality.id); if (cur) quality = cur; }
       if (ent && qLocked(quality)) { const mx = qualities.find(x => x.id === ent.maxQuality); if (mx) quality = mx; }
@@ -1690,7 +1721,7 @@ chrome.webview.addEventListener("message", async ev => {
       if (videoMode) { $("bCam").dataset.tip = "Ligar câmera"; $("bScreen").dataset.tip = "Compartilhar tela"; $("badge").textContent = "Servidor VYRON • vídeo"; }
       if (m.hasCamera === false) { const bc = $("bCam"); bc.disabled = true; bc.dataset.tip = "Nenhuma câmera encontrada neste computador"; }   // v5.8.1
       if (me.avatar) avatars.set(me.identity, me.avatar);
-      await setupMic();
+      if (!nativeVoice) await setupMic();
       try { await connect(m.url, m.token); }
       catch (e) {
         if (leaving) return;
@@ -1703,6 +1734,10 @@ chrome.webview.addEventListener("message", async ev => {
     case "mute": muted = !!m.muted; await applyMute(); break;
     case "deafen": deaf = !!m.deaf; if (deaf) muted = true; await applyMute(); break;
     case "ptt": pttOpen = !!m.open; await applyMute(); break;
+    case "nativeTalk": TALK.server = new Set(Array.isArray(m.ids) ? m.ids : []); talkTick(); break;   // v7.92: quem fala, medido pelo motor
+    case "nativeLink":   // v7.92: a voz (motor) piscou ou caiu e está voltando sozinha; ao voltar, a contagem normal
+      if (m.up) participantsChanged(); else setStatus(m.text || "Reconectando a voz...", "warn");
+      break;
     case "serverMod": serverMute = !!m.mute; serverDeaf = !!m.deaf; if (m.note) toast(m.note); await applyMute(); break;
     case "avatar": if (m.data) { avatars.set(m.identity, m.data); const t = tileOf(m.identity); if (t) paintAvatar(t, m.identity, t.querySelector(".nm").textContent); } break;
     case "volume": volumes.set(m.identity, m.v); applyPlayback(); break;
@@ -1710,8 +1745,8 @@ chrome.webview.addEventListener("message", async ev => {
     case "peerDeaf": if (m.on) peerDeaf.add(m.identity); else peerDeaf.delete(m.identity); { const p = room && room.remoteParticipants.get(m.identity); if (p) refreshMuteIcon(p); } break;
     case "settings": {
       const old = settings; settings = Object.assign({}, settings, m.settings || {});
-      if (old.micName !== settings.micName || old.ns !== settings.ns || old.aec !== settings.aec || old.agc !== settings.agc || old.ai !== settings.ai
-          || old.pcEcho !== settings.pcEcho || old.strong !== settings.strong) { if (old.strong !== settings.strong) dfSlow = false; await setupMic(); }   // v7.37
+      if ((old.micName !== settings.micName || old.ns !== settings.ns || old.aec !== settings.aec || old.agc !== settings.agc || old.ai !== settings.ai
+          || old.pcEcho !== settings.pcEcho || old.strong !== settings.strong) && !nativeVoice) { if (old.strong !== settings.strong) dfSlow = false; await setupMic(); }   // v7.37
       if (gainNode) gainNode.gain.value = Math.max(0, settings.inVol) / 100;
       if (gateWorklet) gateWorklet.port.postMessage(gateSettings());
       if (old.speakerName !== settings.speakerName) setSinks();

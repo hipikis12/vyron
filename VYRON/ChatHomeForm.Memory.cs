@@ -47,10 +47,11 @@ internal static class MemoryTrim
 
     public static void Now()
     {
-        _ = Task.Run(() =>
+        _ = Task.Run(async () =>
         {
             try
             {
+                await Task.Delay(1500);   // deixa a tela voltar ao chat antes da coleta bloqueante (ela pausa a interface por instantes)
                 System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
                 GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
                 GC.WaitForPendingFinalizers();

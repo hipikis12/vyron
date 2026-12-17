@@ -1,0 +1,128 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
+
+namespace Vyron.NativeVoice;
+
+/// <summary>
+/// v7.92 (teste) — ponte para o motor nativo de voz em Rust (native/vyron-core → vyron_core.dll).
+/// O motor entra na sala LiveKit, publica o microfone pelo áudio do WebRTC (eco, ruído e ganho) e toca quem está na sala.
+/// Os eventos chegam em JSON numa thread do motor; <see cref="Event"/> é disparado nessa thread (quem ouve passa para a interface).
+/// Sem a DLL ao lado do VYRON.exe, <see cref="Available"/> é falso e nada muda no app.
+/// </summary>
+internal static class VyronCore
+{
+    const string Dll = "vyron_core";
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void EventCallback(IntPtr json);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern IntPtr vy_version();
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_set_callback(EventCallback? cb);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern IntPtr vy_devices();
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_free(IntPtr p);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern int vy_connect(byte[] url, byte[] token, int micMuted);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_set_mic_muted(int muted);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_set_deaf(int deaf);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_set_user_enabled(byte[] identity, int enabled);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern int vy_set_mic_device(byte[] id);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern int vy_set_speaker_device(byte[] id);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_disconnect();
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_set_volumes(byte[] json);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_debug_drop();
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern int vy_set_ice(byte[] json);
+
+    static readonly EventCallback Callback = OnNative;   // guardado: o motor chama este ponteiro enquanto o app roda
+    static bool _hooked;
+
+    /// <summary>Evento do motor (JSON já lido). Chega numa thread do motor.</summary>
+    public static event Action<JsonNode>? Event;
+
+    public static bool Available => File.Exists(Path.Combine(AppContext.BaseDirectory, "vyron_core.dll"));
+
+    public static string Version
+    {
+        get { try { return Marshal.PtrToStringUTF8(vy_version()) ?? "?"; } catch (Exception ex) { return "indisponível (" + ex.Message + ")"; } }
+    }
+
+    static byte[] Utf8(string s) => System.Text.Encoding.UTF8.GetBytes(s + "\0");
+
+    static void Hook()
+    {
+        if (_hooked) return;
+        vy_set_callback(Callback); _hooked = true;
+    }
+
+    static void OnNative(IntPtr p)
+    {
+        try
+        {
+            var s = Marshal.PtrToStringUTF8(p);
+            if (string.IsNullOrEmpty(s)) return;
+            if (JsonNode.Parse(s) is JsonNode n) Event?.Invoke(n);
+        }
+        catch { }   // nunca deixa exceção voltar para o código nativo
+    }
+
+    public static JsonNode? Devices()
+    {
+        var p = vy_devices();
+        try { return JsonNode.Parse(Marshal.PtrToStringUTF8(p) ?? "{}"); }
+        finally { vy_free(p); }
+    }
+
+    /// <summary>Quem está usando o motor agora (a sala ou o laboratório): cada um só ouve os eventos quando é o dono.</summary>
+    public static object? Owner { get; private set; }
+
+    /// <summary>v7.92: voz nativa nas salas (teste) — ligada no menu e com o motor ao lado do app.</summary>
+    public static bool RoomsWanted => AppSettings.Current.NativeVoiceRooms && Available;
+
+    static Task _stopping = Task.CompletedTask;
+    static readonly object _gate = new();
+
+    /// <summary>Começa a entrar (o resultado, "connected" ou "error", chega como evento). Espera uma saída anterior terminar
+    /// (troca rápida de sala). false = o motor ainda está numa sala.</summary>
+    /// <param name="iceJson">servidores STUN/TURN do VYRON (formato do navegador); null = os do servidor LiveKit.</param>
+    public static async Task<bool> ConnectAsync(object owner, string url, string token, bool micMuted, string? iceJson = null)
+    {
+        Task prev; lock (_gate) prev = _stopping;
+        await prev.ConfigureAwait(false);
+        Hook(); Owner = owner;
+        vy_set_ice(Utf8(iceJson ?? "[]"));   // sempre: uma entrada nunca herda a lista de outra
+        return vy_connect(Utf8(url), Utf8(token), micMuted ? 1 : 0) == 0;
+    }
+    public static void SetMicMuted(bool muted) => vy_set_mic_muted(muted ? 1 : 0);
+    public static void SetDeaf(bool deaf) => vy_set_deaf(deaf ? 1 : 0);
+    public static void SetUserEnabled(string identity, bool on) => vy_set_user_enabled(Utf8(identity), on ? 1 : 0);
+    /// <summary>Volume de cada pessoa: {"def":1,"g":{"identidade":0.5}} (1 = normal, até 10). Substitui a lista inteira.</summary>
+    public static void SetVolumes(string json) => vy_set_volumes(Utf8(json));
+    /// <summary>Servidores STUN/TURN para as próximas entradas, no formato do navegador ([{urls, username, credential}]);
+    /// "[]" = os do servidor LiveKit. Devolve quantos o motor aceitou.</summary>
+    public static int SetIce(string json) => vy_set_ice(Utf8(json));
+    /// <summary>Só para teste: derruba a conexão do motor como uma queda de rede.</summary>
+    public static void DebugDrop() => vy_debug_drop();
+    public static bool SetMicDevice(string id) => vy_set_mic_device(Utf8(id)) == 0;
+    public static bool SetSpeakerDevice(string id) => vy_set_speaker_device(Utf8(id)) == 0;
+    /// <summary>Sai da sala (até 3 s) numa thread de fundo; as saídas ficam em fila e a próxima entrada espera por elas.</summary>
+    public static Task DisconnectAsync()
+    {
+        lock (_gate) return _stopping = _stopping.ContinueWith(_ => vy_disconnect(), TaskScheduler.Default);
+    }
+
+    /// <summary>O id do dispositivo do motor com este nome (o app guarda o nome do Windows); vazio = o padrão do Windows.</summary>
+    public static string DeviceIdByName(bool mic, string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "";
+        try
+        {
+            if (Devices()?[mic ? "mics" : "speakers"] is not JsonArray list) return "";
+            foreach (var d in list) if (string.Equals((string?)d?["name"], name, StringComparison.OrdinalIgnoreCase)) return (string?)d!["id"] ?? "";
+            foreach (var d in list)   // nomes um pouco diferentes entre os motores ("Microfone (Realtek(R) Audio)" × "Realtek(R) Audio")
+            {
+                var n = (string?)d?["name"] ?? "";
+                if (n.Length > 0 && (n.Contains(name, StringComparison.OrdinalIgnoreCase) || name.Contains(n, StringComparison.OrdinalIgnoreCase))) return (string?)d!["id"] ?? "";
+            }
+        }
+        catch { }
+        return "";
+    }
+}

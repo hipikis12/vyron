@@ -473,6 +473,39 @@ internal sealed class ChannelList : ScrollCanvas
     Action? _drop;
     // v6.11: arrastar quem está numa sala de voz para outra sala
     VoiceUser? _pressUser; ChannelItem? _pressUserFrom; int? _dropRoomId;
+    // v7.87: animação do arraste — um "cartão" da pessoa acompanha o mouse; ao soltar voa até a sala (ou volta se não soltou numa sala)
+    Point _dragPos, _grabOffset;
+    VoiceUser? _flyUser; RectangleF _flyFrom, _flyTo; long _flyStart; bool _flyBack;
+    System.Windows.Forms.Timer? _flyTimer;
+    long _dragEndedAt;
+    const int FlyMs = 220;
+
+    RectangleF GhostRect() => new(_dragPos.X - _grabOffset.X, _dragPos.Y - _grabOffset.Y, Math.Max(80, Width - 44), 30);
+
+    void StartFly(RectangleF from, RectangleF to, bool back)
+    {
+        _flyUser = _pressUser; _flyFrom = from; _flyTo = to; _flyBack = back; _flyStart = Environment.TickCount64;
+        _flyTimer ??= new System.Windows.Forms.Timer { Interval = 15 };
+        _flyTimer.Tick -= FlyTick; _flyTimer.Tick += FlyTick; _flyTimer.Start();
+    }
+
+    void FlyTick(object? s, EventArgs e)
+    {
+        if (Environment.TickCount64 - _flyStart >= FlyMs) { _flyTimer?.Stop(); _flyUser = null; }
+        Invalidate();
+    }
+
+    void DrawGhost(Graphics g, VoiceUser u, RectangleF r, int alpha)
+    {
+        // sombra, fundo arredondado com borda da cor do tema, avatar e nome
+        var shadow = new RectangleF(r.X + 1, r.Y + 3, r.Width, r.Height);
+        ModernTheme.FillRound(g, Color.FromArgb(alpha * 70 / 255, 0, 0, 0), shadow, 7f);
+        ModernTheme.FillRound(g, Color.FromArgb(alpha, ModernTheme.Selected), r, 7f);
+        using (var pen = new Pen(Color.FromArgb(alpha, ModernTheme.Accent), 1.5f)) g.DrawRectangle(pen, Rectangle.Round(r));
+        var av = new Rectangle((int)r.X + 4, (int)r.Y + 3, 24, 24);
+        Avatar.Draw(g, av, u.Name, u.Seed, u.AvatarUrl);
+        ModernTheme.DrawText(g, u.Name, ModernTheme.F(10f), new Rectangle((int)r.X + 34, (int)r.Y, Math.Max(10, (int)r.Width - 40), (int)r.Height), ModernTheme.Text);
+    }
 
     public Dictionary<int, List<VoiceUser>> VoiceUsers { get; } = new();
     /// <summary>v5.2: sala Ausente do servidor (desenhada com uma lua).</summary>
@@ -618,7 +651,10 @@ internal sealed class ChannelList : ScrollCanvas
         _suppressClick = false;
         _pressUser = null; _pressUserFrom = null;
         if (e.Button == MouseButtons.Left && HitIndex(e.Location) is int ui && _rows[ui].Kind == RowKind.VoiceUser && _rows[ui].User is VoiceUser vu && CanDragUser?.Invoke(vu.UserId) == true)
-        { _pressIndex = ui; _pressPoint = e.Location; _pressUser = vu; _pressUserFrom = _rows[ui].Channel; _pressChannelId = _pressCategoryId = null; }
+        {
+            _pressIndex = ui; _pressPoint = e.Location; _pressUser = vu; _pressUserFrom = _rows[ui].Channel; _pressChannelId = _pressCategoryId = null;
+            var rr = _rows[ui].Rect; _grabOffset = new Point(e.X - rr.X, e.Y + ScrollY - rr.Y); _dragPos = e.Location;
+        }
         else if (e.Button == MouseButtons.Left && CanManage)
         {
             var i = HitIndex(e.Location);
@@ -635,6 +671,7 @@ internal sealed class ChannelList : ScrollCanvas
             if (!_dragging && (Math.Abs(e.X - _pressPoint.X) > 5 || Math.Abs(e.Y - _pressPoint.Y) > 5)) { _dragging = true; Cursor = Cursors.SizeAll; }
             if (_dragging)
             {
+                _dragPos = e.Location;
                 if (e.Y < 24) ScrollBy(-12); else if (e.Y > Height - 24) ScrollBy(12);
                 ComputeDrop(e.Y + ScrollY);
                 Invalidate();
@@ -652,8 +689,21 @@ internal sealed class ChannelList : ScrollCanvas
     {
         if (_dragging)
         {
-            _suppressClick = true;
+            _suppressClick = true; _dragEndedAt = Environment.TickCount64;
             var drop = _drop;
+            if (_pressUser != null)
+            {
+                // o cartão voa até a sala onde soltou; se soltou fora de uma sala, volta para o lugar de origem
+                var from = GhostRect();
+                var room = _rows.FirstOrDefault(r => r.Kind == RowKind.Channel && r.Channel?.Id == _dropRoomId);
+                var origin = _rows.FirstOrDefault(r => r.Kind == RowKind.VoiceUser && r.User == _pressUser);
+                var target = room ?? origin;
+                if (target != null)
+                {
+                    var tr = target.Rect;
+                    StartFly(from, new RectangleF(tr.X + (room != null ? 24 : 0), tr.Y - ScrollY, Math.Max(80, Width - 44), 30), room == null);
+                }
+            }
             EndDrag();
             drop?.Invoke();
         }
@@ -670,7 +720,10 @@ internal sealed class ChannelList : ScrollCanvas
 
     protected override void OnMouseClick(MouseEventArgs e)
     {
-        if (_suppressClick) { _suppressClick = false; return; }
+        // v7.87: no Windows Forms o Click chega ANTES do MouseUp (MouseDown → Click → MouseClick → MouseUp). Por isso a marca feita só
+        // no MouseUp chegava tarde: soltar uma pessoa sobre uma sala também "clicava" nela e levava quem arrastou junto.
+        // Agora, se ainda está arrastando quando o clique chega, ele é descartado aqui.
+        if (_dragging || _suppressClick || Environment.TickCount64 - _dragEndedAt < 300) { _suppressClick = false; return; }
         var i = HitIndex(e.Location);
         if (i == null) return;
         var row = _rows[i.Value];
@@ -938,6 +991,7 @@ internal sealed class ChannelList : ScrollCanvas
                     if (showDeaf) { ModernTheme.DrawCenter(g, ModernTheme.Glyph.Headphone, ModernTheme.Icon(10f), new Rectangle(gx, r.Y, 18, r.Height), u.ServerDeafened ? ModernTheme.Red : ModernTheme.Interactive); gx -= 20; }
                     if (showMute) ModernTheme.DrawCenter(g, ModernTheme.Glyph.MicOff, ModernTheme.Icon(10f), new Rectangle(gx, r.Y, 18, r.Height), u.ServerMuted ? ModernTheme.Red : ModernTheme.Interactive);
                     if (u.Dropping) { using var veil = new SolidBrush(Color.FromArgb(160, hov ? ModernTheme.Hover : ModernTheme.Panel)); g.FillRectangle(veil, r); }   // v7.37: caiu, esperando voltar
+                    if (beingDragged) { using var veil = new SolidBrush(Color.FromArgb(150, ModernTheme.Panel)); g.FillRectangle(veil, r); }   // v7.87: o lugar de origem fica apagado enquanto o cartão está no ar
                     break;
                 }
             }
@@ -950,6 +1004,17 @@ internal sealed class ChannelList : ScrollCanvas
             g.FillEllipse(dot, _dropIndent - 3, _dropY - 4, 8, 8);
         }
         g.ResetTransform();
+        if (_dragging && _pressUser != null) DrawGhost(g, _pressUser, GhostRect(), 235);
+        else if (_flyUser != null)
+        {
+            double t = Math.Clamp((Environment.TickCount64 - _flyStart) / (double)FlyMs, 0, 1);
+            double k = 1 - Math.Pow(1 - t, 3);   // desacelera ao chegar
+            float x = (float)(_flyFrom.X + (_flyTo.X - _flyFrom.X) * k), y = (float)(_flyFrom.Y + (_flyTo.Y - _flyFrom.Y) * k);
+            float w = _flyFrom.Width, h = _flyFrom.Height;
+            if (!_flyBack) { float s = (float)(1 - 0.3 * k); x += w * (1 - s) / 2; y += h * (1 - s) / 2; w *= s; h *= s; }   // entra na sala encolhendo e sumindo
+            int alpha = _flyBack ? 235 : (int)(235 * (1 - k * 0.95));
+            DrawGhost(g, _flyUser, new RectangleF(x, y, w, h), Math.Clamp(alpha, 0, 255));
+        }
         DrawScrollThumb(g);
     }
 }
@@ -969,6 +1034,8 @@ internal sealed class VoiceStatusPanel : Panel
     public event Action? ReturnClicked, DisconnectClicked, PhoneCamClicked, ScreenCamClicked, AddPersonClicked, GamesClicked;
     /// <summary>v6.44: botão direito na tela + câmera → "Laboratório: tela nativa (teste)".</summary>
     public event Action? NativeLabClicked;
+    public event Action? NativeVoiceLabClicked;   // v7.92: motor nativo de voz (Rust), teste
+    public event Action<bool>? NativeVoiceRoomsToggled;   // v7.92: ligou/desligou a voz nativa nas salas (vale ao entrar de novo)
 
     public VoiceStatusPanel()
     {
@@ -985,6 +1052,16 @@ internal sealed class VoiceStatusPanel : Panel
             if (e.Button != MouseButtons.Right || NativeLabClicked == null) return;
             var m = ModernTheme.Menu(); m.MinimumSize = new Size(250, 0);
             ModernTheme.Item(m, "Laboratório: tela nativa (teste)", (_, _) => NativeLabClicked?.Invoke());
+            if (NativeVoiceLabClicked != null)   // v7.92
+            {
+                ModernTheme.Item(m, "Laboratório: voz nativa (teste)", (_, _) => NativeVoiceLabClicked?.Invoke());
+                bool on = AppSettings.Current.NativeVoiceRooms;
+                ModernTheme.Item(m, (on ? "✓ " : "") + "Voz nativa nas salas (teste)", (_, _) =>
+                {
+                    var s = AppSettings.Current.Clone(); s.NativeVoiceRooms = !on; AppSettings.Save(s);
+                    NativeVoiceRoomsToggled?.Invoke(!on);
+                });
+            }
             m.Show(_screenCam, e.Location);
         };
         _where.LinkClicked += (_, _) => ReturnClicked?.Invoke();

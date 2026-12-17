@@ -1,0 +1,4 @@
+# O WebRTC pré-compilado da LiveKit usa a biblioteca de C++ estática (/MT): o Rust e o código C++ do webrtc-sys precisam
+# usar a mesma, senão o link falha (LNK2038 "RuntimeLibrary MT_StaticRelease x MD_DynamicRelease").
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

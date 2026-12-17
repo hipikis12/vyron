@@ -202,10 +202,10 @@ public sealed class ApiClient
     public async Task MarkRead(int cid,long messageId){Auth();var r=await _http.PostAsJsonAsync(Url($"/api/channels/{cid}/read"),new{MessageId=messageId});await EnsureOk(r);}
     public async Task<List<UnreadItem>> Unread(){Auth();return await _http.GetFromJsonAsync<List<UnreadItem>>(Url("/api/unread"))??[];}
     /// <summary>v5.0: pergunta ao servidor em que modo a sala está. Servidor antigo (sem a rota) → sala do Tencent como antes.</summary>
-    public async Task<VoiceConnectInfo> VoiceConnect(int cid)
+    public async Task<VoiceConnectInfo> VoiceConnect(int cid, bool watch = false)   // v7.92: watch = também o passe escondido (voz nativa)
     {
         Auth();
-        using var r=await _http.GetAsync(Url($"/api/voice/channels/{cid}/connect"));
+        using var r=await _http.GetAsync(Url($"/api/voice/channels/{cid}/connect" + (watch ? "?watch=1" : "")));
         var body=await r.Content.ReadAsStringAsync();
         if(r.StatusCode==HttpStatusCode.NotFound&&string.IsNullOrWhiteSpace(body))
         {

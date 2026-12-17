@@ -95,7 +95,12 @@ public sealed partial class ChatHomeForm : Form
 
         // Canais
         _sidebar.Header.Click += (_, _) => { if (_server != null) ServerMenu(_server).Show(_sidebar.Header, new Point(8, _sidebar.Header.Height - 2)); };
-        _sidebar.Channels.ChannelSelected += async c => await OpenChannel(c);
+        _sidebar.Channels.ChannelSelected += async c =>
+        {
+            // v7.87: o clique solto logo depois de arrastar outra pessoa para uma sala não leva quem arrastou para lá
+            if (c.Type.Equals("Voice", StringComparison.OrdinalIgnoreCase) && Environment.TickCount64 - _lastMoveOtherAt < 1500) return;
+            await OpenChannel(c);
+        };
         InitFeedback();   // v6.18: 💬 fale-com-o-vyron
         _sidebar.Channels.ChannelContextRequested += (c, p) => ChannelMenu(c).Show(p);
         _sidebar.Channels.InviteRequested += c => { if (_server != null) ShowInvite(_server, c); };
@@ -110,6 +115,9 @@ public sealed partial class ChatHomeForm : Form
         _sidebar.Voice.ScreenCamClicked += OpenStudioQuick;   // v6.34
         _sidebar.Voice.GamesClicked += () => { if (_voice != null && _voiceChannel is { Id: > 0 } vc) ArsenalForm.OpenPlay(this, vc.Id); else ArsenalForm.OpenPlay(this); };   // v7.45
         _sidebar.Voice.NativeLabClicked += OpenNativeLab;     // v6.44
+        if (Vyron.NativeVoice.VyronCore.Available) _sidebar.Voice.NativeVoiceLabClicked += OpenNativeVoiceLab;   // v7.92: só aparece com o motor ao lado do app
+        _sidebar.Voice.NativeVoiceRoomsToggled += on => ModernDialog.ShowInfo(this, "Voz nativa nas salas (teste)",
+            (on ? "Ligada" : "Desligada") + ". Vale na próxima vez que você entrar numa sala (saia e entre de novo para usar agora).");
         // v7.88: a verificação do processador saiu (avisos "Processador no limite", selo e escada por processador)
         _hotTimer.Tick += async (_, _) => await HotTick();   // v6.41: sobe a qualidade quando a transmissão normaliza (v7.89: só durante a sala/chamada)
 
@@ -665,6 +673,21 @@ public sealed partial class ChatHomeForm : Form
         Vyron.NativeShare.NativeShareLabForm.Open(this, ch.Id, ch.Name);
     }
 
+    /// <summary>v7.92: laboratório da voz nativa (motor em Rust) — troca a página da sala pelo motor, na mesma sala.</summary>
+    void OpenNativeVoiceLab()
+    {
+        if (_voice is not LiveRoomForm || _voiceChannel is not { Id: > 0 } ch)
+        {
+            ModernDialog.ShowInfo(this, "Laboratório: voz nativa", "O teste funciona nas salas de voz do servidor próprio do VYRON. Esta sala está no Tencent (modo vídeo) ou não é uma sala de servidor.");
+            return;
+        }
+        Vyron.NativeVoice.NativeVoiceLabForm.Open(this, ch.Id, ch.Name,
+            leavePage: () => { if (_voice != null) LeaveVoice(); return Task.CompletedTask; },
+            pass: id => _api.VoiceConnect(id),
+            hubJoin: async id => { if (_hub is { State: HubConnectionState.Connected }) await _hub.InvokeAsync("VoiceJoin", id); },
+            hubLeave: async () => { if (_hub is { State: HubConnectionState.Connected } && _voiceChannel == null) await _hub.InvokeAsync("VoiceLeave"); });
+    }
+
     void AfterVoiceClosed()
     {
         if (_keepVoiceSeat) return;   // v5.0: troca entre só áudio e vídeo — continua na mesma sala
@@ -672,17 +695,18 @@ public sealed partial class ChatHomeForm : Form
         _hotTimer.Stop();   // v7.89
         _reliefLevel = 0; _hotSent = false; _lastPressure = DateTime.MinValue; _upWait = TimeSpan.FromSeconds(60); _lastUp = DateTime.MinValue;   // v6.39; v7.21 (o servidor tira o selo junto com a saída da sala)
         _voiceGen++;
-        if (!SoundsMuted) VoiceSounds.Leave();   // v5.3: desconectou
+        if (!SoundsMuted && !_roomHop) VoiceSounds.Leave();   // v5.3: desconectou (v7.87: não ao pular para outra sala — toca só o "entrou")
         _roomPeople.Clear(); _roomPeopleChannel = 0;                  // v5.0: uma troca de modo em andamento não te coloca de volta na sala
         RemoveVoiceUser(ClientSession.UserId);
         _sidebar.Channels.RefreshVoice();
         if (_voiceChannel != null && _voiceChannel.Id > 0 && _hub != null && _hub.State == HubConnectionState.Connected) _ = _hub.InvokeAsync("VoiceLeave").ContinueWith(_ => { }, TaskScheduler.Default);
         _voiceChannel = null; _voiceServer = null; _afkMuted = false;
-        _sidebar.Voice.SetGames(false);
         _video = _streaming = false;   // v3.8: sem sala não existe câmera/transmissão ("AO VIVO" preso)
-        _sidebar.Voice.Visible = false;
         _serverMuted = _serverDeafened = false; SyncAudioUi();
         _ = StopRinging();
+        if (_roomHop) return;   // v7.87: a sala nova abre já em seguida e acerta a barra de voz e a tela — não pisca o chat nem faz a limpeza de memória no meio da conexão
+        _sidebar.Voice.SetGames(false);
+        _sidebar.Voice.Visible = false;
         MemoryTrim.Now();   // v7.42: saiu da sala/chamada — a memória da página da sala volta ao Windows
         if (_surface == Surface.Voice)
         {

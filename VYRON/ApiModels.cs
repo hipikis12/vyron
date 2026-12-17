@@ -27,10 +27,13 @@ public record ChatMessage(long Id,int ChannelId,int UserId,string Type,string Co
 public record VoiceSession(uint SdkAppId,uint RoomId,string UserId,string UserSig,int ChannelId,string ChannelName,string? PrivateMapKey=null);   // v6.1: PrivateMapKey = o que o Tencent deixa enviar (controle avançado de permissões)
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 /// <summary>v5.0: como entrar na sala agora — "livekit" (só áudio, servidor próprio) ou "trtc" (modo vídeo, Tencent).</summary>
-public record VoiceConnectInfo(string Mode,int ChannelId,string ChannelName,string Identity,string? Url,string? Token,string? Vendor,VoiceSession? Trtc,bool Video=false,PlanInfo? Ent=null,bool OwnTencent=false)   // v5.10: Video = câmera e tela no servidor próprio; v6.0: Ent = o que o plano libera, OwnTencent = servidor com Tencent próprio
+public record VoiceConnectInfo(string Mode,int ChannelId,string ChannelName,string Identity,string? Url,string? Token,string? Vendor,VoiceSession? Trtc,bool Video=false,PlanInfo? Ent=null,bool OwnTencent=false,ViewerPass? Viewer=null)   // v5.10: Video = câmera e tela no servidor próprio; v6.0: Ent = o que o plano libera, OwnTencent = servidor com Tencent próprio
 {
     public bool IsLiveKit => string.Equals(Mode,"livekit",StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(Url) && !string.IsNullOrEmpty(Token);
 }
+[System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+/// <summary>v7.92: passe escondido "….app" que só assiste (não publica nada; ?watch=1). Com a voz nativa, a página entra com ele.</summary>
+public record ViewerPass(string Identity,string Token);
 
 [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
 public record AttachmentItem(long Id,long MessageId,string OriginalName,string StoredName,string ContentType,long Size,int DurationMs=0,string Waveform="",bool Once=false,bool Gone=false,List<int>? HeardBy=null,string DeleteMode="",List<int>? DownloadedBy=null);   // v6.21: áudio • v6.22: apagar depois de baixado
