@@ -409,17 +409,32 @@ internal static class AvatarCache
 
     public static bool IsAnimated(Image? img) { if (img == null) return false; lock (Timing) return Timing.ContainsKey(img); }
 
+    static readonly Dictionary<string, int> Fails = new();
+
     static async Task Load(string url)
     {
         try
         {
             var bytes = await Http.GetByteArrayAsync(url);
             var img = Decode(bytes, out _);
-            lock (Images) Images[url] = img;
+            lock (Images) { Images[url] = img; Fails.Remove(url); }
             var form = Application.OpenForms.Count > 0 ? Application.OpenForms[0] : null;
             if (form != null && form.IsHandleCreated) form.BeginInvoke(() => { if (IsAnimated(img)) EnsureTimer(); Loaded?.Invoke(); });
         }
-        catch { /* URL inválida: mantém as iniciais */ }
+        catch (Exception ex)
+        {
+            // v7.92: antes a falha ficava guardada até reiniciar o app (ícone do servidor só com as iniciais para sempre,
+            // mesmo que fosse só a rede lenta ao abrir). Agora fica no registro e tenta de novo: 30 s, 2 min, 10 min.
+            int n; lock (Images) { Fails.TryGetValue(url, out n); Fails[url] = ++n; }
+            if (n == 1) ErrorReporter.Crumb("imagem", $"não carregou {url}: {ex.GetType().Name}: {ex.Message}");
+            if (n <= 3)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(n == 1 ? 30 : n == 2 ? 120 : 600));
+                lock (Images) { if (Images.TryGetValue(url, out var cur) && cur == null) Images.Remove(url); }   // o próximo desenho pede de novo
+                var form = Application.OpenForms.Count > 0 ? Application.OpenForms[0] : null;
+                if (form != null && form.IsHandleCreated) form.BeginInvoke(() => Loaded?.Invoke());
+            }
+        }
     }
 
     /// <summary>
@@ -429,7 +444,20 @@ internal static class AvatarCache
     public static Image Decode(byte[] bytes, out bool animated)
     {
         var ms = new MemoryStream(bytes);
-        var src = Image.FromStream(ms);
+        Image src;
+        try { src = Image.FromStream(ms); }
+        catch (ArgumentException)
+        {
+            // v7.92: formato que o Windows Forms não abre (WebP, AVIF, HEIC…): o decodificador do Windows (WIC) abre e
+            // vira PNG (só o primeiro quadro)
+            ms.Dispose();
+            var dec = System.Windows.Media.Imaging.BitmapDecoder.Create(new MemoryStream(bytes),
+                System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+            var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(dec.Frames[0]));
+            ms = new MemoryStream(); enc.Save(ms); ms.Position = 0;
+            src = Image.FromStream(ms);
+        }
         int frames = 1;
         try { frames = src.GetFrameCount(System.Drawing.Imaging.FrameDimension.Time); } catch { }
         if (frames > 1)
