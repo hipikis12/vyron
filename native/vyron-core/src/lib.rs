@@ -11,6 +11,7 @@
 //!   {"t":"speakers","ids":["...",...]}            quem está falando agora
 //!   {"t":"talk","ids":["...",...]}                quem está falando AGORA (medido no som que chega, como a página:
 //!                                                 ~-38 dB, segura 300 ms; só quando a lista muda)
+//!   {"t":"screenaudio","on":true|false}         som da tela no ar / parou (Etapa 2; "error" se não publicou)
 //!   {"t":"pcnap"}                                 ~60 s de som do PC tocando sem vazar no microfone (fone de ouvido):
 //!                                                 o app pode parar a captura do som do PC por um tempo
 //!   {"t":"reconnecting"} / {"t":"reconnected"}    a rede piscou e o motor está voltando sozinho / voltou
@@ -25,6 +26,7 @@
 //! Ainda não tem: a IA "forte" (DeepFilterNet).
 
 mod capture;
+mod screen;
 
 use std::collections::HashMap;
 use std::ffi::{c_char, CStr, CString};
@@ -172,7 +174,7 @@ fn rt() -> &'static Runtime {
     })
 }
 
-fn emit(v: serde_json::Value) {
+pub(crate) fn emit(v: serde_json::Value) {
     let cb = *CALLBACK.lock();
     if let Some(cb) = cb {
         if let Ok(s) = CString::new(v.to_string()) {
@@ -248,6 +250,35 @@ pub unsafe extern "C" fn vy_push_pc(data: *const i16, samples: usize, rate: i32,
     }
     let s = unsafe { std::slice::from_raw_parts(data, samples) };
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| capture::push_pc(s, rate, channels as usize)));
+}
+
+/// Etapa 2: começa a transmitir o som da tela pelo motor (publica quando o primeiro bloco chegar).
+/// 0 = começou; -1 = o motor não está numa sala.
+#[unsafe(no_mangle)]
+pub extern "C" fn vy_screen_audio_start() -> i32 {
+    guarded("som da tela", -1, || {
+        let mut g = ENGINE.lock();
+        let Some(e) = g.as_mut() else { return -1 };
+        let h = screen::start(e.room.clone());
+        e.tasks.push(h);
+        0
+    })
+}
+
+/// Para de transmitir o som da tela (despublica).
+#[unsafe(no_mangle)]
+pub extern "C" fn vy_screen_audio_stop() {
+    guarded("som da tela", (), screen::stop)
+}
+
+/// Um bloco do som da tela: PCM 16 bits estéreo intercalado, `samples` = total de amostras (os dois canais).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vy_screen_audio_push(data: *const i16, samples: usize, rate: i32) {
+    if data.is_null() || samples == 0 || rate <= 0 {
+        return;
+    }
+    let s = unsafe { std::slice::from_raw_parts(data, samples) };
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| screen::push(s, rate as u32)));
 }
 
 /// Números do tratamento do microfone (trechos tratados, pela IA, fechados pelo corte; liberar com vy_free).
@@ -612,6 +643,7 @@ pub extern "C" fn vy_disconnect() {
     // sem guarded(): block_on não pode rodar "dentro" do ambiente do motor; só protege contra erro interno
     GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);   // uma entrada ainda em andamento fecha sozinha ao terminar
     let r = std::panic::catch_unwind(|| {
+        screen::stop();   // som da tela: a tarefa termina (a sala fecha logo abaixo)
         let Some(e) = ENGINE.lock().take() else { return };
         for t in &e.tasks {
             t.abort();

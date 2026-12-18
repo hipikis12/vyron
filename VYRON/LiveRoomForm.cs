@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
@@ -523,6 +523,16 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
             case "mic": ErrorReporter.Crumb("voz", (bool?)n["capturing"] == true ? "voz nativa: microfone ligado" : "voz nativa: microfone parado (mudo)"); break;
             case "warn": case "fault": ErrorReporter.Crumb("voz", "voz nativa: " + (string?)n["msg"]); break;
             case "pcnap": NativePcNap(); break;   // v7.92: nada vaza do som do PC (fone): para a captura por 10 min
+            case "screenaudio":   // v7.92 (Etapa 2): o som da tela pelo motor entrou no ar / parou
+                if ((bool?)n["on"] == true) ErrorReporter.Crumb("livekit", $"som da tela pelo motor no ar ({(int?)n["rate"]} Hz)");
+                else if (n["error"] is JsonNode err)
+                {
+                    ErrorReporter.Crumb("livekit", "som da tela pelo motor não publicou: " + (string?)err);
+                    StopScreenAudio();
+                    Post(new { type = "screenAudioFailed", message = "Não foi possível transmitir o som do PC: " + (string?)err });
+                }
+                else ErrorReporter.Crumb("livekit", $"som da tela pelo motor parou (~{(long?)n["secs"]} s enviados, pico {(int?)n["peak"]}, nível na fonte {(double?)n["srcDb"]} dB)");
+                break;
             case "talk":   // v7.92: o motor já manda quem fala (medido na hora, mesma regra da página)
             {
                 var ids = (n["ids"] as JsonArray)?.Select(x => (string?)x ?? "").Where(x => x.Length > 0).ToArray() ?? Array.Empty<string>();
@@ -691,7 +701,12 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         if (_closed || _screenAudio != null) return;
         if (!ScreenAudioCapture.IsSupported) { Post(new { type = "screenAudioFailed", message = "Transmitir o som do PC precisa do Windows 10 versão 2004 ou mais novo." }); return; }
         var cap = new ScreenAudioCapture();
-        cap.PcmReady += (data, len, rate) => { if (!_closed && _ready) WebPcm.Send(_web.CoreWebView2, data, len, rate, Post); };   // v6.12: memória compartilhada
+        if (_nv)   // v7.92 (Etapa 2): na voz nativa o som da tela sai pelo motor, com a identidade da voz
+        {
+            if (!Vyron.NativeVoice.VyronCore.ScreenAudioStart()) { Post(new { type = "screenAudioFailed", message = "A voz nativa ainda está entrando — tente de novo em instantes." }); cap.Dispose(); return; }
+            cap.PcmReady += (data, len, rate) => { if (!_closed && ReferenceEquals(_screenAudio, cap)) Vyron.NativeVoice.VyronCore.ScreenAudioPush(data, len, rate); };
+        }
+        else cap.PcmReady += (data, len, rate) => { if (!_closed && _ready) WebPcm.Send(_web.CoreWebView2, data, len, rate, Post); };   // v6.12: memória compartilhada
         cap.Failed += msg => { if (!ReferenceEquals(_screenAudio, cap)) return; StopScreenAudio(); Post(new { type = "screenAudioFailed", message = "Não foi possível capturar o som do PC: " + msg }); };
         _screenAudio = cap;
         string surface = (string?)d?["surface"] ?? "", label = (string?)d?["label"] ?? "";
@@ -785,6 +800,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
     {
         var cap = _screenAudio; _screenAudio = null;
         cap?.Dispose();
+        if (cap != null && _nv) Vyron.NativeVoice.VyronCore.ScreenAudioStop();   // v7.92: despublica o som da tela do motor
     }
 
     async Task SendAvatar(string identity, string? avatarUrl)

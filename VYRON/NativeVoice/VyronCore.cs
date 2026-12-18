@@ -33,6 +33,9 @@ internal static class VyronCore
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_set_audio(byte[] json);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern IntPtr vy_audio_stats();
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_set_pc_echo(int on);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern int vy_screen_audio_start();
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_screen_audio_stop();
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_screen_audio_push(byte[] data, nuint samples, int rate);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_push_pc(byte[] data, nuint samples, int rate, int channels);
 
     static readonly EventCallback Callback = OnNative;   // guardado: o motor chama este ponteiro enquanto o app roda
@@ -111,6 +114,13 @@ internal static class VyronCore
         aec = s.EchoCancellation, agc = s.AutoGain, ns = s.NoiseSuppression, ai = s.AiNoiseSuppression,
         gate = s.NoiseGate, gateAuto = s.NoiseGateAuto, gateDb = s.NoiseGateDb, inVol = s.InputVolume
     })));
+    /// <summary>Etapa 2: o som da tela transmitida sai pelo motor (a página da voz nativa não publica). Publica quando o
+    /// primeiro bloco chegar; o resultado vem no evento "screenaudio". false = o motor não está numa sala.</summary>
+    public static bool ScreenAudioStart() => vy_screen_audio_start() == 0;
+    public static void ScreenAudioStop() => vy_screen_audio_stop();
+    /// <summary>Um bloco do som da tela (PCM 16 bits estéreo, como a captura entrega).</summary>
+    public static void ScreenAudioPush(byte[] pcm, int bytes, int rate) =>
+        vy_screen_audio_push(pcm, (nuint)(Math.Min(bytes, pcm.Length) / 2), rate);
     /// <summary>Anti-vazamento do som do PC no motor (o app manda o som com <see cref="PushPc"/>).</summary>
     public static void SetPcEcho(bool on) => vy_set_pc_echo(on ? 1 : 0);
     /// <summary>Som do PC (PCM 16 bits intercalado, como a captura entrega). Chamado na thread de captura.</summary>

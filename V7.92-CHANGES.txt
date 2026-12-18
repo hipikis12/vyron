@@ -29,6 +29,13 @@ VYRON 7.92 — voz nativa em Rust (teste), sala mais leve fora da tela e ajustes
   sozinho) antes da IA. Sem vazamento por ~60 s com som tocando (fone): pausa 10 min, como na página.
   Medido na Futebol vazia com um toque do Windows: ligou na hora (1.512 de 1.521 trechos), tirou ~6 dB e o microfone
   ficou fechado pelo corte em 92% do tempo.
+• Som da tela pelo motor (Etapa 2): na voz nativa a página só assiste e não podia publicar — quem transmitia a tela
+  com "Compartilhar o som do PC" mandava a imagem sem som. Agora o app manda o som capturado (só os programas da
+  janela/monitor transmitido, como antes) para o motor, que publica como "som da tela" com a identidade da voz
+  (estéreo, até 96 kbit/s, sem DTX/RED, igual à página). Quem assiste recebe pelo caminho de sempre.
+  O botão "Som ligado/desligado" do bloco "Sua tela" liga e desliga; parar a tela ou sair da sala despublica.
+  Testado na Futebol vazia transmitindo uma janela com um toque do Windows: no ar em ~0,1 s, o som chega a quem
+  assiste (~-44 dB de pico, igual ao que entra no motor) e some ao desligar. O log mostra o pico e o nível enviados.
 • Ainda não tem no motor: a IA "forte" (DeepFilterNet).
 
 2) Sala de voz não desenha quando não está na tela

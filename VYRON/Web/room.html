@@ -1509,6 +1509,14 @@ async function ensurePcmNode() {
 }
 
 async function startScreenAudio() {
+  // v7.92 (Etapa 2): na voz nativa o passe da página não publica — o app manda o som da tela para o motor, que publica
+  // com a identidade da voz. Aqui fica só o estado do botão "Som ligado/desligado".
+  if (nativeVoice) {
+    screenAudioPub = { native: true, isMuted: false, track: null, async mute() { this.isMuted = true; }, async unmute() { this.isMuted = false; } };
+    post(Object.assign({ type: "screenAudio", on: true }, screenInfo || {}));
+    if (me) paintScreenCtl(me.identity);
+    return;
+  }
   try {
     await ensurePcmNode();
     if (audioCtx && audioCtx.state === "suspended") await audioCtx.resume().catch(() => {});   // v6.12: estava dormindo (mudo)
@@ -1759,7 +1767,10 @@ chrome.webview.addEventListener("message", async ev => {
     case "pcm": onPcm(m); break;
     case "aecref": { const bin = atob(m.d), b = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i); onAecRef(new Int16Array(b.buffer, 0, b.length >> 1), m.rate || 48000); break; }   // v7.37 (sem memória compartilhada)
     case "videoOk": { const r = videoChecks.get(m.id); if (r) { videoChecks.delete(m.id); r({ ok: !!m.ok, reason: m.reason || "" }); } break; }   // v5.11                                                  // v5.10: som da tela
-    case "screenAudioFailed": toast(m.message || "Som do PC indisponível."); break;
+    case "screenAudioFailed":
+      toast(m.message || "Som do PC indisponível.");
+      if (screenAudioPub && screenAudioPub.native) { screenAudioPub = null; if (me) paintScreenCtl(me.identity); }   // v7.92: o motor não publicou
+      break;
     case "stopMedia": if (camPub) await toggleCamera(); if (screenPub) await stopScreen(); break;
     case "shareScreen":   // v6.24: "Transmitir na sala" do player de TV (escolha a janela "VYRON TV")
       if (!m.quality) { if (!screenPub) $("bScreen").click(); break; }
