@@ -36,6 +36,11 @@ VYRON 7.92 — voz nativa em Rust (teste), sala mais leve fora da tela e ajustes
   O botão "Som ligado/desligado" do bloco "Sua tela" liga e desliga; parar a tela ou sair da sala despublica.
   Testado na Futebol vazia transmitindo uma janela com um toque do Windows: no ar em ~0,1 s, o som chega a quem
   assiste (~-44 dB de pico, igual ao que entra no motor) e some ao desligar. O log mostra o pico e o nível enviados.
+• Voz nativa ligada por padrão (sem o motor ao lado do app, nada muda; dá para desligar no menu do botão de tela).
+  Câmera ou tela pelo navegador (PCs sem a transmissão pela placa, player de TV) com a voz nativa: a sala reabre
+  sozinha com a voz pela página (~1 s) e liga o que foi pedido. Vale só naquela sala: entrar de novo volta a voz nativa.
+  Testado na Futebol vazia (pedido de tela pelo navegador, sem câmera): reabriu em ~1,2 s com o microfone mudo e abriu
+  o seletor de tela; ao sair e entrar de novo, voz nativa.
 • Ainda não tem no motor: a IA "forte" (DeepFilterNet).
 
 2) Sala de voz não desenha quando não está na tela
