@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.SignalR.Client;
+﻿using Microsoft.AspNetCore.SignalR.Client;
 using System.Diagnostics;
 using System.IO;
 using System.Text.RegularExpressions;
@@ -116,7 +116,7 @@ public sealed partial class ChatHomeForm : Form
         _sidebar.Voice.GamesClicked += () => { if (_voice != null && _voiceChannel is { Id: > 0 } vc) ArsenalForm.OpenPlay(this, vc.Id); else ArsenalForm.OpenPlay(this); };   // v7.45
         _sidebar.Voice.NativeLabClicked += OpenNativeLab;     // v6.44
         if (Vyron.NativeVoice.VyronCore.Available) _sidebar.Voice.NativeVoiceLabClicked += OpenNativeVoiceLab;   // v7.92: só aparece com o motor ao lado do app
-        _sidebar.Voice.NativeVoiceRoomsToggled += on => ModernDialog.ShowInfo(this, "Voz nativa nas salas (teste)",
+        _sidebar.Voice.NativeVoiceRoomsToggled += on => ModernDialog.ShowInfo(this, "Voz nativa nas salas",
             (on ? "Ligada" : "Desligada") + ". Vale na próxima vez que você entrar numa sala (saia e entre de novo para usar agora).");
         // v7.88: a verificação do processador saiu (avisos "Processador no limite", selo e escada por processador)
         _hotTimer.Tick += async (_, _) => await HotTick();   // v6.41: sobe a qualidade quando a transmissão normaliza (v7.89: só durante a sala/chamada)

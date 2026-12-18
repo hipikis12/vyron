@@ -1689,13 +1689,13 @@ $("bMic").onclick = () => {
   if (deaf) { deaf = false; muted = false; } else muted = !muted;
   applyMute(); post({ type: "mic", muted, deaf });
 };
-$("bCam").onclick = () => { if (nativeVoice) { toast("Na voz nativa (teste) a câmera ainda não funciona. Desligue no menu do botão de tela."); return; } if (ent && ent.camera === false && !camPub) { toast("A câmera não está liberada no seu plano."); if (ent.plansOn) post({ type: "openPremium" }); return; } videoMode ? toggleCamera() : post({ type: "wantVideo", kind: "camera" }); };       // v5.10: no servidor próprio (v6.0: plano)
+$("bCam").onclick = () => { if (nativeVoice && !camPub) { post({ type: "needPageVoice", kind: "camera" }); return; }  /* v7.92: a voz volta para a página e a câmera liga */ if (ent && ent.camera === false && !camPub) { toast("A câmera não está liberada no seu plano."); if (ent.plansOn) post({ type: "openPremium" }); return; } videoMode ? toggleCamera() : post({ type: "wantVideo", kind: "camera" }); };       // v5.10: no servidor próprio (v6.0: plano)
 $("bScreen").onclick = () => {
   if (nativeOn) { post({ type: "stopNative" }); return; }   // v6.55: parar a tela nativa
   if (ent && ent.screen === false && !screenPub) { toast("Transmitir a tela não está liberado no seu plano."); if (ent.plansOn) post({ type: "openPremium" }); return; }
   if (!videoMode) { post({ type: "wantVideo", kind: "screen" }); return; }
   if (nativeAvail && !screenPub) { post({ type: "nativeScreen" }); return; }   // v6.55: o app escolhe o monitor e transmite pela placa
-  if (nativeVoice) { toast("Na voz nativa (teste) só a transmissão pela placa de vídeo funciona."); return; }   // v7.92: o passe escondido não publica
+  if (nativeVoice) { post({ type: "needPageVoice", kind: "screen" }); return; }   // v7.92: o passe escondido não publica → a voz volta para a página
   toggleScreen();
 };
 $("bHang").onclick = () => post({ type: "hangup" });
@@ -1767,6 +1767,10 @@ chrome.webview.addEventListener("message", async ev => {
     case "pcm": onPcm(m); break;
     case "aecref": { const bin = atob(m.d), b = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i); onAecRef(new Int16Array(b.buffer, 0, b.length >> 1), m.rate || 48000); break; }   // v7.37 (sem memória compartilhada)
     case "videoOk": { const r = videoChecks.get(m.id); if (r) { videoChecks.delete(m.id); r({ ok: !!m.ok, reason: m.reason || "" }); } break; }   // v5.11                                                  // v5.10: som da tela
+    case "startMedia":   // v7.92: a sala reabriu com a voz pela página para ligar o que você pediu
+      if (m.kind === "camera") { if (!camPub) $("bCam").click(); }
+      else if (!screenPub) $("bScreen").click();
+      break;
     case "screenAudioFailed":
       toast(m.message || "Som do PC indisponível.");
       if (screenAudioPub && screenAudioPub.native) { screenAudioPub = null; if (me) paintScreenCtl(me.identity); }   // v7.92: o motor não publicou
@@ -1783,6 +1787,7 @@ chrome.webview.addEventListener("message", async ev => {
         if (screenPub) await stopScreen();
         if (!videoMode) { post({ type: "wantVideo", kind: "screen" }); post({ type: "screenPickDone", ok: false }); break; }
         if (ent && ent.screen === false) { toast("Transmitir a tela não está liberado no seu plano."); post({ type: "screenPickDone", ok: false }); break; }
+        if (nativeVoice) { post({ type: "screenPickDone", ok: false }); post({ type: "needPageVoice", kind: "screen" }); break; }   // v7.92
         try { await toggleScreen(true); } catch (e) {}
         post({ type: "screenPickDone", ok: !!screenPub });
       }

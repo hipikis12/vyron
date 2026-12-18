@@ -1,4 +1,4 @@
-using System.Drawing.Drawing2D;
+﻿using System.Drawing.Drawing2D;
 
 namespace Vyron;
 
@@ -1056,7 +1056,7 @@ internal sealed class VoiceStatusPanel : Panel
             {
                 ModernTheme.Item(m, "Laboratório: voz nativa (teste)", (_, _) => NativeVoiceLabClicked?.Invoke());
                 bool on = AppSettings.Current.NativeVoiceRooms;
-                ModernTheme.Item(m, (on ? "✓ " : "") + "Voz nativa nas salas (teste)", (_, _) =>
+                ModernTheme.Item(m, (on ? "✓ " : "") + "Voz nativa nas salas", (_, _) =>
                 {
                     var s = AppSettings.Current.Clone(); s.NativeVoiceRooms = !on; AppSettings.Save(s);
                     NativeVoiceRoomsToggled?.Invoke(!on);

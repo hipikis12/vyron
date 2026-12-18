@@ -82,6 +82,10 @@ internal static class VyronCore
 
     /// <summary>v7.92: voz nativa nas salas (teste) — ligada no menu e com o motor ao lado do app.</summary>
     public static bool RoomsWanted => AppSettings.Current.NativeVoiceRooms && Available;
+    /// <summary>v7.92: sala em que a voz voltou para a página (câmera ou tela pelo navegador) até você entrar em outra sala.</summary>
+    public static int PageVoiceChannel;
+    /// <summary>Pedir a voz nativa ao entrar nesta sala?</summary>
+    public static bool RoomsWantedFor(int channelId) => RoomsWanted && channelId != PageVoiceChannel;
 
     static Task _stopping = Task.CompletedTask;
     static readonly object _gate = new();

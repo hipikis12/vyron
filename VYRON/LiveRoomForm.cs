@@ -88,6 +88,10 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
     public event Action<int, Point>? TileMenuRequested;
     /// <summary>Você clicou em câmera ("camera") ou tela ("screen").</summary>
     public event Action<string>? VideoRequested;
+    /// <summary>v7.92: câmera ou tela pelo navegador pedida com a voz nativa (a página não publica) — o app reabre a sala com a voz pela página.</summary>
+    public event Action<string>? PageVoiceRequested;
+    /// <summary>v7.92: "camera"/"screen" para ligar assim que a sala conectar (depois de voltar para a voz pela página).</summary>
+    public string? PendingMedia { get; set; }
     /// <summary>Não deu para entrar na sala (mensagem para mostrar).</summary>
     public event Action<string>? ConnectFailed;
     /// <summary>v5.6: estava conectado e a conexão com o servidor de mídia caiu de vez (a janela principal entra de novo).</summary>
@@ -305,6 +309,12 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
                 case "screenPickDone": ScreenPickDone?.Invoke((bool?)d!["ok"] == true); break;   // v6.33
                 case "relief": _pageRelief = (int?)d!["level"] ?? 0; RaiseRelief((string?)d["text"] ?? ""); break;   // v6.39
                 case "wantVideo": VideoRequested?.Invoke((string?)d!["kind"] == "screen" ? "screen" : "camera"); break;
+                case "needPageVoice":   // v7.92
+                    if (_nv) PageVoiceRequested?.Invoke((string?)d!["kind"] == "screen" ? "screen" : "camera");
+                    break;
+                case "connected":   // v7.92: a sala reabriu para ligar a câmera/tela pedida
+                    if (PendingMedia is string pm && !_nv) { PendingMedia = null; Post(new { type = "startMedia", kind = pm }); }
+                    break;
                 case "hangup": DisconnectRequested?.Invoke(); break;
                 case "openPremium": PremiumRequested?.Invoke(); break;   // v6.0
                 // v5.10: câmera e tela no servidor próprio

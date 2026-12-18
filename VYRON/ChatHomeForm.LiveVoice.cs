@@ -15,6 +15,7 @@ public sealed partial class ChatHomeForm
     bool _roomHop;              // fechando a sala antiga porque você clicou em outra sala (a interface não volta ao chat)
     bool _switchingMode;
     string? _pendingMedia;      // "camera"/"screen" para ligar quando a sala chegar ao modo vídeo
+    string? _pendingPageMedia;  // v7.92: "camera"/"screen" para ligar quando a sala reabrir com a voz pela página
     int _voiceGen;              // muda ao sair da sala: uma conexão em andamento que ficou velha é descartada
     int _modeWatchChannel;      // sala sendo conectada agora: aviso de troca que chegar no meio é guardado
     bool _modeDirty;            // chegou aviso de troca enquanto conectava → confere de novo no fim
@@ -106,7 +107,8 @@ public sealed partial class ChatHomeForm
     {
         VoiceConnectInfo info;
         if (!quiet && _voiceRetry != null && _voiceRetry.Channel.Id != c.Id) StopVoiceRetry();   // v7.37: escolheu outra sala
-        try { info = await _api.VoiceConnect(c.Id, Vyron.NativeVoice.VyronCore.RoomsWanted); }   // v7.92: voz nativa (teste)
+        if (!switching) Vyron.NativeVoice.VyronCore.PageVoiceChannel = 0;   // v7.92: entrou numa sala → volta a voz nativa
+        try { info = await _api.VoiceConnect(c.Id, Vyron.NativeVoice.VyronCore.RoomsWantedFor(c.Id)); }   // v7.92: voz nativa
         catch (Exception ex)
         {
             ErrorReporter.Crumb("voz", $"pedido de entrada na sala {c.Id} falhou: {ex.Message}");
@@ -136,7 +138,7 @@ public sealed partial class ChatHomeForm
         // v5.6: o servidor próprio não funcionou para você há pouco → pede o Tencent antes de abrir (sem ficar tentando de novo)
         if (info.IsLiveKit && LiveKitBlocked && !switching && _voice == null && await AskTrtc(c, "lembrado: o servidor de mídia falhou há pouco nesta conexão"))
         {
-            try { info = await _api.VoiceConnect(c.Id, Vyron.NativeVoice.VyronCore.RoomsWanted); } catch { }
+            try { info = await _api.VoiceConnect(c.Id, Vyron.NativeVoice.VyronCore.RoomsWantedFor(c.Id)); } catch { }
             if (gen != _voiceGen) return -1;
         }
         ErrorReporter.Crumb("voz", $"sala {c.Id}: abrindo {(info.IsLiveKit ? "servidor próprio (só áudio)" : "Tencent (vídeo)")}");
@@ -196,6 +198,18 @@ public sealed partial class ChatHomeForm
             VoiceUserMenu(u, _voiceChannel).Show(pt);
         });
         v.VideoRequested += kind => BeginInvoke(new Action(async () => { if (ReferenceEquals(_voice, v)) await RequestVideoMode(kind); }));
+        // v7.92: câmera ou tela pelo navegador com a voz nativa → reabre esta sala com a voz pela página e liga o que pediu
+        if (_pendingPageMedia != null && _voiceChannel?.Id == c.Id && Vyron.NativeVoice.VyronCore.PageVoiceChannel == c.Id) v.PendingMedia = _pendingPageMedia;
+        _pendingPageMedia = null;
+        v.PageVoiceRequested += kind => BeginInvoke(new Action(async () =>
+        {
+            if (!ReferenceEquals(_voice, v) || _voiceChannel is not { Id: > 0 } ch) return;
+            ErrorReporter.Crumb("voz", $"sala {ch.Id}: {kind} pela página — a voz sai do motor nesta sala");
+            Vyron.NativeVoice.VyronCore.PageVoiceChannel = ch.Id;
+            _pendingPageMedia = kind;
+            Toast(kind == "camera" ? "Ligando a câmera..." : "Preparando a transmissão...");
+            await RejoinVoice();
+        }));
         // v5.6: não conectou → a sala passa para o Tencent (antes: você saía da sala com uma mensagem de erro)
         v.ConnectFailed += msg => BeginInvoke(new Action(async () => await OnLiveKitFailed(v, msg)));
         // v5.6: caiu depois de conectar → entra de novo sozinho
