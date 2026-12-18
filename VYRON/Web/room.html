@@ -33,7 +33,14 @@ html,body{margin:0;height:100%;background:#000;color:var(--text);overflow:hidden
 .tile.speaking{outline-color:var(--accent)}
 .av{width:38%;max-width:96px;aspect-ratio:1;border-radius:50%;display:flex;align-items:center;justify-content:center;
   font-size:30px;font-weight:600;color:var(--onacc);background:var(--accent);overflow:hidden;transition:box-shadow .05s}
-.av img{width:100%;height:100%;object-fit:cover}
+.av img,.av canvas{width:100%;height:100%;object-fit:cover}
+/* v7.92: avatar em GIF anima só com a pessoa falando ou com o mouse em cima; parado, mostra o primeiro quadro (6 GIFs
+   tocando sem parar custavam ~20% de um núcleo no navegador) • reduzir animações: só com o mouse em cima */
+.av canvas.st{display:none}
+.av.gif img.mv{display:none} .av.gif canvas.st{display:block}
+.tile.speaking .av.gif img.mv,.tile:hover .av.gif img.mv{display:block}
+.tile.speaking .av.gif canvas.st,.tile:hover .av.gif canvas.st{display:none}
+html[data-calm] .tile.speaking:not(:hover) .av.gif img.mv{display:none} html[data-calm] .tile.speaking:not(:hover) .av.gif canvas.st{display:block}
 /* v7.04: moldura do Arsenal em volta do avatar e efeito de entrada */
 .avbox{position:relative;width:38%;max-width:96px;aspect-ratio:1;display:flex}
 .avbox>.av{width:100%;max-width:none}
@@ -634,7 +641,22 @@ function ensureTile(identity, name, metadata) {
 function paintAvatar(t, identity, name) {
   const av = t.querySelector(".av");
   const data = avatars.get(identity);
-  if (data) { if (!av.querySelector("img")) { av.innerHTML = ""; const img = document.createElement("img"); av.appendChild(img); } av.querySelector("img").src = data; }
+  if (data) {
+    let img = av.querySelector("img.mv");
+    if (!img) { av.innerHTML = ""; av.style.background = ""; img = document.createElement("img"); img.className = "mv"; av.appendChild(img); }
+    if (img.dataset.src !== data) {
+      img.dataset.src = data;
+      av.classList.remove("gif"); av.querySelector("canvas.st")?.remove();
+      // v7.92: GIF/WebP (podem ser animados) → guarda o primeiro quadro num canvas (o GIF escondido não é desenhado, então não gasta nada)
+      img.onload = /^data:image\/(gif|webp)/i.test(data) || /\.(gif|webp)(\?|#|$)/i.test(data) ? () => {
+        if (img.dataset.src !== data || !img.naturalWidth) return;
+        const c = document.createElement("canvas"); c.className = "st"; c.width = img.naturalWidth; c.height = img.naturalHeight;
+        try { c.getContext("2d").drawImage(img, 0, 0); } catch (e) { return; }
+        av.querySelector("canvas.st")?.remove(); av.appendChild(c); av.classList.add("gif");
+      } : null;
+      img.src = data;
+    }
+  }
   else { av.textContent = initials(name); av.style.background = COLORS[seedOf(identity) % COLORS.length]; }
 }
 

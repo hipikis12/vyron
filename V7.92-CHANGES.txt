@@ -60,6 +60,10 @@ VYRON 7.92 — voz nativa em Rust (teste), sala mais leve fora da tela e ajustes
   microfone em uso aceso no Windows. Agora uma trava no módulo de áudio impede isso enquanto está mudo.
   Medido sozinho na sala, mudo: 11,2% → 5,1% de um núcleo; ícone do microfone some no mudo e volta ao abrir.
 
+• Sala de voz: avatar em GIF (ou WebP) anima só com a pessoa falando ou com o mouse em cima; parado, mostra o primeiro
+  quadro. Com "Reduzir animações", só com o mouse. Medido com 6 cartões de GIF animado: 22,7% → 5,7% de um núcleo
+  (igual à sala vazia); falando, anima como antes.
+
 2) Sala de voz não desenha quando não está na tela
 • No chat de texto, na tela de amigos ou com o VYRON minimizado, a página da sala seguia desenhando (avatares em GIF
   recompondo a janela ~20×/s). Agora ela fica "escondida" para o navegador interno; som, conexão e anéis continuam.
