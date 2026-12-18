@@ -367,6 +367,7 @@ async fn connect(url: &str, token: &str, mic_muted: bool) -> Result<(Engine, Unb
     let (room, events) = Room::connect(url, token, opts).await.map_err(|e| format!("sala: {e}"))?;
     let mic = LocalAudioTrack::create_audio_track("microphone", audio.rtc_source());
     let publish = TrackPublishOptions { source: TrackSource::Microphone, dtx: true, red: true, ..Default::default() };
+    capture::mic_hold(mic_muted);   // entrando mudo, publicar não liga o microfone
     if mic_muted {
         mic.mute();   // muda antes de publicar: nem um instante de microfone aberto
     }
@@ -468,10 +469,14 @@ async fn talk(room: Arc<Room>, mic: LocalAudioTrack) {
 fn apply_mic(e: &mut Engine) {
     if e.mic_muted || e.deaf {
         e.mic.mute();
-        if e.capturing && e.audio.stop_recording().is_ok() {
+        // a trava primeiro: o WebRTC religava a captura sozinho depois de parada (ao terminar de conectar/renegociar), e o
+        // microfone ficava aberto, tratado e codificado com o app mudo (~8% de um núcleo e o ícone do microfone em uso)
+        capture::mic_hold(true);
+        if e.audio.stop_recording().is_ok() {
             e.capturing = false;
         }
     } else {
+        capture::mic_hold(false);
         if !e.capturing {
             match e.audio.start_recording() {
                 Ok(()) => e.capturing = true,

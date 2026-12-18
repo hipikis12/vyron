@@ -28,6 +28,12 @@
 #include "sdk/android/native_api/base/init.h"
 #endif
 
+// VYRON: microfone mudo. Com a trava ligada, o pedido do próprio WebRTC para ligar a captura (ao publicar e ao renegociar
+// a conexão) não liga nada: sem ela, a captura parada no mudo voltava sozinha e o microfone ficava aberto e tratado à toa.
+#include <atomic>
+static std::atomic<bool> g_vyron_mic_hold{false};
+extern "C" void vyron_set_mic_hold(int hold) { g_vyron_mic_hold.store(hold != 0); }
+
 namespace livekit_ffi {
 
 AdmProxy::AdmProxy(const webrtc::Environment& env, webrtc::Thread* worker_thread)
@@ -311,7 +317,9 @@ void AdmProxy::SwitchRecordingAdm() {
 
   // Start if new ADM supports recording
   auto* adm = RecordingAdm();
-  if (adm) {
+  if (adm && g_vyron_mic_hold.load()) {   // VYRON: mudo
+    recording_ = false;
+  } else if (adm) {
     adm->InitRecording();
     adm->StartRecording();
   } else {
@@ -575,6 +583,7 @@ int32_t AdmProxy::StartRecording() {
       // Recording not available - return success to avoid breaking WebRTC
       return 0;
     }
+    if (g_vyron_mic_hold.load()) return 0;   // VYRON: mudo
     recording_ = true;
     return adm->StartRecording();
   });

@@ -24,6 +24,12 @@ use parking_lot::Mutex;
 unsafe extern "C" {
     fn vyron_set_capture_hook(hook: Option<unsafe extern "C" fn(*mut f32, usize, i32)>);
     fn vyron_set_device_audio_options(aec: i32, agc: i32, ns: i32);
+    fn vyron_set_mic_hold(hold: i32);
+}
+
+/// Mudo: trava a captura no módulo de áudio (o WebRTC não consegue religar o microfone sozinho ao publicar/renegociar).
+pub fn mic_hold(on: bool) {
+    unsafe { vyron_set_mic_hold(on as i32) }
 }
 
 static AI: AtomicBool = AtomicBool::new(true);

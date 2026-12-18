@@ -55,6 +55,11 @@ VYRON 7.92 — voz nativa em Rust (teste), sala mais leve fora da tela e ajustes
   do servidor só com as iniciais). Agora tenta de novo (30 s, 2 min, 10 min) e registra no log o endereço e o motivo.
   Imagens em formato que o Windows Forms não abre (WebP, AVIF, HEIC) passam pelo decodificador do Windows (WIC).
 
+• Voz nativa no mudo: o microfone ficava aberto. O motor parava a captura, mas o WebRTC a religava sozinho ao terminar de
+  conectar, e o som do microfone seguia sendo tratado (eco, ruído, IA) e codificado com o app mudo, com o ícone de
+  microfone em uso aceso no Windows. Agora uma trava no módulo de áudio impede isso enquanto está mudo.
+  Medido sozinho na sala, mudo: 11,2% → 5,1% de um núcleo; ícone do microfone some no mudo e volta ao abrir.
+
 2) Sala de voz não desenha quando não está na tela
 • No chat de texto, na tela de amigos ou com o VYRON minimizado, a página da sala seguia desenhando (avatares em GIF
   recompondo a janela ~20×/s). Agora ela fica "escondida" para o navegador interno; som, conexão e anéis continuam.

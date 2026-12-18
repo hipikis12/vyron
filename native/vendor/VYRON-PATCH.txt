@@ -21,5 +21,13 @@ webrtc-sys
     • extern "C" vyron_set_device_audio_options(aec, agc, ns): eco/ganho/ruído do WebRTC no microfone do dispositivo
       (create_device_audio_track), antes fixos em ligados.
 
+3) Microfone mudo de verdade (v7.92).
+
+webrtc-sys
+  src/adm_proxy.cpp
+    • extern "C" vyron_set_mic_hold(int): com a trava ligada, AdmProxy::StartRecording e SwitchRecordingAdm não ligam a
+      captura (o WebRTC religava o microfone sozinho ao publicar/renegociar). No VYRON: capture::mic_hold, usado em
+      connect e apply_mic (native/vyron-core/src/lib.rs).
+
 Usado por native/vyron-core via [patch.crates-io]. Ao trocar a versão do livekit, copiar as versões novas destes dois
 crates e refazer as mesmas linhas (procure "VYRON" nos arquivos).
