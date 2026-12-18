@@ -43,6 +43,14 @@ VYRON 7.92 — voz nativa em Rust (teste), sala mais leve fora da tela e ajustes
   o seletor de tela; ao sair e entrar de novo, voz nativa.
 • Ainda não tem no motor: a IA "forte" (DeepFilterNet).
 
+• Transmissão pela placa mais leve:
+  – Tela parada (nenhuma imagem nova, nem o mouse): depois de 1 s no ritmo cheio (texto nítido), só 4 quadros/s; qualquer
+    mudança volta na hora ao ritmo cheio, e pedido de imagem completa sai na hora. Antes convertia, desenhava o cursor e
+    codificava a MESMA imagem 60×/s. A qualidade automática conta esses quadros como entregues no prazo.
+    Medido (janela parada): processo da transmissão ~4% de um núcleo e codificador da placa ~0,6% (monitor sempre
+    mudando: ~21–28% e ~40%). Quem assiste recebe ~4 quadros/s parado e o ritmo cheio quando mexe.
+  – A espera do próximo quadro não gira mais no último 1–2 ms (dormia e depois girava a cada quadro): captura 7,6% → ~2,7%.
+
 2) Sala de voz não desenha quando não está na tela
 • No chat de texto, na tela de amigos ou com o VYRON minimizado, a página da sala seguia desenhando (avatares em GIF
   recompondo a janela ~20×/s). Agora ela fica "escondida" para o navegador interno; som, conexão e anéis continuam.

@@ -124,6 +124,8 @@ internal static class NativeShareProcess
         public TimeSpan? KeyPendingSince;   // v6.48: há um pedido de imagem completa ainda sem resposta desde...
         public long SafetyKeys;
         public long Submitted, SubmittedWin, ConvertTicksWin;   // v6.49: quadros entregues ao codificador (direto na placa) e tempo da conversão
+        /// <summary>v7.92: quadros não refeitos com a tela parada (contam como entregues no prazo para a qualidade automática).</summary>
+        public long Skipped, SkippedWin;
         public int EncoderBitrate;     // o que o codificador do Windows está usando agora (bits/s)
         public string Enc = "";
         // v6.54: qualidade automática (baixa os quadros/s se o PC não aguenta)
@@ -204,6 +206,7 @@ internal static class NativeShareProcess
                     inFps = gpu ? Math.Round(subWin / secs, 1) : (double?)null,
                     convMs = gpu ? Math.Round(TimeSpan.FromTicks(convWin).TotalMilliseconds / Math.Max(1, subWin), 2) : (double?)null,
                     lowFps = MfLow != null ? Math.Round(Interlocked.Exchange(ref LowFramesWin, 0) / secs, 1) : (double?)null,
+                    idleFps = gpu ? Math.Round(Interlocked.Exchange(ref SkippedWin, 0) / secs, 1) : (double?)null,
                     cpuFfmpeg = Math.Round(ffCpu, 1), cpuSelf = Math.Round(myCpu, 1), encoder = Enc
                 });
                 FramesWin = 0; BytesWin = 0;
@@ -692,6 +695,11 @@ internal static class NativeShareProcess
                 var interval = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / fps0);
                 var due = s.Clock.Elapsed;
                 var reopens = new Queue<TimeSpan>();
+                // v7.92: tela parada (nenhuma imagem nova nem mouse) → depois de 1 s no ritmo cheio (o texto fica nítido), só
+                // 4 quadros/s (quem assiste não vê "congelado"); qualquer mudança volta na hora ao ritmo cheio. Antes refazia
+                // conversão, cursor e codificação da MESMA imagem 60×/s (placa e driver ocupados à toa).
+                var idleAfter = TimeSpan.FromSeconds(1); var idleEvery = TimeSpan.FromMilliseconds(250);
+                var lastFresh = s.Clock.Elapsed; var lastSent = TimeSpan.Zero;
                 while (!quit.IsSet && ReferenceEquals(s.Mf, mf))
                 {
                     // v6.54: qualidade automática pediu outro ritmo → troca o codificador (mesma placa, mesmo tamanho)
@@ -725,13 +733,24 @@ internal static class NativeShareProcess
                         var remain = due - s.Clock.Elapsed;
                         if (remain > TimeSpan.Zero)
                         {
-                            int ms = (int)remain.TotalMilliseconds;
-                            if (ms >= 2) { if (quit.Wait(ms - 1)) break; } else Thread.Yield();
+                            // v7.92: dorme até a hora (relógio de 1 ms) — antes, no último 1–2 ms, girava com Thread.Yield (que volta
+                            // na hora sem outra thread esperando) e queimava processador a cada quadro. Atrasar até ~1 ms não muda
+                            // nada: a captura pega a imagem mais recente e "due" segue o ritmo certo.
+                            int ms = (int)Math.Ceiling(remain.TotalMilliseconds);
+                            if (quit.Wait(Math.Max(1, ms))) break;
                             continue;
                         }
-                        cap.Grab(0);
+                        bool fresh = cap.Grab(0);
                         due += interval;
                         if (s.Clock.Elapsed - due > interval * 2) due = s.Clock.Elapsed + interval;   // atrasou: não manda rajada
+                        var tNow = s.Clock.Elapsed;
+                        if (fresh) lastFresh = tNow;
+                        else if (tNow - lastFresh > idleAfter && tNow - lastSent < idleEvery)
+                        {
+                            bool keyWait; lock (s.Gate) keyWait = s.KeyPendingSince != null;   // pedido de imagem completa: sai já
+                            if (!keyWait) { Interlocked.Increment(ref s.Skipped); Interlocked.Increment(ref s.SkippedWin); continue; }
+                        }
+                        lastSent = tNow;
                         long c0 = Stopwatch.GetTimestamp();
                         var tex = cap.ConvertFrame();
                         if (software)
@@ -854,7 +873,7 @@ internal static class NativeShareProcess
     {
         readonly Session _s;
         TimeSpan _last;
-        long _frames, _submitted, _dropped;
+        long _frames, _submitted, _dropped, _skipped;
         MfH264Encoder? _enc;
         public GovernorFeed(Session s) { _s = s; _last = s.Clock.Elapsed; _frames = Interlocked.Read(ref s.Frames); _submitted = Interlocked.Read(ref s.Submitted); }
 
@@ -864,12 +883,13 @@ internal static class NativeShareProcess
             var now = _s.Clock.Elapsed;
             double secs = (now - _last).TotalSeconds;
             if (secs < 1) return null;
-            long fr = Interlocked.Read(ref _s.Frames), sub = Interlocked.Read(ref _s.Submitted);
+            long fr = Interlocked.Read(ref _s.Frames), sub = Interlocked.Read(ref _s.Submitted), sk = Interlocked.Read(ref _s.Skipped);
             var enc = _s.Mf;
             long drop = enc?.Dropped ?? 0;
             long dropDelta = ReferenceEquals(enc, _enc) ? drop - _dropped : drop;   // codificador novo: conta do zero
-            double outFps = (fr - _frames) / secs, inFps = (sub - _submitted) / secs;
-            _last = now; _frames = fr; _submitted = sub; _dropped = drop; _enc = enc;
+            double idle = (sk - _skipped) / secs;   // v7.92: tela parada — não refeitos de propósito, contam como no prazo
+            double outFps = (fr - _frames) / secs + idle, inFps = (sub - _submitted) / secs + idle;
+            _last = now; _frames = fr; _submitted = sub; _dropped = drop; _enc = enc; _skipped = sk;
             if (enc == null) return null;   // trocando agora
             bool storm = _s.Follower?.SlowActive(now) == true;
             var r = g.Tick(now, outFps, inFps, (long)(dropDelta / secs), storm);
