@@ -75,6 +75,10 @@ VYRON 7.92 — voz nativa em Rust (teste), sala mais leve fora da tela e ajustes
   Custo: 0,61 ms por quadro de 10 ms (~6% de um núcleo; RNNoise ~0,4%) e ~20 ms a mais de atraso. DLL: 28 → 52 MB.
   Código em native/vendor/dfn-src (fora do git): native/get-deepfilter.ps1 baixa a versão fixa antes do build.
 
+• Voz nativa na sala Ausente: o servidor não deixa ninguém publicar o microfone lá (NOT_ALLOWED), e o motor falhava a
+  entrada e o app voltava para o modo antigo. Agora confere a permissão antes (como a página, canPublish) e entra só ouvindo,
+  com o microfone parado; se o servidor recusar mesmo assim, também segue só ouvindo. Testado: entra em ~0,6 s, sem fallback.
+
 2) Sala de voz não desenha quando não está na tela
 • No chat de texto, na tela de amigos ou com o VYRON minimizado, a página da sala seguia desenhando (avatares em GIF
   recompondo a janela ~20×/s). Agora ela fica "escondida" para o navegador interno; som, conexão e anéis continuam.

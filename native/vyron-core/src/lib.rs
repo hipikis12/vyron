@@ -93,6 +93,9 @@ struct Engine {
     deaf: bool,
     /// o microfone está sendo capturado agora (mudo = captura parada: sem processamento de áudio e sem o ícone do Windows)
     capturing: bool,
+    /// v7.92: o microfone foi publicado. false = sala onde ninguém fala (a "Ausente": o servidor não deixa publicar) — o motor
+    /// fica só ouvindo, com o microfone sempre parado (antes a entrada falhava e o app voltava para o modo antigo)
+    published: bool,
     /// pessoas com o som desligado por mim (continua desligado se ela sair e voltar)
     off: Vec<String>,
     /// volume da voz de cada pessoa (1 = normal, 0 = mudo, até 10) e o de quem não está na lista
@@ -372,13 +375,26 @@ async fn connect(url: &str, token: &str, mic_muted: bool) -> Result<(Engine, Unb
     if mic_muted {
         mic.mute();   // muda antes de publicar: nem um instante de microfone aberto
     }
-    room.local_participant()
-        .publish_track(LocalTrack::Audio(mic.clone()), publish)
-        .await
-        .map_err(|e| format!("microfone: {e}"))?;
+    // como a página (permissions.canPublish === false): sem permissão de falar, entra só ouvindo (fonte 2 = microfone)
+    let allowed = room.local_participant().permission().is_none_or(|p| {
+        p.can_publish && (p.can_publish_sources.is_empty() || p.can_publish_sources.contains(&2))
+    });
+    let published = if !allowed {
+        false
+    } else {
+        match room.local_participant().publish_track(LocalTrack::Audio(mic.clone()), publish).await {
+            Ok(_) => true,
+            // o servidor recusou mesmo com permissão aparente (mudou entre o token e agora): segue só ouvindo
+            Err(e) if format!("{e}").contains("NOT_ALLOWED") => false,
+            Err(e) => return Err(format!("microfone: {e}")),
+        }
+    };
+    if !published {
+        emit(json!({"t": "warn", "msg": "sala sem permissão de falar: entrando só para ouvir"}));
+    }
     let me = room.local_participant().identity().as_str().to_string();
     // publicar liga a captura sozinho; entrando mudo, ela para já (nada de microfone ligado à toa)
-    let mut e = Engine { room: Arc::new(room), audio, mic, tasks: Vec::new(), mic_muted, deaf: false, capturing: true, off: Vec::new(), gains: HashMap::new(), def_gain: 1.0, meters: HashMap::new() };
+    let mut e = Engine { room: Arc::new(room), audio, mic, tasks: Vec::new(), mic_muted, deaf: false, capturing: true, published, off: Vec::new(), gains: HashMap::new(), def_gain: 1.0, meters: HashMap::new() };
     *LOUD.lock() = Some(HashMap::new());
     apply_mic(&mut e);
     Ok((e, events, me))
@@ -468,7 +484,7 @@ async fn talk(room: Arc<Room>, mic: LocalAudioTrack) {
 /// captura do microfone PARA — sem ela o WebRTC não roda eco/ruído/ganho no som do microfone 100× por segundo à toa, e o
 /// Windows apaga o ícone de "microfone em uso". Ao abrir: liga a captura ANTES de desmutar, para não cortar o começo da fala.
 fn apply_mic(e: &mut Engine) {
-    if e.mic_muted || e.deaf {
+    if e.mic_muted || e.deaf || !e.published {
         e.mic.mute();
         // a trava primeiro: o WebRTC religava a captura sozinho depois de parada (ao terminar de conectar/renegociar), e o
         // microfone ficava aberto, tratado e codificado com o app mudo (~8% de um núcleo e o ícone do microfone em uso)
@@ -486,7 +502,7 @@ fn apply_mic(e: &mut Engine) {
         }
         e.mic.unmute();
     }
-    emit(json!({"t": "mic", "muted": e.mic_muted || e.deaf, "capturing": e.capturing}));
+    emit(json!({"t": "mic", "muted": e.mic_muted || e.deaf || !e.published, "capturing": e.capturing}));
 }
 
 fn apply_audio_of(e: &Engine, p: &RemoteParticipant) {
