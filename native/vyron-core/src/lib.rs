@@ -97,6 +97,9 @@ struct Engine {
     /// v7.92: o microfone foi publicado. false = sala onde ninguém fala (a "Ausente": o servidor não deixa publicar) — o motor
     /// fica só ouvindo, com o microfone sempre parado (antes a entrada falhava e o app voltava para o modo antigo)
     published: bool,
+    /// último estado do microfone avisado ao app (mudo, capturando): o app manda "ensurdecer" e "mudo" juntos, e cada um
+    /// reaplicava o estado — o log mostrava "microfone ligado" logo depois de "parado" sem nada ter mudado
+    last_mic: Option<(bool, bool)>,
     /// pessoas com o som desligado por mim (continua desligado se ela sair e voltar)
     off: Vec<String>,
     /// volume da voz de cada pessoa (1 = normal, 0 = mudo, até 10) e o de quem não está na lista
@@ -431,7 +434,7 @@ async fn connect(url: &str, token: &str, mic_muted: bool) -> Result<(Engine, Unb
     }
     let me = room.local_participant().identity().as_str().to_string();
     // publicar liga a captura sozinho; entrando mudo, ela para já (nada de microfone ligado à toa)
-    let mut e = Engine { room: Arc::new(room), audio, mic, tasks: Vec::new(), mic_muted, deaf: false, capturing: true, published, off: Vec::new(), gains: HashMap::new(), def_gain: 1.0, meters: HashMap::new() };
+    let mut e = Engine { room: Arc::new(room), audio, mic, tasks: Vec::new(), mic_muted, deaf: false, capturing: true, published, last_mic: None, off: Vec::new(), gains: HashMap::new(), def_gain: 1.0, meters: HashMap::new() };
     *LOUD.lock() = Some(HashMap::new());
     apply_mic(&mut e);
     Ok((e, events, me))
@@ -539,7 +542,11 @@ fn apply_mic(e: &mut Engine) {
         }
         e.mic.unmute();
     }
-    emit(json!({"t": "mic", "muted": e.mic_muted || e.deaf || !e.published, "capturing": e.capturing}));
+    let state = (e.mic_muted || e.deaf || !e.published, e.capturing);
+    if e.last_mic != Some(state) {
+        e.last_mic = Some(state);
+        emit(json!({"t": "mic", "muted": state.0, "capturing": state.1}));
+    }
 }
 
 fn apply_audio_of(e: &Engine, p: &RemoteParticipant) {
