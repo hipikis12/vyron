@@ -66,9 +66,11 @@ int32_t SyntheticAudioDevice::Init() {
           audio_transport_->NeedMorePlayData(
               kSamplesPer10Ms, kBytesPerSample, kChannels, kSampleRate, data,
               n_samples_out, &elapsed_time_ms, &ntp_time_ms);
+          return webrtc::TimeDelta::Millis(10);
         }
 
-        return webrtc::TimeDelta::Millis(10);
+        // VYRON: parado (o som sai pelo aparelho real do Windows), confere 10x por segundo em vez de 100x
+        return webrtc::TimeDelta::Millis(100);
       });
 
   initialized_ = true;

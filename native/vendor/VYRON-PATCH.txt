@@ -29,5 +29,12 @@ webrtc-sys
       captura (o WebRTC religava o microfone sozinho ao publicar/renegociar). No VYRON: capture::mic_hold, usado em
       connect e apply_mic (native/vyron-core/src/lib.rs).
 
+4) Aparelho de som virtual sem acordar à toa (v7.92).
+
+webrtc-sys
+  src/synthetic_audio_device.cpp
+    • A tarefa do SyntheticAudioDevice rodava a cada 10 ms mesmo parado (o VYRON toca pelo aparelho real). Parado, volta
+      a cada 100 ms; tocando, continua a cada 10 ms.
+
 Usado por native/vyron-core via [patch.crates-io]. Ao trocar a versão do livekit, copiar as versões novas destes dois
 crates e refazer as mesmas linhas (procure "VYRON" nos arquivos).

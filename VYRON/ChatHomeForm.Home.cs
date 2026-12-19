@@ -98,7 +98,11 @@ public sealed partial class ChatHomeForm
     {
         _surface = s;
         _friendsPage.Visible = s == Surface.Friends;
+        // v7.92: a página do chat precisa saber que saiu da frente (para de animar/desenhar atrás da sala). Esconder só o painel
+        // não avisa o controle de dentro, então: ao esconder, a página primeiro; ao mostrar, o painel primeiro.
+        if (s != Surface.Chat) _view.SetSurfaceShown(false);
         _chatHost.Visible = s == Surface.Chat;
+        if (s == Surface.Chat) _view.SetSurfaceShown(true);
         if (_voice != null) _voice.Visible = s == Surface.Voice;
         _composer.Visible = s == Surface.Chat;
         _header.Visible = s != Surface.Friends;

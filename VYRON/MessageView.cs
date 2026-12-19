@@ -359,6 +359,7 @@ internal sealed class MessageView : UserControl
         }
         catch (Exception ex)
         {
+            _broken = true;
             _web.Visible = false;
             _fallback.Text = "Não foi possível iniciar a lista de mensagens.\nInstale o Microsoft Edge WebView2 Runtime e reinicie o app.\n\n" + ex.Message;
             _fallback.Visible = true;
@@ -696,7 +697,20 @@ internal sealed class MessageView : UserControl
         }
         catch { }
     }
-    bool _asleep;
+    bool _asleep, _broken, _surfaceHidden;
+
+    /// <summary>v7.92: o chat saiu/voltou para a frente (sala, amigos, TV na frente dele). A página do WebView2 só fica sabendo
+    /// que está escondida quando o próprio controle muda de visível — esconder só o painel de fora não bastava quando a
+    /// troca acontecia na abertura (o app volta direto para a sala): o chat seguia animando e desenhando 60×/s atrás da
+    /// sala (~12% de um núcleo na página e na placa). Escondida, o navegador para animações e desenho; scripts e mensagens
+    /// novas continuam chegando.</summary>
+    public void SetSurfaceShown(bool shown)
+    {
+        _surfaceHidden = !shown;
+        if (_asleep || _broken) return;
+        try { _web.Visible = shown; } catch { }   // sem comparar: com o painel escondido Visible já lê false
+    }
+
     async Task SuspendSoon(CoreWebView2 core)
     {
         try { await Task.Delay(1500); if (_asleep && !_web.Visible && !core.IsSuspended) await core.TrySuspendAsync(); } catch { }
@@ -706,7 +720,7 @@ internal sealed class MessageView : UserControl
     {
         if (!_asleep) return;
         _asleep = false;
-        try { _web.Visible = true; if (_web.CoreWebView2?.IsSuspended == true) _web.CoreWebView2.Resume(); } catch { }
+        try { _web.Visible = !_surfaceHidden && !_broken; if (_web.CoreWebView2?.IsSuspended == true) _web.CoreWebView2.Resume(); } catch { }
     }
 
     void Post(object payload)

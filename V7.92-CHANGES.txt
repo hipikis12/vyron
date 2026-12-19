@@ -106,6 +106,14 @@ VYRON 7.92 — voz nativa em Rust (teste), sala mais leve fora da tela e ajustes
   30,4% de um núcleo → 10,7% (página 13,4 → 5,8%, placa de vídeo 12,2 → 1,8%). "Reduzir animações" ligado continua
   parando o efeito (medido: 4,6%).
 
+• App parado gastando menos: com a sala (ou amigos, TV) na frente, a página do chat agora fica escondida de verdade.
+  Esconder só o painel de fora não avisava a página (no Windows Forms o aviso não desce para os controles de dentro), e
+  quando o app voltava direto para a sala na abertura o chat seguia animando os nomes e desenhando 60×/s atrás dela.
+  Agora: ao esconder, a página primeiro; ao mostrar, o painel primeiro. E o "aparelho de som virtual" do motor de voz
+  (não usado: o som sai pelo aparelho real) acorda 10×/s em vez de 100×/s quando parado (VYRON-PATCH 4).
+  Medido (pasta de teste, sozinho e mudo na sala, 40 s): 15–20% de um núcleo → 4,5% (página do chat 7–10% → parada,
+  placa de vídeo 5–7% → 0). O chat volta normal ao abrir, com os nomes andando.
+
 2) Sala de voz não desenha quando não está na tela
 • No chat de texto, na tela de amigos ou com o VYRON minimizado, a página da sala seguia desenhando (avatares em GIF
   recompondo a janela ~20×/s). Agora ela fica "escondida" para o navegador interno; som, conexão e anéis continuam.
