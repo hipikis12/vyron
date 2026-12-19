@@ -154,8 +154,9 @@
 .vyb{display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:9px;font-size:11px;font-weight:700;letter-spacing:.02em;vertical-align:middle;white-space:nowrap;line-height:18px}
 .vyn-bioluz{color:#cffbf6!important;text-shadow:0 0 6px #22e4d6,0 0 14px rgba(34,228,214,.6)}
 .vyn-coral{color:#ff8a6b!important;text-shadow:0 0 6px rgba(255,122,89,.45)}
-.vyn-mare{background:linear-gradient(90deg,#22e4d6,#7c5cf6,#ff6ec7,#22e4d6);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent!important;animation:vymare 6s linear infinite}
+.vyn-mare{background:linear-gradient(90deg,#22e4d6,#7c5cf6,#ff6ec7,#22e4d6);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent!important;animation:vymare 6s steps(72) infinite;will-change:transform}
 @keyframes vymare{to{background-position:300% 0}}
+/* v7.92: a cor anda em 12 passos por segundo (antes a cada quadro da tela: ~25% de um núcleo num chat com esses nomes) */
 .vyu-aquario,.vyu-nebulosa{display:inline-block;max-width:100%;box-sizing:border-box;padding:6px 12px;border-radius:4px 14px 14px 14px}
 .vyu-aquario{background:rgba(34,228,214,.08);border:1px solid rgba(34,228,214,.35)}
 .vyu-nebulosa{background:radial-gradient(circle at 15% 0%,rgba(124,92,246,.38),transparent 60%),radial-gradient(circle at 95% 100%,rgba(255,110,199,.22),transparent 55%),rgba(16,38,74,.65);border:1px solid rgba(124,92,246,.45)}
@@ -172,7 +173,7 @@
 @keyframes vyrocket{0%{transform:translateY(80px);opacity:0}20%{opacity:1}100%{transform:translateY(-140px);opacity:0}}
 /* v7.07: Brasil */
 .vyn-canarinho{background:linear-gradient(90deg,#2fbf4a,#ffdf00 55%,#2fbf4a);-webkit-background-clip:text;background-clip:text;color:transparent!important;font-weight:800}
-.vyn-frevo{background:linear-gradient(90deg,#e03131,#fab005,#2f9e44,#1c7ed6,#ae3ec9,#e03131);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent!important;animation:vymare 3.5s linear infinite}
+.vyn-frevo{background:linear-gradient(90deg,#e03131,#fab005,#2f9e44,#1c7ed6,#ae3ec9,#e03131);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent!important;animation:vymare 3.5s steps(42) infinite;will-change:transform}
 .vyn-boto{color:#ffc9de!important;text-shadow:0 0 6px rgba(247,131,172,.9),0 0 14px rgba(247,131,172,.45)}
 .vyu-chita,.vyu-azulejo,.vyu-marajoara{display:inline-block;max-width:100%;box-sizing:border-box;padding:6px 12px;border-radius:4px 14px 14px 14px}
 .vyu-chita{background:radial-gradient(circle at 10px 10px,rgba(255,212,59,.28) 3px,transparent 4px),radial-gradient(circle at 26px 22px,rgba(255,255,255,.18) 4px,transparent 5px),radial-gradient(circle at 18px 30px,rgba(47,158,68,.22) 2px,transparent 3px),rgba(201,42,42,.22);background-size:34px 34px;border:1px solid rgba(240,62,62,.6)}

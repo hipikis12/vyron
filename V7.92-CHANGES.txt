@@ -101,6 +101,11 @@ VYRON 7.92 — voz nativa em Rust (teste), sala mais leve fora da tela e ajustes
   Medido (pasta de teste, 3 aberturas): janela pronta em ~2,5 s (antes 4,2–4,6 s). O log ganhou a linha "abertura:" com
   o tempo de cada etapa.
 
+• Nomes com cor andando (Maré, Frevo) mais leves para todos: a cor anda em 12 passos por segundo (antes a cada quadro
+  da tela) e cada nome fica numa camada própria (só ele é redesenhado). Medido no chat "geral" (40 s, janela à vista):
+  30,4% de um núcleo → 10,7% (página 13,4 → 5,8%, placa de vídeo 12,2 → 1,8%). "Reduzir animações" ligado continua
+  parando o efeito (medido: 4,6%).
+
 2) Sala de voz não desenha quando não está na tela
 • No chat de texto, na tela de amigos ou com o VYRON minimizado, a página da sala seguia desenhando (avatares em GIF
   recompondo a janela ~20×/s). Agora ela fica "escondida" para o navegador interno; som, conexão e anéis continuam.
