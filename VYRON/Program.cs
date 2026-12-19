@@ -35,6 +35,7 @@ internal static class Program
 
         // v7.38: um VYRON só — se já tem um aberto, ele vem para a frente e esta cópia fecha
         if (!SingleInstance.TryBecomePrimary(Environment.GetCommandLineArgs())) return;
+        StartupTrace.Mark("main");
 
         // v5.6: captura de erros (antes de criar qualquer janela) — erros viram relatório em vez de fechar o app
         ErrorReporter.Install();
@@ -47,6 +48,7 @@ internal static class Program
         ThemeSync.ApplyAtStartup();                          // v6.1: visual Premium da conta (cores e fonte), por cima do tema
         WebTooltipGuard.Start();   // v6.43: esconde dica do navegador interno que fique presa no canto da tela
         // v4.0: entra direto se a conta foi lembrada neste computador e abre a janela só depois de carregar tudo
+        StartupTrace.Mark("preparado");
         Application.Run(new StartupContext());
         try { TrtcEngine.Shutdown(); }   // v3.8: a instância do TRTC vive enquanto o app estiver aberto
         catch (Exception ex) { ErrorReporter.Capture("erro", "fechar TRTC", ex); }

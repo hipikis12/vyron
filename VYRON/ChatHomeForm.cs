@@ -199,6 +199,59 @@ public sealed partial class ChatHomeForm : Form
     {
         await WaitWhileMaintenance();   // v6.3: em manutenção, a tela de carregamento avisa e espera (a equipe entra normalmente)
         Status("Conectando ao servidor...");
+        // v7.92: abertura mais rápida — o tempo real conecta (~0,9 s) enquanto perfil, limites, plano e privacidade chegam
+        // (antes: um depois do outro). O resultado é o mesmo: os servidores só abrem com o tempo real pronto (o canal de
+        // texto entra no grupo dele) e a sua atividade vai quando os dois terminarem, em qualquer ordem.
+        var hub = ConnectHubAtStartup();
+        var serversAhead = Ahead(_api.Servers());   // a lista de servidores não depende do tempo real
+        var profile = LoadProfileAtStartup();
+        var limits = ServerLimits.RefreshAsync(_api);   // v5.10: limites de envio definidos no painel
+        _ = LoadFeedbackUnread();                        // v6.18: resposta da equipe que você ainda não viu
+        var plan = PlanState.RefreshAsync(_api);         // v6.0: plano da pessoa (💎)
+        var privacy = PrivacyState.RefreshAsync(_api);   // v6.3: ocultar IP (do plano, salvo na conta)
+        await Task.WhenAll(hub, profile, limits, plan, privacy);
+        StartupTrace.Mark("tempo real/perfil/plano");
+        Status("Carregando servidores e canais...");
+        // v7.92: DMs, amigos, avisos e a caixa do VYRON não dependem do servidor aberto: chegam enquanto ele carrega. As
+        // não lidas continuam depois (o canal que abriu não conta como não lido).
+        var dms = LoadDms();
+        var friends = _friendsPage.RefreshAsync();
+        var site = RefreshSiteStatus();     // v6.3: avisos gerais
+        var inbox = LoadVyronInbox(false);  // v6.3: mensagens do VYRON
+        await LoadServers(null, serversAhead);
+        StartupTrace.Mark("servidores");
+        Status("Carregando mensagens...");
+        await LoadUnread();
+        await Task.WhenAll(dms, friends, site, inbox, _hubExtras ?? Task.CompletedTask);
+        StartupTrace.Mark("mensagens/amigos/avisos");
+        Status("Preparando o chat...");
+        await Task.WhenAny(_view.PageReady, Task.Delay(8000));
+        StartupTrace.Mark("chat desenhado");   // a lista de mensagens (WebView2) já desenhada
+        _ = TryResumeVoice("app aberto");   // v6.14: atualizou/reiniciou/travou numa sala → volta para ela
+
+        // v3.4: procura atualização agora e a cada hora
+        _ = AppUpdater.CheckAsync(this);
+        var updates = new System.Windows.Forms.Timer { Interval = 60 * 60 * 1000 };   // v5.1: de hora em hora (o aviso agora é só o ícone)
+        updates.Tick += async (_, _) => await AppUpdater.CheckAsync(this);
+        updates.Start();
+        FormClosed += (_, _) => updates.Dispose();
+
+        // v6.1: visual Premium da conta — confere depois que a janela aparecer (mudou em outro PC/na web, ou o plano mudou)
+        var themeCheck = new System.Windows.Forms.Timer { Interval = 2500 };
+        themeCheck.Tick += async (_, _) =>
+        {
+            if (!Visible || WindowState == FormWindowState.Minimized) return;
+            themeCheck.Dispose();
+            await ThemeSync.RefreshAsync(_api, this);
+        };
+        themeCheck.Start();
+    }
+
+    Task? _hubExtras;   // v7.92: chamadas tocando e jogos, pedidos logo depois de conectar
+
+    /// <summary>Conecta o tempo real na abertura (falhou: continua tentando em segundo plano e avisa).</summary>
+    async Task ConnectHubAtStartup()
+    {
         try
         {
             _hub = new HubConnectionBuilder().WithUrl(ClientSession.ServerUrl.TrimEnd('/') + "/hubs/chat", o => { o.AccessTokenProvider = () => Task.FromResult<string?>(ClientSession.Token); o.Headers["X-Vyron-Version"] = ApiClient.AppVersion; NetFix.UseFor(o); }).WithAutomaticReconnect(new ForeverRetry()).Build();   // v5.6: nunca desiste de reconectar
@@ -253,8 +306,10 @@ public sealed partial class ChatHomeForm : Form
                 return Task.CompletedTask;
             };
             await _hub.StartAsync();
-            await CallsHello();   // v7.39: central de chamadas (o que está tocando agora)
-            await SyncActivities();   // v5.1
+            StartupTrace.Mark("tempo real");
+            // v7.92: as duas perguntas ao tempo real juntas (cada uma ~1 ida e volta)
+            // v7.92: as duas perguntas ao tempo real seguem enquanto os servidores carregam; a janela só aparece com elas prontas
+            _hubExtras = Task.WhenAll(CallsHello(), SyncActivities());   // v7.39: central de chamadas (o que está tocando agora); v5.1: jogos
         }
         catch (Exception ex)
         {
@@ -263,8 +318,10 @@ public sealed partial class ChatHomeForm : Form
             _ = KeepHubAlive();
             ModernDialog.ShowError(this, "Tempo real indisponível", "Não foi possível conectar ao tempo real agora: " + ex.Message + "\n\nO VYRON continua tentando sozinho em segundo plano.");
         }
+    }
 
-        Status("Carregando seu perfil...");
+    async Task LoadProfileAtStartup()
+    {
         try
         {
             var me = await _api.MyProfile();
@@ -273,47 +330,20 @@ public sealed partial class ChatHomeForm : Form
         }
         catch { /* perfil é opcional */ }
         _profileReady = true; _ = PushMyActivity();   // v5.1: só agora sabemos se você está "Invisível"
-
-        await ServerLimits.RefreshAsync(_api);   // v5.10: limites de envio definidos no painel
-        _ = LoadFeedbackUnread();                // v6.18: resposta da equipe que você ainda não viu
-        await PlanState.RefreshAsync(_api);      // v6.0: plano da pessoa (💎)
-        await PrivacyState.RefreshAsync(_api);   // v6.3: ocultar IP (do plano, salvo na conta)
-        Status("Carregando servidores e canais...");
-        await LoadServers(null);
-        Status("Carregando mensagens...");
-        await LoadUnread();
-        await LoadDms();
-        Status("Carregando amigos...");
-        await _friendsPage.RefreshAsync();
-        await RefreshSiteStatus();   // v6.3: avisos gerais
-        await LoadVyronInbox(false); // v6.3: mensagens do VYRON
-        Status("Preparando o chat...");
-        await Task.WhenAny(_view.PageReady, Task.Delay(8000));   // a lista de mensagens (WebView2) já desenhada
-        _ = TryResumeVoice("app aberto");   // v6.14: atualizou/reiniciou/travou numa sala → volta para ela
-
-        // v3.4: procura atualização agora e a cada hora
-        _ = AppUpdater.CheckAsync(this);
-        var updates = new System.Windows.Forms.Timer { Interval = 60 * 60 * 1000 };   // v5.1: de hora em hora (o aviso agora é só o ícone)
-        updates.Tick += async (_, _) => await AppUpdater.CheckAsync(this);
-        updates.Start();
-        FormClosed += (_, _) => updates.Dispose();
-
-        // v6.1: visual Premium da conta — confere depois que a janela aparecer (mudou em outro PC/na web, ou o plano mudou)
-        var themeCheck = new System.Windows.Forms.Timer { Interval = 2500 };
-        themeCheck.Tick += async (_, _) =>
-        {
-            if (!Visible || WindowState == FormWindowState.Minimized) return;
-            themeCheck.Dispose();
-            await ThemeSync.RefreshAsync(_api, this);
-        };
-        themeCheck.Start();
     }
 
-    async Task LoadServers(int? selectId)
+    /// <summary>v7.92: busca adiantada (o resultado é usado depois, na mesma ordem de antes); erro não vira relatório solto.</summary>
+    static Task<T> Ahead<T>(Task<T> t)
+    {
+        _ = t.ContinueWith(x => _ = x.Exception, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
+        return t;
+    }
+
+    async Task LoadServers(int? selectId, Task<List<ServerItem>>? ahead = null)
     {
         try
         {
-            var servers = await _api.Servers();
+            var servers = await (ahead ?? _api.Servers());
             _serverList = servers;
             _rail.SetServers(servers);
             var target = servers.FirstOrDefault(s => s.Id == selectId) ?? servers.FirstOrDefault(s => s.Id == _server?.Id) ?? servers.FirstOrDefault();
@@ -345,11 +375,15 @@ public sealed partial class ChatHomeForm : Form
         _sidebar.Header.Title = s.Name; _sidebar.Header.Interactive = true;
         _sidebar.Channels.AfkChannelId = s.AfkChannelId;   // v5.2
         _sidebar.Channels.EmptyText = "Este servidor ainda não tem canais.";
+        // v7.92: emojis e canais já pedidos junto com os membros (antes um depois do outro); aplicados na mesma ordem
+        var emojisAhead = _emojiServer == s.Id ? null : Ahead(_api.Emojis(s.Id));
+        var channelsAhead = Ahead(_api.Channels(s.Id));
+        var categoriesAhead = Ahead(_api.Categories(s.Id));
         await LoadMembers(s.Id);      // antes do histórico: as cores de cargo dos nomes dependem dos membros
         _sidebar.Channels.CanManage = Can(Perm.ManageChannels);   // v3.4: permissão (cargo base ou personalizado)
         _view.SetUsernames(_members.Members.Select(m => m.Username));
-        await LoadEmojis(s.Id);   // v5.7: emojis do servidor (:nome:)
-        await LoadChannels(s.Id, false);
+        await LoadEmojis(s.Id, pre: emojisAhead);   // v5.7: emojis do servidor (:nome:)
+        await LoadChannels(s.Id, false, channelsAhead, categoriesAhead);
         if (toVoice && _voice != null && _voiceServer?.Id == s.Id) ShowVoiceSurface();   // v6.6: o canal de texto continua onde estava
         else if (_textChannel == null)
         {
@@ -366,12 +400,12 @@ public sealed partial class ChatHomeForm : Form
         await LoadVoiceStates(s.Id);
     }
 
-    async Task LoadChannels(int serverId, bool openFirst)
+    async Task LoadChannels(int serverId, bool openFirst, Task<List<ChannelItem>>? channelsAhead = null, Task<List<CategoryItem>>? categoriesAhead = null)
     {
         try
         {
-            var channelsTask = _api.Channels(serverId);
-            var categoriesTask = _api.Categories(serverId);
+            var channelsTask = channelsAhead ?? _api.Channels(serverId);
+            var categoriesTask = categoriesAhead ?? Ahead(_api.Categories(serverId));
             var channels = await channelsTask;
             List<CategoryItem> categories;
             try { categories = await categoriesTask; } catch { categories = new(); }   // servidor antigo sem categorias
@@ -392,8 +426,9 @@ public sealed partial class ChatHomeForm : Form
 
     async Task LoadMembers(int serverId)
     {
-        try { _roles = await _api.Roles(serverId); } catch { _roles = new(); }   // v3.4: cores e grupos dos cargos
-        try { _members.SetMembers(await _api.Members(serverId)); }
+        var roles = Ahead(_api.Roles(serverId)); var members = Ahead(_api.Members(serverId));   // v7.92: os dois juntos
+        try { _roles = await roles; } catch { _roles = new(); }   // v3.4: cores e grupos dos cargos
+        try { _members.SetMembers(await members); }
         catch { _members.SetMembers(Array.Empty<MemberItem>(), "Não foi possível carregar os membros."); }
     }
 

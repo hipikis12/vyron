@@ -48,7 +48,11 @@ internal sealed class StartupContext : ApplicationContext
         if (tray) splash.Opacity = 0;
         splash.Show();
         splash.Refresh();
+        StartupTrace.Mark("tela");
 
+        // v7.92: "saiu versão nova?" pergunta junto com a renovação do login (antes: uma depois da outra). Baixar e instalar
+        // continua só depois do login aceito, como antes.
+        var updateCheck = AppUpdater.BeginStartupCheck();
         if (auto)
         {
             splash.SetStatus("Entrando na sua conta...");
@@ -69,11 +73,14 @@ internal sealed class StartupContext : ApplicationContext
             catch { /* sem internet ou servidor fora do ar: segue com o token salvo; o app mostra o aviso */ }
         }
 
+        StartupTrace.Mark("login");
         // v5.4: sempre na última versão — se saiu uma nova, baixa e reinicia já nela
-        if (await AppUpdater.UpdateOnStartupAsync(t => { if (!splash.IsDisposed) splash.BeginInvoke(() => splash.SetStatus(t)); })) return;
+        if (await AppUpdater.UpdateOnStartupAsync(t => { if (!splash.IsDisposed) splash.BeginInvoke(() => splash.SetStatus(t)); }, updateCheck)) return;
 
+        StartupTrace.Mark("atualização");
         splash.SetStatus("Carregando...");
         var main = new ChatHomeForm();
+        StartupTrace.Mark("janela criada");
         main.LoadStatus += t => { if (!splash.IsDisposed) splash.SetStatus(t); };
         main.FormClosed += (_, _) => { if (!splash.IsDisposed) splash.Close(); ExitThread(); };
 
@@ -86,6 +93,7 @@ internal sealed class StartupContext : ApplicationContext
 
         await Task.WhenAny(main.Loaded, Task.Delay(30000));   // no máximo 30 s de tela de carregamento
         if (main.IsDisposed) return;
+        StartupTrace.Done("aberto");
 
         var area = Screen.FromPoint(Cursor.Position).WorkingArea;
         int w = Math.Min(1280, area.Width), h = Math.Min(800, area.Height);

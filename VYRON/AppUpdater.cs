@@ -84,18 +84,40 @@ internal static class AppUpdater
     /// como o Discord. Sem internet ou demorando, segue normal (o aviso aparece depois na barra de cima).
     /// Retorna true se o app vai reiniciar.
     /// </summary>
-    public static async Task<bool> UpdateOnStartupAsync(Action<string> status)
+    /// <summary>v7.92: só a consulta "saiu versão nova?" (até 5 s), para rodar junto com a renovação do login na abertura.
+    /// null = instalado pela Store, não instalado, servidor lento ou erro. Não baixa nada.</summary>
+    public static Task<(UpdateManager Mgr, Velopack.UpdateInfo? Info)?> BeginStartupCheck()
+    {
+        if (AppPaths.Packaged) return Task.FromResult<(UpdateManager, Velopack.UpdateInfo?)?>(null);   // v6.93: a Store atualiza
+        try
+        {
+            var mgr = new UpdateManager(ServerConfig.UpdatesUrl);
+            if (!mgr.IsInstalled) return Task.FromResult<(UpdateManager, Velopack.UpdateInfo?)?>(null);
+            return Check(mgr);
+        }
+        catch { return Task.FromResult<(UpdateManager, Velopack.UpdateInfo?)?>(null); }
+
+        static async Task<(UpdateManager, Velopack.UpdateInfo?)?> Check(UpdateManager mgr)
+        {
+            try
+            {
+                var check = mgr.CheckForUpdatesAsync();
+                if (await Task.WhenAny(check, Task.Delay(5000)) != check) return null;   // servidor lento: não segura a abertura
+                return (mgr, await check);
+            }
+            catch { return null; }
+        }
+    }
+
+    public static async Task<bool> UpdateOnStartupAsync(Action<string> status, Task<(UpdateManager Mgr, Velopack.UpdateInfo? Info)?>? pre = null)
     {
         if (AppPaths.Packaged) return false;   // v6.93: versão da Microsoft Store (a Store atualiza)
         try
         {
-            var mgr = new UpdateManager(ServerConfig.UpdatesUrl);
-            if (!mgr.IsInstalled) return false;
-            status("Procurando atualizações...");
-            var check = mgr.CheckForUpdatesAsync();
-            if (await Task.WhenAny(check, Task.Delay(5000)) != check) return false;   // servidor lento: não segura a abertura
-            var info = await check;
-            if (info == null) return false;
+            pre ??= BeginStartupCheck();
+            if (!pre.IsCompleted) status("Procurando atualizações...");
+            if (await pre is not { } found || found.Info is not { } info) return false;
+            var mgr = found.Mgr;
             var version = info.TargetFullRelease.Version.ToString();
             status($"Baixando a versão {version}...");
             var download = mgr.DownloadUpdatesAsync(info, p => status($"Baixando a versão {version}... {p}%"));

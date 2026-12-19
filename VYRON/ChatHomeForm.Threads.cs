@@ -90,12 +90,12 @@ public sealed partial class ChatHomeForm
     }
 
     // ── emojis do servidor ─────────────────────────────────────
-    async Task LoadEmojis(int serverId, bool force = false)
+    async Task LoadEmojis(int serverId, bool force = false, Task<List<EmojiItem>>? pre = null)
     {
-        if (!force && _emojiServer == serverId) { _view.SetEmojis(_emojis); return; }
+        if (pre == null && !force && _emojiServer == serverId) { _view.SetEmojis(_emojis); return; }
         try
         {
-            var list = await _api.Emojis(serverId);
+            var list = await (pre ?? _api.Emojis(serverId));
             if (_server?.Id != serverId) return;
             _emojis = list; _emojiServer = serverId;
             foreach (var e in list) AvatarCache.Get(e.Url);   // já baixa as imagens para o menu de emojis

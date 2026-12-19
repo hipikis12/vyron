@@ -92,6 +92,15 @@ VYRON 7.92 — voz nativa em Rust (teste), sala mais leve fora da tela e ajustes
   Não era o microfone: o app manda "ensurdecer" e "mudo" juntos e cada um reaplicava o estado e avisava. Agora o motor só
   avisa quando o estado muda (uma linha por mudança; ao entrar, uma em vez de três).
 
+• Abertura mais rápida (sem mudar nada do que aparece ou de configuração): a tela de carregamento fazia ~13 pedidos ao
+  servidor um depois do outro. Agora o tempo real conecta enquanto perfil, limites, plano, privacidade e a lista de
+  servidores chegam; cargos, membros, emojis e canais do servidor são pedidos juntos (aplicados na mesma ordem); DMs,
+  amigos, avisos e a caixa do VYRON chegam enquanto o servidor abre; "saiu versão nova?" pergunta junto com a renovação
+  do login (baixar/instalar continua só depois do login aceito). O que precisa esperar continua esperando: o canal só
+  abre com o tempo real pronto, as não lidas depois do canal aberto, e os estados de voz no fim (como antes).
+  Medido (pasta de teste, 3 aberturas): janela pronta em ~2,5 s (antes 4,2–4,6 s). O log ganhou a linha "abertura:" com
+  o tempo de cada etapa.
+
 2) Sala de voz não desenha quando não está na tela
 • No chat de texto, na tela de amigos ou com o VYRON minimizado, a página da sala seguia desenhando (avatares em GIF
   recompondo a janela ~20×/s). Agora ela fica "escondida" para o navegador interno; som, conexão e anéis continuam.
