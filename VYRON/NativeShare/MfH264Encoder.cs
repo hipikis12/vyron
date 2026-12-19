@@ -171,6 +171,45 @@ internal sealed class MfH264Encoder : IDisposable
     MftOutputStreamInfo _outInfo;
     bool _async;
     int _needInput;
+    // v7.92: eventos do codificador da placa chegam por aviso (BeginGetEvent), não por consulta a cada 2 ms (~500 acordadas/s)
+    int _pendIn, _pendOut, _evError;
+    bool _armed;
+    EventSink? _sink;
+
+    sealed class EventSink : IMFAsyncCallback
+    {
+        readonly MfH264Encoder _o;
+        public EventSink(MfH264Encoder o) => _o = o;
+        public int GetParameters(out uint flags, out uint queue) { flags = 0; queue = 0; return unchecked((int)0x80004001); }   // E_NOTIMPL: fila padrão
+        public int Invoke(IntPtr result) { _o.OnEvent(result); return 0; }
+    }
+
+    void Arm()
+    {
+        _sink ??= new EventSink(this);
+        var p = Marshal.GetComInterfaceForObject(_sink, typeof(IMFAsyncCallback));
+        try { int hr = _events!.BeginGetEvent(p, IntPtr.Zero); if (hr < 0 && !_stop) { _evError = hr; _signal.Set(); } }
+        finally { Marshal.Release(p); }
+    }
+
+    void OnEvent(IntPtr result)
+    {
+        try
+        {
+            int hr = _events!.EndGetEvent(result, out var pe);
+            if (hr < 0) { if (!_stop) { _evError = hr; _signal.Set(); } return; }   // fechando: MF_E_SHUTDOWN
+            var ev = (IMFMediaEvent)Marshal.GetObjectForIUnknown(pe);
+            Marshal.Release(pe);
+            ev.GetEventType(out var type); ev.GetStatus(out var status);
+            Marshal.ReleaseComObject(ev);
+            if (status < 0) _evError = status;
+            else if (type == MfApi.EventNeedInput) Interlocked.Increment(ref _pendIn);
+            else if (type == MfApi.EventHaveOutput) Interlocked.Increment(ref _pendOut);
+            _signal.Set();
+            if (!_stop) Arm();
+        }
+        catch (Exception ex) { if (!_stop) { _evError = ex.HResult < 0 ? ex.HResult : unchecked((int)0x80004005); _signal.Set(); } }
+    }
 
     void Run()
     {
@@ -367,19 +406,14 @@ internal sealed class MfH264Encoder : IDisposable
             ApplyCommands();
             if (_async)
             {
-                // eventos do codificador da placa: "quero entrada" / "tenho saída"
-                bool any = false;
-                while (!_stop && _events!.GetEvent(MfApi.EventNoWait, out var ev) >= 0 && ev != null)
-                {
-                    any = true;
-                    ev.GetEventType(out var type); ev.GetStatus(out var status);
-                    Marshal.ReleaseComObject(ev);
-                    MfApi.Check(status, "evento do codificador");
-                    if (type == MfApi.EventNeedInput) _needInput++;
-                    else if (type == MfApi.EventHaveOutput) DrainOne();
-                }
-                if (_needInput > 0 && TryTake(out var f)) { Feed(f); _needInput--; any = true; }
-                if (!any) _signal.WaitOne(2);
+                // eventos do codificador da placa: "quero entrada" / "tenho saída" — avisados pelo Media Foundation (OnEvent)
+                if (!_armed) { _armed = true; Arm(); }
+                int err = _evError; if (err < 0) MfApi.Check(err, "evento do codificador");
+                for (int n = Interlocked.Exchange(ref _pendOut, 0); n > 0 && !_stop; n--) DrainOne();
+                _needInput += Interlocked.Exchange(ref _pendIn, 0);
+                bool fed = false;
+                if (_needInput > 0 && TryTake(out var f)) { Feed(f); _needInput--; fed = true; }
+                if (!fed) _signal.WaitOne(50);   // acorda com evento, quadro novo ou comando
             }
             else
             {

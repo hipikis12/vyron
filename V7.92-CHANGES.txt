@@ -64,6 +64,10 @@ VYRON 7.92 — voz nativa em Rust (teste), sala mais leve fora da tela e ajustes
   quadro. Com "Reduzir animações", só com o mouse. Medido com 6 cartões de GIF animado: 22,7% → 5,7% de um núcleo
   (igual à sala vazia); falando, anima como antes.
 
+• Codificador da tela pela placa: os eventos ("quero entrada"/"tenho saída") chegam por aviso do Media Foundation
+  (BeginGetEvent) em vez de consulta a cada 2 ms (~500 acordadas por segundo por codificador). Teste à parte, 1080p60 na
+  placa NVIDIA: 600 quadros entram e 600 saem; thread do codificador 14,9% → 10,7%, threads do driver 9,6% → 6,5%.
+
 2) Sala de voz não desenha quando não está na tela
 • No chat de texto, na tela de amigos ou com o VYRON minimizado, a página da sala seguia desenhando (avatares em GIF
   recompondo a janela ~20×/s). Agora ela fica "escondida" para o navegador interno; som, conexão e anéis continuam.

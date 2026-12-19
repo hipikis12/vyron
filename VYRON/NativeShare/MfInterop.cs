@@ -222,6 +222,14 @@ internal interface IMFMediaEvent
     [PreserveSig] int GetValue(IntPtr value);
 }
 
+/// <summary>v7.92: aviso do Media Foundation (BeginGetEvent chama Invoke quando o codificador tem um evento).</summary>
+[ComImport, Guid("a27003cf-2354-4f2a-8d6a-ab7cff15437e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IMFAsyncCallback
+{
+    [PreserveSig] int GetParameters(out uint flags, out uint queue);
+    [PreserveSig] int Invoke(IntPtr result);
+}
+
 /// <summary>Só os métodos locais (BeginGetEvent/EndGetEvent); os "Remote…" do IDL não existem na tabela.</summary>
 [ComImport, Guid("2cd0bd52-bcd5-4b89-b62c-eadc0c031e7d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IMFMediaEventGenerator
