@@ -309,6 +309,9 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
                 case "screenPickDone": ScreenPickDone?.Invoke((bool?)d!["ok"] == true); break;   // v6.33
                 case "relief": _pageRelief = (int?)d!["level"] ?? 0; RaiseRelief((string?)d["text"] ?? ""); break;   // v6.39
                 case "wantVideo": VideoRequested?.Invoke((string?)d!["kind"] == "screen" ? "screen" : "camera"); break;
+                case "nativeCam":   // v7.92 (Etapa 5): câmera pelo motor
+                    if (_nv) { if ((bool?)d!["on"] == true) StartNativeCamera(); else StopNativeCamera(); }
+                    break;
                 case "needPageVoice":   // v7.92
                     if (_nv) PageVoiceRequested?.Invoke((string?)d!["kind"] == "screen" ? "screen" : "camera");
                     break;
@@ -434,7 +437,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
             ["serverMute"] = _serverMute,
             ["serverDeaf"] = _serverDeaf,
             ["ice"] = ice?.DeepClone(),
-            ["hasCamera"] = CameraProbe.HasCamera(),   // v5.8.1: sem câmera instalada o botão fica bloqueado
+            ["hasCamera"] = CameraProbe.HasCamera() || (_nv && Vyron.NativeVoice.CameraCapture.TestPattern),   // v5.8.1: sem câmera instalada o botão fica bloqueado (v7.92: a imagem de teste conta)
             ["video"] = _info.Video,                                                         // v5.10
             ["native"] = _info.Video && Vyron.NativeShare.NativeScreenShare.Available,           // v6.55: "Compartilhar tela" pela placa de vídeo
             ["quality"] = JsonSerializer.SerializeToNode(ScreenQuality.Get(AppSettings.Current.ScreenQuality).ToPage()),
@@ -480,6 +483,49 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         ConnectFailed?.Invoke("Voz nativa (teste): " + why);
     }
 
+    // ── v7.92 (Etapa 5): câmera pelo motor ──
+    Vyron.NativeVoice.CameraCapture? _nvCam;
+    bool _nvCamOpening;
+
+    async void StartNativeCamera()
+    {
+        if (_nvCam != null || _nvCamOpening) { Post(new { type = "nativeCamState", on = _nvCam != null }); return; }
+        if (!_nvUp) { Post(new { type = "nativeCamState", on = false, error = "a voz ainda está conectando" }); return; }
+        _nvCamOpening = true;
+        Vyron.NativeVoice.CameraCapture? cap = null; string? err = null;
+        try { cap = await Task.Run(Vyron.NativeVoice.CameraCapture.Open); }   // abrir a câmera pode demorar ~1 s
+        catch (Exception ex) { err = ex.Message; }
+        _nvCamOpening = false;
+        if (cap == null || _closed || !_nvUp)
+        {
+            cap?.Dispose();
+            if (!_closed) { ErrorReporter.Crumb("voz", "voz nativa: câmera não abriu: " + (err ?? "a voz caiu")); Post(new { type = "nativeCamState", on = false, error = err ?? "a voz caiu" }); }
+            return;
+        }
+        if (!Vyron.NativeVoice.VyronCore.CameraStart(cap.Width, cap.Height, cap.Fps))
+        {
+            cap.Dispose();
+            Post(new { type = "nativeCamState", on = false, error = "a voz não está na sala" });
+            return;
+        }
+        _nvCam = cap;
+        cap.Failed += why => { try { BeginInvoke(() => { if (ReferenceEquals(_nvCam, cap)) StopNativeCamera(why); }); } catch { } };
+        cap.Start();
+        ErrorReporter.Crumb("voz", $"voz nativa: câmera aberta ({cap.Name}, {cap.Width}×{cap.Height} a {cap.Fps})");
+    }
+
+    void StopNativeCamera(string? error = null)
+    {
+        var cap = _nvCam;
+        _nvCam = null;
+        if (cap != null)
+        {
+            Vyron.NativeVoice.VyronCore.CameraStop();
+            _ = Task.Run(cap.Dispose);   // fecha a câmera fora da thread da janela
+        }
+        if (!_closed) Post(new { type = "nativeCamState", on = false, error });
+    }
+
     void OnNativeVoice(JsonNode n)   // thread do motor
     {
         if (_closed || IsDisposed || !ReferenceEquals(Vyron.NativeVoice.VyronCore.Owner, this)) return;
@@ -512,6 +558,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
                 var reason = (string?)n["reason"];
                 if (reason is "saiu" or null) break;
                 _nvUp = false;
+                StopNativeCamera();   // a câmera do motor caiu junto (ligue de novo quando a voz voltar)
                 SyncNativePc();
                 int code = (int?)n["code"] ?? 0;
                 if (code == 2)   // a mesma conta entrou nesta sala em outro aparelho: não é queda, não volta sozinho
@@ -533,6 +580,19 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
             case "mic": ErrorReporter.Crumb("voz", (bool?)n["capturing"] == true ? "voz nativa: microfone ligado" : "voz nativa: microfone parado (mudo)"); break;
             case "warn": case "fault": ErrorReporter.Crumb("voz", "voz nativa: " + (string?)n["msg"]); break;
             case "pcnap": NativePcNap(); break;   // v7.92: nada vaza do som do PC (fone): para a captura por 10 min
+            case "camera":   // v7.92 (Etapa 5): a câmera pelo motor entrou no ar / parou
+                if ((bool?)n["on"] == true)
+                {
+                    ErrorReporter.Crumb("livekit", $"câmera pelo motor no ar ({(int?)n["w"]}×{(int?)n["h"]} a {(int?)n["fps"]} quadros, {_nvCam?.Name})");
+                    Post(new { type = "nativeCamState", on = _nvCam != null });
+                }
+                else if (n["error"] is JsonNode cerr)
+                {
+                    ErrorReporter.Crumb("livekit", "câmera pelo motor não publicou: " + (string?)cerr);
+                    StopNativeCamera((string?)cerr);
+                }
+                else ErrorReporter.Crumb("livekit", $"câmera pelo motor parou ({(long?)n["frames"]} quadros enviados)");
+                break;
             case "screenaudio":   // v7.92 (Etapa 2): o som da tela pelo motor entrou no ar / parou
                 if ((bool?)n["on"] == true) ErrorReporter.Crumb("livekit", $"som da tela pelo motor no ar ({(int?)n["rate"]} Hz)");
                 else if (n["error"] is JsonNode err)
@@ -948,6 +1008,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         if (ReferenceEquals(_native, Vyron.NativeShare.NativeScreenShare.Current)) Vyron.NativeShare.NativeScreenShare.StopCurrent();   // v6.55
         if (_nv)   // v7.92: o motor sai em segundo plano (a próxima sala espera ele terminar)
         {
+            StopNativeCamera();   // v7.92 (Etapa 5)
             Vyron.NativeVoice.VyronCore.Event -= OnNativeVoice;
             _nvUp = false;
             SyncNativePc();   // para a captura do som do PC

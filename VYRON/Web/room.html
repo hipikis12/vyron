@@ -1127,11 +1127,25 @@ function onRemotePub(pub, p) {
   else { try { if (!pub.isSubscribed) pub.setSubscribed(true); } catch (e) {} }
 }
 
+// v7.92 (Etapa 5): com a voz nativa a câmera é do app (Media Foundation) e sai pelo motor, com a sua identidade; a página
+// (escondida) recebe essa faixa como de outra pessoa e mostra no seu bloco, espelhada — é a prévia de como os outros veem.
+let nvCam = false, nvCamBusy = false;
+async function nvCamClick() {
+  if (nvCamBusy) return;
+  if (nvCam) { nvCamBusy = true; post({ type: "nativeCam", on: false }); return; }
+  if (ent && ent.camera === false) { toast("A câmera não está liberada no seu plano."); if (ent.plansOn) post({ type: "openPremium" }); return; }
+  if (!videoMode) { post({ type: "wantVideo", kind: "camera" }); return; }   // sala sem vídeo no servidor próprio: vai para o Tencent, como antes
+  const chk = await askVideoOk("camera");
+  if (!chk.ok) { videoRefused(chk, "camera"); return; }
+  nvCamBusy = true; post({ type: "nativeCam", on: true });
+}
+
 function mediaChanged() {
-  $("bCam").classList.toggle("on", !!camPub); $("bCam").dataset.tip = camPub ? "Desligar câmera" : "Ligar câmera";
+  const camOn = !!camPub || nvCam;
+  $("bCam").classList.toggle("on", camOn); $("bCam").dataset.tip = camOn ? "Desligar câmera" : "Ligar câmera";
   const sharing = !!screenPub || nativeOn;
   $("bScreen").classList.toggle("on", sharing); $("bScreen").dataset.tip = sharing ? "Parar transmissão" : "Compartilhar tela";
-  post({ type: "media", video: !!camPub, screen: !!screenPub, native: nativeOn });
+  post({ type: "media", video: camOn, screen: !!screenPub, native: nativeOn });
 }
 
 async function toggleCamera() {
@@ -1405,6 +1419,7 @@ function syncVideoQuality() {
     else if (!screen && pipOn) q = VQ.LOW;
     if (svc && typeof pub.setVideoFPS === "function") { try { pub.setVideoFPS(ent && ent.watchHQ === false ? 15 : 60); } catch (e) {} }
     else if (!screen && fkey !== "p:" + p.identity && cams > 2) q = VQ.MEDIUM;
+    if (!screen && isMeNv(p.identity)) q = fkey === "p:" + p.identity ? VQ.HIGH : VQ.MEDIUM;   // v7.92: a sua prévia (câmera pelo motor) em 360p — 720p de volta custava ~85% de um núcleo só para se ver
     try { pub.setVideoQuality(q); } catch (e) {}
     // v6.10: câmera que não aparece (sala em miniatura ou escondida) não é recebida nem desenhada — continua assinada e volta na hora.
     // A tela que você assiste nunca para por isso.
@@ -1615,7 +1630,7 @@ async function connect(url, token) {
         // v5.10: câmera e tela (modo vídeo no servidor próprio)
         if (track.kind === "video") {
           if (pub.source === LK.Track.Source.ScreenShare) { const sid = baseOf(p.identity); const t = ensureScreenTile(sid, nameOfId(sid), !!me && sid === me.identity); setTileVideo(t, track); const w = t.querySelector(".watch"); if (w) w.style.display = "none"; paintPaused(t, pub.isMuted, pausedText(p)); if (isNativeScreen(p.identity)) { layerStats.delete(sid); applyLayer(sid); } }
-          else setTileVideo(tileOf(p.identity), track);
+          else setTileVideo(tileOf(p.identity), track, isMeNv(p.identity));   // v7.92: a sua câmera pelo motor, espelhada como a da página
           syncVideoQuality();   // v6.9
           return;
         }
@@ -1711,7 +1726,7 @@ $("bMic").onclick = () => {
   if (deaf) { deaf = false; muted = false; } else muted = !muted;
   applyMute(); post({ type: "mic", muted, deaf });
 };
-$("bCam").onclick = () => { if (nativeVoice && !camPub) { post({ type: "needPageVoice", kind: "camera" }); return; }  /* v7.92: a voz volta para a página e a câmera liga */ if (ent && ent.camera === false && !camPub) { toast("A câmera não está liberada no seu plano."); if (ent.plansOn) post({ type: "openPremium" }); return; } videoMode ? toggleCamera() : post({ type: "wantVideo", kind: "camera" }); };       // v5.10: no servidor próprio (v6.0: plano)
+$("bCam").onclick = () => { if (nativeVoice && !camPub) { nvCamClick(); return; }  /* v7.92 (Etapa 5): a câmera sai pelo motor */ if (ent && ent.camera === false && !camPub) { toast("A câmera não está liberada no seu plano."); if (ent.plansOn) post({ type: "openPremium" }); return; } videoMode ? toggleCamera() : post({ type: "wantVideo", kind: "camera" }); };       // v5.10: no servidor próprio (v6.0: plano)
 $("bScreen").onclick = () => {
   if (nativeOn) { post({ type: "stopNative" }); return; }   // v6.55: parar a tela nativa
   if (ent && ent.screen === false && !screenPub) { toast("Transmitir a tela não está liberado no seu plano."); if (ent.plansOn) post({ type: "openPremium" }); return; }
@@ -1790,8 +1805,13 @@ chrome.webview.addEventListener("message", async ev => {
     case "aecref": { const bin = atob(m.d), b = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i); onAecRef(new Int16Array(b.buffer, 0, b.length >> 1), m.rate || 48000); break; }   // v7.37 (sem memória compartilhada)
     case "videoOk": { const r = videoChecks.get(m.id); if (r) { videoChecks.delete(m.id); r({ ok: !!m.ok, reason: m.reason || "" }); } break; }   // v5.11                                                  // v5.10: som da tela
     case "startMedia":   // v7.92: a sala reabriu com a voz pela página para ligar o que você pediu
-      if (m.kind === "camera") { if (!camPub) $("bCam").click(); }
+      if (m.kind === "camera") { if (!camPub && !nvCam) $("bCam").click(); }
       else if (!screenPub) $("bScreen").click();
+      break;
+    case "nativeCamState":   // v7.92 (Etapa 5)
+      nvCamBusy = false; nvCam = !!m.on;
+      if (m.error) toast("Não foi possível ligar a câmera: " + m.error);
+      mediaChanged();
       break;
     case "screenAudioFailed":
       toast(m.message || "Som do PC indisponível.");

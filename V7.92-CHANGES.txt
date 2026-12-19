@@ -79,6 +79,15 @@ VYRON 7.92 — voz nativa em Rust (teste), sala mais leve fora da tela e ajustes
   entrada e o app voltava para o modo antigo. Agora confere a permissão antes (como a página, canPublish) e entra só ouvindo,
   com o microfone parado; se o servidor recusar mesmo assim, também segue só ouvindo. Testado: entra em ~0,6 s, sem fallback.
 
+• Etapa 5 — câmera pela voz nativa (sala com vídeo no servidor próprio): antes, ligar a câmera reabria a sala com a voz
+  pela página. Agora o app abre a câmera padrão pelo Media Foundation (NV12, o maior modo até 1080p a ~30 quadros, o mesmo
+  teto da página) e o motor publica a faixa "câmera" com a mesma identidade da voz (VP8 com simulcast). A página, que
+  assiste escondida, mostra essa faixa no seu bloco, espelhada. Sala sem vídeo no servidor próprio: continua indo para o
+  Tencent como antes. Teste sem câmera: o arquivo vyron-camera-teste.txt ao lado do VYRON.exe troca a câmera por uma
+  imagem gerada (só na pasta de teste).
+  Teste (imagem gerada 1280×720 a 30, sala vazia): no ar em 80 ms; 1542 quadros em 51 s; desligar despublica e o
+  processador volta. A sua prévia vem na camada de 360p do simulcast: a página caiu de ~87% para ~39% de um núcleo.
+
 2) Sala de voz não desenha quando não está na tela
 • No chat de texto, na tela de amigos ou com o VYRON minimizado, a página da sala seguia desenhando (avatares em GIF
   recompondo a janela ~20×/s). Agora ela fica "escondida" para o navegador interno; som, conexão e anéis continuam.

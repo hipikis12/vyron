@@ -25,6 +25,7 @@
 //! corte de fundo e volume — ver capture.rs); anti-vazamento do som do PC com vy_set_pc_echo + vy_push_pc.
 //! Ainda não tem: a IA "forte" (DeepFilterNet).
 
+mod camera;
 mod capture;
 mod screen;
 
@@ -166,7 +167,7 @@ impl MyLevel {
     }
 }
 
-fn rt() -> &'static Runtime {
+pub(crate) fn rt() -> &'static Runtime {
     RT.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -283,6 +284,42 @@ pub unsafe extern "C" fn vy_screen_audio_push(data: *const i16, samples: usize, 
     }
     let s = unsafe { std::slice::from_raw_parts(data, samples) };
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| screen::push(s, rate as u32)));
+}
+
+/// Etapa 5: liga a câmera pelo motor (publica a faixa; os quadros chegam com vy_camera_push).
+/// 0 = começou; -1 = o motor não está numa sala. O resultado chega como evento "camera".
+#[unsafe(no_mangle)]
+pub extern "C" fn vy_camera_start(width: i32, height: i32, fps: i32) -> i32 {
+    guarded("câmera", -1, || {
+        let mut g = ENGINE.lock();
+        let Some(e) = g.as_mut() else { return -1 };
+        if width < 16 || height < 16 || width > 4096 || height > 4096 {
+            return -2;
+        }
+        camera::stop(Some(e.room.clone()));
+        let h = camera::start(e.room.clone(), width as u32, height as u32, fps.clamp(1, 60) as u32);
+        e.tasks.push(h);
+        0
+    })
+}
+
+/// Desliga a câmera (despublica).
+#[unsafe(no_mangle)]
+pub extern "C" fn vy_camera_stop() {
+    guarded("câmera", (), || camera::stop(ENGINE.lock().as_ref().map(|e| e.room.clone())))
+}
+
+/// Um quadro NV12 da câmera. 1 = entregue; 0 = descartado (câmera desligada ou tamanho diferente do combinado).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vy_camera_push(y: *const u8, uv: *const u8, width: i32, height: i32, stride_y: i32, stride_uv: i32, ts_us: i64) -> i32 {
+    if y.is_null() || uv.is_null() || width <= 0 || height <= 0 || stride_y < width || stride_uv < width {
+        return 0;
+    }
+    let (h, sy, suv) = (height as usize, stride_y as usize, stride_uv as usize);
+    let ys = unsafe { std::slice::from_raw_parts(y, sy * h) };
+    let uvs = unsafe { std::slice::from_raw_parts(uv, suv * h.div_ceil(2)) };
+    std::panic::catch_unwind(|| camera::push(ys, uvs, width as u32, height as u32, stride_y as u32, stride_uv as u32, ts_us))
+        .unwrap_or(false) as i32
 }
 
 /// Números do tratamento do microfone (trechos tratados, pela IA, fechados pelo corte; liberar com vy_free).
@@ -666,6 +703,7 @@ pub extern "C" fn vy_disconnect() {
     GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);   // uma entrada ainda em andamento fecha sozinha ao terminar
     let r = std::panic::catch_unwind(|| {
         screen::stop();   // som da tela: a tarefa termina (a sala fecha logo abaixo)
+        camera::stop(None);   // câmera: some junto com a sala
         let Some(e) = ENGINE.lock().take() else { return };
         for t in &e.tasks {
             t.abort();

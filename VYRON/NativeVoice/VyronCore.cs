@@ -36,6 +36,9 @@ internal static class VyronCore
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern int vy_screen_audio_start();
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_screen_audio_stop();
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_screen_audio_push(byte[] data, nuint samples, int rate);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern int vy_camera_start(int width, int height, int fps);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_camera_stop();
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern int vy_camera_push(IntPtr y, IntPtr uv, int width, int height, int strideY, int strideUv, long tsUs);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void vy_push_pc(byte[] data, nuint samples, int rate, int channels);
 
     static readonly EventCallback Callback = OnNative;   // guardado: o motor chama este ponteiro enquanto o app roda
@@ -123,6 +126,12 @@ internal static class VyronCore
     /// primeiro bloco chegar; o resultado vem no evento "screenaudio". false = o motor não está numa sala.</summary>
     public static bool ScreenAudioStart() => vy_screen_audio_start() == 0;
     public static void ScreenAudioStop() => vy_screen_audio_stop();
+    /// <summary>Etapa 5: publica a câmera pelo motor (o resultado vem no evento "camera"). false = o motor não está numa sala.</summary>
+    public static bool CameraStart(int width, int height, int fps) => vy_camera_start(width, height, fps) == 0;
+    public static void CameraStop() => vy_camera_stop();
+    /// <summary>Um quadro NV12 da câmera (plano Y e plano UV). false = descartado (câmera do motor desligada).</summary>
+    public static bool CameraPush(IntPtr y, IntPtr uv, int width, int height, int strideY, int strideUv, long tsUs) =>
+        vy_camera_push(y, uv, width, height, strideY, strideUv, tsUs) == 1;
     /// <summary>Um bloco do som da tela (PCM 16 bits estéreo, como a captura entrega).</summary>
     public static void ScreenAudioPush(byte[] pcm, int bytes, int rate) =>
         vy_screen_audio_push(pcm, (nuint)(Math.Min(bytes, pcm.Length) / 2), rate);
