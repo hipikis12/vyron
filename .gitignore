@@ -30,3 +30,6 @@ __pycache__/
 VYRON.Server/prints/
 __pycache__/
 VYRON.Server/prints-*/
+
+# v7.92: DeepFilterNet baixado por native/get-deepfilter.ps1 (versão fixa)
+native/vendor/dfn-src/

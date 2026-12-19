@@ -116,6 +116,7 @@ internal static class VyronCore
     public static void SetAudio(AppSettings s) => vy_set_audio(Utf8(System.Text.Json.JsonSerializer.Serialize(new
     {
         aec = s.EchoCancellation, agc = s.AutoGain, ns = s.NoiseSuppression, ai = s.AiNoiseSuppression,
+        strong = s.StrongNoiseSuppression,   // v7.92: IA forte (DeepFilterNet 3) embutida no motor
         gate = s.NoiseGate, gateAuto = s.NoiseGateAuto, gateDb = s.NoiseGateDb, inVol = s.InputVolume
     })));
     /// <summary>Etapa 2: o som da tela transmitida sai pelo motor (a página da voz nativa não publica). Publica quando o

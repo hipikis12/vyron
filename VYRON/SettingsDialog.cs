@@ -299,9 +299,11 @@ internal sealed class SettingsDialog : ModernModal
             ProcessLoopbackCapture.IsSupported ? "Usa o que está tocando no PC (jogo, música, vídeo) como referência e remove esse som do seu microfone — resolve o vazamento pelo cabo do fone. Salas do servidor VYRON."
                                                : "Precisa do Windows 10 versão 2004 ou mais novo.", y, w);
         y = ToggleRow(p, _strongNs, "Supressão de ruído forte (DeepFilterNet)",
-            WebVendor.HasDeepFilter ? "IA mais forte que o RNNoise: separa a voz de música e de jogo. Usa mais processador — em PC simples, deixe desligado."
-                                    : "Ainda não instalada neste servidor (o RNNoise continua valendo). Veja o LEIA-ME de tools/deepfilternet.", y, w);
-        if (!WebVendor.HasDeepFilter) _strongNs.Enabled = false;
+            WebVendor.HasDeepFilter || Vyron.NativeVoice.VyronCore.Available   // v7.92: embutida na voz nativa
+                ? "IA mais forte que o RNNoise: separa a voz de música e de jogo. Usa mais processador (~6% de um núcleo) e soma ~20 ms à sua voz — em PC simples, deixe desligado."
+                  + (WebVendor.HasDeepFilter ? "" : " Vale nas salas com a voz nativa.")
+                : "Ainda não instalada neste servidor (o RNNoise continua valendo). Veja o LEIA-ME de tools/deepfilternet.", y, w);
+        if (!WebVendor.HasDeepFilter && !Vyron.NativeVoice.VyronCore.Available) _strongNs.Enabled = false;
         if (MicDevices.NvidiaBroadcast() is string nv)
         { Note(p, "💚 NVIDIA Broadcast encontrado: escolha \"" + nv + "\" como microfone acima para usar a IA da sua placa RTX.", 28, y, w, 36); y += 42; }
 
@@ -531,7 +533,7 @@ internal sealed class SettingsDialog : ModernModal
         _pttKey.Key = s.PushToTalkKey;
         SetMode(s.PushToTalk);
         _ns.Checked = s.NoiseSuppression; _aec.Checked = s.EchoCancellation; _agc.Checked = s.AutoGain; _ai.Checked = s.AiNoiseSuppression; _hideIpLoading = true; _hideIp.Checked = PrivacyState.HideIp; _hideIpLoading = false;   // v6.3: vem da conta
-        _pcEcho.Checked = s.PcEchoCancel && ProcessLoopbackCapture.IsSupported; _strongNs.Checked = s.StrongNoiseSuppression && WebVendor.HasDeepFilter;   // v7.37
+        _pcEcho.Checked = s.PcEchoCancel && ProcessLoopbackCapture.IsSupported; _strongNs.Checked = s.StrongNoiseSuppression && (WebVendor.HasDeepFilter || Vyron.NativeVoice.VyronCore.Available);   // v7.37
         _winDuckLoading = true; _winDuck.Checked = !AudioDucking.WindowsDucks; _winDuckLoading = false;
         _duckOthers.Checked = s.DuckOthers; _duckPct.Value = Math.Clamp(s.DuckOthersPct, 10, 95); _duckPct.Enabled = s.DuckOthers;
         _gate.Checked = s.NoiseGate; _gateAuto.Checked = s.NoiseGateAuto; _gateDb.Value = s.NoiseGateDb + 100; _screenAudio.Checked = s.ShareScreenAudio; _nativeScreen.Checked = s.ScreenEngine != "browser"; _showCursor.Checked = s.ScreenShowCursor; _windowCrop.Checked = s.ScreenWindowCrop; _lightScreen.Checked = s.ScreenLight; _bgSaver.Checked = s.BackgroundSaver;

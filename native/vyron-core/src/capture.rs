@@ -33,6 +33,57 @@ pub fn mic_hold(on: bool) {
 }
 
 static AI: AtomicBool = AtomicBool::new(true);
+/// v7.92: IA forte (DeepFilterNet 3) no lugar do RNNoise. Carrega numa thread à parte (~centenas de ms); até ficar pronta,
+/// vale o RNNoise. Se um quadro demorar ou der erro, aquele quadro segue com o RNNoise.
+static STRONG: AtomicBool = AtomicBool::new(false);
+/// O DfTract usa Rc por dentro (não é Send), mas todos os Rc são dele: é criado na thread de carga e passado INTEIRO
+/// para cá, e depois só a captura usa (atrás do Mutex). Nenhum Rc sai do objeto, então mudar de thread é seguro.
+struct SendDf(df::tract::DfTract);
+unsafe impl Send for SendDf {}
+static DF_STATE: Mutex<Option<SendDf>> = Mutex::new(None);
+static DF_LOADING: AtomicBool = AtomicBool::new(false);
+static DF_FRAMES: AtomicU64 = AtomicU64::new(0);
+static DF_ERR: Mutex<Option<String>> = Mutex::new(None);
+
+fn df_load() {
+    if DF_STATE.lock().is_some() || DF_LOADING.swap(true, Relaxed) {
+        return;
+    }
+    std::thread::Builder::new()
+        .name("vyron-df-load".into())
+        .spawn(|| {
+            let r = std::panic::catch_unwind(|| {
+                let rp = df::tract::RuntimeParams::default_with_ch(1).with_atten_lim(100.0);
+                df::tract::DfTract::new(df::tract::DfParams::default(), &rp)
+            });
+            match r {
+                Ok(Ok(m)) => *DF_STATE.lock() = Some(SendDf(m)),
+                Ok(Err(e)) => *DF_ERR.lock() = Some(e.to_string()),
+                Err(_) => *DF_ERR.lock() = Some("falha ao carregar".into()),
+            }
+            DF_LOADING.store(false, Relaxed);
+        })
+        .ok();
+}
+
+/// IA forte num quadro de 10 ms (escala de 16 bits). false = não rodou (ainda carregando, ocupada ou erro).
+fn df_frame(s: &mut [f32]) -> bool {
+    let Some(mut g) = DF_STATE.try_lock() else { return false };
+    let Some(SendDf(m)) = g.as_mut() else { return false };
+    if s.len() != m.hop_size {
+        return false;
+    }
+    let inp = ndarray::Array2::from_shape_fn((1, s.len()), |(_, i)| s[i] / 32768.0);
+    let mut out = ndarray::Array2::<f32>::zeros((1, s.len()));
+    if m.process(inp.view(), out.view_mut()).is_err() {
+        return false;
+    }
+    for (d, v) in s.iter_mut().zip(out.iter()) {
+        *d = v * 32768.0;
+    }
+    DF_FRAMES.fetch_add(1, Relaxed);
+    true
+}
 static GATE: AtomicBool = AtomicBool::new(true);
 static GATE_AUTO: AtomicBool = AtomicBool::new(true);
 static GATE_DB: AtomicI32 = AtomicI32::new(-50);
@@ -179,8 +230,12 @@ fn pc_echo(s: &mut [f32], rate: i32) {
 /// Configurações de voz do app (as mesmas que a página recebe). Eco/ganho/ruído do WebRTC valem a partir da próxima
 /// entrada; IA, corte e volume valem na hora.
 #[allow(clippy::too_many_arguments)]
-pub fn configure(aec: bool, agc: bool, ns: bool, ai: bool, gate: bool, gate_auto: bool, gate_db: i32, in_vol: f32) {
+pub fn configure(aec: bool, agc: bool, ns: bool, ai: bool, strong: bool, gate: bool, gate_auto: bool, gate_db: i32, in_vol: f32) {
     AI.store(ai, Relaxed);
+    STRONG.store(ai && strong, Relaxed);
+    if ai && strong {
+        df_load();
+    }
     GATE.store(gate, Relaxed);
     GATE_AUTO.store(gate_auto, Relaxed);
     GATE_DB.store(gate_db.clamp(-100, 0), Relaxed);
@@ -196,6 +251,9 @@ pub fn stats() -> serde_json::Value {
     serde_json::json!({
         "frames": f,
         "ai": AI_FRAMES.load(Relaxed),
+        "df": DF_FRAMES.load(Relaxed),
+        "dfReady": DF_STATE.lock().is_some(),
+        "dfErr": DF_ERR.lock().clone(),
         "closed": CLOSED.load(Relaxed),
         "rate": RATE.load(Relaxed),
         "pc": PC_FRAMES.load(Relaxed),
@@ -221,7 +279,8 @@ fn process(s: &mut [f32], rate: i32) {
 
     // 1) IA de ruído (RNNoise trabalha em 10 ms a 48 kHz — o normal do WebRTC no PC)
     let mut vad = -1.0f32;
-    if AI.load(Relaxed) && rate == 48000 && s.len() == DenoiseState::FRAME_SIZE {
+    let strong_done = STRONG.load(Relaxed) && rate == 48000 && df_frame(s);   // forte: o corte de fundo decide sem o VAD
+    if !strong_done && AI.load(Relaxed) && rate == 48000 && s.len() == DenoiseState::FRAME_SIZE {
         let dn = p.dn.get_or_insert_with(DenoiseState::new);
         let mut out = [0f32; DenoiseState::FRAME_SIZE];
         vad = dn.process_frame(&mut out, s);

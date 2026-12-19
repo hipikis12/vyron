@@ -68,6 +68,13 @@ VYRON 7.92 — voz nativa em Rust (teste), sala mais leve fora da tela e ajustes
   (BeginGetEvent) em vez de consulta a cada 2 ms (~500 acordadas por segundo por codificador). Teste à parte, 1080p60 na
   placa NVIDIA: 600 quadros entram e 600 saem; thread do codificador 14,9% → 10,7%, threads do driver 9,6% → 6,5%.
 
+• Voz nativa: "Supressão de ruído forte" (DeepFilterNet 3, MIT/Apache-2.0) embutida no motor — não depende mais dos
+  arquivos no servidor (que nunca foram instalados, então a opção estava desativada). Carrega em ~0,3 s numa thread à
+  parte; até lá (ou se um quadro falhar) vale o RNNoise. Teste à parte com fala do Windows a 0 dB de ruído:
+  chiado 3,0 → RNNoise 10,1 / DeepFilterNet 13,4 dB; música 3,1 → RNNoise 3,4 / DeepFilterNet 9,8 dB.
+  Custo: 0,61 ms por quadro de 10 ms (~6% de um núcleo; RNNoise ~0,4%) e ~20 ms a mais de atraso. DLL: 28 → 52 MB.
+  Código em native/vendor/dfn-src (fora do git): native/get-deepfilter.ps1 baixa a versão fixa antes do build.
+
 2) Sala de voz não desenha quando não está na tela
 • No chat de texto, na tela de amigos ou com o VYRON minimizado, a página da sala seguia desenhando (avatares em GIF
   recompondo a janela ~20×/s). Agora ela fica "escondida" para o navegador interno; som, conexão e anéis continuam.

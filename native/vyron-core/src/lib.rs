@@ -227,6 +227,7 @@ pub unsafe extern "C" fn vy_set_audio(json_text: *const c_char) {
             b("agc"),
             b("ns"),
             b("ai"),
+            v["strong"].as_bool().unwrap_or(false),
             b("gate"),
             b("gateAuto"),
             v["gateDb"].as_i64().unwrap_or(-50) as i32,
