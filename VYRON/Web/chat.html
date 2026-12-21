@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
@@ -1186,6 +1186,55 @@ function renderAll(keepAnchor) {
   if (keepAnchor) scroller.scrollTop = prevTop + (scroller.scrollHeight - prevHeight);
 }
 
+/* v7.92: mensagens antigas entram só no topo. Antes a lista inteira era desenhada de novo a cada página carregada
+   (centenas de mensagens, imagens recarregando e empurrando a rolagem): o chat travava ao rolar para cima. */
+function prependOlder(older, first) {
+  const top = list.firstElementChild, firstNode = first && nodeOf(first.id);
+  if (!top || !firstNode || !top.classList.contains("loading-older") || S.editing === first.id) return false;   // editando a do topo: desenha tudo
+  const prevHeight = scroller.scrollHeight, prevTop = scroller.scrollTop, hadNew = S.newMarked;
+  S.newMarked = false;
+  const frag = document.createDocumentFragment();
+  if (!S.hasMore) frag.appendChild(el("div", null, welcomeHtml()));
+  else frag.appendChild(el("div", "loading-older", "Carregando mensagens antigas..."));
+  let prev = null;
+  for (const m of older) { renderOne(m, prev, frag); prev = m; }
+  // a primeira mensagem que já estava na tela pode mudar: agrupar com a anterior, perder ou ganhar a data/"Novo"
+  const before = firstNode.previousElementSibling;
+  if (before && before.classList.contains("divider")) before.remove();
+  firstNode.remove();
+  renderOne(first, prev, frag);
+  S.newMarked = S.newMarked || hadNew;
+  top.replaceWith(frag);
+  scroller.scrollTop = prevTop + (scroller.scrollHeight - prevHeight);
+  return true;
+}
+
+/* v7.92: imagem (ou prévia de link, reação…) que cresce numa mensagem ACIMA da área visível empurrava tudo para baixo
+   (a rolagem automática do navegador está desligada aqui: overflow-anchor). A rolagem acompanha o quanto ela cresceu,
+   antes de desenhar: quem está lendo não vê o pulo. */
+const keepView = (() => {
+  const seen = new WeakMap();
+  const ro = new ResizeObserver(entries => {
+    if (nearBottom()) { for (const e of entries) seen.set(e.target, e.target.offsetHeight); return; }
+    const top = scroller.getBoundingClientRect().top;
+    let d = 0;
+    for (const e of entries) {
+      const t = e.target, h = t.offsetHeight, old = seen.get(t);
+      seen.set(t, h);
+      if (old === undefined || h === old || !t.isConnected) continue;
+      if (t.getBoundingClientRect().bottom - (h - old) <= top + 1) d += h - old;   // estava inteira acima do que você vê (antes de crescer)
+    }
+    if (d) scroller.scrollTop += d;
+  });
+  new MutationObserver(ms => {
+    for (const m of ms) {
+      for (const n of m.removedNodes) if (n.nodeType === 1) ro.unobserve(n);
+      for (const n of m.addedNodes) if (n.nodeType === 1 && n.classList.contains("msg")) ro.observe(n);
+    }
+  }).observe(list, { childList: true });
+  return ro;
+})();
+
 function nearBottom() { return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120; }
 function toBottom() { scroller.scrollTop = scroller.scrollHeight; $("#jump").style.display = "none"; }
 function normalize(m) { m._date = new Date(m.createdAt); m._exp = m.expiresAt ? new Date(m.expiresAt) : null; return m; }
@@ -1330,9 +1379,10 @@ function handle(d) {
       break;
     case "prepend": {
       const older = (d.messages || []).map(normalize).filter(m => !S.byId.has(m.id));
+      const first = S.messages[0];
       S.messages = older.concat(S.messages); for (const m of older) S.byId.set(m.id, m);
       S.hasMore = !!d.hasMore; S.loadingOlder = false;
-      renderAll(true);
+      if (!prependOlder(older, first)) renderAll(true);
       break;
     }
     case "append": {
