@@ -7,7 +7,8 @@ VYRON 7.92 — voz nativa em Rust (teste), sala mais leve fora da tela e ajustes
 • Mudo de verdade: com o microfone mudo a captura PARA (sem processamento de áudio e sem o ícone de microfone do Windows).
 • Volume por pessoa (0–200%, mesma conta da página) e silenciar só para você. O motor toca só a VOZ de cada um: o som
   de uma tela compartilhada continua com a página, só para quem assiste aquela tela.
-• Anel de quem fala medido na hora no som que chega (~-38 dB, segura 300 ms); o seu, pelas estatísticas de envio.
+• Anel de quem fala medido na hora no som que chega (~-38 dB, segura 300 ms); o seu, no som que sai do tratamento do
+  microfone (ver "Medidor de fala" abaixo).
 • Servidores TURN do VYRON (os mesmos da página).
 • Reconexão: a rede piscou → o motor volta sozinho ("Reconectando a voz..."); caiu de vez → entra de novo só o motor
   (0,5 s, 2 s, 5 s); não voltou ou caiu mais de 3 vezes em 3 min → a sala inteira entra de novo (caminho de sempre).
@@ -41,7 +42,7 @@ VYRON 7.92 — voz nativa em Rust (teste), sala mais leve fora da tela e ajustes
   sozinha com a voz pela página (~1 s) e liga o que foi pedido. Vale só naquela sala: entrar de novo volta a voz nativa.
   Testado na Futebol vazia (pedido de tela pelo navegador, sem câmera): reabriu em ~1,2 s com o microfone mudo e abriu
   o seletor de tela; ao sair e entrar de novo, voz nativa.
-• Ainda não tem no motor: a IA "forte" (DeepFilterNet).
+• IA "forte" (DeepFilterNet 3) embutida no motor: ver "Supressão de ruído forte" abaixo.
 
 • Transmissão pela placa mais leve:
   – Tela parada (nenhuma imagem nova, nem o mouse): depois de 1 s no ritmo cheio (texto nítido), só 4 quadros/s; qualquer
@@ -114,6 +115,46 @@ VYRON 7.92 — voz nativa em Rust (teste), sala mais leve fora da tela e ajustes
   Medido (pasta de teste, sozinho e mudo na sala, 40 s): 15–20% de um núcleo → 4,5% (página do chat 7–10% → parada,
   placa de vídeo 5–7% → 0). O chat volta normal ao abrir, com os nomes andando.
 
+• Nomes com cor andando, de novo mais leves: um relógio só (12 passos/s) move todos os nomes visíveis, e os que saem da
+  tela param (antes cada nome tinha a sua animação de CSS, que pedia ~36 quadros/s à página mesmo em 12 passos).
+  Medido no chat "geral": 30,9% → 22,3% de um núcleo (todos parados: 7,4%).
+
+• "Reduzir animações" agora para TUDO e vale na hora, sem reiniciar: GIFs (fotos, ícones, emojis, figurinhas e avatares
+  viram o primeiro quadro), nomes com efeito de cor, transições, efeitos de entrada, círculo de carregando e as
+  animações dos painéis (ícones de servidor, perfil, lista de membros, trilho e o voo do avatar).
+  Medido no chat "geral": página + placa de vídeo 11,1% → 1,8% de um núcleo (0 animações rodando).
+
+• Navegador interno: o som roda dentro do processo principal dele (um processo a menos na lista, ~54 MB a menos).
+  (--in-process-gpu tirava mais um, mas deixava a sala preta: a placa de vídeo continua num processo separado.)
+
+• Sala e chat fora da tela pedem menos memória ao navegador interno (o chat já pedia; agora a sala também, e a economia
+  em segundo plano não desfaz mais o pedido do chat). Ganho pequeno: as páginas já usavam ~36–45 MB próprios.
+
+• Medidor de fala do motor sem cópia (VYRON-PATCH 5): mede o som de cada pessoa na thread de áudio do WebRTC, na hora
+  em que chega (antes: uma cópia convertida para 16 kHz e uma tarefa acordada 100×/s POR PESSOA). O seu nível vem do
+  tratamento do microfone, em vez do relatório completo de estatísticas pedido 12×/s (que cresce com a sala).
+  Medido com 3 pessoas: tarefas do motor + rede/controle 4,9% → 2,8% de um núcleo; anéis acendendo certo.
+
+• Anti-vazamento: a pausa "o som do PC não vaza (fone?)" vale para o app todo — antes cada sala (e cada reinício)
+  media de novo por mais de um minuto com o cancelador gastando ~5% de um núcleo.
+  Custo de cada etapa do microfone (examples/micbench.rs, por trecho de 10 ms): eco + ganho do WebRTC ~6,7%, RNNoise
+  ~4,2%, anti-vazamento ~5,4% (só com o PC tocando), corte + volume + anel ~0,1%.
+
+• Chat de texto não trava mais ao rolar para cima: as mensagens antigas entram só no topo (antes a lista inteira era
+  desenhada de novo a cada página: 561 mensagens, 133 ms → 13 ms por página), e foto, prévia ou reação que cresce
+  acima do que você está lendo não empurra mais a leitura (a rolagem acompanha antes de desenhar). Testado num chat
+  longo: 9 páginas, 520 mensagens, 0 quadros lentos.
+
+• "Não deixar o Windows abaixar o som dos outros programas": ao desligar a opção, o Windows volta para o que estava
+  antes. O valor de antes era guardado, mas o "Salvar" das Configurações escrevia por cima com a cópia de quando a
+  janela abriu (voltava sempre para "reduzir 80%").
+
+• Estudo (não entrou): câmera e tela pelo motor, sem a segunda conexão da página. Medido com uma tela 1080p60:
+  decodificar no motor ~21–25% de um núcleo (só processador; a página usa a placa de vídeo); mostrar os quadros na
+  página por memória compartilhada levou o total do app de ~44% para 97–116% (mesmo encolhendo no motor para o tamanho
+  do bloco). Só valeria com decodificação pela placa no motor E desenho direto com Direct3D, para economizar ~1,3% de
+  um núcleo e ~36 MB. Fica a página.
+
 2) Sala de voz não desenha quando não está na tela
 • No chat de texto, na tela de amigos ou com o VYRON minimizado, a página da sala seguia desenhando (avatares em GIF
   recompondo a janela ~20×/s). Agora ela fica "escondida" para o navegador interno; som, conexão e anéis continuam.
@@ -133,5 +174,6 @@ processador no fim da captura do microfone (ver native/vendor/VYRON-PATCH.txt). 
 
 Arquivos: VYRON/NativeVoice/VyronCore.cs e NativeVoiceLabForm.cs (novos), LiveRoomForm.cs, Web/room.html, ApiClient.cs,
 ApiModels.cs, AppSettings.cs, ChatHomeForm.cs, ChatHomeForm.LiveVoice.cs, ChatHomeForm.Afk.cs, ChatHomeForm.Memory.cs,
-ModernPanels.cs, NativeShare/NativeScreenShare.cs, VYRON.csproj; native/ (novo).
+ModernPanels.cs, NativeShare/NativeScreenShare.cs, VYRON.csproj, MessageView.cs, ModernControls.cs, ImageTools.cs,
+StartupContext.cs, SettingsDialog.cs, Web/chat.html, Web/items.js; native/ (novo).
 Versão: 7.92.0 (só o app Windows; servidor e Android seguem 7.91).

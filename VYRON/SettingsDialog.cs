@@ -554,6 +554,7 @@ internal sealed class SettingsDialog : ModernModal
         s.PushToTalk = _ptt.Checked; s.PushToTalkKey = _pttKey.Key; s.PushToTalkReleaseMs = _release.Value;
         s.NoiseSuppression = _ns.Checked; s.EchoCancellation = _aec.Checked; s.AutoGain = _agc.Checked; s.AiNoiseSuppression = _ai.Checked; s.HideIpAlways = _hideIp.Checked;
         s.PcEchoCancel = _pcEcho.Checked; s.StrongNoiseSuppression = _strongNs.Checked; s.DuckOthers = _duckOthers.Checked; s.DuckOthersPct = _duckPct.Value; s.DuckingAsked = true;   // v7.37
+        s.WindowsDuckingBefore = AppSettings.Current.WindowsDuckingBefore;   // v7.92: guardado ao mexer na opção do Windows com esta janela aberta (a cópia de quando abriu não tem)
         s.NoiseGate = _gate.Checked; s.NoiseGateAuto = _gateAuto.Checked; s.NoiseGateDb = _gateDb.Value - 100; s.ShareScreenAudio = _screenAudio.Checked; s.ScreenEngine = _nativeScreen.Checked ? "" : "browser"; s.ScreenShowCursor = _showCursor.Checked; s.ScreenWindowCrop = _windowCrop.Checked; s.ScreenLight = _lightScreen.Checked; s.BackgroundSaver = _bgSaver.Checked;
         s.ExpireChannelMinutes = Expiries[Math.Max(0, _expChannels.SelectedIndex)].Minutes; s.ExpireDmMinutes = Expiries[Math.Max(0, _expDms.SelectedIndex)].Minutes;   // v5.5
         s.DesktopNotifications = _desktop.Checked; s.NotificationSound = _sound.Checked; s.TaskbarFlash = _flash.Checked; s.CloseToTray = _tray.Checked; s.StartWithWindows = _autoStart.Checked; s.ShowGameActivity = _game.Checked; s.VoiceRoomSounds = _roomSounds.Checked;
