@@ -1285,6 +1285,7 @@ function voiceHeard(d) {
 /* ── mensagens vindas do C# ──────────────────────────────────────── */
 function handle(d) {
   switch (d.type) {
+    case "calm": if (window.VyItems && VyItems.calm) VyItems.calm(!!d.on); break;   // v7.92: Reduzir animações na hora
     case "active": windowActive = !!d.on; break;   // v5.5: janela do app em primeiro plano
     case "recStart": startVoice(d); break;            // v6.21: gravar áudio (botão 🎙 do campo de mensagem)
     case "recCancel": if (window.VyAudioMsg) VyAudioMsg.cancel(); break;

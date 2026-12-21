@@ -29,6 +29,9 @@ pub mod native {
 
     const DEFAULT_QUEUE_SIZE_FRAMES: usize = 10;
 
+    /// VYRON: só o volume de uma faixa recebida (ver native/audio_stream.rs)
+    pub use super::stream_imp::NativeAudioLevel;
+
     #[derive(Clone, Debug, Default)]
     pub struct NativeAudioStreamOptions {
         /// Maximum number of queued WebRTC sink frames after the audio callback.

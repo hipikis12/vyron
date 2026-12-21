@@ -36,5 +36,13 @@ webrtc-sys
     • A tarefa do SyntheticAudioDevice rodava a cada 10 ms mesmo parado (o VYRON toca pelo aparelho real). Parado, volta
       a cada 100 ms; tocando, continua a cada 10 ms.
 
+5) Medidor de fala sem cópia (v7.92).
+
+libwebrtc
+  src/native/audio_stream.rs, src/audio_stream.rs
+    • NativeAudioLevel: um "sink" que só chama uma função com o som de cada trecho de 10 ms, na thread de áudio do
+      WebRTC — sem copiar, sem fila e sem tarefa (o NativeAudioStream fazia as três coisas 100× por segundo por pessoa).
+      No VYRON: start_meter (native/vyron-core/src/lib.rs), com 48 kHz mono (sem conversão de taxa).
+
 Usado por native/vyron-core via [patch.crates-io]. Ao trocar a versão do livekit, copiar as versões novas destes dois
 crates e refazer as mesmas linhas (procure "VYRON" nos arquivos).

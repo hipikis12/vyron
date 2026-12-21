@@ -114,7 +114,8 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
         {
             var t = Target(s);
             var c = _anim.TryGetValue(s.Key, out var v) ? v : (Sz / 2f, 0f);
-            float r = Step(c.Item1, t.Radius, 1.6f), p = Step(c.Item2, t.Pill, 4f);
+            bool snap = Motion.Reduced;   // v7.92: reduzir animações — o ícone muda de forma na hora
+            float r = Step(c.Item1, t.Radius, snap ? 1e6f : 1.6f), p = Step(c.Item2, t.Pill, snap ? 1e6f : 4f);
             if (r != t.Radius || p != t.Pill) moving = true;
             _anim[s.Key] = (r, p);
         }
@@ -361,7 +362,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
                         var state = g.Save();
                         g.SetClip(clip);
                         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        AvatarCache.DrawCover(g, icon, r, animate: hov || (sel && !Motion.Reduced));   // v7.91: reduzir animações = só com o mouse em cima
+                        AvatarCache.DrawCover(g, icon, r, animate: !Motion.Reduced && (hov || sel));   // v7.92: reduzir animações para tudo (nem com o mouse em cima)
                         g.Restore(state);
                     }
                     else
@@ -390,7 +391,7 @@ internal sealed class ServerRail : ScrollCanvas, ITooltipText
     void OnAvatarTick()
     {
         foreach (var s in _slots)
-            if (s.Kind == Kind.Server && ((IsSelected(s) && !Motion.Reduced) || s.Key == _hoverKey) && AvatarCache.IsAnimated(s.Server!.IconUrl)) { Invalidate(new Rectangle(s.Rect.X, s.Rect.Y - ScrollY, s.Rect.Width, s.Rect.Height)); }
+            if (s.Kind == Kind.Server && !Motion.Reduced && (IsSelected(s) || s.Key == _hoverKey) && AvatarCache.IsAnimated(s.Server!.IconUrl)) { Invalidate(new Rectangle(s.Rect.X, s.Rect.Y - ScrollY, s.Rect.Width, s.Rect.Height)); }
     }
 
     protected override void Dispose(bool disposing) { if (disposing) { AvatarCache.Loaded -= Invalidate; AvatarCache.Tick -= OnAvatarTick; _timer.Dispose(); _tip.Dispose(); } base.Dispose(disposing); }
@@ -484,6 +485,7 @@ internal sealed class ChannelList : ScrollCanvas
 
     void StartFly(RectangleF from, RectangleF to, bool back)
     {
+        if (Motion.Reduced) { _flyUser = null; Invalidate(); return; }   // v7.92: reduzir animações — a pessoa arrastada não voa
         _flyUser = _pressUser; _flyFrom = from; _flyTo = to; _flyBack = back; _flyStart = Environment.TickCount64;
         _flyTimer ??= new System.Windows.Forms.Timer { Interval = 15 };
         _flyTimer.Tick -= FlyTick; _flyTimer.Tick += FlyTick; _flyTimer.Start();
@@ -1140,7 +1142,7 @@ internal sealed class UserPanel : Panel
     }
 
     static Color Back => ModernTheme.Cosmic ? ModernTheme.Rail : ModernTheme.UserBar;
-    void OnAvatarTick() { if (_hover && AvatarCache.IsAnimated(_avatar)) Invalidate(new Rectangle(ProfileRect.X, ProfileRect.Y, 44, 44)); }   // v4.1
+    void OnAvatarTick() { if (_hover && !Motion.Reduced && AvatarCache.IsAnimated(_avatar)) Invalidate(new Rectangle(ProfileRect.X, ProfileRect.Y, 44, 44)); }   // v4.1
 
     void DoLayout()
     {
@@ -1188,7 +1190,7 @@ internal sealed class UserPanel : Panel
         var pr = ProfileRect;
         if (_hover) ModernTheme.FillRound(g, ModernTheme.Selected, pr, ModernTheme.Cosmic ? 8 : 4);
         int a = ModernTheme.Cosmic ? 36 : 32;
-        Avatar.Draw(g, new Rectangle(pr.X + 4, pr.Y + (pr.Height - a) / 2, a, a), _name, ClientSession.UserId, _avatar, _status, _hover ? ModernTheme.Selected : Back, animate: _hover);
+        Avatar.Draw(g, new Rectangle(pr.X + 4, pr.Y + (pr.Height - a) / 2, a, a), _name, ClientSession.UserId, _avatar, _status, _hover ? ModernTheme.Selected : Back, animate: _hover && !Motion.Reduced);
         int tx = pr.X + a + 12;
         ModernTheme.DrawText(g, _name, ModernTheme.Semibold(10f), new Rectangle(tx, pr.Y + 4, pr.Right - tx, 18), ModernTheme.Text);
         ModernTheme.DrawText(g, _hover ? ClientSession.Username : ModernTheme.Cosmic ? CosmicStatus(_status) : ModernTheme.StatusLabel(_status), ModernTheme.F(8.5f), new Rectangle(tx, pr.Y + 22, pr.Right - tx, 16), ModernTheme.Muted);
@@ -1397,7 +1399,7 @@ internal sealed class MemberSidebar : ScrollCanvas
     /// <summary>v4.1: avatar animado toca na linha com o mouse em cima.</summary>
     void OnAvatarTick()
     {
-        if (_hover is int i && i < _rows.Count && _rows[i].Member is MemberItem m && AvatarCache.IsAnimated(m.AvatarUrl))
+        if (!Motion.Reduced && _hover is int i && i < _rows.Count && _rows[i].Member is MemberItem m && AvatarCache.IsAnimated(m.AvatarUrl))
             Invalidate(new Rectangle(_rows[i].Rect.X, _rows[i].Rect.Y - ScrollY, 48, _rows[i].Rect.Height));
     }
 
@@ -1503,7 +1505,7 @@ internal sealed class MemberSidebar : ScrollCanvas
             var back = hov ? ModernTheme.Hover : ModernTheme.Panel;
             if (hov) ModernTheme.FillRound(g, back, r, ModernTheme.Cosmic ? 8 : 4);
             var av = new Rectangle(r.X + 8, r.Y + 5, 32, 32);
-            Avatar.Draw(g, av, m.Name, m.UserId, m.AvatarUrl, off ? null : m.Status, back, animate: hov);
+            Avatar.Draw(g, av, m.Name, m.UserId, m.AvatarUrl, off ? null : m.Status, back, animate: hov && !Motion.Reduced);
             ItemArt.DrawFrame(g, m.Deco?.Frame, av);   // v7.13: moldura do Arsenal
             var nameColor = ItemArt.NameColor(m.Deco?.Name) ?? NameColor?.Invoke(m) ?? ModernTheme.RoleColor(m.Role);
             if (off && !hov)

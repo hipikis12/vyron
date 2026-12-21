@@ -121,7 +121,7 @@ internal sealed class SplashForm : Form
         DarkWindow.Apply(this);
         DarkWindow.RoundCorners(this);
         _anim.Tick += (_, _) => { _phase = (_phase + 0.012f) % 1.4f; Invalidate(new Rectangle(0, Height - 40, Width, 40)); };
-        Shown += (_, _) => _anim.Start();
+        Shown += (_, _) => { if (!Motion.Reduced) _anim.Start(); };   // v7.92: reduzir animações — a barra fica parada
         FormClosed += (_, _) => _anim.Dispose();
     }
 

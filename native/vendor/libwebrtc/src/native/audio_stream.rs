@@ -312,3 +312,45 @@ mod tests {
         assert_eq!(pop_marker(&queue), None);
     }
 }
+
+/// VYRON (remendo 5): só o volume de uma faixa recebida. A função `f` roda na thread de áudio do WebRTC, na hora em que
+/// cada trecho de 10 ms chega — sem copiar o som, sem fila e sem acordar uma tarefa (o NativeAudioStream fazia as três
+/// coisas 100× por segundo por pessoa, só para saber se ela estava falando). Pedindo a mesma taxa da faixa (48 kHz) o
+/// WebRTC também não converte o som antes de entregar.
+pub struct NativeAudioLevel {
+    native_sink: SharedPtr<sys_at::ffi::NativeAudioSink>,
+    audio_track: RtcAudioTrack,
+}
+
+struct LevelObserver<F: Fn(&[i16]) + Send + Sync + 'static>(F);
+
+impl<F: Fn(&[i16]) + Send + Sync + 'static> sys_at::AudioSink for LevelObserver<F> {
+    fn on_data(&self, data: &[i16], _sample_rate: i32, _nb_channels: usize, _nb_frames: usize) {
+        (self.0)(data)
+    }
+}
+
+impl NativeAudioLevel {
+    pub fn new(
+        audio_track: RtcAudioTrack,
+        sample_rate: i32,
+        num_channels: i32,
+        f: impl Fn(&[i16]) + Send + Sync + 'static,
+    ) -> Self {
+        let native_sink = sys_at::ffi::new_native_audio_sink(
+            Box::new(sys_at::AudioSinkWrapper::new(Arc::new(LevelObserver(f)))),
+            sample_rate,
+            num_channels,
+        );
+        let audio = unsafe { sys_at::ffi::media_to_audio(audio_track.sys_handle()) };
+        audio.add_sink(&native_sink);
+        Self { native_sink, audio_track }
+    }
+}
+
+impl Drop for NativeAudioLevel {
+    fn drop(&mut self) {
+        let audio = unsafe { sys_at::ffi::media_to_audio(self.audio_track.sys_handle()) };
+        audio.remove_sink(&self.native_sink);
+    }
+}

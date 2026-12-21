@@ -23,7 +23,7 @@
 //! Servidores STUN/TURN do VYRON: vy_set_ice antes de vy_connect (os mesmos da página; sem lista = os do LiveKit).
 //! Seu microfone: vy_set_audio com as configurações de voz do app (eco/ganho/ruído do WebRTC, IA de ruído RNNoise,
 //! corte de fundo e volume — ver capture.rs); anti-vazamento do som do PC com vy_set_pc_echo + vy_push_pc.
-//! Ainda não tem: a IA "forte" (DeepFilterNet).
+//! IA "forte" (DeepFilterNet 3) embutida: vy_set_audio com "strong".
 
 mod camera;
 mod capture;
@@ -105,69 +105,44 @@ struct Engine {
     /// volume da voz de cada pessoa (1 = normal, 0 = mudo, até 10) e o de quem não está na lista
     gains: HashMap<String, f64>,
     def_gain: f64,
-    /// medidor de fala de cada um (uma tarefa por voz recebida, e a sua)
-    meters: HashMap<String, tokio::task::JoinHandle<()>>,
+    /// medidor de fala de cada voz recebida
+    meters: HashMap<String, Meter>,
 }
 
-/// Última vez que cada um passou do limite de fala.
-static LOUD: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
+/// Relógio do motor em ms (+1: 0 = "nunca"), para as marcas de "falou agora" guardadas em números atômicos.
+static T0: OnceLock<Instant> = OnceLock::new();
+pub(crate) fn now_ms() -> u64 {
+    T0.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
+}
 
-/// Mede o som de uma voz recebida (cópia do áudio; quem toca continua sendo o áudio do WebRTC). Mesma regra da
-/// página: RMS acima de 0,012 (~ -38 dB) = falando.
-async fn meter(id: String, track: livekit::webrtc::audio_track::RtcAudioTrack) {
-    use futures_util::StreamExt;
-    let mut s = livekit::webrtc::audio_stream::native::NativeAudioStream::new(track, 16000, 1);
-    while let Some(f) = s.next().await {
-        let d = &f.data;
-        if d.is_empty() {
-            continue;
-        }
-        let sum: f64 = d.iter().map(|&x| { let v = x as f64 / 32768.0; v * v }).sum();
-        if (sum / d.len() as f64).sqrt() > 0.012 {
-            LOUD.lock().get_or_insert_with(HashMap::new).insert(id.clone(), Instant::now());
-        }
-    }
+/// Limite de fala, igual ao da página: RMS acima de 0,012 (~ -38 dB). Em amostras de 16 bits, ao quadrado:
+/// (0,012 × 32768)² ≈ 23 895.
+pub(crate) const TALK_MS2: f64 = 23_895.0;
+
+/// v7.92: o medidor de uma voz recebida. Mede na thread de áudio do WebRTC, na hora em que cada trecho de 10 ms chega
+/// (remendo 5 no libwebrtc): sem copiar o som, sem fila e sem tarefa. Antes: uma cópia convertida para 16 kHz e uma
+/// tarefa acordada 100× por segundo POR PESSOA, só para saber se ela falava. Tirar o medidor do mapa solta ele.
+pub(crate) struct Meter {
+    _level: livekit::webrtc::audio_stream::native::NativeAudioLevel,
+    /// última vez que passou do limite (now_ms)
+    last: Arc<std::sync::atomic::AtomicU64>,
 }
 
 fn start_meter(e: &mut Engine, id: &str, track: livekit::webrtc::audio_track::RtcAudioTrack) {
-    if let Some(old) = e.meters.remove(id) {
-        old.abort();
-    }
-    e.meters.insert(id.to_string(), rt().spawn(meter(id.to_string(), track)));
-}
-
-/// O SEU nível: o som do microfone do dispositivo não passa por um medidor de faixa, então vem das estatísticas de envio
-/// do WebRTC — a energia do som que sai (já com eco/ruído tratados e o mudo), entre duas leituras. A conta do WebRTC usa o
-/// pico de cada trecho de 10 ms (não a média): 0,035 de pico ≈ os 0,012 de média da página. Só lê com o microfone aberto.
-struct MyLevel {
-    prev: Option<(f64, f64)>,
-}
-
-impl MyLevel {
-    async fn loud(&mut self, mic: &LocalAudioTrack) -> bool {
-        let open = ENGINE.lock().as_ref().map(|e| !e.mic_muted && !e.deaf).unwrap_or(false);
-        if !open {
-            self.prev = None;
-            return false;
+    e.meters.remove(id);   // a faixa chegou de novo: o medidor antigo sai (e se solta da faixa velha)
+    let last = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let mark = last.clone();
+    // 48 kHz mono: a taxa em que a voz já chega (o WebRTC não converte; só junta os canais se vier estéreo)
+    let level = livekit::webrtc::audio_stream::native::NativeAudioLevel::new(track, 48000, 1, move |d: &[i16]| {
+        if d.is_empty() {
+            return;
         }
-        let Ok(stats) = mic.get_stats().await else { return false };
-        for s in stats {
-            if let livekit::webrtc::stats::RtcStats::MediaSource(m) = s {
-                if m.source.kind != "audio" {
-                    continue;
-                }
-                let now = (m.audio.total_audio_energy, m.audio.total_samples_duration);
-                let prev = self.prev.replace(now);
-                if let Some((e0, d0)) = prev {
-                    let dd = now.1 - d0;
-                    if dd > 0.0 {
-                        return ((now.0 - e0) / dd).max(0.0).sqrt() > 0.035;
-                    }
-                }
-            }
+        let sum: i64 = d.iter().map(|&x| x as i64 * x as i64).sum();
+        if sum as f64 > TALK_MS2 * d.len() as f64 {
+            mark.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
         }
-        false
-    }
+    });
+    e.meters.insert(id.to_string(), Meter { _level: level, last });
 }
 
 pub(crate) fn rt() -> &'static Runtime {
@@ -365,7 +340,7 @@ pub unsafe extern "C" fn vy_connect(url: *const c_char, token: *const c_char, mi
                         Some(engine)   // saiu (ou entrou de novo) enquanto conectava: esta entrada ficou velha
                     } else {
                         engine.tasks.push(tokio::spawn(pump(events)));
-                        engine.tasks.push(tokio::spawn(talk(room.clone(), engine.mic.clone())));
+                        engine.tasks.push(tokio::spawn(talk(room.clone())));
                         *g = Some(engine);
                         None
                     }
@@ -435,7 +410,6 @@ async fn connect(url: &str, token: &str, mic_muted: bool) -> Result<(Engine, Unb
     let me = room.local_participant().identity().as_str().to_string();
     // publicar liga a captura sozinho; entrando mudo, ela para já (nada de microfone ligado à toa)
     let mut e = Engine { room: Arc::new(room), audio, mic, tasks: Vec::new(), mic_muted, deaf: false, capturing: true, published, last_mic: None, off: Vec::new(), gains: HashMap::new(), def_gain: 1.0, meters: HashMap::new() };
-    *LOUD.lock() = Some(HashMap::new());
     apply_mic(&mut e);
     Ok((e, events, me))
 }
@@ -449,12 +423,7 @@ async fn pump(mut events: UnboundedReceiver<RoomEvent>) {
             RoomEvent::ParticipantDisconnected(p) => {
                 let id = p.identity().as_str().to_string();
                 if let Some(e) = ENGINE.lock().as_mut() {
-                    if let Some(m) = e.meters.remove(&id) {
-                        m.abort();
-                    }
-                }
-                if let Some(l) = LOUD.lock().as_mut() {
-                    l.remove(&id);
+                    e.meters.remove(&id);   // solta o medidor da faixa
                 }
                 emit(json!({"t": "leave", "id": id}));
             }
@@ -491,26 +460,34 @@ async fn pump(mut events: UnboundedReceiver<RoomEvent>) {
 }
 
 /// Quem está falando, 12× por segundo, igual à página: passou do limite nos últimos 300 ms. Só avisa quando muda.
-/// O seu: pelas estatísticas de envio (MyLevel).
-async fn talk(room: Arc<Room>, mic: LocalAudioTrack) {
+/// Os outros: as marcas dos medidores. O seu: a marca que o tratamento do microfone deixa (capture.rs) — o som que sai de
+/// verdade, já com eco/ruído tratados, o corte de fundo e o volume; mudo = captura parada = sem marca. Antes o seu vinha
+/// do relatório completo de estatísticas do WebRTC, pedido 12× por segundo (e que cresce com cada pessoa na sala).
+async fn talk(room: Arc<Room>) {
+    use std::sync::atomic::Ordering::Relaxed;
     let mut tick = tokio::time::interval(Duration::from_millis(80));
     let mut last: Vec<String> = Vec::new();
-    let mut mine = MyLevel { prev: None };
     let me = room.local_participant().identity().as_str().to_string();
+    capture::MY_LOUD.store(0, Relaxed);
     loop {
         tick.tick().await;
-        if capture::PC_NAP.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        if capture::PC_NAP.swap(false, Relaxed) {
             emit(json!({"t": "pcnap"}));   // o som do PC não vaza no microfone (fone?): o app pode parar a captura
         }
-        if mine.loud(&mic).await {
-            LOUD.lock().get_or_insert_with(HashMap::new).insert(me.clone(), Instant::now());
+        let recent = |t: u64| t != 0 && now_ms().saturating_sub(t) < 300;
+        let mut ids: Vec<String> = Vec::new();
+        {
+            let g = ENGINE.lock();
+            let Some(e) = g.as_ref() else { break };
+            if !e.mic_muted && !e.deaf && e.published && recent(capture::MY_LOUD.load(Relaxed)) {
+                ids.push(me.clone());
+            }
+            for (id, m) in &e.meters {
+                if recent(m.last.load(Relaxed)) {
+                    ids.push(id.clone());
+                }
+            }
         }
-        let now = Instant::now();
-        let mut ids: Vec<String> = LOUD
-            .lock()
-            .as_ref()
-            .map(|l| l.iter().filter(|(_, t)| now.duration_since(**t) < Duration::from_millis(300)).map(|(k, _)| k.clone()).collect())
-            .unwrap_or_default();
         ids.sort();
         ids.dedup();
         if ids != last {
@@ -715,10 +692,6 @@ pub extern "C" fn vy_disconnect() {
         for t in &e.tasks {
             t.abort();
         }
-        for m in e.meters.values() {
-            m.abort();
-        }
-        *LOUD.lock() = None;
         let room = e.room.clone();
         let _ = rt().block_on(async { tokio::time::timeout(Duration::from_secs(3), room.close()).await });
         drop(e);

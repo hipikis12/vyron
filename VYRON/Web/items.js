@@ -186,11 +186,112 @@
 @keyframes vycorda{0%{transform:translateY(-30px);opacity:0}25%{transform:translateY(6px);opacity:1}80%{opacity:1}100%{transform:translateY(0);opacity:0}}
 @media (prefers-reduced-motion:reduce){.vyn-mare,.vyn-frevo{animation:none}}
 html[data-calm] .vyn-mare,html[data-calm] .vyn-frevo{animation:none}
+html.vyn-js .vyn-mare,html.vyn-js .vyn-frevo{animation:none}
+html[data-calm] .vyn-mare,html[data-calm] .vyn-frevo{background-position:0 0!important}
+/* v7.92: Reduzir animações para TUDO nas páginas — nenhuma animação ou transição em CSS (o carregando, os pontinhos de
+   "digitando", o destaque de mensagem e os efeitos de passar o mouse mudam na hora) e a rolagem pula em vez de deslizar */
+html[data-calm] *,html[data-calm] *::before,html[data-calm] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+canvas.vy-still{object-fit:cover}
 `;
   (function inject() {
     try { const sh = new CSSStyleSheet(); sh.replaceSync(CSS); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; return; } catch (e) {}
     const st = document.createElement("style"); st.textContent = CSS; (document.head || document.documentElement).appendChild(st);
   })();
 
-  window.VyItems = { RAR, BADGES, frameSvg, wrap, petSvg, bannerSvg, nameClass, bubbleClass, badgeHtml, entry, art, hasFrame: id => has(FRAMES, id) };
+  // v7.92: nome que anda só anda na tela, e por um relógio só. Fora da área visível (mensagens lá em cima, lista rolada) a
+  // cor para; na tela, um relógio de 12 passos por segundo (o mesmo ritmo da animação em CSS) anda a cor de todos os nomes
+  // visíveis juntos, e para quando nenhum está na tela. Medido no chat geral com um nome na tela: a animação em CSS pedia
+  // ~36 quadros/s à página para mudar a cor 12×/s (27,6% de um núcleo); o relógio pede só os 12 (22,8%). Sem
+  // IntersectionObserver, fica a animação em CSS de antes.
+  (function walker() {
+    if (!("IntersectionObserver" in window) || !("MutationObserver" in window)) return;
+    const SEL = ".vyn-mare,.vyn-frevo";
+    const STEPS = { "vyn-mare": 72, "vyn-frevo": 42 };   // passos de uma volta (6 s e 3,5 s a 12 passos/s, como no CSS)
+    const root = document.documentElement;
+    const reduce = window.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
+    const shown = new Set();
+    let timer = 0, k = 0;
+    const still = () => document.hidden || reduce.matches || root.hasAttribute("data-calm") || root.classList.contains("vy-eco");
+    const paint = e => { const n = e.classList.contains("vyn-frevo") ? STEPS["vyn-frevo"] : STEPS["vyn-mare"]; e.style.backgroundPosition = (k % n) * 300 / n + "% 0"; };
+    const tick = () => { if (still()) return; k = (k + 1) % 504; for (const e of shown) paint(e); };   // 504 = 72 × 7 = 42 × 12
+    const sync = () => {
+      if (shown.size && !timer) timer = setInterval(tick, 1000 / 12);
+      else if (!shown.size && timer) { clearInterval(timer); timer = 0; }
+    };
+    const io = new IntersectionObserver(es => {
+      for (const e of es) { if (e.isIntersecting) { shown.add(e.target); paint(e.target); } else shown.delete(e.target); }
+      sync();
+    });
+    const each = (n, f) => { if (n.nodeType !== 1) return; if (n.matches(SEL)) f(n); for (const x of n.querySelectorAll(SEL)) f(x); };
+    const start = () => {
+      root.classList.add("vyn-js");   // a animação em CSS sai; o relógio assume
+      each(document.body, x => io.observe(x));
+      new MutationObserver(ms => {
+        for (const m of ms) {
+          for (const n of m.removedNodes) each(n, x => { io.unobserve(x); shown.delete(x); });
+          for (const n of m.addedNodes) each(n, x => io.observe(x));
+        }
+        sync();
+      }).observe(document.body, { childList: true, subtree: true });
+    };
+    if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+  })();
+
+  // v7.92: Reduzir animações para tudo — GIF/WebP animados (avatares, emojis, figurinhas, GIFs das mensagens) ficam parados
+  // no quadro em que estavam: a imagem sai da página (imagem fora da página não anima nem é desenhada) e no lugar entra um
+  // desenho dela do mesmo tamanho, com as mesmas classes e dados (clicar abre igual). Desligou: as imagens voltam e animam.
+  // Liga e desliga na hora (VyItems.calm), sem reabrir a página.
+  const calmImgs = (function () {
+    const root = document.documentElement;
+    const MAYBE = /\.(gif|webp|apng)(\?|#|$)|^data:image\/(gif|webp)|\/sticker\/|\/emoji/i;
+    const SKIP = { src: 1, srcset: 1, onerror: 1, onload: 1, width: 1, height: 1, decoding: 1, loading: 1 };
+    let mo = null;
+    const cand = img => !img.classList.contains("mv") && !img.classList.contains("vy-keep")
+      && (img.classList.contains("cemoji") || !!img.closest(".avatar") || MAYBE.test(img.currentSrc || img.src || ""));
+    function freeze(img) {
+      if (!img.isConnected || !cand(img)) return;
+      if (!img.complete || !img.naturalWidth) { img.addEventListener("load", () => { if (root.hasAttribute("data-calm")) freeze(img); }, { once: true }); return; }
+      const w = img.offsetWidth, h = img.offsetHeight;
+      if (!w || !h) return;   // escondida: não é desenhada, então não anima
+      const cs = getComputedStyle(img), dpr = window.devicePixelRatio || 1;
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(w * dpr)); c.height = Math.max(1, Math.round(h * dpr));
+      try {
+        const g = c.getContext("2d"), iw = img.naturalWidth, ih = img.naturalHeight;
+        if (cs.objectFit === "cover") { const k = Math.max(c.width / iw, c.height / ih), dw = iw * k, dh = ih * k; g.drawImage(img, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh); }
+        else if (cs.objectFit === "contain") { const k = Math.min(c.width / iw, c.height / ih), dw = iw * k, dh = ih * k; g.drawImage(img, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh); }
+        else g.drawImage(img, 0, 0, c.width, c.height);
+      } catch (e) { return; }
+      for (const a of img.attributes) if (!SKIP[a.name]) c.setAttribute(a.name, a.value);
+      if (img.alt) { c.setAttribute("role", "img"); c.setAttribute("aria-label", img.alt); }
+      c.classList.add("vy-still");
+      const st = c.style;
+      st.width = w + "px"; st.height = h + "px";
+      st.display = cs.display === "inline" ? "inline-block" : cs.display;
+      st.verticalAlign = cs.verticalAlign; st.borderRadius = cs.borderRadius; st.margin = cs.margin;
+      if (cs.position === "absolute" || cs.position === "fixed") { st.position = cs.position; st.left = cs.left; st.top = cs.top; }
+      c._vyImg = img;
+      img.replaceWith(c);
+    }
+    function scan(n) {
+      if (n.nodeType !== 1) return;
+      if (n.tagName === "IMG") freeze(n); else for (const x of n.querySelectorAll("img")) freeze(x);
+    }
+    function set(on) {
+      root.toggleAttribute("data-calm", !!on);
+      if (on) {
+        if (!document.body) return;
+        scan(document.body);
+        if (!mo) { mo = new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) scan(n); }); mo.observe(document.body, { childList: true, subtree: true }); }
+      } else {
+        if (mo) { mo.disconnect(); mo = null; }
+        for (const c of document.querySelectorAll("canvas.vy-still")) if (c._vyImg) c.replaceWith(c._vyImg);
+      }
+    }
+    const boot = () => { if (root.hasAttribute("data-calm")) set(true); };
+    if (document.body) boot(); else document.addEventListener("DOMContentLoaded", boot);
+    return set;
+  })();
+
+  window.VyItems = { calm: calmImgs, RAR, BADGES, frameSvg, wrap, petSvg, bannerSvg, nameClass, bubbleClass, badgeHtml, entry, art, hasFrame: id => has(FRAMES, id) };
 })();

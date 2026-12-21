@@ -27,7 +27,7 @@ internal sealed class ModernButton : System.Windows.Forms.Button
                 _busySince = Environment.TickCount64; _spin = 0;
                 _cursorBefore = Cursor; Cursor = Cursors.AppStarting;
                 _spinTimer ??= NewSpinTimer();
-                _spinTimer.Start();
+                if (!Motion.Reduced) _spinTimer.Start();   // v7.92: reduzir animações — o círculo de carregando fica parado
             }
             else
             {

@@ -112,6 +112,8 @@ static PC_FRAMES: AtomicU64 = AtomicU64::new(0);
 static PC_ERLE: AtomicI32 = AtomicI32::new(0);
 /// ~60 s de som do PC tocando sem nada vazar: o app pode parar a captura por um tempo
 pub static PC_NAP: AtomicBool = AtomicBool::new(false);
+/// v7.92: última vez (crate::now_ms) que o seu som saiu acima do limite de fala — o seu anel, sem pedir estatísticas
+pub static MY_LOUD: AtomicU64 = AtomicU64::new(0);
 
 struct PcAec {
     apm: AudioProcessingModule,
@@ -323,9 +325,14 @@ fn process(s: &mut [f32], rate: i32) {
     let k = if target > p.g { 1.0 - (-1.0 / (0.002 * sr)).exp() } else { 1.0 - (-1.0 / (0.06 * sr)).exp() };
     let vol = f32::from_bits(IN_GAIN.load(Relaxed));
     let mut g = p.g;
+    let mut e_out = 0.0f64;   // v7.92: o nível do que sai, na mesma passada (o seu anel de fala)
     for x in s.iter_mut() {
         g += (target - g) * k;
         *x = (*x * g * vol).clamp(-32768.0, 32767.0);
+        e_out += (*x as f64) * (*x as f64);
     }
     p.g = g;
+    if e_out > crate::TALK_MS2 * s.len() as f64 {
+        MY_LOUD.store(crate::now_ms(), Relaxed);
+    }
 }

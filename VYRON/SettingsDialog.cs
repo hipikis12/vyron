@@ -514,7 +514,7 @@ internal sealed class SettingsDialog : ModernModal
         // v7.91: reduzir animações (o que fica animando sem parar)
         ny += 52;
         Separator(p, ny, 560); ny += 16;
-        ToggleRow(p, _calm, "Reduzir animações", "Fotos e ícones em GIF ficam parados (tocam com o mouse em cima), nomes com efeito de cor ficam parados e sem efeitos de entrada. Menos processador. Liga sozinho se o Windows estiver com as animações desligadas.", ny, 560);
+        ToggleRow(p, _calm, "Reduzir animações", "Tudo para: GIFs (fotos, ícones, emojis, figurinhas), nomes com efeito de cor, efeitos de entrada, transições e o círculo de carregando. Vale na hora. Menos processador. Liga sozinho se o Windows estiver com as animações desligadas.", ny, 560);
         return p;
     }
 

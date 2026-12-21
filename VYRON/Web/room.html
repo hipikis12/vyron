@@ -1788,6 +1788,7 @@ chrome.webview.addEventListener("message", async ev => {
     case "volume": volumes.set(m.identity, m.v); applyPlayback(); break;
     case "mutedForMe": if (m.on) mutedForMe.add(m.identity); else mutedForMe.delete(m.identity); applyPlayback(); break;
     case "peerDeaf": if (m.on) peerDeaf.add(m.identity); else peerDeaf.delete(m.identity); { const p = room && room.remoteParticipants.get(m.identity); if (p) refreshMuteIcon(p); } break;
+    case "calm": if (window.VyItems && VyItems.calm) VyItems.calm(!!m.on); break;   // v7.92: Reduzir animações na hora
     case "settings": {
       const old = settings; settings = Object.assign({}, settings, m.settings || {});
       if ((old.micName !== settings.micName || old.ns !== settings.ns || old.aec !== settings.aec || old.agc !== settings.agc || old.ai !== settings.ai

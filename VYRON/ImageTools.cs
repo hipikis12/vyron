@@ -104,7 +104,7 @@ internal sealed class ImagePreview : Control
         Invalidate();
     }
 
-    void OnTick() { if (!Visible || !IsHandleCreated) return; var img = _local ?? AvatarCache.Get(Url); if (AvatarCache.IsAnimated(img)) Invalidate(); }   // v7.91: escondida não redesenha
+    void OnTick() { if (!Visible || !IsHandleCreated || Motion.Reduced) return; var img = _local ?? AvatarCache.Get(Url); if (AvatarCache.IsAnimated(img)) Invalidate(); }   // v7.91: escondida não redesenha
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -116,7 +116,7 @@ internal sealed class ImagePreview : Control
         using var path = Rounded ? ModernTheme.RoundRect(r, Width * .3f) : Ellipse(r);
         if (img != null)
         {
-            var st = g.Save(); g.SetClip(path); g.InterpolationMode = InterpolationMode.HighQualityBicubic; AvatarCache.DrawCover(g, img, r, animate: true); g.Restore(st);
+            var st = g.Save(); g.SetClip(path); g.InterpolationMode = InterpolationMode.HighQualityBicubic; AvatarCache.DrawCover(g, img, r, animate: !Motion.Reduced); g.Restore(st);
         }
         else
         {

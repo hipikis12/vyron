@@ -193,6 +193,8 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         {
             if (ControllerField?.GetValue(_web) is not CoreWebView2Controller ctl) return;   // ainda abrindo: vale ao terminar de abrir
             if (ctl.IsVisible != on) ctl.IsVisible = on;
+            // v7.92: fora da tela, o navegador guarda menos memória para a sala (cache e lixo do JavaScript); a voz e a conexão seguem
+            if (_web.CoreWebView2 is { } core) core.MemoryUsageTargetLevel = on ? CoreWebView2MemoryUsageTargetLevel.Normal : CoreWebView2MemoryUsageTargetLevel.Low;
         }
         catch { }
     }
@@ -636,7 +638,9 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
     // Mesmo comportamento da página: o som do PC (tudo menos o VYRON) só é capturado com o microfone aberto e a opção
     // ligada; o motor tira do microfone o que vazou dele. Sem vazamento por ~60 s com som tocando (fone): para 10 min.
     ProcessLoopbackCapture? _nvPc;
-    DateTime _nvPcNapUntil = DateTime.MinValue;
+    /// v7.92: vale para o app todo (era por sala: cada entrada media de novo por um minuto ou mais, com o cancelador
+    /// gastando ~5% de um núcleo, mesmo de fone)
+    static DateTime _nvPcNapUntil = DateTime.MinValue;
 
     void SyncNativePc()
     {
@@ -924,6 +928,7 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         void apply()
         {
             Post(new { type = "settings", settings = PageSettings() }); ApplyPtt();
+            Post(new { type = "calm", on = Motion.Reduced });   // v7.92: Reduzir animações na hora
             if (_nv) { Vyron.NativeVoice.VyronCore.SetAudio(AppSettings.Current); SyncNativePc(); }   // v7.92: IA, corte, volume e anti-vazamento na hora
         }
         if (InvokeRequired) BeginInvoke(apply); else apply();

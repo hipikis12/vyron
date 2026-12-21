@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -140,6 +140,17 @@ internal sealed class MessageView : UserControl
         _fallback.Font = ModernTheme.F(11f);
         Controls.Add(_web); Controls.Add(_fallback);
         HandleCreated += async (_, _) => await InitAsync();
+        // v7.92: Reduzir animações vale na hora (antes só ao reabrir o app): a página liga/desliga sem recarregar
+        bool calm = Motion.Reduced;
+        void onSettings()
+        {
+            bool now = Motion.Reduced;
+            if (IsDisposed || now == calm) return;
+            calm = now;
+            try { if (InvokeRequired) BeginInvoke(() => Post(new { type = "calm", on = now })); else Post(new { type = "calm", on = now }); } catch { }
+        }
+        AppSettings.Changed += onSettings;
+        Disposed += (_, _) => AppSettings.Changed -= onSettings;
     }
 
     // ── inicialização do WebView2 ──────────────────────────────
@@ -157,7 +168,9 @@ internal sealed class MessageView : UserControl
                 // v7.42: Chromium enxuto — sem os serviços do Edge que o VYRON não usa (tradutor, sincronização, atualização de
                 // componentes, autopreenchimento, dicas de otimização, transmitir para TV, verificações em segundo plano):
                 // menos processos e memória. As páginas são todas do próprio app.
-                " --disable-features=CalculateNativeWinOcclusion,Translate,msEdgeTranslate,OptimizationHints,OptimizationGuideModelDownloading,MediaRouter,AutofillServerCommunication,msSmartScreenProtection,msEdgeShoppingAssistant,msEdgeCollections" +
+                " --disable-features=CalculateNativeWinOcclusion,Translate,msEdgeTranslate,OptimizationHints,OptimizationGuideModelDownloading,MediaRouter,AutofillServerCommunication,msSmartScreenProtection,msEdgeShoppingAssistant,msEdgeCollections,AudioServiceOutOfProcess" +
+                // v7.92: um processo a menos na lista — o som do navegador embutido roda dentro do processo principal dele.
+                // (--in-process-gpu tirava mais um, mas deixava a sala preta: a placa de vídeo continua separada)
                 " --disable-background-networking --disable-component-update --disable-sync --disable-default-apps --disable-extensions --no-pings --disable-domain-reliability --disable-client-side-phishing-detection";
             // v6.13: se o DNS do Windows não achar o servidor (ou o de voz), o navegador embutido usa o endereço que o DNS seguro achou
             await NetFix.WaitWarm(TimeSpan.FromSeconds(3), new Uri(ServerConfig.Primary).Host, new Uri(ServerConfig.Media).Host);
@@ -685,7 +698,8 @@ internal sealed class MessageView : UserControl
         {
             if (_web.CoreWebView2 is { } core)
             {
-                core.MemoryUsageTargetLevel = level >= 2 ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
+                // v7.92: a economia não devolve memória "normal" a um chat que está escondido atrás da sala (ele pediu pouca)
+                core.MemoryUsageTargetLevel = level >= 2 || _surfaceHidden || !Visible ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
                 if (level >= 2 && minimized && _ready && !_asleep)
                 {
                     _asleep = true;
@@ -709,6 +723,7 @@ internal sealed class MessageView : UserControl
         _surfaceHidden = !shown;
         if (_asleep || _broken) return;
         try { _web.Visible = shown; } catch { }   // sem comparar: com o painel escondido Visible já lê false
+        try { if (_web.CoreWebView2 is { } core) core.MemoryUsageTargetLevel = shown ? CoreWebView2MemoryUsageTargetLevel.Normal : CoreWebView2MemoryUsageTargetLevel.Low; } catch { }   // v7.92
     }
 
     async Task SuspendSoon(CoreWebView2 core)
