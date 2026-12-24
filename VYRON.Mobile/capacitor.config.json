@@ -12,7 +12,7 @@
   "android": {
     "allowMixedContent": false,
     "captureInput": false,
-    "appendUserAgent": "VYRON-Android/7.91",
+    "appendUserAgent": "VYRON-Android/7.93",
     "backgroundColor": "#0a0b0e",
     "useLegacyBridge": false
   },

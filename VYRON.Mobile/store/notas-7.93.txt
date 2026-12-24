@@ -1,0 +1,12 @@
+<pt-BR>
+• Prévias de link voltaram
+• Correções e melhorias de estabilidade
+</pt-BR>
+<en-US>
+• Link previews are back
+• Bug fixes and stability improvements
+</en-US>
+<es-419>
+• Las vistas previas de enlaces volvieron
+• Correcciones y mejoras de estabilidad
+</es-419>

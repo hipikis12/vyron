@@ -1,0 +1,38 @@
+VYRON 7.93 — prévias de link, abaixar o som dos outros programas e o CI da 7.92
+
+1) Prévias de link (servidor)
+• A VPS do app (177.153.68.54) não tem saída IPv6. A busca da prévia conectava só no PRIMEIRO endereço que o site
+  informava — quase sempre IPv6 — e falhava sempre: link sem cartão. Agora conecta IPv4 primeiro e, se um endereço
+  falhar, tenta os outros (até 6, 2,5 s cada). O mesmo conserto vale para os bots/webhooks de saída e a loja (OutgoingBots).
+• Prévias que falharam ficam guardadas por 30 min: depois do deploy (o serviço reinicia) voltam na hora.
+
+2) "Abaixar os outros sons quando alguém falar" (app Windows)
+• Só mexia no aparelho de som PADRÃO: jogo no fone com a caixa como padrão (ou o contrário) não abaixava. Agora todos
+  os aparelhos ligados.
+• O programa era guardado pelo número do processo: um programa com duas saídas de som perdia o volume de uma delas.
+  Agora cada sessão de som separada.
+• Se o aviso "parou de falar" chegasse antes de o abaixar terminar, o som ficava lá embaixo até a próxima fala. Corrigido.
+• O abaixar esperava a lista da sala chegar (entrada/reconexão): agora vale desde o primeiro aviso de quem fala.
+• Programa que começa a tocar no meio da fala também abaixa; a volta é suave (~0,3 s) e não briga com quem mexeu no
+  volume enquanto estava abaixado.
+• Novo botão "Testar" ao lado do "Quanto abaixar": abaixa os outros programas por 2 s e devolve.
+
+3) "Não deixar o Windows abaixar o som dos outros programas" (app Windows)
+• Dois motivos para não funcionar:
+  – o pedido ao Windows para a sala não disparar a atenuação (SetDuckingPreference) só vale quando o som recomeça
+    (documentação da Microsoft) — e o VYRON pedia com o microfone já aberto, sem reabrir;
+  – o valor gravado direto no registro nem sempre é relido pelo Windows na hora (pelo painel de som é).
+• Agora: 3 s depois de entrar na sala o VYRON faz o pedido em todos os aparelhos e, se o Windows ainda pode abaixar
+  nesta chamada, reabre o microfone da sala (~0,2 s). Ligar a opção com você numa sala faz o mesmo na hora.
+• Botão "Abrir o painel de som (Comunicações)": escolher "Não fazer nada" por lá vale na hora em qualquer PC.
+• Salvar as Configurações não apaga mais a data em que a opção do Windows foi gravada.
+
+4) CI da 7.92 (estava vermelho)
+• VYRON/Web/items.js (o novo, da 7.92) copiado para wwwroot/shared/items.js — a web também ganha os nomes com cor mais
+  leves e o "Reduzir animações".
+• Teste do MSIX: procura o pacote pela identidade do msix/store.json (desde a 7.92 é a da Store, não "VYRON.Teste").
+
+Arquivos: VYRON.Server/Services/OutgoingBots.cs, LinkPreviews.cs; VYRON/AudioDucking.cs, ChatHomeForm.cs,
+ChatHomeForm.LiveVoice.cs, LiveRoomForm.cs, SettingsDialog.cs, AppSettings.cs, Web/room.html;
+wwwroot/shared/items.js; .github/workflows/build.yml.
+Versões: 7.93.0 (Windows, servidor, Android; ?v=7930 no app e na página inicial).

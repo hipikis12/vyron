@@ -272,6 +272,9 @@ internal sealed class LiveRoomForm : Form, ICallSurface, IServerRoom, IPhoneCamT
         }
     }
 
+    /// <summary>v7.93: reabre o microfone da página (o pedido ao Windows para não abaixar os outros sons só vale quando o som recomeça).</summary>
+    public void RestartMicStream() => Post(new { type = "micRestart" });
+
     void Post(object message)
     {
         if (_closed || IsDisposed) return;

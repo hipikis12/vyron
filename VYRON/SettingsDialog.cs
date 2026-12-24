@@ -311,11 +311,19 @@ internal sealed class SettingsDialog : ModernModal
         Separator(p, y, w); y += 10;
         Cap(p, "Som dos outros programas nas chamadas", 28, y); y += 30;
         y = ToggleRow(p, _winDuck, "Não deixar o Windows abaixar o som dos outros programas",
-            "O Windows reduz em 80% o jogo, a música e os vídeos quando percebe uma chamada (Painel de som › Comunicações). Ligado: \"Não fazer nada\" (vale na hora, para todos os programas).", y, w);
+            "O Windows reduz em 80% o jogo, a música e os vídeos quando percebe uma chamada (Painel de som › Comunicações). Ligado: \"Não fazer nada\" e o VYRON pede ao Windows para a sala não disparar isso (o microfone da sala é reaberto na hora). Se ainda abaixar, escolha \"Não fazer nada\" no painel de som — por lá vale na hora.", y, w);
+        // v7.93: o painel de som do Windows na aba Comunicações (por ele a mudança vale na hora; gravada por programa, às vezes só depois de reiniciar)
+        var soundPanel = new ModernButton("Abrir o painel de som (Comunicações)", ButtonKind.Secondary) { Location = new Point(28, y), Height = 30, Width = 280 };
+        soundPanel.Click += (_, _) => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("rundll32.exe", "shell32.dll,Control_RunDLL mmsys.cpl,,3") { UseShellExecute = false }); } catch { } };
+        p.Controls.Add(soundPanel); y += 42;
         y = ToggleRow(p, _duckOthers, "Abaixar os outros sons quando alguém falar",
             "Do VYRON: só enquanto alguém da sala fala, e volta sozinho. Bom para ouvir a call por cima do jogo.", y, w);
         Cap(p, "Quanto abaixar", 28, y); y += 26;
-        _duckPct.SetBounds(28, y, w, 28); _duckPct.Format = v => $"{v}%"; p.Controls.Add(_duckPct); y += 40;
+        _duckPct.SetBounds(28, y, w - 130, 28); _duckPct.Format = v => $"{v}%"; p.Controls.Add(_duckPct);
+        // v7.93: testar na hora — abaixa os outros programas por 2 s com a intensidade escolhida e devolve
+        var duckTest = new ModernButton("Testar", ButtonKind.Secondary) { Location = new Point(28 + w - 116, y - 2), Height = 30, Width = 116 };
+        duckTest.Click += (_, _) => OtherAppsDucker.Test(_duckPct.Value);
+        p.Controls.Add(duckTest); y += 40;
         _duckOthers.CheckedChanged += (_, _) => _duckPct.Enabled = _duckOthers.Checked;
         _winDuck.CheckedChanged += (_, _) =>
         {
@@ -554,7 +562,7 @@ internal sealed class SettingsDialog : ModernModal
         s.PushToTalk = _ptt.Checked; s.PushToTalkKey = _pttKey.Key; s.PushToTalkReleaseMs = _release.Value;
         s.NoiseSuppression = _ns.Checked; s.EchoCancellation = _aec.Checked; s.AutoGain = _agc.Checked; s.AiNoiseSuppression = _ai.Checked; s.HideIpAlways = _hideIp.Checked;
         s.PcEchoCancel = _pcEcho.Checked; s.StrongNoiseSuppression = _strongNs.Checked; s.DuckOthers = _duckOthers.Checked; s.DuckOthersPct = _duckPct.Value; s.DuckingAsked = true;   // v7.37
-        s.WindowsDuckingBefore = AppSettings.Current.WindowsDuckingBefore;   // v7.92: guardado ao mexer na opção do Windows com esta janela aberta (a cópia de quando abriu não tem)
+        s.WindowsDuckingBefore = AppSettings.Current.WindowsDuckingBefore; s.WindowsDuckingWrittenUtc = AppSettings.Current.WindowsDuckingWrittenUtc;   // v7.93   // v7.92: guardado ao mexer na opção do Windows com esta janela aberta (a cópia de quando abriu não tem)
         s.NoiseGate = _gate.Checked; s.NoiseGateAuto = _gateAuto.Checked; s.NoiseGateDb = _gateDb.Value - 100; s.ShareScreenAudio = _screenAudio.Checked; s.ScreenEngine = _nativeScreen.Checked ? "" : "browser"; s.ScreenShowCursor = _showCursor.Checked; s.ScreenWindowCrop = _windowCrop.Checked; s.ScreenLight = _lightScreen.Checked; s.BackgroundSaver = _bgSaver.Checked;
         s.ExpireChannelMinutes = Expiries[Math.Max(0, _expChannels.SelectedIndex)].Minutes; s.ExpireDmMinutes = Expiries[Math.Max(0, _expDms.SelectedIndex)].Minutes;   // v5.5
         s.DesktopNotifications = _desktop.Checked; s.NotificationSound = _sound.Checked; s.TaskbarFlash = _flash.Checked; s.CloseToTray = _tray.Checked; s.StartWithWindows = _autoStart.Checked; s.ShowGameActivity = _game.Checked; s.VoiceRoomSounds = _roomSounds.Checked;

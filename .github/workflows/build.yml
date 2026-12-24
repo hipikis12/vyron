@@ -138,7 +138,8 @@ jobs:
           $m = Get-ChildItem "$env:RUNNER_TEMP\store" -Filter *.msix | Select-Object -First 1
           Import-Certificate -FilePath "$env:RUNNER_TEMP\store\VYRON-teste.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
           Add-AppxPackage -Path $m.FullName
-          $pkg = Get-AppxPackage -Name "VYRON.Teste"
+          $idName = (Get-Content msix\store.json -Raw | ConvertFrom-Json).identityName   # v7.93: a identidade vem do store.json (desde a 7.92 é a da Store)
+          $pkg = Get-AppxPackage -Name $idName
           if (-not $pkg) { echo "::error::o pacote não ficou instalado"; exit 1 }
           $pfn = $pkg.PackageFamilyName
           echo "::notice::Instalado: $($pkg.PackageFullName)"

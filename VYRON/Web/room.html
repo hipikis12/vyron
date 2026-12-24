@@ -1799,6 +1799,13 @@ chrome.webview.addEventListener("message", async ev => {
       await applyMute();
       break;
     }
+    case "micRestart":   // v7.93: o app pediu ao Windows para não abaixar os outros sons — só vale com o microfone reaberto
+      if (!nativeVoice && rawMic) {
+        rawMic.getTracks().forEach(t => t.stop()); rawMic = null;   // fecha antes de abrir (o navegador reaproveitaria o mesmo)
+        try { await setupMic(); } catch (e) {}
+        await applyMute();
+      }
+      break;
     case "leave": leave(); break;
     case "pip": setPip(m.on); break;   // v6.6
     case "eco": setEco(m.level); break;   // v7.17

@@ -63,6 +63,7 @@ internal sealed class AppSettings
     public int DuckOthersPct { get; set; } = 60;
     /// <summary>O que estava na opção "Comunicações" do Windows antes de o VYRON desligar (-1 = não mexeu).</summary>
     public int WindowsDuckingBefore { get; set; } = -1;
+    public DateTime? WindowsDuckingWrittenUtc { get; set; }   // v7.93: quando o VYRON gravou a opção do Windows (o Windows pode só reler depois de reiniciar)
     /// <summary>Já avisou (uma vez) que o Windows abaixa os outros sons nas chamadas.</summary>
     public bool DuckingAsked { get; set; }
     /// <summary>v7.37: tirar do microfone o som do PC que vaza (jogo, música, vídeo) usando o som do PC como referência.</summary>

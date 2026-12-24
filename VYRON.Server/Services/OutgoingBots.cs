@@ -49,18 +49,36 @@ public sealed class OutgoingBots(IServiceProvider services, ILogger<OutgoingBots
             ConnectTimeout = TimeSpan.FromSeconds(5),
             PooledConnectionLifetime = TimeSpan.FromMinutes(5),
             // resolve o nome e só conecta em IP público (impede o bot de apontar para serviços internos da VPS)
-            ConnectCallback = async (ctx, ct) =>
-            {
-                var addresses = await Dns.GetHostAddressesAsync(ctx.DnsEndPoint.Host, ct);
-                var ip = addresses.FirstOrDefault(a => !IsPrivate(a)) ?? throw new HttpRequestException("O endereço do bot aponta para uma rede interna (não permitido).");
-                var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-                try { await socket.ConnectAsync(new IPEndPoint(ip, ctx.DnsEndPoint.Port), ct); return new NetworkStream(socket, ownsSocket: true); }
-                catch { socket.Dispose(); throw; }
-            }
+            ConnectCallback = (ctx, ct) => ConnectPublicAsync(ctx.DnsEndPoint.Host, ctx.DnsEndPoint.Port, a => !IsPrivate(a),
+                "O endereço do bot aponta para uma rede interna (não permitido).", ct)
         };
         var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(8) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("VYRON-Bot/1.0");
         return http;
+    }
+
+    /// <summary>
+    /// v7.93: conecta num dos endereços PÚBLICOS do nome, IPv4 primeiro, e tenta o próximo se um falhar.
+    /// Antes ia só no primeiro endereço que o DNS devolvia — muitas vezes IPv6 — e numa VPS sem saída IPv6 (a 177.153.68.54)
+    /// toda conexão falhava: sem prévia de link, sem bots/webhooks de saída.
+    /// </summary>
+    internal static async ValueTask<Stream> ConnectPublicAsync(string host, int port, Func<IPAddress, bool> allowed, string blockedMessage, CancellationToken ct)
+    {
+        var addresses = IPAddress.TryParse(host.Trim('[', ']'), out var lit) ? new[] { lit } : await Dns.GetHostAddressesAsync(host, ct);
+        var list = addresses.Where(allowed)
+            .OrderBy(a => a.AddressFamily == AddressFamily.InterNetwork || a.IsIPv4MappedToIPv6 ? 0 : 1)
+            .Take(6).ToList();
+        if (list.Count == 0) throw new HttpRequestException(blockedMessage);
+        Exception? last = null;
+        foreach (var ip in list)
+        {
+            var socket = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            using var each = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            each.CancelAfter(TimeSpan.FromSeconds(list.Count > 1 ? 2.5 : 5));   // um endereço mudo não come o tempo todo
+            try { await socket.ConnectAsync(new IPEndPoint(ip, port), each.Token); return new NetworkStream(socket, ownsSocket: true); }
+            catch (Exception ex) { socket.Dispose(); last = ex; if (ct.IsCancellationRequested) throw; }
+        }
+        throw new HttpRequestException($"Não conectou em {host} ({list.Count} endereço(s)).", last);
     }
 
     public static bool IsPrivate(IPAddress ip)

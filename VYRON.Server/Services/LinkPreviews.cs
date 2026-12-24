@@ -79,22 +79,19 @@ public sealed class LinkPreviews
         {
             AllowAutoRedirect = false,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
-            ConnectTimeout = TimeSpan.FromSeconds(4),
+            ConnectTimeout = TimeSpan.FromSeconds(6),   // v7.93: dá tempo do segundo endereço
             PooledConnectionLifetime = TimeSpan.FromMinutes(2),
             MaxConnectionsPerServer = 4,
             UseCookies = false,
             UseProxy = false,
             // a conferência do IP é feita AQUI, na hora de conectar (vale também para os redirecionamentos)
-            ConnectCallback = async (ctx, ct) =>
+            // v7.93: IPv4 primeiro e os outros endereços se um falhar (a VPS do app não tem saída IPv6)
+            ConnectCallback = (ctx, ct) =>
             {
-                var host = ctx.DnsEndPoint.Host;
-                IPAddress[] addresses = IPAddress.TryParse(host.Trim('[', ']'), out var lit) ? new[] { lit } : await Dns.GetHostAddressesAsync(host, ct);
                 bool test = _testPort > 0 && ctx.DnsEndPoint.Port == _testPort;
-                var ip = addresses.FirstOrDefault(a => !OutgoingBots.IsPrivate(a) || (test && IPAddress.IsLoopback(a) && a.AddressFamily == AddressFamily.InterNetwork))
-                    ?? throw new HttpRequestException("Endereço de rede interna (não permitido).");
-                var socket = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-                try { await socket.ConnectAsync(new IPEndPoint(ip, ctx.DnsEndPoint.Port), ct); return new NetworkStream(socket, ownsSocket: true); }
-                catch { socket.Dispose(); throw; }
+                return OutgoingBots.ConnectPublicAsync(ctx.DnsEndPoint.Host, ctx.DnsEndPoint.Port,
+                    a => !OutgoingBots.IsPrivate(a) || (test && IPAddress.IsLoopback(a) && a.AddressFamily == AddressFamily.InterNetwork),
+                    "Endereço de rede interna (não permitido).", ct);
             }
         };
         var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(8) };

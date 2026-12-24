@@ -83,9 +83,33 @@ public sealed partial class ChatHomeForm
     /// v7.37 (item 5): o Windows abaixa o resto do PC durante chamadas. Ao entrar numa sala: pede ao Windows para as sessões
     /// de som do VYRON não dispararem isso (vale o que ele aceitar) e, uma vez só, avisa com um clique para desligar de vez.
     /// </summary>
+    /// <summary>v7.93: reabre o microfone da sala (o pedido "não abaixar os outros programas" passa a valer).</summary>
+    void RestartRoomMic(string why)
+    {
+        try { BeginInvoke(new Action(() => { if (_voice is LiveRoomForm lr) { lr.RestartMicStream(); ErrorReporter.Crumb("audio", "microfone reaberto para o Windows não abaixar os outros sons (" + why + ")"); } })); } catch { }
+    }
+
+    /// <summary>v7.93: mudou a opção do Windows com você numa sala → vale já, sem sair e entrar.</summary>
+    void OnWindowsDuckingChanged(bool off)
+    {
+        if (!off) return;
+        _ = Task.Run(() => { if (AudioDucking.OptOutOwnSessions() > 0) RestartRoomMic("opção mudada"); });
+    }
+
     void AfterVoiceOpened()
     {
-        _ = Task.Run(async () => { foreach (var wait in new[] { 3000, 12000 }) { await Task.Delay(wait); AudioDucking.OptOutOwnSessions(); } });
+        // v7.93: o pedido ao Windows só vale quando o som recomeça — na primeira vez (3 s) o microfone da sala é reaberto
+        // (~0,2 s), só se o Windows ainda pode abaixar os outros programas nesta chamada
+        _ = Task.Run(async () =>
+        {
+            bool restarted = false;
+            foreach (var wait in new[] { 3000, 12000 })
+            {
+                await Task.Delay(wait);
+                int n = AudioDucking.OptOutOwnSessions();
+                if (!restarted && n > 0 && AudioDucking.WindowsMayDuck) { restarted = true; RestartRoomMic("entrada na sala"); }
+            }
+        });
         var s = AppSettings.Current;
         if (s.DuckingAsked || !AudioDucking.WindowsDucks) return;
         var st = s.Clone(); st.DuckingAsked = true; AppSettings.Save(st);

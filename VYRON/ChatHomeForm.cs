@@ -175,6 +175,7 @@ public sealed partial class ChatHomeForm : Form
         InitOps();   // v6.3: manutenção, avisos e mensagens do VYRON
         Action hint = () => { if (!IsDisposed) BeginInvoke(new Action(RefreshComposerHint)); };   // v5.5
         AppSettings.Changed += hint; FormClosed += (_, _) => AppSettings.Changed -= hint;
+        AudioDucking.WindowsPreferenceChanged += OnWindowsDuckingChanged; FormClosed += (_, _) => AudioDucking.WindowsPreferenceChanged -= OnWindowsDuckingChanged;   // v7.93
         Shown += async (_, __) => await Init();
         FormClosed += (_, e) => { if (e.CloseReason == CloseReason.UserClosing && !_keepVoiceOnRestart) ClearVoiceResume(); };   // v6.14: fechou o app de propósito
         FormClosed += async (_, __) => { CloseVoice(); UserAudioPrefs.Flush(); if (_hub != null) await _hub.DisposeAsync(); };   // v5.5: grava volumes pendentes
@@ -925,10 +926,11 @@ public sealed partial class ChatHomeForm : Form
 
     void ApplySpeaking(IReadOnlyCollection<string> trtcIds)
     {
-        if (_voiceChannel == null || !_sidebar.Channels.VoiceUsers.TryGetValue(_voiceChannel.Id, out var users)) return;
         var ids = trtcIds.Select(MainForm.ParseUserId).Where(x => x != null).Select(x => x!.Value).ToHashSet();
         // v7.37: "abaixar os outros sons quando alguém falar" (você mesmo não conta)
+        // v7.93: antes da lista da sala — se a lista ainda não tinha chegado (entrada, reconexão), o abaixar não acontecia
         if (AppSettings.Current.DuckOthers || _ducker != null) (_ducker ??= new OtherAppsDucker()).Speaking(ids.Any(id => id != ClientSession.UserId));
+        if (_voiceChannel == null || !_sidebar.Channels.VoiceUsers.TryGetValue(_voiceChannel.Id, out var users)) return;
         foreach (var u in users) u.Speaking = ids.Contains(u.UserId);
         _sidebar.Channels.RefreshVoice();
     }
